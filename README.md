@@ -27,7 +27,8 @@ flowchart LR
 - **One workstation runs the model.** It uses [Strata](https://github.com/Niko1221/Strata) as the inference engine.
 - **One person uses the model at a time.** You can book time in advance, or start working when the machine is free.
 - **You sign in once per laptop with your student ID.** You can also require a one-time code before a new device is added to your account. There are no passwords.
-- **It works only on makerspace Wi-Fi.**
+- **The lab's model works only on makerspace Wi-Fi.**
+- **Other models stay available.** The client keeps most of what OpenCode offers, and you can connect a Codex or Claude Code subscription of your own. Turns and bookings apply to the lab's model only.
 
 You use the agent in a terminal, including the terminal inside VS Code. Booking, the calendar, the queue, your usage records and the admin screens are in the same terminal interface. The client is a fork of [OpenCode](https://github.com/anomalyco/opencode).
 
@@ -53,7 +54,7 @@ The full rule set is in [section 4 of the architecture](ARCHITECTURE.md#4-sharin
 
 ## What is recorded
 
-Admins can see who used the machine, when, for how long, and for which project. No one can read your prompts, replies or code, because the workstation never stores them.
+Admins can see who used the machine, when, for how long, and for which project. No one can read your prompts, replies or code, because the workstation never stores them. If you switch to another model, your work goes to that provider instead and is handled under its terms.
 
 | Recorded | Never recorded |
 |---|---|
@@ -92,6 +93,7 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 - Records only. No conversation content is stored.
 - The client is a fork of OpenCode.
 - The server side is one custom service on Windows.
+- The client keeps other models, and staff can connect their own Codex or Claude Code subscription.
 - The core is built and working first. Decisions about staff access and rollout wait until then.
 
 **Proposed**
@@ -100,7 +102,7 @@ The details behind those decisions, such as timers, enrollment details, the prof
 
 **Open**
 
-Fourteen questions are still open, including the model, the hostname, and where backups go. Only the model must be settled before building starts, and most of the others can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
+Fifteen questions are still open, including the model, the hostname, and where backups go. Only the model must be settled before building starts, and most of the others can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
 
 ## Roadmap
 
@@ -123,7 +125,7 @@ IRL-Agent/
 ├── ARCHITECTURE.md   The design
 ├── README.md
 ├── WORKFLOW.md       How each task is built and reviewed
-├── docs/             Runbooks, the "what is recorded" notice, decision notes
+├── docs/             Build plans, test results, runbooks, decision notes
 ├── service/          The control service
 ├── plugin/           The IRL plugin for the client
 ├── shared/           Request and response schemas used by the service and the plugin

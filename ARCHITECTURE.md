@@ -54,6 +54,7 @@ Facts about Strata and OpenCode were checked against their public documentation 
 - Show admins who uses the machine and how much, without reading what anyone types.
 - Remain reachable only from inside the makerspace, and remain secure even when its address is known.
 - Remain maintainable by student staff after the original author leaves.
+- Keep most of what OpenCode offers, including other models, and let staff connect a Codex or Claude Code subscription of their own (D-44, D-45).
 
 ### Non-goals
 
@@ -208,7 +209,7 @@ One person holds the machine at a time (D-02, Confirmed). Section 15.2 explains 
 | S-07 | If the machine is free and nothing is booked, sending a prompt takes it. A walk-up turn has no time limit while no one is waiting. There is no daily usage allowance. | Confirmed |
 | S-08 | When someone joins the queue, the walk-up holder has 15 more minutes. Then the machine passes to the next person in line. Turns stay at 15 minutes while anyone is waiting. | Confirmed |
 | S-09 | A booked turn with no prompt for 30 minutes is released. An "Are you still there?" card lets the owner hold it until 60 quiet minutes, and then it is released regardless. Any prompt resets the timer. | Confirmed |
-| S-10 | The card appears 5 minutes before the 30-minute mark. | Proposed |
+| S-10 | The card appears 5 minutes before the quiet release. | Proposed |
 | S-11 | A walk-up turn ends after 10 quiet minutes. A newcomer then receives the machine immediately, with no 15-minute wait. | Proposed |
 | S-12 | A walk-up turn ends when a booking starts. The holder is warned 5 minutes and 1 minute before. | Proposed |
 | S-13 | When a turn ends, a reply in progress may finish, for up to 60 seconds. No new request is accepted. | Proposed |
@@ -216,7 +217,7 @@ One person holds the machine at a time (D-02, Confirmed). Section 15.2 explains 
 | S-15 | The 5-hour cap counts booked time only. Time returned (early end, no-show, quiet release) is credited back. | Proposed |
 | S-16 | When a booking ends with nothing booked next and no one waiting, the holder continues as a walk-up. | Proposed |
 | S-17 | Bookings are made in 15-minute steps. | Proposed |
-| S-18 | A person joins the queue by submitting an instruction while someone else holds the machine, by choosing to join from the client, or by selecting Rejoin after a turn of theirs has ended. An automatic request never joins the queue (S-27). Queue members remain listed while their client is open, and are removed after 2 minutes without contact. When the machine becomes free it is offered to the first in line, who has 2 minutes to start. A client with a request waiting starts immediately. | Proposed |
+| S-18 | A person joins the queue by submitting an instruction while someone else holds the machine, by choosing to join from the client, or by selecting Rejoin after a turn of theirs has ended. An automatic request never joins the queue (S-27). Queue members remain listed while their client is open, and are removed after 2 minutes without contact. When the machine becomes free it is offered to the first in line, who has 2 minutes to start. A person who does not start in that time is removed from the queue and can rejoin. A client with a request waiting starts immediately. | Proposed |
 | S-19 | Every signed-in person can see who holds the machine, who is waiting, and the calendar with names. | Proposed |
 | S-20 | Admins can cancel a booking, end a turn, and block out maintenance time. Each action is logged. | Proposed |
 | S-21 | The number of people who can hold the machine at once is a setting, fixed at 1. | Proposed |
@@ -258,7 +259,7 @@ stateDiagram-v2
 - `Offered` holds the machine for the first person in line (S-18). If they do not start within 2 minutes, the offer moves to the next person. The 15-minute turn timer starts when they start.
 - `Reserved` is the 5-minute window in which the machine waits for a booking's owner (S-04).
 - `Handover` is the grace period from S-13.
-- Maintenance mode is a separate admin switch. Turning it on ends the current turn after the reply in progress, and no new turn starts until it is off.
+- Maintenance mode is a separate admin switch. Turning it on ends the current turn after the reply in progress, and no new turn starts until it is off. A booking that the switch interrupts, or that would start while it is on, is cancelled. Its owner is notified in the client, the time is credited back (S-15), and it is not counted as a no-show.
 
 ### 4.4 Timers and caps
 
@@ -270,7 +271,7 @@ stateDiagram-v2
 | Turn length while someone waits | 15 minutes | S-08 | Confirmed |
 | Quiet release, booked turn | 30 minutes | S-09 | Confirmed |
 | Quiet release after "still here" | 60 minutes | S-09 | Confirmed |
-| "Are you still there?" card | At 25 quiet minutes | S-10 | Proposed |
+| "Are you still there?" card | 5 minutes before the quiet release, which is 25 quiet minutes at the default | S-10 | Proposed |
 | Quiet lapse, walk-up turn | 10 minutes | S-11 | Proposed |
 | Booking warnings to a walk-up holder | 5 minutes and 1 minute | S-12 | Proposed |
 | Handover grace | 60 seconds | S-13 | Proposed |
@@ -329,7 +330,7 @@ The card from S-09 appears as follows in the TUI.
 | One person uses two laptops. | There is still one holder. Both devices work during the turn. |
 | The service restarts mid-turn. | The holder keeps the turn. Paused timers are extended by the length of the outage (S-22). |
 | The service is down for 20 minutes of a booking. | The booking still ends at its booked time. The lost 20 minutes are credited back to the owner's daily cap (S-15). |
-| Maintenance mode is switched on mid-turn. | The reply in progress may finish (S-13), then the turn ends. Bookings inside a maintenance block are cancelled, their owners are notified in the client, and the time is credited back. |
+| Maintenance mode is switched on mid-turn. | The reply in progress may finish (S-13), then the turn ends. A booking that the switch interrupts, a booking that would start while it is on, and any booking inside a maintenance block are cancelled. Their owners are notified in the client, the time is credited back, and none counts as a no-show. |
 | Someone leaves an agent running unattended. | It keeps its turn while it continues to call the model and no one else is waiting (S-24). When someone joins the queue, the machine passes on after 15 minutes (S-08). The agent then pauses and does not rejoin by itself (S-27, D-33). |
 | An agent finishes a long local command after its walk-up turn ended as quiet (S-11). | If the machine is still free, the next request starts a new walk-up turn (S-07). If someone else holds it, the agent pauses (S-27). |
 | A person's booking starts while their agent is paused. | The client sends the held request, which starts the booking (S-14). |
@@ -364,7 +365,7 @@ Admin safeguards (D-20, Proposed):
 2. On the first run on a laptop, the client asks for the student ID.
 3. The service matches the student ID to an active account and issues a device key (section 5.5).
 4. The client stores the key. The laptop is remembered, so the student ID is entered once per laptop.
-5. At a person's first sign-in the client shows the usage rules and the notice of what is recorded (section 11.4), and the person accepts both.
+5. At a person's first sign-in the client shows the short notice of what is recorded and the usage rules (section 11.4). Neither needs acceptance.
 
 ```mermaid
 sequenceDiagram
@@ -597,7 +598,7 @@ Strata v0.2.23 lists these model families: Qwen3.8-Flash-Next (several sizes and
 The benchmark (V-10):
 
 1. About ten real tasks are selected from IRL repositories, such as fixing a bug, adding a small feature, or writing a test.
-2. Each candidate model is run through the fork on every task.
+2. Each candidate model is run through the client on every task. The fork does not exist until phase 3, so the benchmark uses a pinned release of upstream OpenCode.
 3. The results recorded are whether the task was solved, how many tool calls failed, time to first token, tokens per second, and the largest context that fits.
 4. The leading model is run for a session of several hours to check stability.
 5. The model is chosen by tasks solved first, then by speed.
@@ -638,7 +639,7 @@ Proposed. The client and its plugin are the only callers. Every staff and admin 
 | `/api/client/*` | The plugin | Device key | Status, queue, calendar, bookings, "I'm here", "still here", release, extend, declared project, own usage records, own devices, one-time codes, own profile file, the usage rules and the notice |
 | `/api/device/*` | The client, before it has a key | A student ID, and a one-time code where one is required. Rate limited. | Enrollment |
 | `/api/admin/*` | The plugin, for an admin | Device key of an account with the admin role. The role is checked on every call. | People, roles, one-time codes, devices, profile files, projects, bookings, maintenance, settings, usage statistics, hardware readings, audit log |
-| `/healthz` | Monitoring | None | Up or down, with no details |
+| `/healthz` | Monitoring | None | Up or down, with no details. A second, detailed check reports whether Strata answers. It is served on loopback only, for the watchdog (section 13.1). |
 
 Every request body is checked against a schema before any other code processes it. The same schemas are shared by the service and the plugin.
 
@@ -662,13 +663,17 @@ Proposed.
 | `devices` | Hash of the device key, account, device name, platform, time of enrollment, last used |
 | `projects` | The project list that people choose from |
 | `bookings` | Owner, start, end, state, project |
+| `queue_entries` | Who is waiting, when they joined, their last contact, and when the machine was offered to them |
+| `maintenance_blocks` | Blocked-out time, who created it, and when it was removed |
+| `outages` | When the service or the model was down, so that timers can be paused and time credited (S-22) |
+| `scheduler_state` | One row with the heartbeat time and the maintenance switch |
 | `turns` | Holder, kind (booked or walk-up), start, end, why it ended |
 | `requests` | One row of counts and timings per model request |
 | `hardware_samples` | GPU and system readings over time |
 | `daily_totals` | Per-person and per-project totals, kept after request rows expire |
 | `security_events` | Failed enrollment attempts, rate-limit hits and similar events |
 | `audit_log` | Admin actions and device enrollments: who did what, to what, and when |
-| `notices` | Each version of the usage rules and of the "what is recorded" notice, and who accepted them |
+| `notices` | The text of the usage rules and of the short "what is recorded" notice |
 | `settings` | Timers, caps and other admin settings |
 
 The audit log is append-only. Each entry stores a hash of the entry before it, so an edited or deleted row appears as a broken chain (D-28, Proposed). When old entries are pruned, a checkpoint entry carries the last removed hash, so the rest of the chain can still be verified.
@@ -697,7 +702,7 @@ A fork that changes source freely becomes hard to merge, so changes are made in 
 2. **The IRL plugin.** Anything OpenCode's plugin API can express.
 3. **Source patches.** Only when 1 and 2 are not sufficient.
 
-Which source patches the fork carries beyond branding, if any, is deferred to a later design session with the owner (Q-19). One patch is known already: the fork's build of the VS Code extension changes a command name that is hard-coded upstream (section 9.5).
+Which source patches the fork carries is deferred to a later design session with the owner (Q-19). Two parts of its scope are already decided: the fork keeps other models, and it supports personal subscriptions (section 9.8). One patch is known already: the fork's build of the VS Code extension changes a command name that is hard-coded upstream (section 9.5).
 
 The rules that keep the fork inexpensive to maintain:
 
@@ -727,10 +732,10 @@ Proposed (D-25).
 
 | Setting | Value | Reason |
 |---|---|---|
-| Model provider | The IRL service, by hostname | It is the only model the fork uses. |
-| Other providers | Denied by policy | IRL project code is not sent to outside services by accident. |
-| OpenCode's hosted services | Denied by policy | Same reason. |
-| Model for titles and other helper calls | The IRL model | No helper call is sent elsewhere. |
+| Default model | The IRL service, by hostname | It is the model the lab provides, and the client starts on it. |
+| Other providers | Available, as in upstream OpenCode | The fork keeps most of OpenCode's features, including other models (D-44, Confirmed). |
+| OpenCode's hosted services | Undecided | Settled with the fork's scope (Q-19). |
+| Model for titles and other helper calls | The model of the provider in use | A helper call never goes to a provider the person did not choose. |
 | Built-in updater | Off | Staff run the version the project pinned. |
 | Web search | Off by default | It sends queries to outside search services. |
 | Shell commands | Ask first | A local model makes more mistakes than a frontier one. |
@@ -738,9 +743,9 @@ Proposed (D-25).
 
 The permission settings are defaults, and a person can relax them on their own machine.
 
-The provider rule ships in the fork's own configuration. It guards against accidents. It cannot restrict a person who installs a different tool, and it is not required to. Whether it is applied by configuration or by a source patch is decided after V-11. People can still add their own MCP servers and plugins.
+The IRL model is the default, and it is the only model the sharing rules apply to. Other models stay available (section 9.8). People can still add their own MCP servers and plugins.
 
-Test V-17 lists everything the fork contacts on the network, so that nothing leaves the laptop unexpectedly.
+Test V-17 lists everything the fork contacts on the network, so that nothing leaves the laptop without the person having chosen it.
 
 ### 9.4 Installation and updates
 
@@ -782,6 +787,22 @@ The defaults that ask before shell commands are the main safeguard (section 9.3)
 
 A profile file is also text that the agent reads as instructions. Admins can edit it, and so can any device enrolled on the person's account (section 5.1). An admin's edit is written to the audit log, and `/profile` shows each person the file that their agent receives. The client also keeps the profile it last used. When the stored file has changed, the client shows the change and asks the person to accept it before the agent receives it. A device under first-day limits cannot edit the profile at all (section 5.6).
 
+### 9.8 Other models and personal subscriptions
+
+Confirmed by the owner (D-44, D-45). The mechanics are open (Q-21).
+
+**Other models.** The fork keeps most of upstream OpenCode's features, including its support for other model providers. The IRL model is the default.
+
+**Personal subscriptions.** A person who has a Codex or Claude Code subscription of their own can connect it and use it in the same client. The installer includes the runtimes this needs, so the person installs nothing else. The owner built this in an earlier project and wants the same approach here.
+
+When another model is in use, three things differ.
+
+- **No turn is needed.** Bookings, the queue and the timers in section 4 apply to the IRL model only.
+- **The service records nothing.** The request does not pass through the gateway, so no usage record exists for it.
+- **The promise in section 11 does not cover it.** Prompts and code go to the provider the person chose and are handled under that provider's terms. The short notice says so (section 11.4), and the status line shows which model is active (Proposed).
+
+Two points are checked before this is built (V-22). Each provider's terms must allow a personal subscription to be used through this client. They must also allow the provider's runtime to be shipped inside the installer. Where shipping it is not allowed, the installer fetches the runtime from its official source instead.
+
 ## 10. TUI screens
 
 The TUI is the only interface (D-37, Confirmed). Every staff and admin function is a command, a card or a screen in it. The commands and screens in this section are Proposed. They are built with the commands and custom screens of the plugin API (section 9.2), and test V-06 confirms that the API can carry them.
@@ -798,7 +819,7 @@ The TUI is the only interface (D-37, Confirmed). Every staff and admin function 
 | `/usage` | Shows the person's own records: hours held, sessions and token counts by project, and everything else the service holds about the person. The records can be saved to a file. |
 | `/devices` | Lists the person's devices with their last-used times. Removes a device, turns the one-time code on or off, and generates a code (section 5.3). |
 | `/profile` | Shows the person's profile file and opens it for editing (section 5.1). |
-| `/notice` | Shows the usage rules and the notice of what is recorded (section 11.4). |
+| `/notice` | Shows the short notice of what is recorded and the usage rules (section 11.4). |
 | `/admin` | Opens the admin screens (section 10.2). It works only for admins. |
 
 Some items need no command.
@@ -806,7 +827,7 @@ Some items need no command.
 - The status line is always in the footer (section 4.6).
 - The "Are you still there?" card (S-09), the Rejoin card (S-27), the warnings before a booking starts (S-12) and the "I'm here" action (S-14) appear when a rule calls for them.
 - A new-device notice appears when a device is enrolled on the person's account (section 5.6).
-- At a person's first sign-in the client shows the usage rules and the notice, and the person accepts both (section 5.2).
+- At a person's first sign-in the client shows the short notice and the usage rules (section 5.2). Neither needs acceptance.
 - The project picker asks once per working folder which project the work is for (section 11.4).
 
 ### 10.2 Admin screens
@@ -852,7 +873,7 @@ Proposed.
 
 ### 11.1 The principle
 
-The workstation keeps records of use. It never keeps the content of anyone's work (D-07, Confirmed). One stored item is text that a person writes about themselves, the profile file. The notice says who can read it (section 11.4).
+The workstation keeps records of use. It never keeps the content of anyone's work (D-07, Confirmed). This covers the IRL service. Work that a person sends to another model is outside it (section 9.8). One stored item is text that a person writes about themselves, the profile file. The notice says who can read it (section 11.4).
 
 ### 11.2 Stored data
 
@@ -868,7 +889,6 @@ Retention periods are Proposed (D-21).
 | Request records: time, duration, token counts, timings, error code, project, client version | Usage totals and performance | 90 days, then daily totals for one year | The person, admins |
 | Hardware readings | Machine health | Fine detail for 2 days, coarser detail for one year | Admins |
 | Audit log | Accountability for admin actions and device enrollments | Two years | Admins |
-| Accepted versions of the usage rules and the notice | Shows that each person saw them | While the account exists | The person, admins |
 | Failed enrollment attempts and other security events | Detecting attacks | 30 days | Admins |
 
 The keyed hash limits casual exposure of the student ID only (section 5.2). The profile file is stored as account data. Inside a model request it is request content, which the gateway does not record (section 9.2).
@@ -892,11 +912,11 @@ Windows can also move memory to its page file. The disk is not encrypted (sectio
 
 ### 11.4 The usage rules, the notice and the declared project
 
-**The usage rules.** A short text states what the service is for: IRL projects only, and nothing illegal or harmful. The client shows it at a person's first sign-in, and the person accepts it there. The owner and supervisors write it (Q-18).
+**The usage rules.** A short text states what the service is for: IRL projects only, and nothing illegal or harmful. The client shows it at a person's first sign-in and asks for no acceptance (D-16). The owner and supervisors write it (Q-18).
 
-**The notice (D-16, Proposed).** A plain text states what is recorded, who can see it, and for how long. It lists profile files as stored data that admins can read. The client shows it at a person's first sign-in, and the person accepts it there. `/notice` shows both texts again at any time.
+**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins can see this. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). It points to `/usage`. The client shows it once, at a person's first sign-in on a device, and asks for no acceptance. The owner chose the short form because the service stores so little.
 
-When the notice changes, the client asks each person to accept the new version. `/usage` shows each person exactly what admins can see about them.
+`/notice` shows the note and the usage rules again at any time. `/usage` shows each person what the service holds about them. That includes the profile file that admins can read, and the fact that a keyed hash of their student ID is stored. The hash itself is shown to no one (section 11.2).
 
 **The declared project (D-15, Proposed).** Admins keep a short list of IRL projects. The client asks once per working folder which project the work is for, and remembers the answer. A booking can also carry a project.
 
@@ -979,7 +999,7 @@ This design collects no conversation content in normal operation, keeps all code
 | Another device on the Wi-Fi, or a web page, tries to reach the client's local server on a laptop. | The local server listens on loopback only and requires its password (V-16). | A flaw in OpenCode's local server. |
 | The DNS account or token is stolen. | Two-factor sign-in on the DNS account. The token is limited to the challenge record. The attacker would still need to be on makerspace Wi-Fi. | A forged certificate used from inside the Wi-Fi. |
 | Text in a repository or web page steers the agent on a laptop. | The client asks before shell commands and other risky actions. The device key is never in the model's context. | A person who approves a harmful command. |
-| Someone uses the model for harmful or off-policy work. | The rules are accepted at first sign-in. Every turn is named, in the lab, and on a calendar that everyone sees. | No technical detection, by decision D-07. A turn taken through an impostor's enrollment carries the wrong name (section 12.5). |
+| Someone uses the model for harmful or off-policy work. | The rules are shown at first sign-in. Every turn is named, in the lab, and on a calendar that everyone sees. | No technical detection, by decision D-07. A turn taken through an impostor's enrollment carries the wrong name (section 12.5). |
 | The database or a backup is stolen. | It holds no passwords and no conversation content. Device keys and one-time codes are stored as hashes, and student IDs as keyed hashes. Backups are encrypted with a key kept elsewhere. | Names, usage history and profile files. A stolen disk also exposes the stored secrets, and the student IDs can then be recovered (section 11.7). |
 
 ### 12.4 Supply chain
@@ -1015,6 +1035,7 @@ The other accepted risks:
 - Strata is young and unaudited. The design limits what reaches it, and cannot remove the risk.
 - Harmful or off-policy use is handled by policy and accountability, with no content monitoring.
 - A person can approve a harmful command on their own laptop.
+- A person can send project code to an outside provider by choosing another model (D-44). The status line shows which model is active.
 - Prompt text can pass through the page file or a crash dump on the workstation. Clearing the page file at shutdown and test V-15 limit this and cannot rule it out.
 - The workstation's disk is not encrypted (D-36). A stolen workstation or disk exposes the database and the secrets stored on it, and the student IDs can then be recovered from their hashes (section 11.7). No conversation content is stored (D-07), every stored secret can be revoked or replaced, and backups are encrypted separately (D-27).
 
@@ -1031,7 +1052,7 @@ Everything runs as a native Windows service or task. No containers are used (D-1
 | Strata | Scheduled task at startup, with no one logged in (V-02) | Decided after V-02 | On failure |
 | Watchdog | Scheduled task | An account allowed to restart Strata | Not needed |
 
-The control service runs under a different low-privilege account, so it cannot restart Strata itself. The watchdog does so. It reads the service's health endpoint and restarts Strata after 60 seconds of failure, which also catches a hang that Windows cannot detect.
+The control service runs under a different low-privilege account, so it cannot restart Strata itself. The watchdog does so. It reads the service's detailed health check on loopback and restarts Strata after 60 seconds of failure, which also catches a hang that Windows cannot detect.
 
 Strata runs from its terminal installation, which is installed alongside the desktop application (section 7.1). The terminal installation can be started at boot with no one logged in (V-02). Setup turns off the desktop application's server and its start at login, so the two never serve a model at the same time.
 
@@ -1245,8 +1266,9 @@ Whether the free plan's terms allow a lab tool was not verified.
 
 Each test is small. Together they remove the largest unknowns before the work that depends on them starts. The tests fall into three groups that follow the build order in section 19 (D-42).
 
-- **Tests that gate the build.** The model benchmark (V-10) runs first. The tests that concern the core follow: V-02, V-03, V-04, V-05, V-13, V-14, V-15 and V-18.
-- **Tests for the client.** They run before the plugin is designed in detail in phase 3: V-06, V-12, V-16, V-17, V-19 and V-20. V-11 runs on the owner's platform at the same point. V-21 runs once the fork's build of the VS Code extension exists.
+- **Tests that gate the build.** The model benchmark (V-10) runs first. The tests that concern the core follow: V-02, V-03, V-04, V-05, V-13, V-15 and V-18. Before the service exists, V-13 covers the runtime alone and V-15 covers Strata alone. Both are repeated on the real service at the end of phase 1, and V-15 again in phase 5 with the reverse proxy in front.
+- **Tests that need the service.** V-14 runs in two parts: the kill during a reply at the end of phase 1, and the restart during a booking at the end of phase 2.
+- **Tests for the client.** They run before the plugin is designed in detail in phase 3: V-06, V-12, V-16, V-17, V-19, V-20 and V-22. V-11 runs on the owner's platform at the same point. V-21 runs once the fork's build of the VS Code extension exists.
 - **Tests that belong to rollout.** The network path (V-01), the hostname and certificate (V-09), and the installer test on every platform that staff use (V-11).
 
 V-07 and V-08 are withdrawn and keep their rows.
@@ -1266,14 +1288,15 @@ V-07 and V-08 are withdrawn and keep their rows.
 | V-11 | The fork is built from source. | It installs on each target platform without security warnings and keeps its own configuration and data folders. |
 | V-12 | The location where the client stores the device key is found. | The file and who can read it are documented. |
 | V-13 | The service runtime runs for a week on Windows. | No crash and no memory growth. |
-| V-14 | The service is killed mid-reply, then the workstation is restarted mid-booking. | Turns, bookings and timers are restored as S-22 describes. |
+| V-14 | The service is killed mid-reply at the end of phase 1. The workstation is restarted mid-booking at the end of phase 2. | Turns, bookings and timers are restored as S-22 describes. |
 | V-15 | Marker text is typed into prompts, then the workstation's disk is searched for it. | The markers are found nowhere, including Strata's logs, temporary folders and crash dumps. |
 | V-16 | The client's local server is probed from another device on the Wi-Fi and from a web page. | Both are refused. |
-| V-17 | Every network connection the fork makes at startup and during a session is listed. | Each one is the IRL service, or is documented and accepted. |
+| V-17 | Every network connection the fork makes at startup and during a session is listed. | Each one is the IRL service or a provider the person chose, or is documented and accepted. |
 | V-18 | Two long sessions are alternated between two clients. | Answers stay correct after every change of holder, and the added delay on the first request after a change is measured and recorded. |
 | V-19 | The client is checked for a way to tell a person's instruction from an automatic request. | The plugin API exposes the distinction, or the source patch that provides it is recorded in `PATCHES.md`. |
 | V-20 | The plugin is checked for a way to add a profile file to the agent's instructions at the start of a session. | The profile reaches the model on the first request of a session, or the source patch that provides this is recorded in `PATCHES.md`. |
 | V-21 | The fork's build of the VS Code extension is installed, and the TUI is opened inside VS Code. | The status line, cards and screens appear as they do in a plain terminal. |
+| V-22 | Each provider's current terms are read for two things: use of a personal subscription through this client, and shipping its runtime inside an installer. | Both are permitted, or the installer fetches the runtime from its official source, or the feature is withdrawn for that provider. |
 
 ## 17. Decision register
 
@@ -1294,7 +1317,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-13 | Student ID numbers are never stored. Superseded by D-39. | Superseded | 15.4 |
 | D-14 | Each person can register several passkeys. The portal works on a phone. Superseded by D-37 and D-39. | Superseded | 15.4, 15.8 |
 | D-15 | People declare which project a session is for. | Proposed | 11.4 |
-| D-16 | A plain notice states what is recorded, and each person can see their own records. The notice and the records are in the TUI. | Proposed | 10.1, 11.4 |
+| D-16 | A short notice of a few lines states what is recorded. It is shown once at first sign-in, together with the usage rules. Neither needs acceptance. Each person can see their own records with `/usage`. | Confirmed | 10.1, 11.4 |
 | D-17 | Fork policy: plugin first, a patch ledger, upstream merges on the project's schedule, builds only for platforms staff use, and a statement that the fork is unaffiliated. | Proposed | 9.1 |
 | D-18 | The service is written in TypeScript and runs as native Windows services, with no containers. | Proposed | 13.1, 14 |
 | D-19 | "Web UI" means the portal on the workstation plus the fork's browser interface on the laptop. No hosted chat at launch. Superseded by D-37. | Superseded | 15.8 |
@@ -1303,7 +1326,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-22 | The model is selected by a benchmark on the workstation. | Proposed | 7.3 |
 | D-23 | Staff devices use one hostname, set in the client's shipped configuration. DNS points it at the address that the current path uses, and at the workstation's makerspace address after the move. | Proposed | 6.4 |
 | D-24 | The installer adds a shortcut that opens the browser interface. The desktop app is deferred. Superseded by D-37. | Superseded | 15.8 |
-| D-25 | The fork ships with only the IRL model enabled, and asks before running shell commands. | Proposed | 9.3 |
+| D-25 | The fork starts on the IRL model and asks before running shell commands. Other providers stay available (D-44). | Proposed | 9.3 |
 | D-26 | Client releases are signed, and the service can refuse clients that are too old. | Proposed | 9.4 |
 | D-27 | Backups are encrypted with a key that is not kept on the workstation. | Proposed | 11.6 |
 | D-28 | The audit log is tamper-evident. | Proposed | 8.4 |
@@ -1322,6 +1345,9 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-41 | Each account has a profile file in Markdown that the client adds to the agent's instructions. The client asks before it uses a changed profile. | Proposed | 5, 9.2, 9.7 |
 | D-42 | Access and rollout decisions are deferred until the core works for the owner. The build order reflects this. | Confirmed | 19 |
 | D-43 | Booking from a phone or from off campus is deferred until staff ask for it. The direction chosen for it is recorded in section 15. | Confirmed | 15 |
+| D-44 | The fork keeps most of upstream OpenCode's features, including other model providers. The IRL model is the default, and the sharing rules apply to it alone. | Confirmed | 9.3, 9.8 |
+| D-45 | Staff can connect their own Codex and Claude Code subscriptions. The installer includes the runtimes this needs. | Confirmed | 9.8 |
+| D-46 | The values that the phase plans chose where this document gives none are accepted as Proposed defaults. Each is labelled in its plan (P0-nn, PA-nn) and may change with test results. | Confirmed | 19 |
 
 ## 18. Open questions
 
@@ -1342,9 +1368,10 @@ The last column states when each answer is needed (D-42). Only a question marked
 | Q-12 | Are the makerspace's opening hours fixed enough to schedule maintenance around? | Updates and restarts happen outside them. | The owner | Before rollout |
 | Q-15 | Does campus IT's approval cover linking the two networks with a tunnel the project runs? | It matters only if the direct method fails. The dial-out tunnel is not used without it. | The owner, with campus IT | Before rollout, and only if the direct method fails |
 | Q-17 | Which accounts own the domain, the DNS zone, the repositories and the signing keys after the author leaves? | Every client is configured with the hostname, and every installer trusts the signing keys. | The owner | Before rollout |
-| Q-18 | Who writes the usage rules that people accept at first sign-in? | Staff rollout cannot start without the text. | The owner and supervisors | Before rollout |
-| Q-19 | What will the fork change that configuration and the plugin cannot? | It determines the size of phase 3 and the cost of every upstream merge. It must be settled before phase 3 starts. | A later design session with the owner. The outcome may be that the fork carries no source changes beyond branding. | Before phase 3 |
+| Q-18 | Who writes the usage rules that the client shows at first sign-in? | Staff rollout cannot start without the text. | The owner and supervisors | Before rollout |
+| Q-19 | What will the fork change that configuration and the plugin cannot? | It determines the size of phase 3 and the cost of every upstream merge. It must be settled before phase 3 starts. | A later design session with the owner. Other models and personal subscriptions are already decided (D-44, D-45). | Before phase 3 |
 | Q-20 | Should staff be able to book from a phone or from off campus? | It adds a public component. | The owner, once the core is in use. The direction chosen for it is recorded in section 15. | Later |
+| Q-21 | How are the Codex and Claude Code runtimes built into the installer, and how does the client hand work to them? | It adds size and upkeep to the installer and more source to the fork. | The owner, from the earlier project, with test V-22 | Before phase 3 |
 
 ### 18.2 Resolved
 
@@ -1359,14 +1386,14 @@ The last column states when each answer is needed (D-42). Only a question marked
 
 ## 19. Build order
 
-No building starts until the owner approves this design. The core is built first and used by the owner alone. Decisions about staff access and rollout are deferred until it works (D-42, Confirmed).
+No building starts until the owner approves this design. Each of phases 0 to 2 has a plan under `docs/plans/`. The values those plans chose where this document gives none are accepted as Proposed defaults (D-46). The core is built first and used by the owner alone. Decisions about staff access and rollout are deferred until it works (D-42, Confirmed).
 
 | Phase | Work | Result |
 |---|---|---|
 | 0 | The model benchmark first, as a gate (V-10, section 7.3). Then the pre-build tests that concern the core (section 16). | A model passes, the core's unknowns are settled, and this document is updated. |
 | 1 | The control service core on the workstation: accounts, student ID enrollment and device keys, the gateway, walk-up turns, records, and the setup command that creates the first admin account. The owner alone uses it, from the workstation itself or over the owner's existing administrative access. | The owner can enroll a device and use the model through the service. |
 | 2 | The full sharing rules: bookings, the queue, timers. | Section 4 works end to end, with a test for every rule. |
-| 3 | The fork and the plugin: the status line, the cards, the calendar and booking screens, the profile, the notice, and the VS Code extension build. Q-06 and Q-19 are settled before it starts. The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. |
+| 3 | The fork and the plugin: the status line, the cards, the calendar and booking screens, the profile, the notice, and the VS Code extension build. Q-06, Q-19 and Q-21 are settled before it starts. The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. |
 | 4 | The admin screens: accounts, usage, hardware, settings, the audit log. | The service is run from the admin screens. |
 | 5 | Staff rollout: the network path (V-01), the hostname and certificate (Q-04, V-09), the installer and signed releases, backups and a restore drill, alerts, runbooks, the usage rules, and a pilot with two or three staff. The deferred questions are answered at the start of this phase. | Ready for all staff. |
 | Later | If staff ask for it: booking from a phone or from off campus (section 15.9, Q-20). | Decided when staff ask. |

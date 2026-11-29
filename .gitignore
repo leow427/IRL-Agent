@@ -20,3 +20,9 @@ build/
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Staff rosters hold student IDs and must never be committed
+roster*.csv
+roster*.txt
+roster*.json
+*.roster.csv

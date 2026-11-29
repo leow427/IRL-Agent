@@ -1,26 +1,44 @@
 # Workflow
 
-How work on this project is built and reviewed. A worker builds each task. A fresh reviewer checks it before anything is committed.
+How work on this project is built and reviewed. An orchestrator runs one task at a time. It starts a new worker to build the task and a fresh reviewer to check it before anything is committed.
+
+## Orchestrator
+
+One chat with the owner. It writes no code and makes no commits itself.
+
+1. Take the next task from the plan, in order. Run one task at a time.
+2. Note the base commit, then start a new worker for the task (model opus,
+   effort medium). Give it this file, the project guide, the task and any spec
+   it names. Every task gets a new worker.
+3. When the worker says the task is built and its tests pass, start a fresh
+   reviewer (model opus, effort xhigh). Give it this file, the task, the
+   reviewer brief and the base commit. Don't give it the worker's summary.
+4. After every review round, tell the owner in a sentence or two what each
+   Blocker and Should fix is, then send them all to the worker to fix:
+   - After round 1: if every finding was small (wording, a missing test, a
+     one-line fix), the worker fixes and tests it and the review stops.
+     Otherwise run round 2.
+   - After round 2: run round 3 only if it found real issues.
+   - After round 3: if a Blocker remains, ask the owner before the worker
+     commits.
+   - Each round gets a new reviewer. If the worker thinks a finding is wrong,
+     ask the owner instead of skipping it.
+5. When the review is done, tell the worker to finish and commit.
+6. Report to the owner: the commit, the review rounds, anything outside the
+   task, and anything left for the owner. Then start the next task.
 
 ## Worker
 
 1. Read the project guide, your task, and any spec it names.
 2. Build it test-first: watch each test fail, then pass.
-3. Start a fresh reviewer (model opus, effort xhigh). Give it this file, the
-   task, the reviewer brief and the base commit. Don't give it your own summary.
-4. After every review round, tell the owner in a sentence or two what each
-   Blocker and Should fix is, then fix them all:
-   - After round 1: if every finding was small (wording, a missing test, a
-     one-line fix), fix and test it yourself and stop. Otherwise run round 2.
-   - After round 2: run round 3 only if it found real issues.
-   - After round 3: if a Blocker remains, ask the owner before committing.
-   - Each round gets a new reviewer. If you think a finding is wrong, ask the
-     owner instead of skipping it.
-5. Run the full suite once, read the whole diff, check `git status` for stray
-   files and private data, then make one commit and push. Fix any CI failure
-   you caused.
-6. Report to the owner: the commit, the review rounds, anything outside the
-   task, and anything left for the owner.
+3. Tell the orchestrator when the task is ready for review. Fix every finding
+   it sends back and rerun the affected tests. If you think a finding is
+   wrong, say so instead of skipping it.
+4. When the orchestrator says the review is done, run the full suite once,
+   read the whole diff, check `git status` for stray files and private data,
+   then make one commit and push. Fix any CI failure you caused.
+5. Report to the orchestrator: the commit, anything outside the task, and
+   anything left for the owner.
 
 **Rules:**
 - Git: one commit, at the end. No stash, checkout, reset, clean or rebase.
