@@ -1,0 +1,142 @@
+# IRL Agent
+
+A self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University.
+
+> **Status: design phase.** Nothing has been built yet. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
+
+## Why
+
+IRL staff work on many software projects. Paid AI coding tools cost more than most student staff can afford.
+
+The lab also has a workstation with an RTX 5090 that is mostly unused. IRL Agent puts that machine to use. It runs an open model locally and gives every staff member a coding agent at no cost.
+
+## How it works
+
+```mermaid
+flowchart LR
+  laptop["Your laptop<br/>the agent and your code"]
+  wifi["Makerspace Wi-Fi"]
+  svc["Control service<br/>accounts, turns, records"]
+  strata["Strata<br/>the model on an RTX 5090"]
+  laptop -->|HTTPS| wifi
+  wifi --> svc
+  svc --> strata
+```
+
+- **The agent runs on your own laptop.** It reads and edits your files there. The workstation never holds your code or runs your commands.
+- **One workstation runs the model.** It uses [Strata](https://github.com/Niko1221/Strata) as the inference engine.
+- **One person uses the model at a time.** You can book time in advance, or start working when the machine is free.
+- **You sign in once per laptop with your student ID.** You can also require a one-time code before a new device is added to your account. There are no passwords.
+- **It works only on makerspace Wi-Fi.**
+
+You use the agent in a terminal, including the terminal inside VS Code. Booking, the calendar, the queue, your usage records and the admin screens are in the same terminal interface. The client is a fork of [OpenCode](https://github.com/anomalyco/opencode).
+
+## Sharing the machine
+
+- Book up to 5 hours a day, up to a week ahead.
+- If you have not started within 5 minutes, your booking is released.
+- If the machine is free and nothing is booked, sending a prompt takes it.
+- If someone is waiting, walk-up turns are 15 minutes.
+- An agent left running does not rejoin the line by itself. If your turn passes to someone else, it pauses until you come back. Book the time for long unattended work.
+- If you send no prompt for 30 minutes during a booking, an "Are you still there?" card appears.
+
+The client always shows your current status.
+
+```
+IRL · free · nothing booked until 2:00 PM
+IRL · yours, booked until 3:00 PM
+IRL · yours · 1 person waiting, 14:32 left
+IRL · in use until 3:00 PM · you're 1st in line
+```
+
+The full rule set is in [section 4 of the architecture](ARCHITECTURE.md#4-sharing-the-gpu).
+
+## What is recorded
+
+Admins can see who used the machine, when, for how long, and for which project. No one can read your prompts, replies or code, because the workstation never stores them.
+
+| Recorded | Never recorded |
+|---|---|
+| Who held the machine, and when | Prompts and replies |
+| Token counts and timings | File contents, names and paths |
+| The project you declared for a session | Command output |
+| Bookings, no-shows and queue waits | Repository names |
+| Your student ID, as a keyed hash | Passwords, because none exist |
+| Your profile file, which admins can read | The network address of your laptop |
+
+The profile file tells the agent who it is working with. You can view and edit it with `/profile`.
+
+You can see exactly what the service holds about you with `/usage`. See [section 11](ARCHITECTURE.md#11-data-and-privacy).
+
+## What it is made of
+
+| Component | Function | Built on |
+|---|---|---|
+| Client | The coding agent on your laptop, in a terminal or inside VS Code. It also carries booking, your records and the admin screens. | A fork of OpenCode, plus an IRL plugin |
+| Control service | Accounts, bookings, turns, the model gateway and records | TypeScript and SQLite (proposed) |
+| Model engine | Runs the model on the GPU | Strata |
+
+## Where the design stands
+
+The architecture labels every statement as Confirmed, Proposed or Open.
+
+**Confirmed**
+
+- The agent runs on staff laptops.
+- One person holds the machine at a time, through bookings and walk-up turns.
+- An agent left running does not take turns by itself.
+- Access is lab-only, with no campus IT changes.
+- Staff reach the workstation directly through the makerspace router, with no extra equipment, if the network test passes.
+- The terminal interface is the only interface. Every staff and admin function is in it.
+- Sign-in uses the student ID, with an optional one-time code for new devices.
+- Records only. No conversation content is stored.
+- The client is a fork of OpenCode.
+- The server side is one custom service on Windows.
+- The core is built and working first. Decisions about staff access and rollout wait until then.
+
+**Proposed**
+
+The details behind those decisions, such as timers, enrollment details, the profile file, the VS Code extension build, retention periods and the technology choices. They are listed in the [decision register](ARCHITECTURE.md#17-decision-register).
+
+**Open**
+
+Fourteen questions are still open, including the model, the hostname, and where backups go. Only the model must be settled before building starts, and most of the others can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
+
+## Roadmap
+
+No building starts until the design is approved. The core is built first and used by the owner alone. Decisions about how staff get access wait until it works.
+
+- [ ] Phase 0: run the model benchmark as a gate, then the pre-build tests that concern the core
+- [ ] Phase 1: control service core on the workstation (accounts, student ID enrollment, device keys, the gateway, walk-up turns)
+- [ ] Phase 2: the full sharing rules (bookings, queue, timers)
+- [ ] Phase 3: the fork and its plugin (status line, cards, calendar and booking screens, profile, notice), with the VS Code extension build
+- [ ] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log)
+- [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, and a pilot with two or three staff)
+- [ ] Later, if staff ask: booking from a phone or from off campus
+
+## Repository layout
+
+Planned. None of these folders exist yet.
+
+```
+IRL-Agent/
+├── ARCHITECTURE.md   The design
+├── README.md
+├── docs/             Runbooks, the "what is recorded" notice, decision notes
+├── service/          The control service
+├── plugin/           The IRL plugin for the client
+├── shared/           Request and response schemas used by the service and the plugin
+├── deploy/           Reverse proxy config, service definitions, firewall rules
+├── installer/        Client install scripts
+└── bench/            Model benchmark tasks
+```
+
+The fork of OpenCode, with its build of the VS Code extension, is kept in its own repository.
+
+## Credits
+
+IRL Agent builds on [OpenCode](https://github.com/anomalyco/opencode) and [Strata](https://github.com/Niko1221/Strata). It is not built by either team and is not affiliated with them.
+
+## License
+
+Not decided yet.

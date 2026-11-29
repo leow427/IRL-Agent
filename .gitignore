@@ -1,0 +1,22 @@
+# Assistant and editor files
+CLAUDE.md
+.claude/
+
+# Secrets and local configuration
+.env
+.env.*
+*.pem
+*.key
+
+# Scratch files and build output
+scratch/
+tmp/
+*.tmp
+*.log
+node_modules/
+dist/
+build/
+
+# Operating system files
+.DS_Store
+Thumbs.db
