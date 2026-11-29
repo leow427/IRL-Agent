@@ -1,8 +1,10 @@
 import { parseArgs } from "node:util";
 import { systemClock, type Clock } from "./measure/clock";
 import { createStrataClient, type StrataClient } from "./strata/client";
+import * as alternate from "./commands/alternate";
 import * as cancel from "./commands/cancel";
 import * as fake from "./commands/fake";
+import * as latency from "./commands/latency";
 import * as usage from "./commands/usage";
 
 export interface CliIo {
@@ -33,10 +35,14 @@ commands:
   usage                         V-03: token counts on plain and streamed replies
   cancel [--non-stream] [--limit-s 5] [--abort-after-ms 3000] [--runs 5]
                                 V-04: generation stops after the client disconnects
+  latency [--target-tokens 30000] [--runs 3] [--limit-s 10]
+                                time-to-first-token baseline on cold long conversations
+  alternate [--target-tokens 30000] [--switches 6] [--max-tokens 4096]
+                                V-18: two long conversations alternated; answers and switch delay
   fake [--port 8090] [--busy-status <n>]
                                 fake model server; runs until interrupted
 
-common options for usage and cancel:
+common options for usage, cancel, latency and alternate:
   --base-url <url>              default http://127.0.0.1:8080
   --api-key-env <name>          variable that holds the API key; default STRATA_API_KEY; unset means no key
   --out <path>                  also write the JSON result to this file`;
@@ -44,7 +50,7 @@ common options for usage and cancel:
 export const DEFAULT_BASE_URL = "http://127.0.0.1:8080";
 
 const COMMON = { "base-url": { type: "string" }, "api-key-env": { type: "string" }, out: { type: "string" } } as const;
-const PROBES: Record<string, ProbeCommand> = { usage, cancel };
+const PROBES: Record<string, ProbeCommand> = { usage, cancel, latency, alternate };
 
 /** Parses with `strict`, never letting a value (a misplaced key or prompt) into the error message. */
 export function parse(args: string[], options: ProbeCommand["options"]): OptionValues {

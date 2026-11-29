@@ -239,3 +239,99 @@ test("cli: cancel defaults to 5 runs, each aborted after 3000 ms", async () => {
   expect((io.written.get("c.json") as { runs: unknown[] }).runs).toHaveLength(5);
   expect(fake.requestCount()).toBe(5);
 });
+
+const codeWordIn = (req: { messages: unknown[] }) => /code word for this conversation is (\S+)\./.exec((req.messages[0] as { content: string }).content)![1]!;
+
+test("cli: latency writes the result to --out and exits 0 when the target is met, 1 otherwise", async () => {
+  fake = await startFakeModelServer({ script: (req) => ({ kind: "text", content: `IRLMARK ${codeWordIn(req)}` }) });
+  let io = makeIo();
+  expect(await main(["latency", "--base-url", fake.url, "--target-tokens", "2000", "--runs", "2", "--out", "l.json"], io)).toBe(0);
+  const result = io.written.get("l.json") as { targetTokens: number; limitS: number; runs: unknown[]; pass: boolean };
+  expect(Object.keys(result).sort()).toEqual(["limitS", "pass", "runs", "targetTokens", "worstTtftS"]);
+  expect(result).toMatchObject({ targetTokens: 2000, limitS: 10, pass: true });
+  expect(result.runs).toHaveLength(2);
+  expect(JSON.parse(io.out[0]!)).toEqual(result);
+  expect(io.err).toEqual([]);
+  expect(everything(io)).not.toMatch(/IRLMARK|Session|code word|const /);
+  await fake.stop();
+
+  fake = await startFakeModelServer({ script: (req) => ({ kind: "text", content: "ok", cachedTokens: req.stream ? 100 : 0 }) });
+  io = makeIo();
+  expect(await main(["latency", "--base-url", fake.url, "--target-tokens", "2000", "--runs", "1"], io)).toBe(1);
+  expect(fake.requests().filter((q) => q.stream)).toHaveLength(1);
+});
+
+test("cli: latency exits 2 when calibration never converges", async () => {
+  fake = await startFakeModelServer({ script: (_r, i) => ({ kind: "text", content: "ok", promptTokens: i % 2 ? 100 : 9000 }) });
+  const io = makeIo();
+  expect(await main(["latency", "--base-url", fake.url, "--target-tokens", "2000", "--out", "l.json"], io)).toBe(2);
+  expect(io.err).toEqual(["error: calibration did not reach 2000 ± 2% prompt tokens in 4 rounds"]);
+  expect(io.written.size).toBe(0);
+});
+
+test("cli: alternate writes the result to --out and exits 0 when every answer is correct, 1 otherwise", async () => {
+  fake = await startFakeModelServer({ script: (req) => ({ kind: "text", content: codeWordIn(req) }) });
+  let io = makeIo();
+  expect(await main(["alternate", "--base-url", fake.url, "--target-tokens", "2000", "--switches", "1", "--max-tokens", "64", "--out", "a.json"], io)).toBe(0);
+  const result = io.written.get("a.json") as { steps: unknown[]; allCorrect: boolean };
+  expect(Object.keys(result).sort()).toEqual(["addedDelayS", "allCorrect", "medianSameS", "medianSwitchS", "steps", "targetTokens"]);
+  expect(result.steps).toHaveLength(6);
+  expect(result.allCorrect).toBe(true);
+  const streamed = fake.requests().filter((q) => q.stream);
+  expect(streamed.every((q) => (q as { max_tokens?: number }).max_tokens === 64)).toBe(true);
+  expect(everything(io)).not.toMatch(/Session|code word|const |-\d{4}\b/);
+  await fake.stop();
+
+  fake = await startFakeModelServer({ script: () => ({ kind: "text", content: "IRLMARK-WRONG" }) });
+  io = makeIo();
+  expect(await main(["alternate", "--base-url", fake.url, "--target-tokens", "2000", "--switches", "1"], io)).toBe(1);
+  expect(fake.requests().filter((q) => q.stream).map((q) => (q as { max_tokens?: number }).max_tokens)).toEqual(Array(6).fill(4096));
+  expect(everything(io)).not.toContain("IRLMARK");
+});
+
+test("cli: latency and alternate reject invalid values", async () => {
+  for (const argv of [
+    ["latency", "--runs", "0"],
+    ["latency", "--target-tokens", "abc"],
+    ["latency", "--limit-s", "0"],
+    ["latency", "--limit-s", "x"],
+    ["alternate", "--switches", "0"],
+    ["alternate", "--max-tokens", "0"],
+    ["alternate", "--target-tokens=-5"],
+  ]) {
+    const io = makeIo();
+    expect(await main(argv, io)).toBe(2);
+    expect(io.err[0]).toStartWith("error: --");
+  }
+});
+
+test("cli: latency defaults to 30,000 tokens, 3 runs and a 10 s target", async () => {
+  fake = await startFakeModelServer({ script: () => ({ kind: "text", content: "ok" }) });
+  const io = makeIo();
+  expect(await main(["latency", "--base-url", fake.url, "--out", "l.json"], io)).toBe(0);
+  const result = io.written.get("l.json") as { targetTokens: number; limitS: number; runs: { promptTokens: number }[] };
+  expect(result.targetTokens).toBe(30000);
+  expect(result.limitS).toBe(10);
+  expect(result.runs).toHaveLength(3);
+  for (const r of result.runs) expect(Math.abs(r.promptTokens - 30000)).toBeLessThanOrEqual(600);
+});
+
+test("cli: alternate defaults to 30,000 tokens, 6 switches and 4096 max tokens", async () => {
+  fake = await startFakeModelServer({ script: (req) => ({ kind: "text", content: codeWordIn(req) }) });
+  const io = makeIo();
+  expect(await main(["alternate", "--base-url", fake.url, "--out", "a.json"], io)).toBe(0);
+  const result = io.written.get("a.json") as { targetTokens: number; steps: { kind: string }[] };
+  expect(result.targetTokens).toBe(30000);
+  expect(result.steps).toHaveLength(16);
+  expect(result.steps.filter((s) => s.kind === "switch")).toHaveLength(6);
+  expect(fake.requests().filter((q) => q.stream).every((q) => (q as { max_tokens?: number }).max_tokens === 4096)).toBe(true);
+});
+
+test("cli: a calibration reply that is not JSON exits 2 without the body text", async () => {
+  fake = await startFakeModelServer({ script: () => ({ kind: "error", status: 200, body: "IRLMARK-BODY not json" }) });
+  const io = makeIo();
+  expect(await main(["latency", "--base-url", fake.url, "--out", "l.json"], io)).toBe(2);
+  expect(io.err).toEqual(["error: upstream reported no usage.prompt_tokens"]);
+  expect(io.written.size).toBe(0);
+  expect(everything(io)).not.toContain("IRLMARK");
+});
