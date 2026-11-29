@@ -5,6 +5,8 @@ import * as alternate from "./commands/alternate";
 import * as cancel from "./commands/cancel";
 import * as fake from "./commands/fake";
 import * as latency from "./commands/latency";
+import * as markers from "./commands/markers";
+import * as scan from "./commands/scan";
 import * as usage from "./commands/usage";
 
 export interface CliIo {
@@ -21,11 +23,11 @@ export interface CliIo {
 /** A bad command line. Its message must never echo an argument's value. */
 export class UsageError extends Error {}
 
-export type OptionValues = Record<string, string | boolean | undefined>;
+export type OptionValues = Record<string, string | string[] | boolean | undefined>;
 
 /** A probe command: its own options, and a run that returns a JSON-safe result and whether it passed (null: no criterion). */
 export interface ProbeCommand {
-  options: Record<string, { type: "string" | "boolean" }>;
+  options: Record<string, { type: "string" | "boolean"; multiple?: boolean }>;
   run(values: OptionValues, client: StrataClient, io: CliIo): Promise<{ result: unknown; pass: boolean | null }>;
 }
 
@@ -39,10 +41,16 @@ commands:
                                 time-to-first-token baseline on cold long conversations
   alternate [--target-tokens 30000] [--switches 6] [--max-tokens 4096]
                                 V-18: two long conversations alternated; answers and switch delay
+  markers --seed-env <name> [--per-path 4] [--first-index 0]
+                                V-15: send seed-derived markers down every request path
+  scan --seed-env <name> --count <n> [--since <ISO>] [--root <dir>]... [--file <path>]... --out <file>
+                                V-15: search files for markers 0..n-1; --root requires --since
   fake [--port 8090] [--busy-status <n>]
                                 fake model server; runs until interrupted
 
-common options for usage, cancel, latency and alternate:
+The marker seed (16 characters or more) is read only from the variable --seed-env names.
+
+common options for usage, cancel, latency, alternate and markers:
   --base-url <url>              default http://127.0.0.1:8080
   --api-key-env <name>          variable that holds the API key; default STRATA_API_KEY; unset means no key
   --out <path>                  also write the JSON result to this file`;
@@ -50,7 +58,7 @@ common options for usage, cancel, latency and alternate:
 export const DEFAULT_BASE_URL = "http://127.0.0.1:8080";
 
 const COMMON = { "base-url": { type: "string" }, "api-key-env": { type: "string" }, out: { type: "string" } } as const;
-const PROBES: Record<string, ProbeCommand> = { usage, cancel, latency, alternate };
+const PROBES: Record<string, ProbeCommand> = { usage, cancel, latency, alternate, markers };
 
 /** Parses with `strict`, never letting a value (a misplaced key or prompt) into the error message. */
 export function parse(args: string[], options: ProbeCommand["options"]): OptionValues {
@@ -77,12 +85,21 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
   const [name, ...args] = argv;
   try {
     if (name === "fake") return await fake.run(parse(args, fake.options), io);
-    const probe = name === undefined ? undefined : PROBES[name];
-    if (!probe) throw new UsageError(name === undefined ? "no command given" : "unknown command");
-    const values = parse(args, { ...COMMON, ...probe.options });
-    const keyVar = (values["api-key-env"] as string | undefined) ?? "STRATA_API_KEY";
-    const client = createStrataClient({ baseUrl: (values["base-url"] as string | undefined) ?? DEFAULT_BASE_URL, apiKey: io.env[keyVar] || null });
-    const { result, pass } = await probe.run(values, client, io);
+    let values: OptionValues;
+    let outcome: { result: unknown; pass: boolean | null };
+    if (name === "scan") {
+      // Reads only local files, so it takes no upstream options.
+      values = parse(args, scan.options);
+      outcome = await scan.run(values, io);
+    } else {
+      const probe = name === undefined ? undefined : PROBES[name];
+      if (!probe) throw new UsageError(name === undefined ? "no command given" : "unknown command");
+      values = parse(args, { ...COMMON, ...probe.options });
+      const keyVar = (values["api-key-env"] as string | undefined) ?? "STRATA_API_KEY";
+      const client = createStrataClient({ baseUrl: (values["base-url"] as string | undefined) ?? DEFAULT_BASE_URL, apiKey: io.env[keyVar] || null });
+      outcome = await probe.run(values, client, io);
+    }
+    const { result, pass } = outcome;
     io.stdout(JSON.stringify(result));
     if (typeof values.out === "string") await io.writeJson(values.out, result);
     return pass === false ? 1 : 0;

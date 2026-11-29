@@ -26,3 +26,6 @@ roster*.csv
 roster*.txt
 roster*.json
 *.roster.csv
+
+# Raw V-15 scan results stay local
+docs/results/data/session-v15-*scan*.json
