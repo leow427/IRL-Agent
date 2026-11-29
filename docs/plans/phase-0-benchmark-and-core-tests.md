@@ -560,8 +560,9 @@ This one sitting replaces Tasks 12, 13 and 17. It covers:
 **Files:**
 - Create: `docs/results/workstation-session.md`
 - Create: `docs/results/latency-baseline.md`, `docs/results/data/latency-baseline.json`
-- Create: `docs/results/data/session-v02-usage.json`, `docs/results/data/session-v03-usage.json`, `docs/results/data/session-v04-cancel-stream.json`, `docs/results/data/session-v04-cancel-plain.json`, `docs/results/data/session-v15-sent.json`, `docs/results/data/session-v15-scan.json`, `docs/results/data/session-v15-offline-scan.json`
+- Create: `docs/results/data/session-v02-usage.json`, `docs/results/data/session-v03-usage.json`, `docs/results/data/session-v04-cancel-stream.json`, `docs/results/data/session-v04-cancel-plain.json`, `docs/results/data/session-v15-sent.json`
 - Create: `docs/security/privacy-verification.md` (first section: Strata alone)
+- Local only, never committed: `docs/results/data/session-v15-scan.json` and `docs/results/data/session-v15-offline-scan.json`, the raw scan results. `.gitignore` excludes them. Step 24 copies their counts and any hits into the results file by hand.
 - Owner-private, never committed: the API key file, and the marker seed (kept on paper, not on the workstation's disk)
 
 **Interfaces:**
@@ -729,8 +730,10 @@ Section 12.6 adds what the privacy report covers: "on the disk, in the page file
   2. In the same session, run `$env:BENCH_MARKER_SEED = Read-Host -MaskInput "seed"` and type a fresh random seed of at least 16 characters. The seed then appears neither on screen nor in PSReadLine history.
   3. Write the seed on paper, for Part F. It never goes on the workstation's disk.
 
+  `bench markers` and `bench scan` print `seed check: <8 hex characters>` to the console after reading the seed and before sending or scanning anything. The code is derived from the seed and cannot be used to rebuild the markers. It shows whether the seed was typed the same way each time. Every later step that enters the seed compares the code with the one on paper. If it differs, press Ctrl-C at once, type the seed again and rerun the command with the same options.
+
 - [ ] **Step 17: Send, and watch the cache folders.**
-  1. Run `bun run bench markers --seed-env BENCH_MARKER_SEED --per-path 12 --out docs/results/data/session-v15-sent.json`. With 12 per path, the `long` requests build up 12 parked conversations of about 20,000 tokens each.
+  1. Run `bun run bench markers --seed-env BENCH_MARKER_SEED --per-path 12 --out docs/results/data/session-v15-sent.json`. With 12 per path, the `long` requests build up 12 parked conversations of about 20,000 tokens each. Write the `seed check` code it prints first on the paper, next to the seed.
   2. While the `long` requests run, look for a `conversation-spill` folder or any other per-process folder under Strata's data folder and the runtime state folder (`STRATA_RUNTIME_DIR`, or the defaults named in `TERMINAL.md`).
   3. Record whether files exist and their total size.
 
@@ -747,8 +750,8 @@ Section 12.6 adds what the privacy report covers: "on the disk, in the page file
 
 - [ ] **Step 19: Check that the monitor stays off.** `curl.exe -s -o NUL -w "%{http_code}" -H "Authorization: Bearer $env:STRATA_API_KEY" http://127.0.0.1:8080/api-monitor` must give `404`.
 
-- [ ] **Step 20: Scan while Windows runs.** In an elevated PowerShell (so that system folders are readable), run `bun run bench scan --seed-env BENCH_MARKER_SEED --count <n> --since $t0 --root C:\ --root <every other fixed drive> --out docs/results/data/session-v15-scan.json`.
-  1. Record `filesScanned`, `bytesScanned` and `skipped`.
+- [ ] **Step 20: Scan while Windows runs.** In an elevated PowerShell (so that system folders are readable), run `bun run bench scan --seed-env BENCH_MARKER_SEED --count <n> --since $t0 --root C:\ --root <every other fixed drive> --out docs/results/data/session-v15-scan.json`. The `seed check` code must match the paper.
+  1. Record `filesScanned`, `bytesScanned` and `skipped`. The JSON file stays local (it is ignored by git), so these numbers and any hits are copied into the results file in Step 24.
   2. Copy the skipped paths from the console into the results file as categories only, for example "page file", "hibernation file", "registry hives in use".
   3. Run `Remove-Item Env:BENCH_MARKER_SEED`.
 
@@ -759,7 +762,7 @@ This part is optional. It needs a live USB system and a hard power-off, and the 
 The page file cannot be opened while Windows runs. Section 12.6 asks for it to be searched, and section 13.2 clears it only at a clean shutdown. The disk is not encrypted (D-36), so the page file can be read from another operating system after a power loss (Assumption P0-19).
 
 - [ ] **Step 21: Load memory, then cut power.**
-  1. Type the seed from paper with `Read-Host -MaskInput`. Run `bun run bench markers --seed-env BENCH_MARKER_SEED --per-path 4 --first-index <n>`, where `<n>` is the `--count` used in Step 20. The model is loaded, so system memory is under pressure. Add 20 to `<n>` for the offline scan.
+  1. Type the seed from paper with `Read-Host -MaskInput`. Run `bun run bench markers --seed-env BENCH_MARKER_SEED --per-path 4 --first-index <n>`, where `<n>` is the `--count` used in Step 20. The `seed check` code must match the paper. The model is loaded, so system memory is under pressure. Add 20 to `<n>` for the offline scan.
   2. With the owner's agreement to the small risk of a hard power-off, hold the power button until the machine is off. This skips the shutdown that clears the page file.
 
 - [ ] **Step 22: Boot the live USB system** and mount the Windows system volume read-only: `sudo mount -t ntfs3 -o ro <partition> /mnt/win`, or `ntfs-3g -o ro`. Never mount it read-write. If both refuse because the volume is marked unclean, do not force it. Record V-15's page-file part as Inconclusive with the reason, and go to Step 24.
@@ -767,22 +770,22 @@ The page file cannot be opened while Windows runs. Section 12.6 asks for it to b
 - [ ] **Step 23: Scan offline.**
   1. In a shell, run `read -rs BENCH_MARKER_SEED && export BENCH_MARKER_SEED` and type the seed.
   2. Set `USERPROFILE=/mnt/win/Users/<owner account>` and `USERNAME=<owner account>`, so that hit paths are sanitized.
-  3. Run `bun run bench scan --seed-env BENCH_MARKER_SEED --count <n> --file /mnt/win/pagefile.sys --file /mnt/win/swapfile.sys --file /mnt/win/hiberfil.sys --root /mnt/win --since <t0> --out <usb>/session-v15-offline-scan.json`.
-  4. Record which of the three files existed.
+  3. Run `bun run bench scan --seed-env BENCH_MARKER_SEED --count <n> --file /mnt/win/pagefile.sys --file /mnt/win/swapfile.sys --file /mnt/win/hiberfil.sys --root /mnt/win --since <t0> --out <usb>/session-v15-offline-scan.json`. The `seed check` code must match the paper. A different keyboard layout on the live system is the likeliest cause of a mismatch.
+  4. Record which of the three files existed, and `filesScanned`, `bytesScanned` and `skipped`.
   5. Unmount and reboot into Windows. The scheduled task starts Strata again, and with it V-02 has passed a second cold start.
-  6. Copy the JSON into `docs/results/data/`.
+  6. Copy the JSON into `docs/results/data/`. It is ignored by git and stays local; Step 24 copies its numbers and any hits into the results file.
 
 #### Part G: Write up
 
 - [ ] **Step 24: Write the results.**
-  1. Fill `docs/results/workstation-session.md` from the template: model and limits, then V-02, V-03, V-04 and V-15. V-15 passes when both scans show zero hits; a missing offline scan makes the page-file part Inconclusive. List the sanitized path of any hit.
+  1. Fill `docs/results/workstation-session.md` from the template: model and limits, then V-02, V-03, V-04 and V-15. V-15 passes when both scans show zero hits; a missing offline scan makes the page-file part Inconclusive. The raw scan JSON is not committed, so copy into the V-15 section by hand, for each scan: `filesScanned`, `bytesScanned`, `skipped`, the number of hits, the sanitized path, marker index and encoding of each hit, and that the `seed check` code matched the paper at every entry.
   2. Write the first section of `docs/security/privacy-verification.md`, "Strata alone", in section 12.6's form:
      - what was tried: the marker paths, the forced kill, the cache folders, the scans while running and offline;
      - what was found;
      - how severe each finding is;
      - what was changed, or that the item is proposed for section 12.5 with its reason.
 
-- [ ] **Step 25: Review and commit.** The reviewer checks that no key, seed, marker, account name or private path appears in any file. Then `git add docs/results docs/security && git commit -m "Record the workstation session: model limits, V-02, V-03, V-04, latency baseline and V-15 for Strata"`.
+- [ ] **Step 25: Review and commit.** The reviewer checks that no key, seed, seed check code, marker, account name or private path appears in any file, and that `git status` does not list the two scan JSON files. Then `git add docs/results docs/security && git commit -m "Record the workstation session: model limits, V-02, V-03, V-04, latency baseline and V-15 for Strata"`.
 
 ---
 
@@ -991,7 +994,7 @@ Each is a decision the spec leaves open. Under D-46 each is a Proposed default. 
 - **P0-13** V-18 uses two 30,000-token conversations and 6 switches. An answer is correct when it carries the conversation's own code word.
 - **P0-14** Package names are `@irl/shared`, `@irl/service`, `@irl/bench` and `@irl/plugin`.
 - **P0-15** CI runs on GitHub Actions on Ubuntu and Windows, with actions pinned by commit SHA and `bun audit` on every build.
-- **P0-16** Session results, the latency baseline and their JSON are committed under `docs/results/`. The V-15 write-up goes to `docs/security/privacy-verification.md`, the location section 12.6 names, as its first section.
+- **P0-16** Session results, the latency baseline and their JSON are committed under `docs/results/`. The exception is the raw V-15 scan JSON, which `.gitignore` keeps local; its counts and hits are copied into the results file. The V-15 write-up goes to `docs/security/privacy-verification.md`, the location section 12.6 names, as its first section.
 - **P0-17** The measuring proxy adds `stream_options.include_usage` to streamed requests that lack it, and records that it did so. The same is proposed for the gateway if V-03 finds usage missing without the option.
 - **P0-18** V-02 first tries a dedicated standard local account for Strata, then the owner's account, and an administrator account only by the owner's explicit decision.
 - **P0-19** The page file is read by cutting power after a marker run under memory pressure. This skips the clearing at clean shutdown. The system volume is then mounted read-only from a live Linux USB system and scanned with the same toolkit. A volume that will not mount read-only makes this part Inconclusive.
