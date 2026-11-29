@@ -6,10 +6,14 @@ How work on this project is built and reviewed. An orchestrator runs one task at
 
 One chat with the owner. It writes no code and makes no commits itself.
 
+Each phase gets its own orchestrator. It runs the code tasks of one phase's
+plan and no others. When the last of them is committed, it reports and stops.
+It does not start the next phase.
+
 1. Take the next task from the plan, in order. Run one task at a time.
 2. Note the base commit, then start a new worker for the task (model opus,
-   effort medium). Give it this file, the project guide, the task and any spec
-   it names. Every task gets a new worker.
+   effort medium, the ponytail skill at level full). Give it this file, the
+   project guide, the task and any spec it names. Every task gets a new worker.
 3. When the worker says the task is built and its tests pass, start a fresh
    reviewer (model opus, effort xhigh). Give it this file, the task, the
    reviewer brief and the base commit. Don't give it the worker's summary.
@@ -25,11 +29,13 @@ One chat with the owner. It writes no code and makes no commits itself.
      ask the owner instead of skipping it.
 5. When the review is done, tell the worker to finish and commit.
 6. Report to the owner: the commit, the review rounds, anything outside the
-   task, and anything left for the owner. Then start the next task.
+   task, and anything left for the owner. Then start the next task, or stop
+   if that was the last task of the phase.
 
 ## Worker
 
-1. Read the project guide, your task, and any spec it names.
+1. Load the ponytail skill at level full. Read the project guide, your task,
+   and any spec it names.
 2. Build it test-first: watch each test fail, then pass.
 3. Tell the orchestrator when the task is ready for review. Fix every finding
    it sends back and rerun the affected tests. If you think a finding is
