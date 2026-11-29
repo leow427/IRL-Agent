@@ -53,7 +53,7 @@ Phase 0 creates the root scaffold. Task 1 verifies each item below before writin
 | Root dev dependencies | `typescript` and `@types/bun`, pinned exactly |
 | `bun.lock` | Present and committed |
 | `.gitignore` | Covers `node_modules/`, and does not ignore `shared/` or `service/` |
-| Phase 0 results | Recorded in ARCHITECTURE.md or under `docs/` for V-03, V-04, V-05, V-10 and V-13 |
+| Workstation session results | Recorded under `docs/` for V-03 and V-04 when the owner has done the session. Phase 1 does not wait for them (D-49): the table below states the default each task uses until then. |
 
 `shared/package.json` and `service/package.json` may or may not exist after Phase 0. Task 1 creates each one that is missing and otherwise modifies it. The package names are `@irl/shared` and `@irl/service`. If Phase 0 chose other names, Task 1 stops and asks.
 
@@ -61,9 +61,9 @@ Phase 1 tasks that depend on Phase 0 results:
 
 | Task | Depends on | How the plan handles it |
 |---|---|---|
-| 1 | V-13 (Bun on Windows for a week) | If V-13 failed, the Node.js fallback applies. Only `service/src/db/sqlite.ts` and `service/src/main.ts` change. Stop and ask before starting. |
+| 1 | V-13 (the service on Windows for a week) | V-13 now runs on the finished service after Phase 1, in the background (D-49). Phase 1 is built on Bun. If V-13 later fails, the Node.js fallback applies, and only `service/src/db/sqlite.ts` and `service/src/main.ts` change. |
 | 10 | V-05 (status code for `machine_busy`) | One constant, `MACHINE_BUSY_STATUS` in `shared/src/errors.ts`, takes V-05's result. If V-05 has not settled it, the constant is `409` and the report flags it. |
-| 10 | V-10 (model chosen) | Configuration only (`strata.upstream_model`, `model.context_tokens`, `model.max_output_tokens`). Tests use fake values. |
+| 10 | The model (chosen by the owner, D-49) | Configuration only (`strata.upstream_model`, `model.context_tokens`, `model.max_output_tokens`). Tests use fake values. |
 | 11 | V-03 (token counts on streamed and plain replies) | The meter reads a `usage` object wherever one appears and stores `NULL` counts otherwise. The configuration flag `strata.request_stream_usage` adds `stream_options.include_usage: true` upstream when V-03 shows Strata needs it. |
 | 11 | V-04 (closing the connection stops generation) | The gateway aborts the upstream fetch on client disconnect. Strata documents that "closing the connection" stops the model (`docs/DETAILS.md`). V-04 confirms it on the workstation. |
 | 13 | V-02 (Strata starts at boot) and V-15 (marker search) | The acceptance runbook needs a running Strata, and repeats the V-15 marker search with traffic through the gateway. |

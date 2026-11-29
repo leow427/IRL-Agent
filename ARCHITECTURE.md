@@ -552,7 +552,7 @@ Strata is installed on the workstation as the desktop application at present. Th
 
 Strata's documentation states that the project has had no outside security audit. The design treats it as a component that may have flaws. Nothing reaches it except the control service, and only chat completion requests pass through.
 
-A Strata upgrade consists of reading the release notes, installing outside lab hours, running the smoke benchmark (section 7.3), and keeping the previous version for rollback.
+A Strata upgrade consists of reading the release notes, installing outside lab hours, running the smoke check (section 7.3), and keeping the previous version for rollback.
 
 ### 7.2 The gateway
 
@@ -591,21 +591,15 @@ The HTTP status code that carries `machine_busy` is settled by test V-05.
 
 ### 7.3 Model selection
 
-Open (Q-03). The model is selected by a benchmark on the workstation (D-22, Proposed).
+Confirmed (D-49). The owner has chosen Qwen3.8-Flash-Next at IQ3_S quantization, from direct experience with it. No benchmark decides the choice, and no test gates the build.
 
-Strata v0.2.23 lists these model families: Qwen3.8-Flash-Next (several sizes and a coding build), Qwen3.6-35B-A3B, Ornith-1.5-35B-A3B, Inkling 2 Mini and Hy4-Flash. Which sizes fit depends on the workstation's system memory, because Strata keeps part of a large model there. The workstation has 64 GB of system memory. Each candidate model's stated memory requirement is checked against that figure before the benchmark runs.
+The exact model file, its context size and its output limit are recorded at the workstation session (section 16) and set in configuration. The control service does not depend on which model runs behind it.
 
-The benchmark (V-10):
+The owner measures about 100 to 120 tokens per second of generation with this model. Time to first token on long prompts is slow, and the owner intends to tune it. A latency baseline is taken at the workstation session with the probe from phase 0. It records time to first token on a long conversation and the number of prompt tokens served from cache, so that later changes can be compared against it. The baseline is a measurement and gates nothing.
 
-1. About ten real tasks are selected from IRL repositories, such as fixing a bug, adding a small feature, or writing a test.
-2. Each candidate model is run through the client on every task. The fork does not exist until phase 3, so the benchmark uses a pinned release of upstream OpenCode.
-3. The results recorded are whether the task was solved, how many tool calls failed, time to first token, tokens per second, and the largest context that fits.
-4. The leading model is run for a session of several hours to check stability.
-5. The model is chosen by tasks solved first, then by speed.
+Strata v0.2.23 lists these model families: Qwen3.8-Flash-Next (several sizes and a coding build), Qwen3.6-35B-A3B, Ornith-1.5-35B-A3B, Inkling 2 Mini and Hy4-Flash. Which sizes fit depends on the workstation's system memory, because Strata keeps part of a large model there. The workstation has 64 GB of system memory.
 
-The benchmark is also a gate, and it runs before anything is built (D-31, Proposed). The proposed pass mark is 6 of the 10 tasks solved, with replies that start within 10 seconds on a 30,000-token conversation. Both numbers are placeholders for the owner to adjust. If no model passes, the project stops and reconsiders the model or the engine.
-
-A short version of the same run is the smoke benchmark used after every Strata upgrade.
+After every Strata upgrade a short smoke check is run: a few real requests through the client, with time to first token and tokens per second noted.
 
 For scale only: Strata's v0.2.23 notes report about 360 tokens per second for a single request on an RTX 5090 with Inkling 2 Mini. Those tests used short prompts. Agent prompts run to tens of thousands of tokens, so a lower rate should be expected and measured.
 
@@ -1045,7 +1039,7 @@ Confirmed (D-47). The design is tested as an attacker would test it, and the res
 
 | Report | Question it answers | When |
 |---|---|---|
-| Privacy verification | Is any prompt, reply or code left on the workstation? Marker text is planted in prompts and then searched for on the disk, in the page file, in Strata's caches and in crash dumps (V-15). | After phase 0 for Strata alone, and again after phase 1 with the service in the path |
+| Privacy verification | Is any prompt, reply or code left on the workstation? Marker text is planted in prompts and then searched for on the disk, in the page file, in Strata's caches and in crash dumps (V-15). | At the workstation session for Strata alone, and again after phase 1 with the service in the path |
 | Agent red team | Can text that the agent reads steer it into a harmful action? A set of injection attempts is run against the chosen model through the client, including through the profile file (V-23). | After phase 3 |
 | Penetration test | What can a person on makerspace Wi-Fi do without an account, or with someone else's student ID? The test covers guessing IDs, enrolling as another person, using a copied device key, and altering the audit log (V-24). | During the phase 5 pilot, before all staff are given access |
 
@@ -1100,7 +1094,7 @@ The owner already maintains a configuration that keeps the workstation powered o
 
 | Part | Update method | Rollback |
 |---|---|---|
-| Strata | By hand, outside lab hours, followed by the smoke benchmark | A reinstall of the previous pinned version |
+| Strata | By hand, outside lab hours, followed by the smoke check | A reinstall of the previous pinned version |
 | Control service | A versioned release. The database is backed up, then forward-only migrations are applied. | The previous build plus the backup |
 | Client | Staff run the installer again. The service can require it (D-26). | The previous installer |
 | Windows | Its own update window | Windows tools |
@@ -1280,11 +1274,11 @@ Whether the free plan's terms allow a lab tool was not verified.
 
 ## 16. Verify before building
 
-Each test is small. Together they remove the largest unknowns before the work that depends on them starts. The tests fall into three groups that follow the build order in section 19 (D-42).
+Each test is small. Together they remove the largest unknowns before the work that depends on them starts. The tests fall into groups that follow the build order in section 19 (D-42).
 
-- **Tests that gate the build.** The model benchmark (V-10) runs first. The tests that concern the core follow: V-02, V-03, V-04, V-05, V-13, V-15 and V-18. Before the service exists, V-13 covers the runtime alone and V-15 covers Strata alone. Both are repeated on the real service at the end of phase 1, and V-15 again in phase 5 with the reverse proxy in front.
-- **Tests that need the service.** V-14 runs in two parts: the kill during a reply at the end of phase 1, and the restart during a booking at the end of phase 2.
-- **Tests for the client.** They run before the plugin is designed in detail in phase 3: V-06, V-12, V-16, V-17, V-19, V-20 and V-22. V-11 runs on the owner's platform at the same point. V-21 runs once the fork's build of the VS Code extension exists.
+- **The workstation session.** One sitting at the workstation, at the owner's convenience and before phase 1's acceptance: V-02, V-03, V-04 and V-15. The model's exact file and limits are recorded in the same sitting, and a latency baseline is taken (section 7.3). No coding waits for it (D-49).
+- **Tests that need the service.** V-13 runs in the background for a week once phase 1 is complete. V-14 runs in two parts: the kill during a reply at the end of phase 1, and the restart during a booking at the end of phase 2. V-15 is repeated on the real service at the end of phase 1, and again in phase 5 with the reverse proxy in front. V-18 runs after phase 2, with real turns.
+- **Tests for the client.** They run before the plugin is designed in detail in phase 3: V-05, V-06, V-12, V-16, V-17, V-19, V-20 and V-22. V-11 runs on the owner's platform at the same point. V-21 runs once the fork's build of the VS Code extension exists.
 - **Tests that belong to rollout.** The network path (V-01), the hostname and certificate (V-09), and the installer test on every platform that staff use (V-11).
 
 - **Tests for the security track (section 12.6).** V-15 feeds the privacy report. V-23 and V-25 run once the client exists, after phase 3. V-24 runs during the phase 5 pilot.
@@ -1302,10 +1296,10 @@ V-07 and V-08 are withdrawn and keep their rows.
 | V-07 | Withdrawn. The browser interface is not supported (D-37). | Not applicable. |
 | V-08 | Withdrawn. Sign-in does not use passkeys (D-39). | Not applicable. |
 | V-09 | A certificate is issued by DNS challenge from the workstation. | The client connects over HTTPS on makerspace Wi-Fi, including from a laptop with encrypted DNS on. The hostname also resolves through the makerspace router's own DNS. |
-| V-10 | The model benchmark is run (section 7.3). This test runs first. | A model passes the gate and is chosen (Q-03). |
+| V-10 | Withdrawn. The owner chose the model from direct experience (D-49). | Not applicable. |
 | V-11 | The fork is built from source. | It installs on each target platform without security warnings and keeps its own configuration and data folders. |
 | V-12 | The location where the client stores the device key is found. | The file and who can read it are documented. |
-| V-13 | The service runtime runs for a week on Windows. | No crash and no memory growth. |
+| V-13 | The control service runs for a week on Windows in normal use, once phase 1 is complete. Work continues in the meantime. | No crash and no memory growth, or the Node.js fallback in section 14 is applied. |
 | V-14 | The service is killed mid-reply at the end of phase 1. The workstation is restarted mid-booking at the end of phase 2. | Turns, bookings and timers are restored as S-22 describes. |
 | V-15 | Marker text is typed into prompts, then the workstation's disk is searched for it. | The markers are found nowhere, including Strata's logs, temporary folders and crash dumps. |
 | V-16 | The client's local server is probed from another device on the Wi-Fi and from a web page. | Both are refused. |
@@ -1344,7 +1338,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-19 | "Web UI" means the portal on the workstation plus the fork's browser interface on the laptop. No hosted chat at launch. Superseded by D-37. | Superseded | 15.8 |
 | D-20 | Two roles, staff and admin. Every admin action is logged where all admins can read it. | Proposed | 5.1 |
 | D-21 | Request records are kept for 90 days. Booking and turn records are kept for one year. | Proposed | 11.2 |
-| D-22 | The model is selected by a benchmark on the workstation. | Proposed | 7.3 |
+| D-22 | The model is selected by a benchmark on the workstation. Superseded by D-49. | Superseded | 7.3 |
 | D-23 | Staff devices use one hostname, set in the client's shipped configuration. DNS points it at the address that the current path uses, and at the workstation's makerspace address after the move. | Proposed | 6.4 |
 | D-24 | The installer adds a shortcut that opens the browser interface. The desktop app is deferred. Superseded by D-37. | Superseded | 15.8 |
 | D-25 | The fork starts on the IRL model and asks before running shell commands. Other providers stay available (D-44). | Proposed | 9.3 |
@@ -1353,7 +1347,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-28 | The audit log is tamper-evident. | Proposed | 8.4 |
 | D-29 | The sharing rule details S-10 to S-27. | Proposed | 4.2 |
 | D-30 | All timers and caps are admin settings, and changes are logged. | Proposed | 4.4 |
-| D-31 | The model benchmark is a gate that runs before anything is built. | Proposed | 7.3 |
+| D-31 | The model benchmark is a gate that runs before anything is built. Superseded by D-49. | Superseded | 7.3 |
 | D-32 | Rate limits are never keyed on a network address alone. | Proposed | 5.6, 8.2 |
 | D-33 | An agent left running does not take turns by itself, and changes of holder are kept to a minimum. S-18, S-25 and S-27 carry the mechanics, which remain Proposed. | Confirmed | 4.2 |
 | D-34 | A waiting queue does not limit extensions. Only another booking does. | Confirmed | 4.2 |
@@ -1371,17 +1365,17 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-46 | The values that the phase plans chose where this document gives none are accepted as Proposed defaults. Each is labelled in its plan (P0-nn, PA-nn) and may change with test results. | Confirmed | 19 |
 | D-47 | The design is verified as an attacker would test it. Three reports are published: privacy verification, an agent red team, and a penetration test. | Confirmed | 12.6 |
 | D-48 | Device keys become signing keys. The private key stays in the laptop's key store and the client signs every request. It is built as an upgrade after phase 3. | Proposed | 12.6 |
+| D-49 | The owner has chosen the model, Qwen3.8-Flash-Next at IQ3_S quantization, from direct experience. No benchmark gates the build, and no workstation test blocks coding. The workstation checks are done in one session at the owner's convenience. | Confirmed | 7.3, 16, 19 |
 
 ## 18. Open questions
 
 ### 18.1 Open
 
-The last column states when each answer is needed (D-42). Only a question marked "Before building" holds up the start of the build.
+The last column states when each answer is needed (D-42). No open question holds up the start of the build.
 
 | ID | Question | Impact | Resolved by | Needed by |
 |---|---|---|---|---|
 | Q-01 | Does the direct method work today? | It decides whether staff can be given access before the workstation moves. | Test V-01 | Before rollout |
-| Q-03 | Which model is used? | Quality and speed for every user. | Test V-10 | Before building |
 | Q-04 | Which domain name and DNS provider are used? | The lab's existing website uses a university hostname, and who can edit its DNS is not known. The provider must support DNS challenges, with a narrow token or a delegated challenge name (section 6.4). | The owner | Before rollout |
 | Q-05 | Do supervisors need the admin screens from the office network, or only on makerspace Wi-Fi? | It may add one firewall rule and a second DNS answer. | The owner | Before rollout |
 | Q-06 | What is the client called, and how is it branded? | It determines how much source the fork patches, and it sets the command name in the VS Code extension build (section 9.5). | The owner | Before phase 3 |
@@ -1401,6 +1395,7 @@ The last column states when each answer is needed (D-42). Only a question marked
 | ID | Question | Resolution | Recorded in |
 |---|---|---|---|
 | Q-02 | How much system memory does the workstation have, does anyone else use it, and is Strata installed as the desktop app or the terminal install? | 64 GB of system memory. The owner is believed to be the only user, and setup lists the local accounts to confirm it. Strata is installed as the desktop application, and the service uses the terminal installation alongside it. | Sections 2, 7.1 and 7.3 |
+| Q-03 | Which model is used? | Qwen3.8-Flash-Next at IQ3_S quantization, chosen by the owner from direct experience. The exact file and its limits are recorded at the workstation session. | D-49 and section 7.3 |
 | Q-07 | Should a waiting queue limit how far a booking can be extended? | No. Only another booking limits an extension. | D-34 and S-06 |
 | Q-09 | Can the workstation's disk be encrypted with BitLocker? | BitLocker is available on Windows 11 Pro. The owner has decided to leave it off. | D-36 and section 11.7 |
 | Q-13 | Do any staff use devices that cannot hold a passkey? | No longer applies. Sign-in does not use passkeys. | D-39 |
@@ -1413,8 +1408,8 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 
 | Phase | Work | Result |
 |---|---|---|
-| 0 | The model benchmark first, as a gate (V-10, section 7.3). Then the pre-build tests that concern the core (section 16). | A model passes, the core's unknowns are settled, and this document is updated. The first privacy report is written (section 12.6). |
-| 1 | The control service core on the workstation: accounts, student ID enrollment and device keys, the gateway, walk-up turns, records, and the setup command that creates the first admin account. The owner alone uses it, from the workstation itself or over the owner's existing administrative access. | The owner can enroll a device and use the model through the service. The privacy report is repeated with the service in the path. |
+| 0 | The project scaffold and the test toolkit: a fake model server, stream measurement, a Strata client with its probes, and the disk scanner for the privacy report. None of it needs the workstation. | The toolkit exists, and building continues straight into phase 1. |
+| 1 | The control service core on the workstation: accounts, student ID enrollment and device keys, the gateway, walk-up turns, records, and the setup command that creates the first admin account. The owner alone uses it, from the workstation itself or over the owner's existing administrative access. | The owner can enroll a device and use the model through the service. The workstation session is done before this phase's acceptance (section 16). The privacy report is written, first for Strata alone and then with the service in the path. |
 | 2 | The full sharing rules: bookings, the queue, timers. | Section 4 works end to end, with a test for every rule. |
 | 3 | The fork and the plugin: the status line, the cards, the calendar and booking screens, the profile, the notice, and the VS Code extension build. Q-06, Q-19 and Q-21 are settled before it starts. The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. The agent red team follows (V-23), then signed requests (D-48). |
 | 4 | The admin screens: accounts, usage, hardware, settings, the audit log. | The service is run from the admin screens. |
