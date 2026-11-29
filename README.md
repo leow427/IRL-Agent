@@ -122,6 +122,7 @@ Planned. None of these folders exist yet.
 IRL-Agent/
 ├── ARCHITECTURE.md   The design
 ├── README.md
+├── WORKFLOW.md       How each task is built and reviewed
 ├── docs/             Runbooks, the "what is recorded" notice, decision notes
 ├── service/          The control service
 ├── plugin/           The IRL plugin for the client
