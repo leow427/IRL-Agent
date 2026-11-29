@@ -9,7 +9,7 @@
 
 **Architecture:** The plan has two kinds of task. Code tasks (1 to 5, then 16) build a probe toolkit in `bench/`, test-first, against a fake OpenAI-compatible model server, so they run on any developer machine. When Task 16 is committed, Phase 0's result in section 19 is reached and building continues straight into Phase 1. The session task (Task 8) is one sitting at the workstation, done at the owner's convenience. It ends with a results file and a latency baseline under `docs/results/`, and the first part of the privacy report under `docs/security/`. Task 18 carries the session's consequences into ARCHITECTURE.md. No code task waits on the workstation (D-49).
 
-**Tech Stack:** TypeScript (strict), Bun (runtime, `bun test`), Zod. On the workstation: Strata (terminal installation), Windows Task Scheduler, PowerShell, and a live Linux USB system for the offline page-file check.
+**Tech Stack:** TypeScript (strict), Bun (runtime, `bun test`), Zod. On the workstation, reached remotely through RustDesk or SSH: Strata (terminal installation), Windows Task Scheduler and PowerShell. The offline page-file check, deferred until someone is at the machine, needs a live Linux USB system.
 
 **Spec:** `ARCHITECTURE.md`, above all sections 2, 7.1 to 7.3, 11.3, 12.6, 13.1, 16 and 19, plus D-49. Also `WORKFLOW.md` and `README.md`.
 
@@ -555,7 +555,7 @@ This one sitting replaces Tasks 12, 13 and 17. It covers:
 - the latency baseline (Task 5's probe, a measurement for later optimization, not a V test);
 - V-15 for Strata alone.
 
-**The model.** The owner chose Qwen3.8-Flash-Next at IQ3_S quantization (D-49). The owner measured its generation at about 100 to 120 tokens per second. The session records the exact model file identifier. Strata's `docs/MODELS.md` says that with 64 GB of RAM every size of this model fits, "IQ3_S with little else open". System memory is therefore tight while it runs, which matters for Part F.
+**The model.** The owner chose Qwen3.8-Flash-Next at IQ3_S quantization (D-49). The owner measured its generation at about 100 to 120 tokens per second. The session records the exact model file identifier. Strata's `docs/MODELS.md` says that with 64 GB of RAM every size of this model fits, "IQ3_S with little else open". System memory is therefore tight while it runs, which matters for the deferred Part F.
 
 **Files:**
 - Create: `docs/results/workstation-session.md`
@@ -578,10 +578,17 @@ This one sitting replaces Tasks 12, 13 and 17. It covers:
 
 **When:** at the owner's convenience, before Phase 1's acceptance (section 16, D-49). Tasks 4, 5 and 16 must be committed first.
 
+**Remote session.** The owner is abroad and reaches the workstation only through RustDesk or SSH. No step in this session reboots the workstation or cuts its power. A failed restart would leave the owner locked out until someone on site helps. Part F needs physical access, so it is deferred and is not part of this session.
+
 **Preparation needed before the sitting:**
 - A copy of this repository at the commit of Task 16.
-- A live Linux USB stick holding the Bun binary at the version in `package.json` `packageManager`, plus the same repository commit with `node_modules` installed. Part F needs it.
+- RustDesk installed as a Windows service with unattended access, so that it keeps working when no one is logged in.
+- The OpenSSH Server service set to start automatically, as a second way in.
+- No Windows Update restart pending or scheduled during the session (Settings, Windows Update). An unplanned restart is the main remote risk.
+- The model, Qwen3.8-Flash-Next at IQ3_S, already downloaded in Strata.
 - About three hours.
+
+Run long foreground commands, such as `strata serve` in Step 5, in a RustDesk window rather than an SSH session. A dropped SSH connection ends the process it started.
 
 **Strata facts used here.** They come from Strata's `docs/`, version 0.2.23 documentation, verified 2026-11-29. Items marked *unverified* are discovery steps: the session finds the answer and records it.
 
@@ -650,6 +657,8 @@ This one sitting replaces Tasks 12, 13 and 17. It covers:
 
 Criterion (section 16): "The model answers after a cold restart, and the privileges it needs are documented."
 
+**Without a restart.** The session is remote, so it does not restart the workstation (see "Remote session" above). Instead, Step 10 starts the scheduled task by hand. A task registered with a password runs in the non-interactive services session (session 0) whether or not anyone is logged in. That tests what is hard about starting at boot: the dedicated account, its rights and file grants, no desktop, and access to the GPU from session 0. What it does not test is the startup trigger firing during a real boot. V-02 is therefore recorded as Inconclusive, with the reason, until a cold restart has been observed. The first restart that happens anyway, for example a Windows Update restart or a power cut, completes it: run the Step 11 checks then and add the result.
+
 - [ ] **Step 8: Prepare a dedicated standard local account for Strata** (Assumption P0-18).
   1. Find where the terminal installation put `strata.exe` (`(Get-Command strata).Source`), and where the model files and profile are.
   2. If they sit in the owner's profile, record that. Grant the Strata account read and execute rights on exactly those folders, or record that a reinstall elsewhere was needed.
@@ -669,13 +678,15 @@ Register-ScheduledTask -TaskName "IRL Strata" -Action $action -Trigger $trigger 
 
 Set `STRATA_UPDATE_CHECK=0` for that account. If Step 4 found that Strata reads the key from the environment, set `STRATA_API_KEY` for that account only. The key never goes in the task's arguments, because arguments are visible to other processes. Stop the foreground Strata from Step 5.
 
-- [ ] **Step 10: Cold restart.** Run `shutdown /r /t 0`. Do not log in for at least 10 minutes after the machine is back.
+- [ ] **Step 10: Start the task without rebooting.** Delete any old ready file, record the time, then run `Start-ScheduledTask -TaskName "IRL Strata"`. Wait until `<C:\ProgramData\irl-agent>\strata-ready.json` appears. Do not run `shutdown` or `Restart-Computer`.
 
-- [ ] **Step 11: Check after logging in.**
-  - `Get-Item <C:\ProgramData\irl-agent>\strata-ready.json | Select LastWriteTime` must be earlier than the logon time that `query user` shows.
-  - `Get-Process strata* -IncludeUserName` must show the Strata account.
+- [ ] **Step 11: Check the non-interactive start.**
+  - `Get-Item <C:\ProgramData\irl-agent>\strata-ready.json | Select LastWriteTime` must be later than the time recorded in Step 10.
+  - `Get-Process strata* -IncludeUserName | Select UserName, SessionId` must show the Strata account and session 0.
   - `nvidia-smi` must show the process using the GPU.
   - `bun run bench usage --out docs/results/data/session-v02-usage.json` must answer.
+
+  After a later cold restart (see "Without a restart" above), run the same checks. The ready file must then be earlier than the first logon. Log in through RustDesk for this, because `query user` shows RustDesk logons but not SSH logons.
 
 - [ ] **Step 12: If V-02 fails.**
   1. Record the error from Task Scheduler's history and from the engine log, `strata-<model>.log`.
@@ -687,7 +698,7 @@ Set `STRATA_UPDATE_CHECK=0` for that account. If Step 4 found that Strata reads 
   - the user rights it holds ("Log on as a batch job" is granted at registration; confirm it in `secpol.msc`);
   - the file grants;
   - whether the GPU works in the non-interactive session;
-  - the time from boot to ready.
+  - the time from the task's start to ready.
 
   Propose section 13.1's "Runs as" value for Strata.
 
@@ -728,7 +739,7 @@ Section 12.6 adds what the privacy report covers: "on the disk, in the page file
 - [ ] **Step 16: Start.**
   1. Record `$t0 = (Get-Date).ToUniversalTime().ToString("o")`.
   2. In the same session, run `$env:BENCH_MARKER_SEED = Read-Host -MaskInput "seed"` and type a fresh random seed of at least 16 characters. The seed then appears neither on screen nor in PSReadLine history.
-  3. Write the seed on paper, for Part F. It never goes on the workstation's disk.
+  3. Write the seed on paper. It never goes on the workstation's disk.
 
   `bench markers` and `bench scan` print `seed check: <8 hex characters>` to the console after reading the seed and before sending or scanning anything. The code is derived from the seed and cannot be used to rebuild the markers. It shows whether the seed was typed the same way each time. Every later step that enters the seed compares the code with the one on paper. If it differs, press Ctrl-C at once, type the seed again and rerun the command with the same options.
 
@@ -740,7 +751,7 @@ Section 12.6 adds what the privacy report covers: "on the disk, in the page file
 - [ ] **Step 18: Provoke the failure paths.**
   1. Start `bun run bench markers --seed-env BENCH_MARKER_SEED --per-path 4 --first-index 60` again. Step 17 used indices 0 to 59, so new markers start at 60.
   2. During its `long` requests, kill Strata with `Stop-Process -Name strata* -Force`.
-  3. Wait for the scheduled task to restart it.
+  3. Wait for the scheduled task to restart it. If Strata is not back within 2 minutes, start it with `Start-ScheduledTask -TaskName "IRL Strata"` and record that the automatic restart did not happen.
   4. Record whether any spill or per-process folder was left behind, and its size.
   5. If a folder was found in Step 17 or here, find the option that turns the tier off. Try `--conversation-cache-mib 0` first. Record the option.
 
@@ -757,7 +768,7 @@ Section 12.6 adds what the privacy report covers: "on the disk, in the page file
 
 #### Part F: The page file, read offline
 
-This part is optional. It needs a live USB system and a hard power-off, and the owner decides on the day whether to do it. If it is skipped, the page-file part of V-15 is recorded as Not tested, with the reason, and the rest of the session stands. It can be done at a later visit.
+**Deferred: not part of the remote session.** This part needs someone at the machine to cut the power and boot a live USB system, and the live system would have no remote access. The remote session skips it. The page-file part of V-15 is recorded as Not tested, with the reason "needs physical access", and the rest of the session stands. Steps 21 to 23 are kept for a later visit with someone on site.
 
 The page file cannot be opened while Windows runs. Section 12.6 asks for it to be searched, and section 13.2 clears it only at a clean shutdown. The disk is not encrypted (D-36), so the page file can be read from another operating system after a power loss (Assumption P0-19).
 
@@ -772,13 +783,13 @@ The page file cannot be opened while Windows runs. Section 12.6 asks for it to b
   2. Set `USERPROFILE=/mnt/win/Users/<owner account>` and `USERNAME=<owner account>`, so that hit paths are sanitized.
   3. Run `bun run bench scan --seed-env BENCH_MARKER_SEED --count <n> --file /mnt/win/pagefile.sys --file /mnt/win/swapfile.sys --file /mnt/win/hiberfil.sys --root /mnt/win --since <t0> --out <usb>/session-v15-offline-scan.json`. The `seed check` code must match the paper. A different keyboard layout on the live system is the likeliest cause of a mismatch.
   4. Record which of the three files existed, and `filesScanned`, `bytesScanned` and `skipped`.
-  5. Unmount and reboot into Windows. The scheduled task starts Strata again, and with it V-02 has passed a second cold start.
+  5. Unmount and reboot into Windows. The scheduled task starts Strata again. This is a cold restart, so run Step 11's checks and complete V-02.
   6. Copy the JSON into `docs/results/data/`. It is ignored by git and stays local; Step 24 copies its numbers and any hits into the results file.
 
 #### Part G: Write up
 
 - [ ] **Step 24: Write the results.**
-  1. Fill `docs/results/workstation-session.md` from the template: model and limits, then V-02, V-03, V-04 and V-15. V-15 passes when both scans show zero hits; a missing offline scan makes the page-file part Inconclusive. The raw scan JSON is not committed, so copy into the V-15 section by hand, for each scan: `filesScanned`, `bytesScanned`, `skipped`, the number of hits, the sanitized path, marker index and encoding of each hit, and that the `seed check` code matched the paper at every entry.
+  1. Fill `docs/results/workstation-session.md` from the template: model and limits, then V-02, V-03, V-04 and V-15. V-02 is Inconclusive until a cold restart has been observed (Part C, "Without a restart"); record the non-interactive start's checks and the privileges. V-15 passes when the scans run show zero hits. The page-file part is Not tested in the remote session (Part F is deferred), and Inconclusive if a later offline scan cannot mount the volume. The raw scan JSON is not committed, so copy into the V-15 section by hand, for each scan: `filesScanned`, `bytesScanned`, `skipped`, the number of hits, the sanitized path, marker index and encoding of each hit, and that the `seed check` code matched the paper at every entry.
   2. Write the first section of `docs/security/privacy-verification.md`, "Strata alone", in section 12.6's form:
      - what was tried: the marker paths, the forced kill, the cache folders, the scans while running and offline;
      - what was found;
@@ -982,7 +993,7 @@ Section 16 now fixes where each test runs. This plan follows it. These notes rec
 
   These come from docs/providers and docs/config, verified 2026-11-29. Withdrawn Task 6 would have generated this file, so Phase 3 writes it by hand or rebuilds the generator. Use `opencode run --standalone`, which runs a private server instead of the background service.
 - **The recording proxy in Task 3 has no Phase 0 consumer any more.** It was built for the benchmark runner. Task 3 was in progress when the design changed, so it stays as specified. Phase 1's gateway can reuse its measurement parts (`parseSse`, `measureChatStream`, `deriveRates`) for request records.
-- **The page file.** Section 12.6 asks for the page file to be searched. Section 12.5 lists it as an accepted risk. Task 8 Part F reads it offline after a power cut. If the volume cannot be mounted read-only, that part is recorded as Inconclusive, not dropped.
+- **The page file.** Section 12.6 asks for the page file to be searched. Section 12.5 lists it as an accepted risk. Task 8 Part F reads it offline after a power cut. Part F needs someone at the machine, so it is deferred from the remote session to a later visit. If the volume cannot be mounted read-only, that part is recorded as Inconclusive, not dropped.
 
 ## Assumptions
 
