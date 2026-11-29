@@ -94,6 +94,7 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 - The client is a fork of OpenCode.
 - The server side is one custom service on Windows.
 - The client keeps other models, and staff can connect their own Codex or Claude Code subscription.
+- The design is tested as an attacker would test it, and the results are published: a privacy verification, an agent red team, and a penetration test.
 - The core is built and working first. Decisions about staff access and rollout wait until then.
 
 **Proposed**
@@ -111,9 +112,9 @@ No building starts until the design is approved. The core is built first and use
 - [ ] Phase 0: run the model benchmark as a gate, then the pre-build tests that concern the core
 - [ ] Phase 1: control service core on the workstation (accounts, student ID enrollment, device keys, the gateway, walk-up turns)
 - [ ] Phase 2: the full sharing rules (bookings, queue, timers)
-- [ ] Phase 3: the fork and its plugin (status line, cards, calendar and booking screens, profile, notice), with the VS Code extension build
+- [ ] Phase 3: the fork and its plugin (status line, cards, calendar and booking screens, profile, notice), with the VS Code extension build, then the agent red team and signed requests
 - [ ] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log)
-- [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, and a pilot with two or three staff)
+- [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test)
 - [ ] Later, if staff ask: booking from a phone or from off campus
 
 ## Repository layout
@@ -125,7 +126,7 @@ IRL-Agent/
 ├── ARCHITECTURE.md   The design
 ├── README.md
 ├── WORKFLOW.md       How each task is built and reviewed
-├── docs/             Build plans, test results, runbooks, decision notes
+├── docs/             Build plans, test results, security reports, runbooks
 ├── service/          The control service
 ├── plugin/           The IRL plugin for the client
 ├── shared/           Request and response schemas used by the service and the plugin

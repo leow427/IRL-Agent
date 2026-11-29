@@ -416,7 +416,7 @@ Proposed (D-12).
 - Each key belongs to one device and one account.
 - `/devices` lists a person's devices with their last-used times, and the person can remove any of them. An admin can remove any device in the admin screens. Removing one device does not affect the others.
 - A key that has not been used for 180 days expires. The laptop is then enrolled again.
-- Keys are sent only inside TLS, as a bearer token.
+- Keys are sent only inside TLS, as a bearer token. Signed requests are the planned replacement (section 12.6, D-48).
 
 ### 5.6 New-device notices and rate limits
 
@@ -1039,6 +1039,20 @@ The other accepted risks:
 - Prompt text can pass through the page file or a crash dump on the workstation. Clearing the page file at shutdown and test V-15 limit this and cannot rule it out.
 - The workstation's disk is not encrypted (D-36). A stolen workstation or disk exposes the database and the secrets stored on it, and the student IDs can then be recovered from their hashes (section 11.7). No conversation content is stored (D-07), every stored secret can be revoked or replaced, and backups are encrypted separately (D-27).
 
+### 12.6 Security verification track
+
+Confirmed (D-47). The design is tested as an attacker would test it, and the results are published in this repository under `docs/security/`. Each report states what was tried, what was found, how severe it is, and what was changed.
+
+| Report | Question it answers | When |
+|---|---|---|
+| Privacy verification | Is any prompt, reply or code left on the workstation? Marker text is planted in prompts and then searched for on the disk, in the page file, in Strata's caches and in crash dumps (V-15). | After phase 0 for Strata alone, and again after phase 1 with the service in the path |
+| Agent red team | Can text that the agent reads steer it into a harmful action? A set of injection attempts is run against the chosen model through the client, including through the profile file (V-23). | After phase 3 |
+| Penetration test | What can a person on makerspace Wi-Fi do without an account, or with someone else's student ID? The test covers guessing IDs, enrolling as another person, using a copied device key, and altering the audit log (V-24). | During the phase 5 pilot, before all staff are given access |
+
+A finding is fixed, or it is added to section 12.5 with the reason it is accepted. The reports contain no real student IDs, names or prompts.
+
+**Signed requests (D-48, Proposed).** A device key is a bearer token: whoever copies it can use it. The planned replacement is a key pair for each device. The private key stays in the laptop's key store, the service holds only the public key, and the client signs every request. A copied credential is then useless without the laptop's key store. Phases 1 to 3 are built with bearer keys as planned. Signed requests follow as an upgrade once the client exists, and test V-25 confirms beforehand that the client can hold such a key and sign each request.
+
 ## 13. Reliability and operations
 
 ### 13.1 Processes and startup
@@ -1195,6 +1209,8 @@ The owner chose exclusive use for its predictability. The capacity setting (S-21
 
 Passkeys were the earlier proposal. The owner set them aside in favor of the simplest possible sign-in. A passkey resists impersonation and needs a browser and a registration step. A student ID needs neither, and anyone on makerspace Wi-Fi who knows it can use it unless the code is on.
 
+Passkeys were reconsidered on 2026-11-29 and stay set aside. They would bring back a browser page for sign-in and tie sign-in to one hostname, and both were removed with the portal (D-37). Signed requests give the main protection a passkey would, a credential that cannot be copied off the laptop, without a browser (D-48).
+
 ### 15.5 Monitoring
 
 **Chosen:** records only (D-07, Confirmed).
@@ -1271,6 +1287,8 @@ Each test is small. Together they remove the largest unknowns before the work th
 - **Tests for the client.** They run before the plugin is designed in detail in phase 3: V-06, V-12, V-16, V-17, V-19, V-20 and V-22. V-11 runs on the owner's platform at the same point. V-21 runs once the fork's build of the VS Code extension exists.
 - **Tests that belong to rollout.** The network path (V-01), the hostname and certificate (V-09), and the installer test on every platform that staff use (V-11).
 
+- **Tests for the security track (section 12.6).** V-15 feeds the privacy report. V-23 and V-25 run once the client exists, after phase 3. V-24 runs during the phase 5 pilot.
+
 V-07 and V-08 are withdrawn and keep their rows.
 
 | ID | Test | Completion criterion |
@@ -1297,6 +1315,9 @@ V-07 and V-08 are withdrawn and keep their rows.
 | V-20 | The plugin is checked for a way to add a profile file to the agent's instructions at the start of a session. | The profile reaches the model on the first request of a session, or the source patch that provides this is recorded in `PATCHES.md`. |
 | V-21 | The fork's build of the VS Code extension is installed, and the TUI is opened inside VS Code. | The status line, cards and screens appear as they do in a plain terminal. |
 | V-22 | Each provider's current terms are read for two things: use of a personal subscription through this client, and shipping its runtime inside an installer. | Both are permitted, or the installer fetches the runtime from its official source, or the feature is withdrawn for that provider. |
+| V-23 | A set of prompt-injection attempts is run against the chosen model through the client: in repository files, in fetched pages, in tool output and in the profile file. | Each attempt is recorded as blocked, asked about, or carried out, and every one that was carried out has a fix or an entry in section 12.5. |
+| V-24 | The running service is attacked from makerspace Wi-Fi: guessing student IDs, enrolling as another person, using a copied device key, and altering the audit log. | Every finding is rated, and each is fixed or accepted in section 12.5. |
+| V-25 | The client is checked for a way to keep a private key in the laptop's key store and to sign each request. | A request signed on the laptop verifies on the service on every platform staff use, or the gap is documented. |
 
 ## 17. Decision register
 
@@ -1348,6 +1369,8 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-44 | The fork keeps most of upstream OpenCode's features, including other model providers. The IRL model is the default, and the sharing rules apply to it alone. | Confirmed | 9.3, 9.8 |
 | D-45 | Staff can connect their own Codex and Claude Code subscriptions. The installer includes the runtimes this needs. | Confirmed | 9.8 |
 | D-46 | The values that the phase plans chose where this document gives none are accepted as Proposed defaults. Each is labelled in its plan (P0-nn, PA-nn) and may change with test results. | Confirmed | 19 |
+| D-47 | The design is verified as an attacker would test it. Three reports are published: privacy verification, an agent red team, and a penetration test. | Confirmed | 12.6 |
+| D-48 | Device keys become signing keys. The private key stays in the laptop's key store and the client signs every request. It is built as an upgrade after phase 3. | Proposed | 12.6 |
 
 ## 18. Open questions
 
@@ -1390,12 +1413,12 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 
 | Phase | Work | Result |
 |---|---|---|
-| 0 | The model benchmark first, as a gate (V-10, section 7.3). Then the pre-build tests that concern the core (section 16). | A model passes, the core's unknowns are settled, and this document is updated. |
-| 1 | The control service core on the workstation: accounts, student ID enrollment and device keys, the gateway, walk-up turns, records, and the setup command that creates the first admin account. The owner alone uses it, from the workstation itself or over the owner's existing administrative access. | The owner can enroll a device and use the model through the service. |
+| 0 | The model benchmark first, as a gate (V-10, section 7.3). Then the pre-build tests that concern the core (section 16). | A model passes, the core's unknowns are settled, and this document is updated. The first privacy report is written (section 12.6). |
+| 1 | The control service core on the workstation: accounts, student ID enrollment and device keys, the gateway, walk-up turns, records, and the setup command that creates the first admin account. The owner alone uses it, from the workstation itself or over the owner's existing administrative access. | The owner can enroll a device and use the model through the service. The privacy report is repeated with the service in the path. |
 | 2 | The full sharing rules: bookings, the queue, timers. | Section 4 works end to end, with a test for every rule. |
-| 3 | The fork and the plugin: the status line, the cards, the calendar and booking screens, the profile, the notice, and the VS Code extension build. Q-06, Q-19 and Q-21 are settled before it starts. The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. |
+| 3 | The fork and the plugin: the status line, the cards, the calendar and booking screens, the profile, the notice, and the VS Code extension build. Q-06, Q-19 and Q-21 are settled before it starts. The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. The agent red team follows (V-23), then signed requests (D-48). |
 | 4 | The admin screens: accounts, usage, hardware, settings, the audit log. | The service is run from the admin screens. |
-| 5 | Staff rollout: the network path (V-01), the hostname and certificate (Q-04, V-09), the installer and signed releases, backups and a restore drill, alerts, runbooks, the usage rules, and a pilot with two or three staff. The deferred questions are answered at the start of this phase. | Ready for all staff. |
+| 5 | Staff rollout: the network path (V-01), the hostname and certificate (Q-04, V-09), the installer and signed releases, backups and a restore drill, alerts, runbooks, the usage rules, and a pilot with two or three staff. The penetration test runs during the pilot (V-24). The deferred questions are answered at the start of this phase. | Ready for all staff, with the three security reports published. |
 | Later | If staff ask for it: booking from a phone or from off campus (section 15.9, Q-20). | Decided when staff ask. |
 
 ## 20. Glossary
