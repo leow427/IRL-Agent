@@ -12,6 +12,9 @@
     "bench": {
       "name": "@irl/bench",
       "version": "0.0.0",
+      "dependencies": {
+        "@irl/shared": "workspace:*",
+      },
     },
     "plugin": {
       "name": "@irl/plugin",
