@@ -1,0 +1,24 @@
+{
+  "plain": {
+    "usage": true,
+    "timings": true,
+    "promptTokens": 65,
+    "completionTokens": 92,
+    "decodeTps": 44.19889502762431
+  },
+  "streamIncludeUsage": {
+    "usage": true,
+    "timings": true,
+    "promptTokens": 65,
+    "completionTokens": 91,
+    "decodeTps": 98.38901502865176
+  },
+  "streamNoOption": {
+    "usage": true,
+    "timings": true,
+    "promptTokens": 65,
+    "completionTokens": 82,
+    "decodeTps": 209.50434338272868
+  },
+  "reasoningField": "reasoning_content"
+}

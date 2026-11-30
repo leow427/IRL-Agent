@@ -1,0 +1,29 @@
+{
+  "targetTokens": 30000,
+  "limitS": 10,
+  "runs": [
+    {
+      "promptTokens": 30003,
+      "cachedTokens": 0,
+      "ttftS": 6.286759900000001,
+      "firstAnswerS": 6.6800090999999995,
+      "valid": true
+    },
+    {
+      "promptTokens": 30003,
+      "cachedTokens": 0,
+      "ttftS": 6.216707900000001,
+      "firstAnswerS": 6.4511800999999975,
+      "valid": true
+    },
+    {
+      "promptTokens": 30007,
+      "cachedTokens": 0,
+      "ttftS": 6.2328865,
+      "firstAnswerS": 6.404065500000001,
+      "valid": true
+    }
+  ],
+  "worstTtftS": 6.286759900000001,
+  "pass": true
+}

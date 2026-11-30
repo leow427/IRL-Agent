@@ -1,0 +1,40 @@
+{
+  "pass": true,
+  "runs": [
+    {
+      "stream": true,
+      "activeDuring": 1,
+      "stoppedAfterS": 0.12577019999999994,
+      "limitS": 5,
+      "pass": true
+    },
+    {
+      "stream": true,
+      "activeDuring": 1,
+      "stoppedAfterS": 0.11958719999999994,
+      "limitS": 5,
+      "pass": true
+    },
+    {
+      "stream": true,
+      "activeDuring": 1,
+      "stoppedAfterS": 0.12595989999999985,
+      "limitS": 5,
+      "pass": true
+    },
+    {
+      "stream": true,
+      "activeDuring": 1,
+      "stoppedAfterS": 0.1251168999999991,
+      "limitS": 5,
+      "pass": true
+    },
+    {
+      "stream": true,
+      "activeDuring": 1,
+      "stoppedAfterS": 0.10651020000000062,
+      "limitS": 5,
+      "pass": true
+    }
+  ]
+}

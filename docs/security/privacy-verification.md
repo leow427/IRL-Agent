@@ -1,0 +1,65 @@
+# Privacy verification
+
+This report answers the question set in section 12.6: is any prompt, reply or code left on the workstation? Marker text is placed in prompts, and the workstation is then searched for it (V-15). Each section states what was tried, what was found, how severe each finding is, and what was changed. The report contains no prompts, markers, seed, credentials, account names, host names or addresses.
+
+## Strata alone
+
+- **Date:** 2026-11-30
+- **Scope:** Strata v0.2.23 serving Qwen3.8-Flash-Next IQ3_S from a scheduled task under a dedicated standard account, with no control service in front of it (Assumption P0-12). The repeat with the service in the path belongs to Phase 1.
+- **Procedure:** docs/plans/phase-0-benchmark-and-core-tests.md, Task 8, Part E. The detailed results are in `docs/results/workstation-session.md`, section V-15.
+
+### What was tried
+
+1. **Markers on every request path.** Ninety distinct markers were derived from one seed. The owner entered it by hand for each run that needed it, and it was never stored on the workstation. They were sent in five ways:
+   - plain requests;
+   - streamed requests;
+   - streamed requests aborted by the client;
+   - plain requests aborted by the client;
+   - long conversations of about 33,200 tokens, which are parked in the conversation cache.
+2. **A forced kill.** The engine was killed with `Stop-Process -Force` while it was reading a long conversation's prompt. The path that would leave partial state or a crash dump behind was then followed through the restart that came after.
+3. **Watching the cache folders.** During the marker run, every place a conversation cache could write was sampled every 5 seconds: Strata's data folders for both accounts, the Strata account's temporary folder and the service's run folder. After each batch, all of `C:\Users` was searched for a `conversation-spill` folder.
+4. **A disk search while Windows runs.** Every file on the only fixed drive modified since the test began was searched for all 90 markers, in UTF-8 and UTF-16LE. The search ran as an administrator. Folders it could not open were then copied with backup privileges into a folder readable by administrators only, searched, and deleted: Strata's per-account folder and the two COM crash-dump folders.
+5. **A check that the API monitor stays off.** `GET /api-monitor` was requested with the key.
+6. **Not tried in this sitting: the page file read offline.** It needs someone at the machine to cut the power and boot another operating system (Part F, Assumption P0-19).
+
+### What was found
+
+| Item | Result |
+|---|---|
+| Markers on disk, search while running | 0 hits in 351 files, 810,991,166 bytes; 45 items could not be opened |
+| Markers in Strata's per-account folder and the COM dump folders | 0 hits; 1 file of 1,183 bytes had changed since the start; both dump folders were empty |
+| Crash dumps | None seen. Both COM dump folders were empty. Strata's per-account folder held no dump after the kill. The run folder held only its config, ready file and two logs during the marker run. The search of every file changed since the start found no marker; it reached the Windows crash-dump folders `LiveKernelReports` and `Minidump`, which were not among the skipped items. |
+| Conversation cache on disk under the scheduled task | None. The engine reports `no SSD tier: its disk cannot be read (Access is denied.)`, and parked conversations stayed in RAM. |
+| Conversation cache on disk under the owner's account (Step 5 foreground run, before the markers) | A per-process `conversation-spill` folder was created at start. It was removed when that engine ended; its empty parent folder remains. |
+| State left by the forced kill | No spill folder, no per-process folder, and no process file of the killed engine |
+| API monitor | `404` with the key |
+| Page file | Not tested |
+
+The 45 items that could not be opened while Windows runs were these:
+- the page file;
+- Microsoft Defender and Defender for Endpoint folders;
+- System Volume Information;
+- the Windows Update data store;
+- locked browser cache databases;
+- system-only folders such as the print spooler, the offline files cache and the registry's `BFS` folder;
+- the three folders searched afterwards by copy.
+
+Apart from the three folders searched by copy, none of them is a place where Strata writes. The page file is the exception: any process's memory can reach it.
+
+### Severity
+
+| Finding | Severity | Reason |
+|---|---|---|
+| The conversation cache writes a disk tier by default, under the account that runs the engine, when that account can write to Strata's data folder | Medium | It writes data derived from prompts to disk during a normal run. The folder is removed when the engine ends, but not after a power loss. Under the dedicated account it is inactive. That rests on a permission, not on a setting, and Strata offers no switch for this tier alone. |
+| The page file was not searched | Open | Prompts in memory can reach the page file under memory pressure. System memory stood at 56.7 of 64 GB in use with the model loaded. Section 13.2 clears the page file only at a clean shutdown. |
+| Some system folders could not be searched while Windows runs | Low | Strata has no write access to them. The page file is covered by the open item above. |
+
+No marker was found anywhere the searches reached.
+
+### What was changed
+
+- Strata runs under a dedicated standard account with no write access to Strata's data folder in the owner's profile. That keeps the disk tier of the conversation cache inactive (section 7.1, "Conversation spill and session files: Not enabled").
+- The engine log and the run config moved to a run folder that only the Strata account, SYSTEM and administrators can write.
+- Proposed for section 7.1: the smoke check after every Strata upgrade confirms the startup line `no SSD tier`, because an upgrade or a changed permission could turn the tier back on without warning.
+- Proposed for section 12.6: the Phase 1 repeat includes the backup-privilege search of Strata's per-account folder and the system dump folders, which the ordinary search cannot open.
+- Nothing is added to section 12.5. The page file stays open until Part F is run at a site visit.
