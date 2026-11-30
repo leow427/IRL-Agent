@@ -1,0 +1,53 @@
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { systemClock } from "./clock";
+import { loadConfig } from "./config";
+import type { ServiceContext } from "./context";
+import { openDb } from "./db/sqlite";
+import { createApp } from "./http/app";
+import { errorResponse } from "./http/errors";
+import { createLogger } from "./log";
+
+export async function startService(configPath: string): Promise<{ hostname: string; port: number; stop(): void }> {
+  const config = loadConfig(configPath);
+  const db = openDb(join(config.data_dir, "irl.db"));
+  const log = createLogger((line) => console.log(line), systemClock);
+  const ctx: ServiceContext = { config, db, clock: systemClock, log, hooks: { userDisabled: [] } };
+  const server = Bun.serve({
+    hostname: config.listen.host,
+    port: config.listen.port,
+    fetch: createApp(ctx).fetch,
+    // 0 disables Bun's ~10 s idle close, which would cut a stream while Strata reads a long prompt.
+    idleTimeout: 0,
+    // Never Bun's development error page, which shows the thrown value.
+    development: false,
+    error: () => errorResponse("internal_error", "Internal error."),
+  });
+  log.info("service.started", { port: server.port ?? 0 });
+  return {
+    hostname: server.hostname ?? config.listen.host,
+    port: server.port ?? 0,
+    stop() {
+      server.stop(true);
+      db.close();
+    },
+  };
+}
+
+/** The value of `--config`, or undefined when it is missing or the arguments are otherwise invalid. */
+export function configPathFromArgs(args: string[]): string | undefined {
+  try {
+    return parseArgs({ args, strict: true, allowPositionals: false, options: { config: { type: "string" } } }).values.config;
+  } catch {
+    return undefined;
+  }
+}
+
+if (import.meta.main) {
+  const configPath = configPathFromArgs(process.argv.slice(2));
+  if (!configPath) {
+    console.error("usage: bun run start -- --config <path>");
+    process.exit(2);
+  }
+  await startService(configPath);
+}

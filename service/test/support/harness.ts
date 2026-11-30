@@ -1,0 +1,49 @@
+import type { Hono } from "hono";
+import { parseConfig, type ServiceConfig } from "../../src/config";
+import type { ServiceContext } from "../../src/context";
+import { createApp, type AppEnv } from "../../src/http/app";
+import { createLogger } from "../../src/log";
+import { FakeClock } from "./fake-clock";
+import { openTestDb } from "./test-db";
+
+const BASE_CONFIG = {
+  listen: { host: "127.0.0.1", port: 0 },
+  data_dir: "<data-dir>",
+  secrets_dir: "<secrets-dir>",
+  lab_time_zone: "America/Chicago",
+  strata: { base_url: "http://127.0.0.1:8080", api_key_file: "<secrets-dir>/strata.key", upstream_model: "fake-model" },
+  model: { public_name: "irl", context_tokens: 32768, max_output_tokens: 4096 },
+};
+
+/** A service context on a fresh test database, a FakeClock and an in-memory log. */
+export function createTestContext(overrides?: Partial<ServiceConfig>): {
+  ctx: ServiceContext;
+  clock: FakeClock;
+  logLines: string[];
+  app: Hono<AppEnv>;
+  cleanup(): void;
+} {
+  const { db, dir, cleanup } = openTestDb();
+  const clock = new FakeClock();
+  const logLines: string[] = [];
+  const config = parseConfig({ ...BASE_CONFIG, data_dir: dir, secrets_dir: dir, ...overrides });
+  const ctx: ServiceContext = { config, db, clock, log: createLogger((l) => logLines.push(l), clock), hooks: { userDisabled: [] } };
+  return { ctx, clock, logLines, app: createApp(ctx), cleanup };
+}
+
+/** Sends one request through the app in memory, with no network. */
+export function call(
+  app: Hono<AppEnv>,
+  method: string,
+  path: string,
+  opts: { key?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; signal?: AbortSignal } = {},
+): Promise<Response> {
+  const headers: Record<string, string> = { ...opts.headers };
+  if (opts.key !== undefined) headers.authorization = `Bearer ${opts.key}`;
+  let body: string | undefined = opts.rawBody;
+  if (opts.body !== undefined) {
+    body = JSON.stringify(opts.body);
+    headers["content-type"] ??= "application/json";
+  }
+  return Promise.resolve(app.request(path, { method, headers, body, signal: opts.signal }));
+}

@@ -1,0 +1,46 @@
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { configPathFromArgs, startService } from "../src/main";
+
+let dir = "";
+let stop = () => {};
+afterEach(() => {
+  stop();
+  if (dir) rmSync(dir, { recursive: true, force: true });
+});
+
+test("startService serves /healthz on loopback from the configured data dir", async () => {
+  dir = mkdtempSync(join(tmpdir(), "irl-main-"));
+  const configPath = join(dir, "config.json");
+  writeFileSync(configPath, JSON.stringify({
+    listen: { host: "127.0.0.1", port: 0 }, data_dir: dir, secrets_dir: dir, lab_time_zone: "America/Chicago",
+    strata: { api_key_file: join(dir, "strata.key"), upstream_model: "fake" },
+    model: { context_tokens: 1000, max_output_tokens: 100 },
+  }));
+  const serve = spyOn(Bun, "serve");
+  try {
+    const svc = await startService(configPath);
+    stop = svc.stop;
+    // idleTimeout 0: Bun's default closes a connection after 10 s with no bytes, cutting a long prompt.
+    const opts = serve.mock.calls[0]![0] as { idleTimeout?: number; development?: boolean; error?: unknown };
+    expect(opts).toMatchObject({ idleTimeout: 0, development: false });
+    expect(typeof opts.error).toBe("function");
+    expect(svc.port).toBeGreaterThan(0);
+    expect(svc.hostname).toBe("127.0.0.1");
+    const res = await fetch(`http://127.0.0.1:${svc.port}/healthz`);
+    expect(await res.json()).toEqual({ status: "ok" });
+    expect(await Bun.file(join(dir, "irl.db")).exists()).toBe(true);
+  } finally {
+    serve.mockRestore();
+  }
+});
+
+test("configPathFromArgs reads --config and refuses anything else", () => {
+  expect(configPathFromArgs(["--config", "<data-dir>/config.json"])).toBe("<data-dir>/config.json");
+  expect(configPathFromArgs(["--config=x.json"])).toBe("x.json");
+  expect(configPathFromArgs([])).toBeUndefined();
+  expect(configPathFromArgs(["x.json"])).toBeUndefined();
+  expect(configPathFromArgs(["--config", "x.json", "--other"])).toBeUndefined();
+});
