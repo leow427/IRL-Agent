@@ -6,6 +6,8 @@
 
 This file is a baseline for later optimization work. It is not a pass or fail result, and it gates nothing (section 7.3, D-49). The 10-second target is a reference point only (Task 5). Each run sends one fresh long conversation, so no prompt tokens are served from the conversation cache (`cachedTokens` 0 in every run). The figures therefore measure a full read of the prompt.
 
+At the session close-out (Task 18, 2026-11-30), the owner approved stating this baseline in section 7.3 of ARCHITECTURE.md, in place of the "for scale only" figure taken from Strata's release notes.
+
 ## Settings the numbers depend on
 
 | Setting | Value | Source |

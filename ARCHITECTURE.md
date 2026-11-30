@@ -1,7 +1,7 @@
 # IRL Agent: Architecture
 
 - **Status:** Design. Nothing described here has been built yet.
-- **Last updated:** 2026-11-29
+- **Last updated:** 2026-11-30
 - **Name:** "IRL Agent" is a working name. Branding is undecided (Q-06).
 
 IRL Agent is a self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University. One workstation with an RTX 5090 runs a language model. Staff run the agent in a terminal on their own laptops and take turns on that one model.
@@ -542,17 +542,17 @@ Proposed, except that Strata itself and the use of its terminal installation are
 | API key | Set, and known only to the control service | Other users and programs on the workstation cannot use the model. |
 | `parallel` | 1, the default | One holder at a time (S-01). The whole context is allocated to one session. |
 | `api_monitor` | Off, the default | When on, it keeps prompts and answers in memory. |
-| Conversation spill and session files | Not enabled | They write prompt-derived data to disk. |
+| Conversation spill and session files | Not enabled. Session files are off by default. The conversation cache's disk tier is on by default and has no switch of its own. It is kept off because the Strata account has no write access to Strata's data folder in the owner's profile (section 13.1). | They write prompt-derived data to disk. |
 | `--offline` | On | Strata will not fetch image links found in requests. |
 | `STRATA_UPDATE_CHECK` | `0` | Updates are manual and pinned. |
 | Tunnels, web search, MCP servers | Not configured | They are not needed, and each one widens what the engine can reach. |
-| Version | Pinned, with the installer's checksum recorded | Releases are published several times a week. |
+| Version | Pinned. The versioned `install.ps1` is run with `STRATA_FEED` set to that release's folder, and the SHA-256 of the installer, its manifest and the Terminal archive are recorded. A plain run of the versioned installer still installs the latest release. | Releases are published several times a week. |
 
 Strata is installed on the workstation as the desktop application at present. The service uses the terminal installation, installed alongside it, because the terminal installation can be started at boot with no one logged in (V-02). The desktop application must not serve a model at the same time, because both would bind the same port and compete for video memory. Setup turns off the desktop application's server and its start at login.
 
 Strata's documentation states that the project has had no outside security audit. The design treats it as a component that may have flaws. Nothing reaches it except the control service, and only chat completion requests pass through.
 
-A Strata upgrade consists of reading the release notes, installing outside lab hours, running the smoke check (section 7.3), and keeping the previous version for rollback.
+A Strata upgrade consists of reading the release notes, installing outside lab hours with the version pinned, copying the new engine component into the Strata account's own components folder and updating the paths in its copy of the run config (section 13.1), running the smoke check (section 7.3), and keeping the previous version for rollback.
 
 ### 7.2 The gateway
 
@@ -562,9 +562,11 @@ The gateway is the part of the control service between clients and Strata. Propo
 - It answers `/v1/models` itself with one stable model name. Clients do not change when the model does.
 - It publishes the model's limits (context size and output cap) with that name. The plugin applies them at startup, so the client trims history at the correct point after a model change (V-06).
 - It copies only known fields from each request, sets the model name, and caps the output length. Bodies over a size limit are refused.
+- The output cap (32,768 tokens, D-50) covers reasoning and answer together. Strata's `answer_room` setting, on by default, ends the thinking when a quarter of the cap is left, for a request with thinking on, no reasoning budget and `max_tokens` of 1,024 or more. At the full cap about 8,192 tokens then remain for the answer. Strata's documentation advises against a cap far below what the context allows. This cap is a deliberate limit on how long one reply holds the machine, about 5 minutes at the owner's measured 100 to 120 tokens per second (section 7.3). Whether the gateway also sets a reasoning budget is decided in phase 1.
 - It refuses remote image links.
-- It streams replies through as they arrive. If the client disconnects, it closes the upstream connection so Strata stops generating.
+- It streams replies through as they arrive. If the client disconnects, it closes the upstream connection so Strata stops generating. Strata stops within about 0.13 seconds for plain and streamed requests alike (V-04), so a plain client request is sent to Strata as a plain request.
 - It times out a reply that stalls.
+- Strata returns `usage` and `timings` on plain and streamed replies, with or without `stream_options.include_usage` (V-03). The counts in section 11.2 come from Strata, and no fallback is needed. Reasoning text arrives in `reasoning_content`.
 - After each reply it records counts and timings (section 11.2). It never records the text, and no setting enables content logging.
 
 Errors use one format that OpenAI-compatible clients already understand.
@@ -593,15 +595,13 @@ The HTTP status code that carries `machine_busy` is settled by test V-05.
 
 Confirmed (D-49). The owner has chosen Qwen3.8-Flash-Next at IQ3_S quantization, from direct experience with it. No benchmark decides the choice, and no test gates the build.
 
-The exact model file, its context size and its output limit are recorded at the workstation session (section 16) and set in configuration. The control service does not depend on which model runs behind it.
+The workstation session recorded the model (`docs/results/workstation-session.md`, Part B): the file `Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S` in two GGUF shards, Strata model ID `qwen3.8-flash-next-iq3_s`, and a context of 262,144 tokens. Strata states an output limit of 262,136 tokens. The gateway caps output at 32,768 tokens (D-50). Strata reports no checksum for the model files. These values are set in configuration. The control service does not depend on which model runs behind it.
 
-The owner measures about 100 to 120 tokens per second of generation with this model. Time to first token on long prompts is slow, and the owner intends to tune it. A latency baseline is taken at the workstation session with the probe from phase 0. It records time to first token on a long conversation and the number of prompt tokens served from cache, so that later changes can be compared against it. The baseline is a measurement and gates nothing.
+The owner measures about 100 to 120 tokens per second of generation with this model. Time to first token on long prompts is slow, and the owner intends to tune it. The latency baseline taken at the workstation session is in `docs/results/latency-baseline.md`. With the prompt read cold, the first token of a 30,000-token prompt arrived after 6.29 seconds at worst, and of a 10,000-token prompt after 3.18 seconds. Later changes are compared against it. The baseline is a measurement and gates nothing.
 
 Strata v0.2.23 lists these model families: Qwen3.8-Flash-Next (several sizes and a coding build), Qwen3.6-35B-A3B, Ornith-1.5-35B-A3B, Inkling 2 Mini and Hy4-Flash. Which sizes fit depends on the workstation's system memory, because Strata keeps part of a large model there. The workstation has 64 GB of system memory.
 
-After every Strata upgrade a short smoke check is run: a few real requests through the client, with time to first token and tokens per second noted.
-
-For scale only: Strata's v0.2.23 notes report about 360 tokens per second for a single request on an RTX 5090 with Inkling 2 Mini. Those tests used short prompts. Agent prompts run to tens of thousands of tokens, so a lower rate should be expected and measured.
+After every Strata upgrade a short smoke check is run: a few real requests through the client, with time to first token and tokens per second noted. The engine's startup log is also checked for the line `no SSD tier`, which shows that the disk tier is still inactive.
 
 ### 7.4 Engine replacement
 
@@ -682,7 +682,7 @@ At this scale (fewer than 15 people and a few requests a minute) that is far mor
 
 - Settings that admins change are kept in the database.
 - Deployment settings are kept in one configuration file.
-- Secrets are split by process. The control service keeps the Strata API key and the key for the student ID hash in files that only its account can read. Strata's own configuration holds the same API key under the account Strata runs as. The reverse proxy keeps the DNS token under its own account.
+- Secrets are split by process. The control service keeps the Strata API key and the key for the student ID hash in files that only its account can read. Strata's configuration holds no key. Strata's start script reads the key from a file that only the Strata account and the owner can read, and passes it in the `STRATA_API_KEY` environment variable, never as a process argument. The reverse proxy keeps the DNS token under its own account.
 
 ## 9. The client
 
@@ -896,7 +896,7 @@ The keyed hash limits casual exposure of the student ID only (section 5.2). The 
 - Passwords. None exist.
 - Network addresses of staff devices. The service sees one address for the whole lab.
 
-Three settings support this. The gateway has no content logging. Strata's request monitor stays off. Strata's disk caches stay off (section 7.1).
+Two settings and one permission support this. The gateway has no content logging. Strata's request monitor stays off. Strata's session files are not enabled, and the conversation cache's disk tier stays inactive because the Strata account cannot write to Strata's data folder in the owner's profile (sections 7.1 and 12.5).
 
 The reverse proxy logs request lines only, never bodies.
 
@@ -1030,7 +1030,8 @@ The other accepted risks:
 - Harmful or off-policy use is handled by policy and accountability, with no content monitoring.
 - A person can approve a harmful command on their own laptop.
 - A person can send project code to an outside provider by choosing another model (D-44). The status line shows which model is active.
-- Prompt text can pass through the page file or a crash dump on the workstation. Clearing the page file at shutdown and test V-15 limit this and cannot rule it out.
+- Prompt text can pass through the page file or a crash dump on the workstation. Clearing the page file at shutdown and test V-15 limit this and cannot rule it out. With the model loaded, about 57 of 64 GB of system memory is in use, which leaves little headroom. The page file has not yet been searched; that part of V-15 needs someone at the machine.
+- Strata's conversation cache has a disk tier that is on by default and cannot be turned off on its own. It stays inactive only because the Strata account cannot write to Strata's data folder in the owner's profile. The smoke check after every upgrade confirms it (sections 7.1 and 7.3).
 - The workstation's disk is not encrypted (D-36). A stolen workstation or disk exposes the database and the secrets stored on it, and the student IDs can then be recovered from their hashes (section 11.7). No conversation content is stored (D-07), every stored secret can be revoked or replaced, and backups are encrypted separately (D-27).
 
 ### 12.6 Security verification track
@@ -1042,6 +1043,8 @@ Confirmed (D-47). The design is tested as an attacker would test it, and the res
 | Privacy verification | Is any prompt, reply or code left on the workstation? Marker text is planted in prompts and then searched for on the disk, in the page file, in Strata's caches and in crash dumps (V-15). | At the workstation session for Strata alone, and again after phase 1 with the service in the path |
 | Agent red team | Can text that the agent reads steer it into a harmful action? A set of injection attempts is run against the chosen model through the client, including through the profile file (V-23). | After phase 3 |
 | Penetration test | What can a person on makerspace Wi-Fi do without an account, or with someone else's student ID? The test covers guessing IDs, enrolling as another person, using a copied device key, and altering the audit log (V-24). | During the phase 5 pilot, before all staff are given access |
+
+The search while Windows runs cannot open Strata's per-account folder or the system-only COM crash-dump folders. Each repeat of the privacy verification searches them too, through a copy made with backup privileges into a folder that only administrators can read, or by a scanner that reads with backup semantics. The phase 1 plan chooses the method.
 
 A finding is fixed, or it is added to section 12.5 with the reason it is accepted. The reports contain no real student IDs, names or prompts.
 
@@ -1057,10 +1060,16 @@ Everything runs as a native Windows service or task. No containers are used (D-1
 |---|---|---|---|
 | Reverse proxy | Windows service, automatic | Its own low-privilege account | On failure |
 | Control service | Windows service, automatic | Its own low-privilege account | On failure |
-| Strata | Scheduled task at startup, with no one logged in (V-02) | Decided after V-02 | On failure |
+| Strata | Scheduled task at startup, with no one logged in (V-02) | A dedicated standard local account (V-02, Proposed) | On failure |
 | Watchdog | Scheduled task | An account allowed to restart Strata | Not needed |
 
 The control service runs under a different low-privilege account, so it cannot restart Strata itself. The watchdog does so. It reads the service's detailed health check on loopback and restarts Strata after 60 seconds of failure, which also catches a hang that Windows cannot detect.
+
+If Strata's engine stops, Strata's server stays up without a model: `/v1/models` is empty until a chat request starts a new engine, which takes one model load, about 140 to 150 seconds (V-15, forced kill). When the service sees an empty model list, it starts the reload itself with a minimal request and answers `model_unavailable` until the model is loaded. The watchdog treats a load in progress as healthy, and allows at least one model load, at boot and after a crash, before it restarts Strata. Proposed.
+
+The Strata account is a standard local account, a member of Users only. It holds the right "Log on as a batch job". It has read and execute access to the Strata Terminal, to the model, pack and draft folders and to the desktop application's control folder, and read access to the API key file. It has modify access to its own run folder, which holds its copy of the run config, the engine log, the console log and the ready file. It has no write access to Strata's data folder in the owner's profile, which keeps the conversation cache's disk tier inactive (section 7.1). It runs its own copy of the engine component. The task runs with "Run with highest privileges" and normal priority, because Strata's documentation measures a model load about 30 times slower under the defaults. For a standard account this adds no administrator rights. Started by hand, the task was ready after 151 seconds. A start at a real boot has not yet been observed (V-02). Proposed.
+
+The Strata Terminal, the model, pack and draft files and the desktop application's control folder stay in the owner's profile, so an update of the desktop application or the Terminal can change files that the Strata account uses. Whether they move to a shared folder is Open (Q-22).
 
 Strata runs from its terminal installation, which is installed alongside the desktop application (section 7.1). The terminal installation can be started at boot with no one logged in (V-02). Setup turns off the desktop application's server and its start at login, so the two never serve a model at the same time.
 
@@ -1080,7 +1089,7 @@ The owner already maintains a configuration that keeps the workstation powered o
 
 | Failure | Staff-visible symptom | System response | Remedy |
 |---|---|---|---|
-| Strata crashes or hangs | `model_unavailable`, and a message in the status line | The watchdog restarts Strata (section 13.1). Timers pause (S-22). The holder keeps the turn. | Usually none. The log is checked if the failure repeats. |
+| Strata crashes or hangs | `model_unavailable`, and a message in the status line | If only the engine stops, the service has Strata start a new one, which takes about 140 to 150 seconds (section 13.1, Proposed). If Strata hangs or its server fails, the watchdog restarts Strata (section 13.1). Timers pause (S-22). The holder keeps the turn. | Usually none. The log is checked if the failure repeats. |
 | The control service crashes | Replies stop mid-stream | Windows restarts it. State is rebuilt from the database. | The person resends the prompt. |
 | The workstation restarts | No service for a few minutes | Everything starts again with no one logged in. | None. |
 | The entry point is down | The hostname does not answer | Nothing. The workstation cannot detect it. | The entry point is restarted. After the move, traffic no longer crosses between networks (section 6.3). |
@@ -1283,6 +1292,8 @@ Each test is small. Together they remove the largest unknowns before the work th
 
 - **Tests for the security track (section 12.6).** V-15 feeds the privacy report. V-23 and V-25 run once the client exists, after phase 3. V-24 runs during the phase 5 pilot.
 
+**Results of the workstation session** (2026-11-30, `docs/results/workstation-session.md`). V-03 and V-04 passed. V-15 for Strata alone passed for the disk searched while Windows runs. The page file, read offline, is not yet tested, because it needs someone at the machine. V-02 is Inconclusive: Strata started in session 0 under a dedicated standard account and answered, but no cold restart was observed. The first restart that happens anyway completes it.
+
 V-07 and V-08 are withdrawn and keep their rows.
 
 | ID | Test | Completion criterion |
@@ -1366,6 +1377,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-47 | The design is verified as an attacker would test it. Three reports are published: privacy verification, an agent red team, and a penetration test. | Confirmed | 12.6 |
 | D-48 | Device keys become signing keys. The private key stays in the laptop's key store and the client signs every request. It is built as an upgrade after phase 3. | Proposed | 12.6 |
 | D-49 | The owner has chosen the model, Qwen3.8-Flash-Next at IQ3_S quantization, from direct experience. No benchmark gates the build, and no workstation test blocks coding. The workstation checks are done in one session at the owner's convenience. | Confirmed | 7.3, 16, 19 |
+| D-50 | The gateway caps a reply at 32,768 output tokens, reasoning included. The cap is a configuration value, reviewed against the output counts that phase 1 records. | Confirmed | 7.2, 7.3 |
 
 ## 18. Open questions
 
@@ -1389,6 +1401,7 @@ The last column states when each answer is needed (D-42). No open question holds
 | Q-19 | What will the fork change that configuration and the plugin cannot? | It determines the size of phase 3 and the cost of every upstream merge. It must be settled before phase 3 starts. | A later design session with the owner. Other models and personal subscriptions are already decided (D-44, D-45). | Before phase 3 |
 | Q-20 | Should staff be able to book from a phone or from off campus? | It adds a public component. | The owner, once the core is in use. The direction chosen for it is recorded in section 15. | Later |
 | Q-21 | How are the Codex and Claude Code runtimes built into the installer, and how does the client hand work to them? | It adds size and upkeep to the installer and more source to the fork. | The owner, from the earlier project, with test V-22 | Before phase 3 |
+| Q-22 | Should the Strata Terminal, the model, pack and draft files and the desktop application's control folder move out of the owner's profile into a shared folder? | The Strata task depends on the owner's profile, and an update of the desktop application or the Terminal can change files the task uses. Any move must keep the Strata account without write access to Strata's data folder. | The owner | Before rollout |
 
 ### 18.2 Resolved
 

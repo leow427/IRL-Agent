@@ -87,9 +87,15 @@ The tier is therefore inactive under the task, only because the Strata account c
 
 **Consequences for ARCHITECTURE.md:**
 - Section 7.1, Version row (Proposed): pin a release by running the versioned `install.ps1` with `STRATA_FEED` set to that release's folder, and record the installer, manifest and Terminal archive hashes. A plain run of the versioned installer still installs `latest`.
+  - **Decision (owner, 2026-11-30):** Approved. Applied to section 7.1, Version row, which remains Proposed with the rest of section 7.1.
 - Section 7.1, Conversation spill row (Proposed): record that the disk tier is on by default and has no switch of its own. The row is met by the Strata account having no write access to the data folder. Add a check of the startup line `no SSD tier` to the smoke check after every Strata upgrade.
+  - **Decision (owner, 2026-11-30):** Approved. The owner considered turning the conversation cache off with `--conversation-cache-mib 0` and rejected it, because every agent turn would then read its whole prompt again. Applied to section 7.1, Conversation spill row, and to the smoke check in section 7.3. The finding is also added to section 12.5 (see V-15).
 - Section 7.1, upgrade paragraph (Proposed): an upgrade must also refresh the Strata account's copy of the engine component and the paths in the edited run config (Part C).
+  - **Decision (owner, 2026-11-30):** Approved. Applied to the upgrade paragraph of section 7.1.
 - Section 13.2 (Proposed): Step 1 found one enabled administrator other than the owner. Section 13.2 states that any other account is not an administrator. The owner reviews that account.
+  - **Decision (owner, 2026-11-30):** No change to section 13.2. The owner reviews the account at the next sitting at the workstation, and removes its administrator rights or disables it. Listed under "What stays open".
+- Added at close-out (Task 18): the Listen address and `parallel` rows of section 7.1 describe Strata's defaults. Under the scheduled task, `parallel` is left to Strata's default and was not read back, and the request without the key was not repeated (see Deviations above).
+  - **Decision (owner, 2026-11-30):** No change to section 7.1. Both are checked at the next sitting at the workstation. Listed under "What stays open".
 
 ## Model limits (Part B)
 
@@ -107,7 +113,9 @@ The owner chose the cap from three options, 16,384, 32,768 and 65,536, weighing 
 
 **Consequences for ARCHITECTURE.md:**
 - Section 7.3 (Proposed): record the model file `Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S` (two shards), the Strata ID `qwen3.8-flash-next-iq3_s`, context 262,144 and output cap 32,768. Note that Strata reports no checksum for the model files.
+  - **Decision (owner, 2026-11-30):** Approved. Applied to section 7.3. The output cap is recorded as decision D-50, Confirmed, in section 17.
 - Section 7.2 (Proposed): the output cap covers reasoning and answer together, and Strata's `answer_room` reserves a quarter of it for the answer. Strata's documentation advises clients not to cap a reply far below what the context allows. The 32,768 cap is a deliberate limit on how long one reply holds the machine, to be reviewed with Phase 1's output counts. Whether the gateway also sets a reasoning budget is left to Phase 1.
+  - **Decision (owner, 2026-11-30):** Approved. Applied to section 7.2 as a new bullet.
 
 ## V-02: Strata at boot with no one logged in
 
@@ -153,9 +161,15 @@ The owner chose the cap from three options, 16,384, 32,768 and 65,536, weighing 
   - Step 12 was not needed, because the dedicated standard account worked.
 - **Consequences for ARCHITECTURE.md:**
   - Section 13.1, Strata row, "Runs as" (Proposed): "A dedicated standard local account, holding 'Log on as a batch job', read and execute access to the Strata Terminal, the model, pack and draft folders and the desktop application's control folder, read access to the key file, modify access to its own run folder (run config copy, engine log, console log and ready file), and its own copy of the engine component."
+    - **Decision (owner, 2026-11-30):** Approved, labelled Proposed until a cold restart is observed. The table cell names the account type, and the rights are listed in a paragraph below the table in section 13.1.
   - Section 13.1 (Proposed): the Strata task runs with "Run with highest privileges" and normal priority, as Strata's documentation requires for a fast model load.
+    - **Decision (owner, 2026-11-30):** Approved. Applied to the same paragraph of section 13.1.
+  - Added at close-out (Task 18): the Strata account reads the model, pack and draft files and the desktop application's control folder from the owner's profile. The service therefore depends on that profile, and an update of the desktop application can change files that the running task uses.
+    - **Decision (owner, 2026-11-30):** Recorded in section 13.1, together with the Strata Terminal, which is also in the owner's profile. Whether the files move to a shared folder is open question Q-22 in section 18.1.
   - Section 8, secrets (Proposed): Strata's configuration holds no key. Strata reads `STRATA_API_KEY` from its environment, which the start script fills from a file readable by the Strata account and the owner only.
+    - **Decision (owner, 2026-11-30):** Approved. Applied to section 8.6.
   - V-02 stays open. The first restart that happens anyway completes it, with the Step 11 checks and the ready file's time compared against the first logon.
+    - **Decision (owner, 2026-11-30):** Approved. Stated in the status paragraph added to section 16.
 
 ## V-03: Strata's token counts
 
@@ -172,6 +186,7 @@ The owner chose the cap from three options, 16,384, 32,768 and 65,536, weighing 
   The reasoning field is `reasoning_content`. The same results appear in the V-02 run, [`data/session-v02-usage.json`](data/session-v02-usage.json), whose first plain reply decoded at 44.2 tokens per second, the first request after the engine started.
 - **Deviations:** None.
 - **Consequences for ARCHITECTURE.md:** Section 7.2 (Proposed): no fallback is needed. Assumption P0-17's proposal, that the gateway add `include_usage`, is not required, though it is harmless. The gateway reads reasoning from `reasoning_content`.
+  - **Decision (owner, 2026-11-30):** Approved. Applied to section 7.2 as a new bullet. Assumption P0-17 is not changed in the plan; the gateway is not required to add the option.
 
 ## V-04: The connection is closed mid-reply
 
@@ -190,6 +205,7 @@ The owner chose the cap from three options, 16,384, 32,768 and 65,536, weighing 
   During the runs the owner watched `strata monitor` and took one screenshot. It shows the in-flight request as generating, at 146 of 8,192 tokens, and the cut-off requests finished so far, each listed as "Done", not as cancelled, after about 3.0 s. A run-by-run match between the monitor's count and the probe's readings of `work.active` was not recorded. The probe's own readings are in the data files.
 - **Deviations:** None.
 - **Consequences for ARCHITECTURE.md:** Section 7.2 (Proposed): plain requests stop as quickly as streamed ones, so the gateway does not need to stream to Strata for plain client requests.
+  - **Decision (owner, 2026-11-30):** Approved. Applied to the streaming bullet of section 7.2.
 
 ## V-15: Marker search, Strata alone
 
@@ -248,11 +264,28 @@ The owner chose the cap from three options, 16,384, 32,768 and 65,536, weighing 
   - Part F was not run. The page-file part is Not tested, with the reason "needs physical access".
 - **Consequences for ARCHITECTURE.md:**
   - Section 12.6 and Assumption P0-12 (Proposed): the V-15 procedure needs a backup-mode copy step for Strata's per-account folder and for system-only dump folders. Alternatively, the scanner could read with backup semantics. This applies to the Phase 1 repeat.
+    - **Decision (owner, 2026-11-30):** Approved. Section 12.6 requires every repeat to search these folders. The Phase 1 plan chooses between the copy step and a scanner that reads with backup semantics.
   - Section 13.1, watchdog (Proposed): after an engine crash the server stays up without a model until the next request, and `/v1/models` is then empty. A reload takes about 140 to 150 s. The watchdog should treat an empty model list as "loading on demand", not as a hang, and should allow at least one model load before it restarts Strata. The 60-second rule is shorter than a reload.
+    - **Decision (owner, 2026-11-30):** Changed. Waiting for the next request would leave the first person after a crash on a request held for about 2.5 minutes. Instead, when the service sees an empty model list, it starts the reload itself with a minimal request and answers `model_unavailable` until the model is loaded. The watchdog treats a load in progress as healthy and allows at least one model load, at boot and after a crash, before it restarts Strata. Applied to sections 13.1 and 13.3, as Proposed.
   - Section 7.2, `model_unavailable` (Proposed): the gateway answers `/v1/models` itself. While Strata's list is empty, a request is answered after up to one model load, so the gateway's stall timeout for the first request after a crash must allow for that time.
+    - **Decision (owner, 2026-11-30):** No edit to section 7.2. Under the watchdog decision above, the service answers `model_unavailable` while Strata loads, which the existing row covers. How the stall timeout treats a request that was in flight when the engine stopped is left to Phase 1.
   - Section 12.5: nothing is proposed. No marker was found, and the untested page file stays open under Part F.
+    - **Decision (owner, 2026-11-30):** Changed. Section 12.6 requires a finding to be fixed or added to section 12.5. The conversation cache's disk tier is kept inactive by an account permission, not by a setting, so it is added to section 12.5. The page-file bullet in section 12.5 also records the observed memory use (56.7 of 64 GB with the model loaded) and that the page file has not yet been searched.
 
 ## What stays open
 
 - **V-02 cold restart.** At the first restart that happens anyway, run Step 11's checks and compare the ready file's time with the first logon. Use a RustDesk logon for that, because `query user` does not show SSH logons.
 - **Part F, the page file read offline.** It needs someone at the machine (Steps 21 to 23). It also needs the seed from the owner's paper, because the offline scan searches for today's markers too.
+- **Settings under the task.** Under the scheduled task, `parallel` is left to Strata's default and was not read back, and the request without the key was not repeated. Both are checked at the next sitting at the workstation, at the latest at the V-15 repeat at the end of Phase 1.
+- **The other administrator account.** Step 1 found one enabled administrator other than the owner, which section 13.2 does not allow. The owner reviews it at the next sitting, and removes its administrator rights or disables it.
+
+## Close-out (Task 18)
+
+The owner decided every proposal above on 2026-11-30. Each decision is recorded under its proposal. Three further edits did not come from a Consequences line:
+
+- **Section 7.3, latency baseline:** approved. The baseline in `docs/results/latency-baseline.md` replaces the "for scale only" figure.
+- **Section 16:** approved. A paragraph states the session's verdicts and what stays open. The table and its IDs are unchanged.
+- **README.md:** Phase 0 is ticked in the roadmap. Section 19 defines Phase 0's result as the toolkit, reached with Task 16. The workstation session belongs to Phase 1's acceptance (section 16), so V-02's cold restart and Part F remain open there.
+- **Section 11.3:** approved after the review. It now states that the disk tier is kept inactive by the Strata account's permissions, not by a setting, in line with sections 7.1 and 12.5.
+- **README.md, open-question count:** changed from fourteen to fifteen with the addition of Q-22.
+- **README.md and ARCHITECTURE.md status lines:** not changed. They still describe the project as unbuilt. The owner left their update to the Phase 1 work.

@@ -103,13 +103,13 @@ The details behind those decisions, such as timers, enrollment details, the prof
 
 **Open**
 
-Fourteen questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
+Fifteen questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
 
 ## Roadmap
 
 No building starts until the design is approved. The core is built first and used by the owner alone. Decisions about how staff get access wait until it works.
 
-- [ ] Phase 0: the project scaffold and the test toolkit, with nothing that needs the workstation
+- [x] Phase 0: the project scaffold and the test toolkit, with nothing that needs the workstation
 - [ ] Phase 1: control service core on the workstation (accounts, student ID enrollment, device keys, the gateway, walk-up turns)
 - [ ] Phase 2: the full sharing rules (bookings, queue, timers)
 - [ ] Phase 3: the fork and its plugin (status line, cards, calendar and booking screens, profile, notice), with the VS Code extension build, then the agent red team and signed requests

@@ -61,5 +61,8 @@ No marker was found anywhere the searches reached.
 - Strata runs under a dedicated standard account with no write access to Strata's data folder in the owner's profile. That keeps the disk tier of the conversation cache inactive (section 7.1, "Conversation spill and session files: Not enabled").
 - The engine log and the run config moved to a run folder that only the Strata account, SYSTEM and administrators can write.
 - Proposed for section 7.1: the smoke check after every Strata upgrade confirms the startup line `no SSD tier`, because an upgrade or a changed permission could turn the tier back on without warning.
+  - **Decision (owner, 2026-11-30):** Approved. Applied to the Conversation spill row of section 7.1 and to the smoke check in section 7.3.
 - Proposed for section 12.6: the Phase 1 repeat includes the backup-privilege search of Strata's per-account folder and the system dump folders, which the ordinary search cannot open.
+  - **Decision (owner, 2026-11-30):** Approved. Section 12.6 requires every repeat to search these folders. The Phase 1 plan chooses between the backup-privilege copy and a scanner that reads with backup semantics.
 - Nothing is added to section 12.5. The page file stays open until Part F is run at a site visit.
+  - **Decision (owner, 2026-11-30):** Changed. Section 12.6 requires a finding to be fixed or added to section 12.5. The disk tier finding is kept inactive by an account permission, not by a setting, so section 12.5 now lists it as an accepted risk. The page-file bullet in section 12.5 now records the observed memory use and that the page file has not yet been searched. The page file stays open until Part F is run at a site visit.
