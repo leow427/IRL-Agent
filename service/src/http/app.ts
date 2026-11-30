@@ -5,6 +5,7 @@ import type { DeviceRow } from "../identity/devices";
 import type { UserRow } from "../identity/users";
 import { requireAdmin, requireDevice } from "./auth";
 import { errorResponse, installErrorHandling } from "./errors";
+import { registerDevice } from "./routes/device";
 import { registerHealth } from "./routes/health";
 import { checkClientVersion } from "./version";
 
@@ -49,6 +50,7 @@ export function createApp(ctx: ServiceContext): Hono<AppEnv> {
   for (const group of ["/v1/*", "/api/client/*", "/api/admin/*"]) app.use(group, requireDevice);
   app.use("/api/admin/*", requireAdmin);
   registerHealth(app, ctx);
+  registerDevice(app, ctx);
   installErrorHandling(app, ctx.log);
   return app;
 }

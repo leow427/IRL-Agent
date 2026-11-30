@@ -1,6 +1,7 @@
 import type { Clock } from "./clock";
 import type { ServiceConfig } from "./config";
 import type { Db } from "./db/sqlite";
+import type { EnrollmentLimiter } from "./identity/enrollment";
 import type { Logger } from "./log";
 import type { Settings } from "./settings";
 
@@ -12,5 +13,6 @@ export interface ServiceContext {
   settings: Settings;
   /** Key for the student ID hash (section 5.2), read from a file under secrets_dir. */
   studentIdKey: Uint8Array;
+  enrollmentLimiter: EnrollmentLimiter;
   hooks: { userDisabled: Array<(userId: number) => void> };
 }

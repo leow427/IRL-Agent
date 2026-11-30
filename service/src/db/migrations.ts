@@ -79,6 +79,7 @@ CREATE TABLE security_events (
   user_id INTEGER,
   details TEXT NOT NULL DEFAULT '{}'
 );
+CREATE INDEX security_events_type_at ON security_events (type, at);
 CREATE TABLE audit_log (
   id INTEGER PRIMARY KEY,
   at INTEGER NOT NULL,
@@ -92,6 +93,7 @@ CREATE TABLE audit_log (
   prev_hash TEXT NOT NULL,
   hash TEXT NOT NULL UNIQUE
 );
+CREATE INDEX audit_log_action_at ON audit_log (action, at);
 CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
 BEGIN
   SELECT RAISE(ABORT, 'audit_log is append-only');

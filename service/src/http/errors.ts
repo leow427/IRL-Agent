@@ -6,7 +6,9 @@ import type { AppEnv } from "./app";
 
 export function errorResponse(code: ErrorCode, message: string, details?: Record<string, unknown>): Response {
   const body: ErrorBody = { error: details === undefined ? { code, message } : { code, message, details } };
-  return Response.json(body, { status: ERROR_HTTP_STATUS[code] });
+  const retry = details?.retry_after_seconds;
+  const headers = typeof retry === "number" ? { "retry-after": String(retry) } : undefined;
+  return Response.json(body, { status: ERROR_HTTP_STATUS[code], headers });
 }
 
 export function installErrorHandling(app: Hono<AppEnv>, log: Logger): void {
