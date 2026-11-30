@@ -2,5 +2,14 @@
   "name": "@irl/service",
   "version": "0.0.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/main.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@irl/shared": "workspace:*",
+    "hono": "4.13.23",
+    "zod": "4.6.7"
+  }
 }

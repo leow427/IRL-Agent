@@ -1,0 +1,119 @@
+import type { Db } from "./sqlite";
+
+// Forward-only: append new migrations, never edit a released one.
+export const MIGRATIONS: readonly string[] = [
+  `
+CREATE TABLE users (
+  id INTEGER PRIMARY KEY,
+  display_name TEXT NOT NULL,
+  student_id_hash TEXT UNIQUE,
+  role TEXT NOT NULL CHECK (role IN ('staff','admin')),
+  status TEXT NOT NULL CHECK (status IN ('active','disabled')),
+  require_code INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  disabled_at INTEGER,
+  name_removed_at INTEGER
+);
+CREATE TABLE enrollment_codes (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  code_hash TEXT NOT NULL,
+  issued_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER,
+  issued_by_kind TEXT NOT NULL CHECK (issued_by_kind IN ('self','admin','setup')),
+  issued_by_user_id INTEGER
+);
+CREATE TABLE devices (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  key_hash TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  enrolled_at INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL,
+  enrolled_with_code INTEGER NOT NULL,
+  limited_until INTEGER,
+  notices_seen_at INTEGER NOT NULL
+);
+CREATE TABLE turns (
+  id INTEGER PRIMARY KEY,
+  holder_user_id INTEGER NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL CHECK (kind IN ('walk_up','booked')),
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  end_reason TEXT,
+  last_request_at INTEGER
+);
+CREATE UNIQUE INDEX turns_one_open ON turns (ended_at IS NULL) WHERE ended_at IS NULL;
+CREATE TABLE requests (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  turn_id INTEGER,
+  started_at INTEGER NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  ttft_ms INTEGER,
+  prompt_tokens INTEGER,
+  completion_tokens INTEGER,
+  stream INTEGER NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('ok','error','cancelled','refused')),
+  error_code TEXT,
+  http_status INTEGER NOT NULL,
+  client_version TEXT
+);
+CREATE TABLE daily_totals (
+  day TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  request_count INTEGER NOT NULL DEFAULT 0,
+  refused_count INTEGER NOT NULL DEFAULT 0,
+  error_count INTEGER NOT NULL DEFAULT 0,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  busy_ms INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, user_id)
+);
+CREATE TABLE security_events (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  user_id INTEGER,
+  details TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE audit_log (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  actor_kind TEXT NOT NULL CHECK (actor_kind IN ('user','setup','system')),
+  actor_user_id INTEGER,
+  actor_device_id INTEGER,
+  action TEXT NOT NULL,
+  target_kind TEXT,
+  target_id TEXT,
+  details TEXT NOT NULL DEFAULT '{}',
+  prev_hash TEXT NOT NULL,
+  hash TEXT NOT NULL UNIQUE
+);
+CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN
+  SELECT RAISE(ABORT, 'audit_log is append-only');
+END;
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  updated_by_user_id INTEGER
+);
+`,
+];
+
+export function migrate(db: Db): void {
+  const version = db.get<{ user_version: number }>("PRAGMA user_version")!.user_version;
+  if (version > MIGRATIONS.length) throw new Error(`database schema version ${version} is newer than this service (${MIGRATIONS.length})`);
+  for (let v = version; v < MIGRATIONS.length; v++) {
+    db.transaction(() => {
+      // Another process may have applied this step while we waited for the write lock.
+      if (db.get<{ user_version: number }>("PRAGMA user_version")!.user_version > v) return;
+      db.exec(MIGRATIONS[v]!);
+      db.exec(`PRAGMA user_version = ${v + 1}`);
+    });
+  }
+}
