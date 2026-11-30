@@ -1,4 +1,7 @@
 import type { Hono } from "hono";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseConfig, type ServiceConfig } from "../../src/config";
 import type { ServiceContext } from "../../src/context";
 import { createApp, type AppEnv } from "../../src/http/app";
@@ -76,4 +79,39 @@ export function seedUser(
 /** A device for an account, enrolled without a code unless withCode is set; first-day limits apply as in insertDevice. */
 export function seedDevice(ctx: ServiceContext, userId: number, opts: { withCode?: boolean; name?: string } = {}): { device: DeviceRow; key: string } {
   return insertDevice(ctx, { userId, name: opts.name ?? "Test laptop", platform: "macos", withCode: opts.withCode ?? false });
+}
+
+const setupDirs = new Set<string>();
+
+/**
+ * A config file in a fresh temporary directory, with data and secrets directories that init creates, and an io for
+ * runSetup: elevated, a FakeClock, readLine answers taken from `answers`, written text collected.
+ */
+export function createSetupFixture() {
+  const dir = mkdtempSync(join(tmpdir(), "irl-setup-"));
+  setupDirs.add(dir);
+  const configPath = join(dir, "config.json");
+  const secrets = join(dir, "secrets");
+  const config = { ...BASE_CONFIG, data_dir: join(dir, "data"), secrets_dir: secrets, strata: { ...BASE_CONFIG.strata, api_key_file: join(secrets, "strata.key") } };
+  writeFileSync(configPath, JSON.stringify(config));
+  const clock = new FakeClock();
+  const answers: string[] = [];
+  const prompts: string[] = [];
+  let out: string[] = [];
+  const io = {
+    readLine: async (prompt: string) => {
+      prompts.push(prompt);
+      return answers.shift() ?? "";
+    },
+    write: (text: string) => void out.push(text),
+    isElevated: () => true,
+    clock,
+  };
+  return { dir, configPath, clock, io, answers, prompts, output: () => out.join(""), clearOutput: () => void (out = []) };
+}
+
+/** Removes every setup fixture directory; use in afterEach. */
+export function cleanupSetupFixtures(): void {
+  for (const dir of setupDirs) rmSync(dir, { recursive: true, force: true });
+  setupDirs.clear();
 }

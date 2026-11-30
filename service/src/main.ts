@@ -11,11 +11,14 @@ import { createLogger } from "./log";
 import { readStudentIdKey, STUDENT_ID_KEY_FILE } from "./secrets";
 import { createSettings } from "./settings";
 
+/** The database file inside `data_dir`. */
+export const DB_FILE = "irl.db";
+
 export async function startService(configPath: string): Promise<{ hostname: string; port: number; stop(): void }> {
   const config = loadConfig(configPath);
   // Before the database opens, so a missing key (setup init not run) leaves nothing open.
   const studentIdKey = readStudentIdKey(join(config.secrets_dir, STUDENT_ID_KEY_FILE));
-  const db = openDb(join(config.data_dir, "irl.db"));
+  const db = openDb(join(config.data_dir, DB_FILE));
   const log = createLogger((line) => console.log(line), systemClock);
   const settings = createSettings(db, systemClock);
   const ctx: ServiceContext = {

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "bun run src/main.ts",
+    "setup": "bun run src/cli/setup.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
