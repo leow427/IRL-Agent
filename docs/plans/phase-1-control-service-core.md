@@ -53,7 +53,7 @@ Phase 0 creates the root scaffold. Task 1 verifies each item below before writin
 | Root dev dependencies | `typescript` and `@types/bun`, pinned exactly |
 | `bun.lock` | Present and committed |
 | `.gitignore` | Covers `node_modules/`, and does not ignore `shared/` or `service/` |
-| Workstation session results | Recorded under `docs/` for V-03 and V-04 when the owner has done the session. Phase 1 does not wait for them (D-49): the table below states the default each task uses until then. |
+| Workstation session results | Recorded in `docs/results/workstation-session.md` (2026-11-30). Phase 1 did not wait for them (D-49). The table below states what each task uses. |
 
 `shared/package.json` and `service/package.json` may or may not exist after Phase 0. Task 1 creates each one that is missing and otherwise modifies it. The package names are `@irl/shared` and `@irl/service`. If Phase 0 chose other names, Task 1 stops and asks.
 
@@ -63,9 +63,10 @@ Phase 1 tasks that depend on Phase 0 results:
 |---|---|---|
 | 1 | V-13 (the service on Windows for a week) | V-13 now runs on the finished service after Phase 1, in the background (D-49). Phase 1 is built on Bun. If V-13 later fails, the Node.js fallback applies, and only `service/src/db/sqlite.ts` and `service/src/main.ts` change. |
 | 10 | V-05 (status code for `machine_busy`) | One constant, `MACHINE_BUSY_STATUS` in `shared/src/errors.ts`, takes V-05's result. If V-05 has not settled it, the constant is `409` and the report flags it. |
-| 10 | The model (chosen by the owner, D-49) | Configuration only (`strata.upstream_model`, `model.context_tokens`, `model.max_output_tokens`). Tests use fake values. |
-| 11 | V-03 (token counts on streamed and plain replies) | The meter reads a `usage` object wherever one appears and stores `NULL` counts otherwise. The configuration flag `strata.request_stream_usage` adds `stream_options.include_usage: true` upstream when V-03 shows Strata needs it. |
-| 11 | V-04 (closing the connection stops generation) | The gateway aborts the upstream fetch on client disconnect. Strata documents that "closing the connection" stops the model (`docs/DETAILS.md`). V-04 confirms it on the workstation. |
+| 10 | The model (chosen by the owner, D-49) | Configuration only (`strata.upstream_model`, `model.context_tokens`, `model.max_output_tokens`). Tests use fake values. The session recorded a context of 262,144 tokens and an output cap of 32,768 tokens (D-50). They go into the workstation's configuration at acceptance (Task 13). |
+| 11 | V-03 (token counts on streamed and plain replies) | The meter reads a `usage` object wherever one appears and stores `NULL` counts otherwise. The configuration flag `strata.request_stream_usage` adds `stream_options.include_usage: true` upstream when V-03 shows Strata needs it. V-03 passed: Strata sends counts with no option, so the flag stays as specified and is left off on the workstation. |
+| 11 | V-04 (closing the connection stops generation) | The gateway aborts the upstream fetch on client disconnect. Strata documents that "closing the connection" stops the model (`docs/DETAILS.md`). V-04 confirmed it on the workstation, for plain and streamed requests. |
+| 10, 11 | Reload after an engine crash (sections 13.1 and 13.3, added after this plan was written) | Deferred by the owner on 2026-11-30 to Phase 5, with the watchdog and the detailed health check (Gaps, item 8). Phase 1 does not read Strata's model list and starts no reload. A reviewer does not report the missing reload as a gap. |
 | 13 | V-02 (Strata starts at boot) and V-15 (marker search) | The acceptance runbook needs a running Strata, and repeats the V-15 marker search with traffic through the gateway. |
 
 ## Phase 1 Scope and the Sharing Rules
@@ -1158,6 +1159,7 @@ Each item is a decision where the spec is silent. All are Proposed and await the
 5. **Who sees the student ID hash (OQ-3).** Resolved. No API returns it, and section 11.4 was corrected to match section 11.2.
 6. **Unstated values.** The spec gives no stall timeout, body size limit, rate-limit numbers, key or code formats, student ID format, or error codes outside the gateway. PA-01 to PA-10 fill them.
 7. **Daily totals by project.** Section 11.2 keeps request records by project. Projects arrive in Phase 3, and adding a project column to the `daily_totals` primary key then requires rebuilding that table in a migration.
+8. **Reload after an engine crash.** Sections 13.1 and 13.3 now say that when Strata's model list is empty, the service starts the reload itself and answers `model_unavailable` until the model is loaded, and that the watchdog allows one model load before it restarts Strata. Both were added after this plan was written. The owner deferred them to Phase 5, with the watchdog and the detailed health check in item 1. Phase 1 still works after an engine crash: the next chat request makes Strata load the model again, which takes about 150 seconds, and the 300-second stall timeout (PA-06) covers it. The person waits for a slow first reply and sees no loading message.
 
 ## Self-Review
 
