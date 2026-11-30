@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { parseConfig, type ServiceConfig } from "../../src/config";
 import type { ServiceContext } from "../../src/context";
 import { createApp, type AppEnv } from "../../src/http/app";
+import { insertDevice, type DeviceRow } from "../../src/identity/devices";
 import { createUser, setRequireCode, type Role, type UserRow } from "../../src/identity/users";
 import { createLogger } from "../../src/log";
 import { createSettings } from "../../src/settings";
@@ -68,4 +69,9 @@ export function seedUser(
 ): UserRow {
   const user = createUser(ctx, { displayName: opts.displayName ?? "Test Person", studentId: opts.studentId ?? "0000000", role: opts.role ?? "staff" }, { kind: "setup" });
   return opts.requireCode ? setRequireCode(ctx, user.id, true, { kind: "setup" }) : user;
+}
+
+/** A device for an account, enrolled without a code unless withCode is set; first-day limits apply as in insertDevice. */
+export function seedDevice(ctx: ServiceContext, userId: number, opts: { withCode?: boolean; name?: string } = {}): { device: DeviceRow; key: string } {
+  return insertDevice(ctx, { userId, name: opts.name ?? "Test laptop", platform: "macos", withCode: opts.withCode ?? false });
 }
