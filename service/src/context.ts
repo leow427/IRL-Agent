@@ -10,5 +10,7 @@ export interface ServiceContext {
   clock: Clock;
   log: Logger;
   settings: Settings;
+  /** Key for the student ID hash (section 5.2), read from a file under secrets_dir. */
+  studentIdKey: Uint8Array;
   hooks: { userDisabled: Array<(userId: number) => void> };
 }

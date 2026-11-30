@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { parseConfig, type ServiceConfig } from "../../src/config";
 import type { ServiceContext } from "../../src/context";
 import { createApp, type AppEnv } from "../../src/http/app";
+import { createUser, setRequireCode, type Role, type UserRow } from "../../src/identity/users";
 import { createLogger } from "../../src/log";
 import { createSettings } from "../../src/settings";
 import { FakeClock } from "./fake-clock";
@@ -15,6 +16,9 @@ const BASE_CONFIG = {
   strata: { base_url: "http://127.0.0.1:8080", api_key_file: "<secrets-dir>/strata.key", upstream_model: "fake-model" },
   model: { public_name: "irl", context_tokens: 32768, max_output_tokens: 4096 },
 };
+
+/** Fixed so test hashes are reproducible. */
+export const TEST_STUDENT_ID_KEY = new Uint8Array(32).fill(1);
 
 /** A service context on a fresh test database, a FakeClock and an in-memory log. */
 export function createTestContext(overrides?: Partial<ServiceConfig>): {
@@ -34,6 +38,7 @@ export function createTestContext(overrides?: Partial<ServiceConfig>): {
     clock,
     log: createLogger((l) => logLines.push(l), clock),
     settings: createSettings(db, clock),
+    studentIdKey: TEST_STUDENT_ID_KEY,
     hooks: { userDisabled: [] },
   };
   return { ctx, clock, logLines, app: createApp(ctx), cleanup };
@@ -54,4 +59,13 @@ export function call(
     headers["content-type"] ??= "application/json";
   }
   return Promise.resolve(app.request(path, { method, headers, body, signal: opts.signal }));
+}
+
+/** An active account created through createUser by setup; student ID 0000000 unless given. */
+export function seedUser(
+  ctx: ServiceContext,
+  opts: { role?: Role; studentId?: string; requireCode?: boolean; displayName?: string } = {},
+): UserRow {
+  const user = createUser(ctx, { displayName: opts.displayName ?? "Test Person", studentId: opts.studentId ?? "0000000", role: opts.role ?? "staff" }, { kind: "setup" });
+  return opts.requireCode ? setRequireCode(ctx, user.id, true, { kind: "setup" }) : user;
 }

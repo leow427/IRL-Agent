@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configPathFromArgs, startService } from "../src/main";
+import { createStudentIdKeyFile, STUDENT_ID_KEY_FILE } from "../src/secrets";
 
 let dir = "";
 let stop = () => {};
@@ -11,7 +12,7 @@ afterEach(() => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-test("startService serves /healthz on loopback from the configured data dir", async () => {
+function writeConfig(): string {
   dir = mkdtempSync(join(tmpdir(), "irl-main-"));
   const configPath = join(dir, "config.json");
   writeFileSync(configPath, JSON.stringify({
@@ -19,6 +20,18 @@ test("startService serves /healthz on loopback from the configured data dir", as
     strata: { api_key_file: join(dir, "strata.key"), upstream_model: "fake" },
     model: { context_tokens: 1000, max_output_tokens: 100 },
   }));
+  return configPath;
+}
+
+test("startService refuses to start without the student ID key file and opens no database", async () => {
+  const configPath = writeConfig();
+  await expect(startService(configPath)).rejects.toThrow(STUDENT_ID_KEY_FILE);
+  expect(await Bun.file(join(dir, "irl.db")).exists()).toBe(false);
+});
+
+test("startService serves /healthz on loopback from the configured data dir", async () => {
+  const configPath = writeConfig();
+  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
   const serve = spyOn(Bun, "serve");
   try {
     const svc = await startService(configPath);
