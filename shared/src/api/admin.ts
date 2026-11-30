@@ -1,0 +1,81 @@
+import { z } from "zod";
+import { AccountInfo, DeviceInfo } from "./device";
+
+const Role = z.enum(["staff", "admin"]);
+const DisplayName = z.string().trim().min(1).max(80);
+const Limit = z.coerce.number().int().min(1).max(500).default(100);
+
+export const AdminUser = z.object({
+  id: z.number(),
+  display_name: z.string(),
+  role: Role,
+  status: z.enum(["active", "disabled"]),
+  require_code: AccountInfo.shape.require_code,
+  created_at: z.iso.datetime(),
+  disabled_at: z.iso.datetime().nullable(),
+  device_count: z.number(),
+});
+export type AdminUser = z.infer<typeof AdminUser>;
+
+export const AdminUserListResponse = z.object({ users: z.array(AdminUser) });
+export type AdminUserListResponse = z.infer<typeof AdminUserListResponse>;
+
+/** Returned by create, update and disable. */
+export const AdminUserResponse = z.object({ user: AdminUser });
+export type AdminUserResponse = z.infer<typeof AdminUserResponse>;
+
+/** The student ID travels only in this body (section 5.2); the service checks its format. */
+export const CreateUserRequest = z.object({ display_name: DisplayName, student_id: z.string().min(1).max(32), role: Role });
+export type CreateUserRequest = z.infer<typeof CreateUserRequest>;
+
+export const UpdateUserRequest = z
+  .object({ display_name: DisplayName.optional(), role: Role.optional() })
+  .refine((u) => u.display_name !== undefined || u.role !== undefined);
+export type UpdateUserRequest = z.infer<typeof UpdateUserRequest>;
+
+export const AdminDevice = DeviceInfo.extend({ user_id: z.number(), user_display_name: z.string() });
+export type AdminDevice = z.infer<typeof AdminDevice>;
+
+export const AdminDeviceListResponse = z.object({ devices: z.array(AdminDevice) });
+export type AdminDeviceListResponse = z.infer<typeof AdminDeviceListResponse>;
+
+export const AuditListQuery = z.object({ after_id: z.coerce.number().int().min(0).optional(), limit: Limit });
+export type AuditListQuery = z.infer<typeof AuditListQuery>;
+
+export const AuditEntry = z.object({
+  id: z.number(),
+  at: z.iso.datetime(),
+  actor_kind: z.string(),
+  actor_user_id: z.number().nullable(),
+  actor_device_id: z.number().nullable(),
+  action: z.string(),
+  target_kind: z.string().nullable(),
+  target_id: z.string().nullable(),
+  details: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
+  prev_hash: z.string(),
+  hash: z.string(),
+});
+export type AuditEntry = z.infer<typeof AuditEntry>;
+
+/** next_after_id is the after_id for the next page, or null on the last page. */
+export const AuditListResponse = z.object({ entries: z.array(AuditEntry), next_after_id: z.number().nullable() });
+export type AuditListResponse = z.infer<typeof AuditListResponse>;
+
+export const AuditVerifyResponse = z.object({ ok: z.boolean(), checked: z.number().optional(), broken_at_id: z.number().optional() });
+export type AuditVerifyResponse = z.infer<typeof AuditVerifyResponse>;
+
+export const SecurityEventListQuery = z.object({ limit: Limit });
+export type SecurityEventListQuery = z.infer<typeof SecurityEventListQuery>;
+
+export const SecurityEventListResponse = z.object({
+  events: z.array(
+    z.object({ id: z.number(), at: z.iso.datetime(), type: z.string(), user_id: z.number().nullable(), details: z.record(z.string(), z.unknown()) }),
+  ),
+});
+export type SecurityEventListResponse = z.infer<typeof SecurityEventListResponse>;
+
+export const SettingsResponse = z.object({ settings: z.record(z.string(), z.unknown()) });
+export type SettingsResponse = z.infer<typeof SettingsResponse>;
+
+export const SetSettingRequest = z.object({ value: z.unknown() });
+export type SetSettingRequest = z.infer<typeof SetSettingRequest>;

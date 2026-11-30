@@ -1,0 +1,100 @@
+import {
+  AuditListQuery,
+  CreateUserRequest,
+  SecurityEventListQuery,
+  SetSettingRequest,
+  UpdateUserRequest,
+  type AdminUser,
+  type AuditEntry,
+  type AuditListResponse,
+  type AuditVerifyResponse,
+} from "@irl/shared";
+import type { Context, Hono } from "hono";
+import type { ServiceContext } from "../../context";
+import { ApiError } from "../../errors";
+import { issueCode } from "../../identity/codes";
+import { listAllDevices, listDevicesForUser, removeDevice } from "../../identity/devices";
+import { createUser, disableUser, listUsers, updateUser, type UserRow } from "../../identity/users";
+import { listAudit, verifyAuditChain, type AuditActor, type AuditRow } from "../../records/audit";
+import { listSecurityEvents } from "../../records/security-events";
+import type { SettingKey } from "../../settings";
+import type { AppEnv } from "../app";
+import { iso, parseBody, parseId, parseQuery, toAccountInfo, toDeviceInfo } from "./device";
+
+const actor = (c: Context<AppEnv>): AuditActor => ({ kind: "user", userId: c.var.user.id, deviceId: c.var.device.id });
+
+const toAdminUser = (u: UserRow & { device_count: number }): AdminUser => ({
+  id: u.id,
+  display_name: u.display_name,
+  role: u.role,
+  status: u.status,
+  require_code: toAccountInfo(u).require_code,
+  created_at: iso(u.created_at),
+  disabled_at: u.disabled_at === null ? null : iso(u.disabled_at),
+  device_count: u.device_count,
+});
+
+const toAuditEntry = (r: AuditRow): AuditEntry => ({ ...r, at: iso(r.at) });
+
+/** requireDevice and requireAdmin run group-wide (app.ts), so every route here is checked for the admin role. */
+export function registerAdmin(app: Hono<AppEnv>, ctx: ServiceContext): void {
+  const userResponse = (u: UserRow) => ({ user: toAdminUser({ ...u, device_count: listDevicesForUser(ctx.db, u.id).length }) });
+
+  app.get("/api/admin/users", (c) => c.json({ users: listUsers(ctx.db).map(toAdminUser) }));
+
+  app.post("/api/admin/users", async (c) => {
+    const body = await parseBody(c, CreateUserRequest);
+    const user = createUser(ctx, { displayName: body.display_name, studentId: body.student_id, role: body.role }, actor(c));
+    return c.json(userResponse(user), 201);
+  });
+
+  app.patch("/api/admin/users/:id", async (c) => {
+    const id = parseId(c.req.param("id"), "Account");
+    const body = await parseBody(c, UpdateUserRequest);
+    return c.json(userResponse(updateUser(ctx, id, { displayName: body.display_name, role: body.role }, actor(c))));
+  });
+
+  app.post("/api/admin/users/:id/disable", (c) => c.json(userResponse(disableUser(ctx, parseId(c.req.param("id"), "Account"), actor(c)))));
+
+  app.post("/api/admin/users/:id/codes", (c) => {
+    const { code, expiresAt } = issueCode(ctx, parseId(c.req.param("id"), "Account"), { kind: "admin", userId: c.var.user.id }, actor(c));
+    return c.json({ code, expires_at: iso(expiresAt) });
+  });
+
+  app.get("/api/admin/devices", (c) =>
+    c.json({ devices: listAllDevices(ctx.db).map((d) => ({ ...toDeviceInfo(d), user_id: d.user_id, user_display_name: d.user_display_name })) }),
+  );
+
+  app.delete("/api/admin/devices/:id", (c) => {
+    if (!removeDevice(ctx, parseId(c.req.param("id"), "Device"), actor(c))) throw new ApiError("not_found", "Device not found.");
+    return c.body(null, 204);
+  });
+
+  app.get("/api/admin/audit", (c) => {
+    const q = parseQuery(c, AuditListQuery);
+    // One row past the page says whether another page follows.
+    const rows = listAudit(ctx.db, { afterId: q.after_id, limit: q.limit + 1 });
+    const page = rows.slice(0, q.limit);
+    const more = rows.length > q.limit;
+    return c.json({ entries: page.map(toAuditEntry), next_after_id: more ? page.at(-1)!.id : null } satisfies AuditListResponse);
+  });
+
+  app.get("/api/admin/audit/verify", (c) => {
+    const r = verifyAuditChain(ctx.db);
+    return c.json((r.ok ? { ok: true, checked: r.checked } : { ok: false, broken_at_id: r.brokenAtId }) satisfies AuditVerifyResponse);
+  });
+
+  app.get("/api/admin/security-events", (c) => {
+    const { limit } = parseQuery(c, SecurityEventListQuery);
+    return c.json({ events: listSecurityEvents(ctx.db, { limit }).map((e) => ({ ...e, at: iso(e.at) })) });
+  });
+
+  app.get("/api/admin/settings", (c) => c.json({ settings: ctx.settings.all() }));
+
+  app.put("/api/admin/settings/:key", async (c) => {
+    const { value } = await parseBody(c, SetSettingRequest);
+    // Settings.set refuses an unknown key with not_found and validates the value.
+    ctx.settings.set(c.req.param("key") as SettingKey, value, actor(c));
+    return c.json({ settings: ctx.settings.all() });
+  });
+}

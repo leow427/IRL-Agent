@@ -1,5 +1,6 @@
 import { EnrollRequest, type AccountInfo, type DeviceInfo } from "@irl/shared";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
+import type { z } from "zod";
 import type { ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
 import type { DeviceRow } from "../../identity/devices";
@@ -7,7 +8,27 @@ import { enroll } from "../../identity/enrollment";
 import type { UserRow } from "../../identity/users";
 import type { AppEnv } from "../app";
 
-const iso = (ms: number): string => new Date(ms).toISOString();
+export const iso = (ms: number): string => new Date(ms).toISOString();
+
+/** The JSON body checked against a shared schema (section 8.2). Never the Zod issues: they can quote the input. */
+export async function parseBody<S extends z.ZodType>(c: Context<AppEnv>, schema: S): Promise<z.infer<S>> {
+  const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) throw new ApiError("invalid_request", "Invalid request.");
+  return parsed.data;
+}
+
+export function parseQuery<S extends z.ZodType>(c: Context<AppEnv>, schema: S): z.infer<S> {
+  const parsed = schema.safeParse(c.req.query());
+  if (!parsed.success) throw new ApiError("invalid_request", "Invalid request.");
+  return parsed.data;
+}
+
+/** A path id that is not a positive integer names no resource. */
+export function parseId(raw: string, what: string): number {
+  const id = /^[1-9]\d{0,14}$/.test(raw) ? Number(raw) : null;
+  if (id === null) throw new ApiError("not_found", `${what} not found.`);
+  return id;
+}
 
 export const toDeviceInfo = (d: DeviceRow): DeviceInfo => ({
   id: d.id,

@@ -1,0 +1,50 @@
+import { AckNoticesRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type RequireCodeResponse } from "@irl/shared";
+import type { Context, Hono } from "hono";
+import type { ServiceContext } from "../../context";
+import { ApiError } from "../../errors";
+import { issueCode } from "../../identity/codes";
+import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevice } from "../../identity/devices";
+import { setRequireCode } from "../../identity/users";
+import type { AuditActor } from "../../records/audit";
+import type { AppEnv } from "../app";
+import { requireFullRights } from "../auth";
+import { iso, parseBody, parseId, toAccountInfo, toDeviceInfo } from "./device";
+
+const actor = (c: Context<AppEnv>): AuditActor => ({ kind: "user", userId: c.var.user.id, deviceId: c.var.device.id });
+
+/** Section 8.2: every query is scoped to the account the device key belongs to. requireDevice runs group-wide (app.ts). */
+export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
+  app.get("/api/client/me", (c) => c.json({ user: toAccountInfo(c.var.user), device: toDeviceInfo(c.var.device) } satisfies MeResponse));
+
+  app.get("/api/client/devices", (c) =>
+    c.json({
+      devices: listDevicesForUser(ctx.db, c.var.user.id).map((d) => ({ ...toDeviceInfo(d), current: d.id === c.var.device.id })),
+    } satisfies DeviceListResponse),
+  );
+
+  app.delete("/api/client/devices/:id", requireFullRights, (c) => {
+    // Another account's device reads as missing (Routes table).
+    if (!removeDevice(ctx, parseId(c.req.param("id"), "Device"), actor(c), c.var.user.id)) throw new ApiError("not_found", "Device not found.");
+    return c.body(null, 204);
+  });
+
+  app.put("/api/client/require-code", requireFullRights, async (c) => {
+    const { enabled } = await parseBody(c, RequireCodeRequest);
+    const user = setRequireCode(ctx, c.var.user.id, enabled, actor(c));
+    return c.json({ require_code: toAccountInfo(user).require_code } satisfies RequireCodeResponse);
+  });
+
+  // Owner decision: issuing a code needs full rights, unlike the plan's first draft.
+  app.post("/api/client/codes", requireFullRights, (c) => {
+    const { code, expiresAt } = issueCode(ctx, c.var.user.id, { kind: "self", userId: c.var.user.id }, actor(c));
+    return c.json({ code, expires_at: iso(expiresAt) } satisfies CodeResponse);
+  });
+
+  app.get("/api/client/device-notices", (c) => c.json({ notices: pendingDeviceNotices(ctx.db, c.var.device).map(toDeviceInfo) }));
+
+  app.post("/api/client/device-notices/ack", async (c) => {
+    const { through } = await parseBody(c, AckNoticesRequest);
+    ackDeviceNotices(ctx.db, c.var.device.id, Date.parse(through));
+    return c.body(null, 204);
+  });
+}
