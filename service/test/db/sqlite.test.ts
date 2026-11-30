@@ -220,6 +220,16 @@ test("migration 0001 unique indexes and foreign keys match the Data model", () =
   expect(fks.sort()).toEqual(["devices.user_id -> users.id", "enrollment_codes.user_id -> users.id", "turns.holder_user_id -> users.id"]);
 });
 
+test("migration 0001 indexes the enrollment rate-limit counts", () => {
+  const { db } = openTestDb();
+  const sql = (name: string) => db.get<{ sql: string }>("SELECT sql FROM sqlite_master WHERE name = ?", name)?.sql;
+  expect(sql("security_events_type_at")).toBe("CREATE INDEX security_events_type_at ON security_events (type, at)");
+  expect(sql("audit_log_action_at")).toBe("CREATE INDEX audit_log_action_at ON audit_log (action, at)");
+  const plan = (q: string) => db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${q}`).map((r) => r.detail).join("; ");
+  expect(plan("SELECT COUNT(*), MIN(at) FROM security_events WHERE type IN ('a', 'b') AND at >= 0")).toContain("USING COVERING INDEX security_events_type_at");
+  expect(plan("SELECT COUNT(*), MIN(at) FROM audit_log WHERE action = 'device.enrolled' AND at >= 0")).toContain("USING COVERING INDEX audit_log_action_at");
+});
+
 test("every enum column has its CHECK", () => {
   const { db } = openTestDb();
   db.run("INSERT INTO users (display_name, role, status, created_at) VALUES ('A', 'staff', 'active', 0)");

@@ -6,6 +6,7 @@ import type { ServiceContext } from "./context";
 import { openDb } from "./db/sqlite";
 import { createApp } from "./http/app";
 import { errorResponse } from "./http/errors";
+import { createEnrollmentLimiter } from "./identity/enrollment";
 import { createLogger } from "./log";
 import { readStudentIdKey, STUDENT_ID_KEY_FILE } from "./secrets";
 import { createSettings } from "./settings";
@@ -17,7 +18,16 @@ export async function startService(configPath: string): Promise<{ hostname: stri
   const db = openDb(join(config.data_dir, "irl.db"));
   const log = createLogger((line) => console.log(line), systemClock);
   const settings = createSettings(db, systemClock);
-  const ctx: ServiceContext = { config, db, clock: systemClock, log, settings, studentIdKey, hooks: { userDisabled: [] } };
+  const ctx: ServiceContext = {
+    config,
+    db,
+    clock: systemClock,
+    log,
+    settings,
+    studentIdKey,
+    enrollmentLimiter: createEnrollmentLimiter(),
+    hooks: { userDisabled: [] },
+  };
   const server = Bun.serve({
     hostname: config.listen.host,
     port: config.listen.port,

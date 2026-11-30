@@ -3,6 +3,7 @@ import { parseConfig, type ServiceConfig } from "../../src/config";
 import type { ServiceContext } from "../../src/context";
 import { createApp, type AppEnv } from "../../src/http/app";
 import { insertDevice, type DeviceRow } from "../../src/identity/devices";
+import { createEnrollmentLimiter } from "../../src/identity/enrollment";
 import { createUser, setRequireCode, type Role, type UserRow } from "../../src/identity/users";
 import { createLogger } from "../../src/log";
 import { createSettings } from "../../src/settings";
@@ -40,6 +41,7 @@ export function createTestContext(overrides?: Partial<ServiceConfig>): {
     log: createLogger((l) => logLines.push(l), clock),
     settings: createSettings(db, clock),
     studentIdKey: TEST_STUDENT_ID_KEY,
+    enrollmentLimiter: createEnrollmentLimiter(),
     hooks: { userDisabled: [] },
   };
   return { ctx, clock, logLines, app: createApp(ctx), cleanup };
