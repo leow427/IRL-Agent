@@ -1,0 +1,86 @@
+import { z } from "zod";
+import type { Clock } from "./clock";
+import type { Db } from "./db/sqlite";
+import { ApiError } from "./errors";
+import { appendAudit, type AuditActor } from "./records/audit";
+
+const setting = <S extends z.ZodType>(schema: S, def: z.infer<S>) => ({ schema, default: def });
+const int = (min: number, max: number) => z.number().int().min(min).max(max);
+
+/** Admin settings kept in the database (section 8.6). Defaults: PA-05, PA-06, PA-07, PA-12, section 11.2. */
+export const SETTINGS = {
+  "enroll.window_minutes": setting(int(1, 1440), 15),
+  "enroll.id_max_failures": setting(int(1, 1000), 5),
+  "enroll.service_max_failures": setting(int(1, 10000), 50),
+  // 64 KiB to 64 MiB.
+  "gateway.max_body_bytes": setting(int(65536, 67108864), 16777216),
+  // Bounded well below the 2^31-1 ms where timers overflow to 1 ms.
+  "gateway.stall_timeout_seconds": setting(int(1, 3600), 300),
+  // MAJOR.MINOR.PATCH, which is what the client version check compares.
+  "client.min_version": setting(z.string().regex(/^\d{1,9}\.\d{1,9}\.\d{1,9}$/).nullable(), null),
+  "retention.requests_days": setting(int(1, 3650), 90),
+  "retention.daily_totals_days": setting(int(1, 3650), 365),
+  "retention.turns_days": setting(int(1, 3650), 365),
+  // Floors at the section 11.2 periods (owner decision): admins can lengthen these, never shorten them.
+  "retention.security_events_days": setting(int(30, 3650), 30),
+  "retention.audit_days": setting(int(730, 3650), 730),
+  "retention.disabled_name_days": setting(int(1, 3650), 365),
+};
+
+export type SettingKey = keyof typeof SETTINGS;
+export type SettingValue<K extends SettingKey> = z.infer<(typeof SETTINGS)[K]["schema"]>;
+
+export interface Settings {
+  get<K extends SettingKey>(key: K): SettingValue<K>;
+  set<K extends SettingKey>(key: K, value: unknown, actor: AuditActor): SettingValue<K>;
+  all(): Record<SettingKey, unknown>;
+}
+
+export function createSettings(db: Db, clock: Clock): Settings {
+  const get = <K extends SettingKey>(key: K): SettingValue<K> => {
+    const def = SETTINGS[key].default as SettingValue<K>;
+    const row = db.get<{ value: string }>("SELECT value FROM settings WHERE key = ?", key);
+    if (!row) return def;
+    // A corrupt or out-of-range row reads as the default, so it cannot break readers or bypass the schema; set repairs it.
+    try {
+      const parsed = SETTINGS[key].schema.safeParse(JSON.parse(row.value));
+      return parsed.success ? (parsed.data as SettingValue<K>) : def;
+    } catch {
+      return def;
+    }
+  };
+  return {
+    get,
+    set(key, value, actor) {
+      // The admin route passes a key from the URL; hasOwn keeps out "__proto__" and the like.
+      if (!Object.hasOwn(SETTINGS, key)) throw new ApiError("not_found", "Unknown setting.");
+      const parsed = SETTINGS[key].schema.safeParse(value);
+      // Never the Zod issues: they can quote the submitted value.
+      if (!parsed.success) throw new ApiError("invalid_request", "Invalid setting value.", { key });
+      const next = parsed.data as SettingValue<typeof key>;
+      return db.transaction(() => {
+        const old = get(key);
+        db.run(
+          `INSERT INTO settings (key, value, updated_at, updated_by_user_id) VALUES (?, ?, ?, ?)
+           ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by_user_id = excluded.updated_by_user_id`,
+          key,
+          JSON.stringify(next),
+          clock.now(),
+          actor.kind === "user" ? actor.userId : null,
+        );
+        // JSON text, so array-valued settings fit the flat audit details.
+        appendAudit(db, clock, {
+          actor,
+          action: "setting.changed",
+          targetKind: "setting",
+          targetId: key,
+          details: { old: JSON.stringify(old), new: JSON.stringify(next) },
+        });
+        return next;
+      });
+    },
+    all() {
+      return Object.fromEntries((Object.keys(SETTINGS) as SettingKey[]).map((k) => [k, get(k)])) as Record<SettingKey, unknown>;
+    },
+  };
+}

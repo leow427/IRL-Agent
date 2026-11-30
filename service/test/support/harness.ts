@@ -3,6 +3,7 @@ import { parseConfig, type ServiceConfig } from "../../src/config";
 import type { ServiceContext } from "../../src/context";
 import { createApp, type AppEnv } from "../../src/http/app";
 import { createLogger } from "../../src/log";
+import { createSettings } from "../../src/settings";
 import { FakeClock } from "./fake-clock";
 import { openTestDb } from "./test-db";
 
@@ -27,7 +28,14 @@ export function createTestContext(overrides?: Partial<ServiceConfig>): {
   const clock = new FakeClock();
   const logLines: string[] = [];
   const config = parseConfig({ ...BASE_CONFIG, data_dir: dir, secrets_dir: dir, ...overrides });
-  const ctx: ServiceContext = { config, db, clock, log: createLogger((l) => logLines.push(l), clock), hooks: { userDisabled: [] } };
+  const ctx: ServiceContext = {
+    config,
+    db,
+    clock,
+    log: createLogger((l) => logLines.push(l), clock),
+    settings: createSettings(db, clock),
+    hooks: { userDisabled: [] },
+  };
   return { ctx, clock, logLines, app: createApp(ctx), cleanup };
 }
 

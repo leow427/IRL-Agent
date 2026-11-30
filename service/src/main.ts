@@ -7,12 +7,14 @@ import { openDb } from "./db/sqlite";
 import { createApp } from "./http/app";
 import { errorResponse } from "./http/errors";
 import { createLogger } from "./log";
+import { createSettings } from "./settings";
 
 export async function startService(configPath: string): Promise<{ hostname: string; port: number; stop(): void }> {
   const config = loadConfig(configPath);
   const db = openDb(join(config.data_dir, "irl.db"));
   const log = createLogger((line) => console.log(line), systemClock);
-  const ctx: ServiceContext = { config, db, clock: systemClock, log, hooks: { userDisabled: [] } };
+  const settings = createSettings(db, systemClock);
+  const ctx: ServiceContext = { config, db, clock: systemClock, log, settings, hooks: { userDisabled: [] } };
   const server = Bun.serve({
     hostname: config.listen.host,
     port: config.listen.port,
