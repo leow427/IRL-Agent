@@ -101,3 +101,13 @@ test("no code is issued for a missing or disabled account", () => {
   }
   expect(ctx.db.all("SELECT * FROM enrollment_codes")).toEqual([]);
 });
+
+test("code ids are never reused", () => {
+  const lastId = () => ctx.db.get<{ id: number }>("SELECT MAX(id) AS id FROM enrollment_codes")!.id;
+  issueCode(ctx, user.id, { kind: "setup", userId: null }, setup);
+  issueCode(ctx, user.id, { kind: "setup", userId: null }, setup);
+  expect(lastId()).toBe(2);
+  ctx.db.run("DELETE FROM enrollment_codes WHERE id = 2");
+  issueCode(ctx, user.id, { kind: "setup", userId: null }, setup);
+  expect(lastId()).toBe(3);
+});

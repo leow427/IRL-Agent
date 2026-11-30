@@ -226,3 +226,11 @@ test("an ack later than every enrolled device does not hide later enrollments", 
   ackDeviceNotices(ctx.db, lone.id, 253402300799000);
   expect(device(lone.id).notices_seen_at).toBe(lone.notices_seen_at);
 });
+
+test("device ids are never reused", () => {
+  const a = seedDevice(ctx, user.id).device;
+  const b = seedDevice(ctx, user.id).device;
+  expect([a.id, b.id]).toEqual([1, 2]);
+  removeDevice(ctx, b.id, setup);
+  expect(seedDevice(ctx, user.id).device.id).toBe(3);
+});

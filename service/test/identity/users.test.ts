@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ServiceContext } from "../../src/context";
 import { ApiError } from "../../src/errors";
-import { issueCode } from "../../src/identity/codes";
+import { consumeCode, issueCode } from "../../src/identity/codes";
+import { authenticateDeviceKey } from "../../src/identity/devices";
+import { normalizeOneTimeCode } from "../../src/identity/tokens";
 import { hashStudentId } from "../../src/identity/student-id";
 import {
   codeRequired,
@@ -19,7 +21,7 @@ import {
 } from "../../src/identity/users";
 import { listAudit, verifyAuditChain } from "../../src/records/audit";
 import type { FakeClock } from "../support/fake-clock";
-import { createTestContext, seedUser, TEST_STUDENT_ID_KEY } from "../support/harness";
+import { createTestContext, seedDevice, seedUser, TEST_STUDENT_ID_KEY } from "../support/harness";
 import { cleanupTestDbs } from "../support/test-db";
 
 let ctx: ServiceContext;
@@ -149,10 +151,49 @@ test("updateUser changes the name and role and audits without the name", () => {
   const updated = updateUser(ctx, u.id, { displayName: " Renamed Person ", role: "admin" }, setupActor);
   expect(updated).toEqual({ ...u, display_name: "Renamed Person", role: "admin" });
   const e = listAudit(ctx.db, { limit: 10 }).at(-1)!;
-  expect([e.action, e.target_id, e.details]).toEqual(["user.updated", String(u.id), { name_changed: true, old_role: "staff", new_role: "admin" }]);
+  expect([e.action, e.target_id, e.details]).toEqual(["user.updated", String(u.id), { name_changed: true, old_role: "staff", new_role: "admin", devices_removed: 0, codes_removed: 0 }]);
   expect(JSON.stringify(e)).not.toContain("Renamed");
   expect(apiError(() => updateUser(ctx, u.id, { displayName: " " }, setupActor)).code).toBe("invalid_request");
   expect(apiError(() => updateUser(ctx, 999, { role: "staff" }, setupActor)).code).toBe("not_found");
+});
+
+test("promotion to admin removes the account's devices and unused codes, and audits the counts", () => {
+  const u = seedUser(ctx, { studentId: "0000001" });
+  const keep = seedUser(ctx, { studentId: "0000000", displayName: "Other Person" });
+  const a = seedDevice(ctx, u.id).key;
+  const b = seedDevice(ctx, u.id, { withCode: true }).key;
+  const kept = seedDevice(ctx, keep.id).key;
+  const spent = issueCode(ctx, u.id, { kind: "setup", userId: null }, setupActor);
+  consumeCode(ctx, u.id, normalizeOneTimeCode(spent.code)!);
+  const unused = issueCode(ctx, u.id, { kind: "self", userId: u.id }, as(u));
+  const keptCode = issueCode(ctx, keep.id, { kind: "setup", userId: null }, setupActor);
+  updateUser(ctx, u.id, { role: "admin" }, setupActor);
+  expect(authenticateDeviceKey(ctx, a)).toBeNull();
+  expect(authenticateDeviceKey(ctx, b)).toBeNull();
+  expect(consumeCode(ctx, u.id, normalizeOneTimeCode(unused.code)!)).toBe(false);
+  // The spent code stays as a record, and the other account is untouched.
+  expect(ctx.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM enrollment_codes WHERE user_id = ?", u.id)!.n).toBe(1);
+  expect(authenticateDeviceKey(ctx, kept)).not.toBeNull();
+  expect(consumeCode(ctx, keep.id, normalizeOneTimeCode(keptCode.code)!)).toBe(true);
+  const e = listAudit(ctx.db, { limit: 100 }).at(-1)!;
+  expect([e.action, e.details]).toEqual(["user.updated", { old_role: "staff", new_role: "admin", devices_removed: 2, codes_removed: 1 }]);
+  expect(verifyAuditChain(ctx.db).ok).toBe(true);
+});
+
+test("demotion and renames remove no device or code", () => {
+  const admin = seedUser(ctx, { role: "admin", studentId: "0000001" });
+  const staff = seedUser(ctx, { studentId: "0000000", displayName: "Other Person" });
+  const keys = [seedDevice(ctx, admin.id, { withCode: true }).key, seedDevice(ctx, staff.id).key];
+  const codes = [admin, staff].map((x) => [x.id, issueCode(ctx, x.id, { kind: "setup", userId: null }, setupActor).code] as const);
+  // An admin renamed, with the role restated, is not a promotion.
+  updateUser(ctx, admin.id, { displayName: "Renamed Admin", role: "admin" }, setupActor);
+  for (const k of keys) expect(authenticateDeviceKey(ctx, k)).not.toBeNull();
+  updateUser(ctx, admin.id, { role: "staff" }, setupActor);
+  expect(listAudit(ctx.db, { limit: 100 }).at(-1)!.details).toEqual({ old_role: "admin", new_role: "staff" });
+  updateUser(ctx, staff.id, { displayName: "Renamed Person" }, setupActor);
+  updateUser(ctx, staff.id, { role: "staff" }, setupActor);
+  for (const k of keys) expect(authenticateDeviceKey(ctx, k)).not.toBeNull();
+  for (const [id, code] of codes) expect(consumeCode(ctx, id, normalizeOneTimeCode(code)!)).toBe(true);
 });
 
 test("with two admins, demoting or disabling one is refused with admin_minimum", () => {

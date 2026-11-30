@@ -16,9 +16,12 @@ export const requireDevice: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-/** Runs after requireDevice. Section 8.2: the role is checked on every admin call. */
+/**
+ * Runs after requireDevice. Section 8.2: the role is checked on every admin call. D-40 (owner): only a device enrolled
+ * with a code. Promotion already removes the account's devices and unused codes (updateUser); this is defence in depth.
+ */
 export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.var.user.role !== "admin") throw new ApiError("forbidden", "This action needs an admin account.");
+  if (c.var.user.role !== "admin" || !c.var.device.enrolled_with_code) throw new ApiError("forbidden", "This action needs an admin account.");
   await next();
 };
 

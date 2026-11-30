@@ -15,7 +15,7 @@ CREATE TABLE users (
   name_removed_at INTEGER
 );
 CREATE TABLE enrollment_codes (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id),
   code_hash TEXT NOT NULL,
   issued_at INTEGER NOT NULL,
@@ -25,7 +25,7 @@ CREATE TABLE enrollment_codes (
   issued_by_user_id INTEGER
 );
 CREATE TABLE devices (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id),
   key_hash TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,

@@ -104,6 +104,12 @@ export function updateUser(ctx: ServiceContext, id: number, patch: { displayName
     const details: AuditDetails = {};
     if (name !== undefined && name !== user.display_name) details.name_changed = true;
     if (role !== user.role) Object.assign(details, { old_role: user.role, new_role: role });
+    // Owner decision (D-40): devices enrolled as staff, and codes they could have issued, must not reach admin rights.
+    // The person enrolls again with a code from setup or another admin.
+    if (user.role === "staff" && role === "admin") {
+      details.devices_removed = ctx.db.run("DELETE FROM devices WHERE user_id = ?", id).changes;
+      details.codes_removed = ctx.db.run("DELETE FROM enrollment_codes WHERE user_id = ? AND used_at IS NULL", id).changes;
+    }
     appendAudit(ctx.db, ctx.clock, { actor, action: "user.updated", targetKind: "user", targetId: String(id), details });
     return getUser(ctx.db, id)!;
   });
