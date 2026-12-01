@@ -1,10 +1,10 @@
-import { AckNoticesRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type RequireCodeResponse } from "@irl/shared";
+import { AckNoticesRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type ReleaseResponse, type RequireCodeResponse, type StatusResponse } from "@irl/shared";
 import type { Context, Hono } from "hono";
 import type { ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
 import { issueCode } from "../../identity/codes";
 import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevice } from "../../identity/devices";
-import { setRequireCode } from "../../identity/users";
+import { getUser, setRequireCode } from "../../identity/users";
 import type { AuditActor } from "../../records/audit";
 import type { AppEnv } from "../app";
 import { requireFullRights } from "../auth";
@@ -47,4 +47,20 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
     ackDeviceNotices(ctx.db, c.var.device.id, Date.parse(through));
     return c.body(null, 204);
   });
+
+  // S-19: who holds the machine.
+  app.get("/api/client/status", (c) => {
+    const turn = ctx.turns.current();
+    return c.json({
+      machine: {
+        state: turn ? "held" : "free",
+        held_by_you: turn?.holderUserId === c.var.user.id,
+        holder: turn ? { display_name: getUser(ctx.db, turn.holderUserId)!.display_name } : null,
+        turn: turn ? { kind: turn.kind, started_at: iso(turn.startedAt) } : null,
+      },
+      model: { name: ctx.config.model.public_name },
+    } satisfies StatusResponse);
+  });
+
+  app.post("/api/client/release", (c) => c.json({ released: ctx.turns.release(c.var.user.id) !== null } satisfies ReleaseResponse));
 }

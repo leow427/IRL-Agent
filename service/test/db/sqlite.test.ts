@@ -139,6 +139,65 @@ test("nested transactions roll back the inner part only", () => {
   cleanup();
 });
 
+test("afterCommit runs at once outside a transaction, and after the outermost commit inside one", () => {
+  const { db, cleanup } = openTestDb();
+  const ran: string[] = [];
+  db.afterCommit(() => ran.push("now"));
+  expect(ran).toEqual(["now"]);
+  db.transaction(() => {
+    db.afterCommit(() => ran.push("outer"));
+    db.transaction(() => db.afterCommit(() => ran.push("inner")));
+    expect(ran).toEqual(["now"]);
+  });
+  expect(ran).toEqual(["now", "outer", "inner"]);
+  cleanup();
+});
+
+test("afterCommit callbacks of a rolled-back transaction or savepoint never run", () => {
+  const { db, cleanup } = openTestDb();
+  const ran: string[] = [];
+  expect(() =>
+    db.transaction(() => {
+      db.afterCommit(() => ran.push("outer"));
+      throw new Error("boom");
+    }),
+  ).toThrow("boom");
+  db.transaction(() => {
+    db.afterCommit(() => ran.push("kept"));
+    expect(() =>
+      db.transaction(() => {
+        db.afterCommit(() => ran.push("inner"));
+        throw new Error("inner");
+      }),
+    ).toThrow("inner");
+  });
+  expect(ran).toEqual(["kept"]);
+  // A later transaction does not run leftovers.
+  db.transaction(() => {});
+  expect(ran).toEqual(["kept"]);
+  cleanup();
+});
+
+test("a throwing afterCommit callback does not stop later ones, and its error reaches the caller after the commit", () => {
+  const { db, cleanup } = openTestDb();
+  const ran: string[] = [];
+  expect(() =>
+    db.transaction(() => {
+      db.run("INSERT INTO settings (key, value, updated_at) VALUES ('a', '1', 0)");
+      db.afterCommit(() => {
+        throw new Error("first");
+      });
+      db.afterCommit(() => {
+        throw new Error("second");
+      });
+      db.afterCommit(() => ran.push("later"));
+    }),
+  ).toThrow("first");
+  expect(ran).toEqual(["later"]);
+  expect(db.all<{ key: string }>("SELECT key FROM settings")).toEqual([{ key: "a" }]);
+  cleanup();
+});
+
 test("migrate refuses a database newer than this service", () => {
   const { db, cleanup } = openTestDb();
   db.exec(`PRAGMA user_version = ${MIGRATIONS.length + 1}`);

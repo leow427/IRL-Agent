@@ -9,6 +9,7 @@ import { insertDevice, type DeviceRow } from "../../src/identity/devices";
 import { createEnrollmentLimiter } from "../../src/identity/enrollment";
 import { createUser, setRequireCode, type Role, type UserRow } from "../../src/identity/users";
 import { createLogger } from "../../src/log";
+import { installTurns } from "../../src/scheduler/turns";
 import { createSettings } from "../../src/settings";
 import { FakeClock } from "./fake-clock";
 import { openTestDb } from "./test-db";
@@ -37,7 +38,7 @@ export function createTestContext(overrides?: Partial<ServiceConfig>): {
   const clock = new FakeClock();
   const logLines: string[] = [];
   const config = parseConfig({ ...BASE_CONFIG, data_dir: dir, secrets_dir: dir, ...overrides });
-  const ctx: ServiceContext = {
+  const ctx: ServiceContext = installTurns({
     config,
     db,
     clock,
@@ -46,7 +47,7 @@ export function createTestContext(overrides?: Partial<ServiceConfig>): {
     studentIdKey: TEST_STUDENT_ID_KEY,
     enrollmentLimiter: createEnrollmentLimiter(),
     hooks: { userDisabled: [] },
-  };
+  });
   return { ctx, clock, logLines, app: createApp(ctx), cleanup };
 }
 

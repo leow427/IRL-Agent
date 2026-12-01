@@ -1,0 +1,202 @@
+import type { Clock } from "../clock";
+import type { Db } from "../db/sqlite";
+import { singleHolderWalkUp } from "./walk-up";
+import type { Admission, AdmissionDecision, AdmissionRule, Turn, TurnEndReason, TurnEvent, TurnKind } from "./types";
+
+export interface TurnEngine {
+  current(): Turn | null;
+  admit(userId: number): Admission;
+  isCurrent(turnId: number): boolean;
+  release(userId: number): Turn | null;
+  endTurn(turnId: number, reason: TurnEndReason, opts?: { abortInflight?: boolean }): Turn | null;
+  /** Returns an untrack function, safe to call more than once and after abortInflight. */
+  trackInflight(turnId: number, abort: () => void): () => void;
+  inflight(turnId: number): number;
+  /** Calls and removes every abort tracked for the turn; returns how many it called (A-1). */
+  abortInflight(turnId: number): number;
+  subscribe(listener: (e: TurnEvent) => void): () => void;
+}
+
+interface TurnRow {
+  id: number;
+  holder_user_id: number;
+  kind: TurnKind;
+  started_at: number;
+  ended_at: number | null;
+  end_reason: TurnEndReason | null;
+  last_request_at: number | null;
+}
+
+const toTurn = (r: TurnRow): Turn => ({
+  id: r.id,
+  holderUserId: r.holder_user_id,
+  kind: r.kind,
+  startedAt: r.started_at,
+  endedAt: r.ended_at,
+  endReason: r.end_reason,
+  lastRequestAt: r.last_request_at,
+});
+
+/**
+ * The single in-memory view of the holder (section 8.1). Every state change is written in a transaction, and memory,
+ * events and aborts follow only once the outermost transaction commits, so a caller's rollback (a failing
+ * userDisabled hook) leaves them matching the database.
+ */
+export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionRule[]; beforeAdmit?: () => void }): TurnEngine {
+  const { db, clock, rules } = deps;
+  // The restart restore (section 4.5).
+  const open = db.get<TurnRow>("SELECT * FROM turns WHERE ended_at IS NULL");
+  let current: Turn | null = open ? toTurn(open) : null;
+  const listeners = new Set<(e: TurnEvent) => void>();
+  const tracked = new Map<number, Set<{ abort: () => void }>>();
+  let inBeforeAdmit = false;
+
+  const emit = (e: TurnEvent) => {
+    for (const l of [...listeners]) l(e);
+  };
+
+  const decide = (userId: number, now: number): AdmissionDecision => {
+    for (const rule of rules) {
+      const d = rule({ now, userId, current });
+      if (d) return d;
+    }
+    throw new Error("no admission rule decided");
+  };
+
+  const engine: TurnEngine = {
+    current: () => current,
+
+    admit(userId) {
+      // A-4: before reading any state and outside the transaction; a nested admit() skips it.
+      if (deps.beforeAdmit && !inBeforeAdmit) {
+        inBeforeAdmit = true;
+        try {
+          deps.beforeAdmit();
+        } finally {
+          inBeforeAdmit = false;
+        }
+      }
+      // Synchronous from the decision to the insert, so two requests cannot both start a turn (turns_one_open is the backstop).
+      return db.transaction((): Admission => {
+        const now = clock.now();
+        const d = decide(userId, now);
+        if (d.action === "refuse") {
+          const { code, reason, freeAt, queuePosition } = d;
+          return { ok: false, code, reason, freeAt, queuePosition, holderUserId: current?.holderUserId ?? null };
+        }
+        if (d.action === "admit") {
+          if (!current) throw new Error("admission rule admitted with no open turn");
+          // S-24: every admitted request is activity.
+          db.run("UPDATE turns SET last_request_at = ? WHERE id = ?", now, current.id);
+          const turn: Turn = { ...current, lastRequestAt: now };
+          db.afterCommit(() => {
+            if (current?.id === turn.id) current = turn;
+          });
+          return { ok: true, turn, started: false };
+        }
+        const { lastInsertRowid: id } = db.run(
+          "INSERT INTO turns (holder_user_id, kind, started_at, last_request_at) VALUES (?, ?, ?, ?)",
+          userId,
+          d.kind,
+          now,
+          now,
+        );
+        const turn: Turn = { id, holderUserId: userId, kind: d.kind, startedAt: now, endedAt: null, endReason: null, lastRequestAt: now };
+        db.afterCommit(() => {
+          current = turn;
+          emit({ type: "turn_started", turn });
+        });
+        return { ok: true, turn, started: true };
+      });
+    },
+
+    isCurrent: (turnId) => current?.id === turnId,
+
+    release(userId) {
+      // PA-21: a released holder's reply in progress continues.
+      return current?.holderUserId === userId ? engine.endTurn(current.id, "released") : null;
+    },
+
+    endTurn(turnId, reason, opts) {
+      return db.transaction(() => {
+        const now = clock.now();
+        if (db.run("UPDATE turns SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL", now, reason, turnId).changes === 0) return null;
+        const turn = toTurn(db.get<TurnRow>("SELECT * FROM turns WHERE id = ?", turnId)!);
+        db.afterCommit(() => {
+          if (current?.id === turnId) current = null;
+          // A throwing listener must not keep a disabled holder's replies running.
+          try {
+            emit({ type: "turn_ended", turn });
+          } finally {
+            if (opts?.abortInflight) engine.abortInflight(turnId);
+          }
+        });
+        return turn;
+      });
+    },
+
+    trackInflight(turnId, abort) {
+      const entry = { abort };
+      let set = tracked.get(turnId);
+      if (!set) tracked.set(turnId, (set = new Set()));
+      set.add(entry);
+      return () => {
+        const s = tracked.get(turnId);
+        if (!s?.delete(entry) || s.size > 0) return;
+        tracked.delete(turnId);
+        emit({ type: "inflight_drained", turnId, at: clock.now() });
+      };
+    },
+
+    inflight: (turnId) => tracked.get(turnId)?.size ?? 0,
+
+    abortInflight(turnId) {
+      const set = tracked.get(turnId);
+      if (!set) return 0;
+      // Removed first, so an abort that untracks itself is a no-op.
+      tracked.delete(turnId);
+      // Every abort runs even if one throws; the first error is rethrown after the drain.
+      let failed = false;
+      let first: unknown;
+      for (const { abort } of set) {
+        try {
+          abort();
+        } catch (e) {
+          if (!failed) [failed, first] = [true, e];
+        }
+      }
+      emit({ type: "inflight_drained", turnId, at: clock.now() });
+      if (failed) throw first;
+      return set.size;
+    },
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+  return engine;
+}
+
+/**
+ * The ctx.hooks.userDisabled entry: disabling an account ends its turn and aborts its replies at once (PA-21),
+ * including replies still running from a turn it released earlier. Runs inside disableUser's transaction, so every
+ * abort waits for the commit. Reads ctx.turns at call time, so it follows an engine that replaces the startup one.
+ */
+export const endTurnOnDisable =
+  (ctx: { db: Db; turns: TurnEngine }) =>
+  (userId: number): void => {
+    // shortcut: scans the account's whole turn history, fine while disabling is a rare admin action; bound it by the engine's tracked turns if it becomes frequent.
+    for (const { id } of ctx.db.all<{ id: number }>("SELECT id FROM turns WHERE holder_user_id = ? AND ended_at IS NOT NULL", userId)) {
+      if (ctx.turns.inflight(id) > 0) ctx.db.afterCommit(() => void ctx.turns.abortInflight(id));
+    }
+    const t = ctx.turns.current();
+    if (t?.holderUserId === userId) ctx.turns.endTurn(t.id, "account_disabled", { abortInflight: true });
+  };
+
+/** Builds the Phase 1 engine for ctx and registers its disable hook; main.ts, setup and the test harness all use it. */
+export function installTurns<C extends { db: Db; clock: Clock; hooks: { userDisabled: Array<(userId: number) => void> } }>(ctx: C): C & { turns: TurnEngine } {
+  const withTurns = Object.assign(ctx, { turns: createTurnEngine({ db: ctx.db, clock: ctx.clock, rules: [singleHolderWalkUp] }) });
+  withTurns.hooks.userDisabled.push(endTurnOnDisable(withTurns));
+  return withTurns;
+}

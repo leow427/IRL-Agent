@@ -10,12 +10,16 @@ export interface Db {
   all<T>(sql: string, ...params: SqlValue[]): T[];
   exec(sql: string): void;
   transaction<T>(fn: () => T): T;
+  /** Runs fn once the outermost transaction commits, or at once outside one. Dropped if its transaction or savepoint rolls back. */
+  afterCommit(fn: () => void): void;
   checkpoint(): void;
   close(): void;
 }
 
 export function openDb(path: string): Db {
   const sqlite = new Database(path, { create: true, strict: true });
+  let depth = 0;
+  let pending: Array<() => void> = [];
   const db: Db = {
     run(sql, ...params) {
       const r = sqlite.query(sql).run(...params);
@@ -25,7 +29,40 @@ export function openDb(path: string): Db {
     all: <T>(sql: string, ...params: SqlValue[]) => sqlite.query(sql).all(...params) as T[],
     exec: (sql) => void sqlite.run(sql),
     // BEGIN IMMEDIATE: a deferred read-then-write fails with SQLITE_BUSY_SNAPSHOT, which busy_timeout cannot retry.
-    transaction: (fn) => sqlite.transaction(fn).immediate(),
+    // Nested calls become savepoints.
+    transaction(fn) {
+      const mark = pending.length;
+      depth++;
+      let result;
+      try {
+        result = sqlite.transaction(fn).immediate();
+      } catch (e) {
+        pending.length = mark;
+        throw e;
+      } finally {
+        depth--;
+      }
+      if (depth === 0) {
+        const run = pending;
+        pending = [];
+        // Every callback runs even if one throws; the first error reaches the caller, after the commit.
+        let failed = false;
+        let first: unknown;
+        for (const f of run) {
+          try {
+            f();
+          } catch (e) {
+            if (!failed) [failed, first] = [true, e];
+          }
+        }
+        if (failed) throw first;
+      }
+      return result;
+    },
+    afterCommit(fn) {
+      if (depth === 0) fn();
+      else pending.push(fn);
+    },
     checkpoint() {
       // A blocked checkpoint reports busy instead of raising, leaving data in the -wal file.
       const r = db.get<{ busy: number; log: number; checkpointed: number }>("PRAGMA wal_checkpoint(TRUNCATE)")!;

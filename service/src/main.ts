@@ -8,6 +8,7 @@ import { createApp } from "./http/app";
 import { errorResponse } from "./http/errors";
 import { createEnrollmentLimiter } from "./identity/enrollment";
 import { createLogger } from "./log";
+import { installTurns } from "./scheduler/turns";
 import { readStudentIdKey, STUDENT_ID_KEY_FILE } from "./secrets";
 import { createSettings } from "./settings";
 
@@ -21,7 +22,7 @@ export async function startService(configPath: string): Promise<{ hostname: stri
   const db = openDb(join(config.data_dir, DB_FILE));
   const log = createLogger((line) => console.log(line), systemClock);
   const settings = createSettings(db, systemClock);
-  const ctx: ServiceContext = {
+  const ctx: ServiceContext = installTurns({
     config,
     db,
     clock: systemClock,
@@ -30,7 +31,7 @@ export async function startService(configPath: string): Promise<{ hostname: stri
     studentIdKey,
     enrollmentLimiter: createEnrollmentLimiter(),
     hooks: { userDisabled: [] },
-  };
+  });
   const server = Bun.serve({
     hostname: config.listen.host,
     port: config.listen.port,

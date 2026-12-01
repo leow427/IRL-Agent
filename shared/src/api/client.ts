@@ -23,3 +23,18 @@ export type DeviceNoticesResponse = z.infer<typeof DeviceNoticesResponse>;
 /** `through` is the newest `enrolled_at` the client has shown. */
 export const AckNoticesRequest = z.object({ through: z.iso.datetime() });
 export type AckNoticesRequest = z.infer<typeof AckNoticesRequest>;
+
+/** S-19. Phase 2 adds queue and booking fields. */
+export const StatusResponse = z.object({
+  machine: z.object({
+    state: z.enum(["free", "held"]),
+    held_by_you: z.boolean(),
+    holder: z.object({ display_name: z.string() }).nullable(),
+    turn: z.object({ kind: z.enum(["walk_up", "booked"]), started_at: z.iso.datetime() }).nullable(),
+  }),
+  model: z.object({ name: z.string() }),
+});
+export type StatusResponse = z.infer<typeof StatusResponse>;
+
+export const ReleaseResponse = z.object({ released: z.boolean() });
+export type ReleaseResponse = z.infer<typeof ReleaseResponse>;

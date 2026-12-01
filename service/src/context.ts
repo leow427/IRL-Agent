@@ -3,6 +3,7 @@ import type { ServiceConfig } from "./config";
 import type { Db } from "./db/sqlite";
 import type { EnrollmentLimiter } from "./identity/enrollment";
 import type { Logger } from "./log";
+import type { TurnEngine } from "./scheduler/turns";
 import type { Settings } from "./settings";
 
 export interface ServiceContext {
@@ -15,4 +16,5 @@ export interface ServiceContext {
   studentIdKey: Uint8Array;
   enrollmentLimiter: EnrollmentLimiter;
   hooks: { userDisabled: Array<(userId: number) => void> };
+  turns: TurnEngine;
 }

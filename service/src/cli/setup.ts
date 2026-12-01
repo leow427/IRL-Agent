@@ -14,6 +14,7 @@ import { createUser } from "../identity/users";
 import { createLogger } from "../log";
 import { DB_FILE } from "../main";
 import { appendAudit } from "../records/audit";
+import { installTurns } from "../scheduler/turns";
 import { createStrataKeyFile, createStudentIdKeyFile, readStudentIdKey, STUDENT_ID_KEY_FILE } from "../secrets";
 import { createSettings } from "../settings";
 import { isElevated } from "./elevation";
@@ -62,7 +63,7 @@ export function openContext(config: ServiceConfig, clock: Clock): ServiceContext
   if (!existsSync(keyPath)) throw new Error(`The student ID key file ${keyPath} is missing. Run init first.`);
   const studentIdKey = readStudentIdKey(keyPath);
   const db = openDb(join(config.data_dir, DB_FILE));
-  return {
+  return installTurns({
     config,
     db,
     clock,
@@ -72,7 +73,7 @@ export function openContext(config: ServiceConfig, clock: Clock): ServiceContext
     studentIdKey,
     enrollmentLimiter: createEnrollmentLimiter(),
     hooks: { userDisabled: [] },
-  };
+  });
 }
 
 function withContext<T>(config: ServiceConfig, clock: Clock, fn: (ctx: ServiceContext) => T): T {
