@@ -1,4 +1,4 @@
-import { ErrorEnvelope, type ChatCompletionRequest } from "@irl/shared";
+import { ErrorEnvelope, type BenchChatRequest } from "@irl/shared";
 
 /** A non-2xx reply from upstream. The message names the status and the envelope's code, never the body text. */
 export class UpstreamError extends Error {
@@ -13,7 +13,7 @@ export class UpstreamError extends Error {
 
 export interface StrataClient {
   baseUrl: string;
-  chat(req: ChatCompletionRequest, signal?: AbortSignal): Promise<Response>;
+  chat(req: BenchChatRequest, signal?: AbortSignal): Promise<Response>;
   modelId(): Promise<string>;
   /** `signal` bounds the read; without one it times out after GET_TIMEOUT_MS. */
   activeRequests(signal?: AbortSignal): Promise<number>;

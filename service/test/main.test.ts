@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configPathFromArgs, startService } from "../src/main";
-import { createStudentIdKeyFile, STUDENT_ID_KEY_FILE } from "../src/secrets";
+import { createStrataKeyFile, createStudentIdKeyFile, STUDENT_ID_KEY_FILE } from "../src/secrets";
 
 let dir = "";
 let stop = () => {};
@@ -29,9 +29,17 @@ test("startService refuses to start without the student ID key file and opens no
   expect(await Bun.file(join(dir, "irl.db")).exists()).toBe(false);
 });
 
+test("startService refuses to start without the Strata key file and opens no database", async () => {
+  const configPath = writeConfig();
+  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
+  await expect(startService(configPath)).rejects.toThrow();
+  expect(await Bun.file(join(dir, "irl.db")).exists()).toBe(false);
+});
+
 test("startService serves /healthz on loopback from the configured data dir", async () => {
   const configPath = writeConfig();
   createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
+  createStrataKeyFile(join(dir, "strata.key"));
   const serve = spyOn(Bun, "serve");
   try {
     const svc = await startService(configPath);

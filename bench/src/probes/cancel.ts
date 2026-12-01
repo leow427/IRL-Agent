@@ -1,4 +1,4 @@
-import type { ChatCompletionRequest } from "@irl/shared";
+import type { BenchChatRequest } from "@irl/shared";
 import type { Clock } from "../measure/clock";
 import type { StrataClient } from "../strata/client";
 
@@ -21,7 +21,7 @@ export async function probeCancel(
   clock: Clock,
   opts: { stream: boolean; abortAfterMs: number; limitS: number; pollMs: number; sleep: (ms: number) => Promise<void> },
 ): Promise<CancelProbeResult> {
-  const req: ChatCompletionRequest = { model: await client.modelId(), messages: [{ role: "user", content: PROMPT }], max_tokens: 8192, stream: opts.stream };
+  const req: BenchChatRequest = { model: await client.modelId(), messages: [{ role: "user", content: PROMPT }], max_tokens: 8192, stream: opts.stream };
   const ac = new AbortController();
   let failure: unknown = null;
   // Drain the reply so the server keeps generating as it would for a real reader; errors after the abort are expected.

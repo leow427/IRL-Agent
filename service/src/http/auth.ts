@@ -1,16 +1,24 @@
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { ApiError } from "../errors";
-import { authenticateDeviceKey, hasFullRights } from "../identity/devices";
+import { authenticateDeviceKey, hasFullRights, type DeviceRow } from "../identity/devices";
+import type { UserRow } from "../identity/users";
 import type { AppEnv } from "./app";
 
 // base64url of 32 bytes is 43 characters (PA-09).
 const BEARER = /^Bearer (irld_[A-Za-z0-9_-]{43})$/;
 
+export const SIGN_IN_AGAIN = "Sign in again on this device.";
+
+/** The account and device for the request's bearer key, or null. */
+export function authenticateRequest(c: Context<AppEnv>): { user: UserRow; device: DeviceRow } | null {
+  const key = BEARER.exec(c.req.header("authorization") ?? "")?.[1];
+  return key === undefined ? null : authenticateDeviceKey(c.var.ctx, key);
+}
+
 /** Every failure has the same body, so a caller learns nothing about why a key was refused (PA-01). */
 export const requireDevice: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const key = BEARER.exec(c.req.header("authorization") ?? "")?.[1];
-  const auth = key === undefined ? null : authenticateDeviceKey(c.var.ctx, key);
-  if (!auth) throw new ApiError("account_disabled", "Sign in again on this device.");
+  const auth = authenticateRequest(c);
+  if (!auth) throw new ApiError("account_disabled", SIGN_IN_AGAIN);
   c.set("user", auth.user);
   c.set("device", auth.device);
   await next();

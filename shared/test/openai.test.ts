@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ChatCompletionChunk, ChatCompletionRequest, Usage } from "../src/openai";
+import { ChatCompletionChunk, BenchChatRequest, Usage } from "../src/openai";
 import * as Index from "../src/index";
 
 test("parses Strata's final streamed chunk with usage and timings", () => {
@@ -17,8 +17,8 @@ test("rejects a non-numeric token count", () => {
   expect(() => Usage.parse({ prompt_tokens: "12", completion_tokens: 1 })).toThrow();
 });
 test("request requires at least one message and a model", () => {
-  expect(() => ChatCompletionRequest.parse({ model: "m", messages: [] })).toThrow();
-  expect(() => ChatCompletionRequest.parse({ model: "", messages: [{ role: "user", content: "x" }] })).toThrow();
+  expect(() => BenchChatRequest.parse({ model: "m", messages: [] })).toThrow();
+  expect(() => BenchChatRequest.parse({ model: "", messages: [{ role: "user", content: "x" }] })).toThrow();
 });
 
 // Response nullability and optional fields.
@@ -50,18 +50,18 @@ test("Timings fields are optional", () => {
 // Request bounds, roles and unknown keys.
 const msg = [{ role: "user", content: "x" }];
 test("max_tokens must be a positive integer", () => {
-  for (const max_tokens of [0, -1, 1.5]) expect(() => ChatCompletionRequest.parse({ model: "m", messages: msg, max_tokens })).toThrow();
-  expect(ChatCompletionRequest.parse({ model: "m", messages: msg, max_tokens: 1 }).max_tokens).toBe(1);
+  for (const max_tokens of [0, -1, 1.5]) expect(() => BenchChatRequest.parse({ model: "m", messages: msg, max_tokens })).toThrow();
+  expect(BenchChatRequest.parse({ model: "m", messages: msg, max_tokens: 1 }).max_tokens).toBe(1);
 });
 test("temperature is bounded to 0..2", () => {
-  for (const temperature of [-0.1, 2.1]) expect(() => ChatCompletionRequest.parse({ model: "m", messages: msg, temperature })).toThrow();
-  for (const temperature of [0, 2]) expect(ChatCompletionRequest.parse({ model: "m", messages: msg, temperature }).temperature).toBe(temperature);
+  for (const temperature of [-0.1, 2.1]) expect(() => BenchChatRequest.parse({ model: "m", messages: msg, temperature })).toThrow();
+  for (const temperature of [0, 2]) expect(BenchChatRequest.parse({ model: "m", messages: msg, temperature }).temperature).toBe(temperature);
 });
 test("rejects the tool role and an empty stream_options", () => {
-  expect(() => ChatCompletionRequest.parse({ model: "m", messages: [{ role: "tool", content: "x" }] })).toThrow();
-  expect(() => ChatCompletionRequest.parse({ model: "m", messages: msg, stream_options: {} })).toThrow();
+  expect(() => BenchChatRequest.parse({ model: "m", messages: [{ role: "tool", content: "x" }] })).toThrow();
+  expect(() => BenchChatRequest.parse({ model: "m", messages: msg, stream_options: {} })).toThrow();
 });
 test("drops unknown request keys", () => {
-  const r = Index.ChatCompletionRequest.parse({ model: "m", messages: msg, tools: [{ type: "function" }] });
+  const r = Index.BenchChatRequest.parse({ model: "m", messages: msg, tools: [{ type: "function" }] });
   expect("tools" in r).toBe(false);
 });

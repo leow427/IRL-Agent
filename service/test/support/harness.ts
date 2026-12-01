@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseConfig, type ServiceConfig } from "../../src/config";
 import type { ServiceContext } from "../../src/context";
+import { createUpstreamSlot } from "../../src/gateway/upstream";
 import { createApp, type AppEnv } from "../../src/http/app";
 import { insertDevice, type DeviceRow } from "../../src/identity/devices";
 import { createEnrollmentLimiter } from "../../src/identity/enrollment";
@@ -22,6 +23,9 @@ const BASE_CONFIG = {
   strata: { base_url: "http://127.0.0.1:8080", api_key_file: "<secrets-dir>/strata.key", upstream_model: "fake-model" },
   model: { public_name: "irl", context_tokens: 32768, max_output_tokens: 4096 },
 };
+
+/** The fake Strata key the gateway sends upstream in tests. */
+export const TEST_STRATA_KEY = "test-strata-key-0001";
 
 /** Fixed so test hashes are reproducible. */
 export const TEST_STUDENT_ID_KEY = new Uint8Array(32).fill(1);
@@ -47,6 +51,9 @@ export function createTestContext(overrides?: Partial<ServiceConfig>): {
     studentIdKey: TEST_STUDENT_ID_KEY,
     enrollmentLimiter: createEnrollmentLimiter(),
     hooks: { userDisabled: [] },
+    // Never the configured address: bun test runs on the workstation, where the real Strata listens. Tests swap in a fake.
+    strata: { chat: () => Promise.reject(new Error("no fake Strata in this test")) },
+    upstreamSlot: createUpstreamSlot(),
   });
   return { ctx, clock, logLines, app: createApp(ctx), cleanup };
 }

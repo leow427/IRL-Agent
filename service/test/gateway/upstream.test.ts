@@ -1,0 +1,79 @@
+import { afterEach, expect, test } from "bun:test";
+import { createStrataClient, createUpstreamSlot } from "../../src/gateway/upstream";
+import { startFakeStrata } from "../support/fake-strata";
+
+let stops: Array<() => void> = [];
+afterEach(() => {
+  for (const s of stops) s();
+  stops = [];
+});
+
+const settled = () => new Promise((r) => setTimeout(r, 0));
+
+test("the slot serves one at a time in arrival order", async () => {
+  const slot = createUpstreamSlot();
+  const order: number[] = [];
+  const signal = new AbortController().signal;
+  const r1 = await slot.acquire(signal);
+  const p2 = slot.acquire(signal).then((r) => (order.push(2), r));
+  const p3 = slot.acquire(signal).then((r) => (order.push(3), r));
+  expect(slot.waiting()).toBe(2);
+  await settled();
+  expect(order).toEqual([]);
+  r1();
+  r1(); // a second call releases nothing more
+  const r2 = await p2;
+  await settled();
+  expect(order).toEqual([2]);
+  expect(slot.waiting()).toBe(1);
+  r2();
+  (await p3)();
+  expect(order).toEqual([2, 3]);
+  expect(slot.waiting()).toBe(0);
+  // Free again: the next acquire is immediate.
+  (await slot.acquire(signal))();
+});
+
+test("an aborted waiter leaves the line and never acquires", async () => {
+  const slot = createUpstreamSlot();
+  const r1 = await slot.acquire(new AbortController().signal);
+  const gone = new AbortController();
+  let acquired = false;
+  const p2 = slot.acquire(gone.signal).then(() => void (acquired = true));
+  const p3 = slot.acquire(new AbortController().signal);
+  gone.abort();
+  await expect(p2).rejects.toBeDefined();
+  expect(slot.waiting()).toBe(1);
+  r1();
+  (await p3)();
+  expect(acquired).toBe(false);
+  // An already aborted signal never joins the line.
+  await expect(slot.acquire(gone.signal)).rejects.toBeDefined();
+  expect(slot.waiting()).toBe(0);
+});
+
+test("the Strata client posts to /v1/chat/completions with only its own key", async () => {
+  const fake = await startFakeStrata({ kind: "json", body: { ok: true } });
+  stops.push(fake.stop);
+  const client = createStrataClient({ baseUrl: fake.baseUrl, apiKey: "strata-test-key" });
+  const res = await client.chat({ model: "m", messages: [] }, new AbortController().signal);
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ ok: true });
+  const { headers, body } = fake.received[0]!;
+  expect(headers.authorization).toBe("Bearer strata-test-key");
+  expect(headers["content-type"]).toBe("application/json");
+  expect(body).toEqual({ model: "m", messages: [] });
+});
+
+test("aborting the signal aborts the upstream request", async () => {
+  const fake = await startFakeStrata({ kind: "hang" });
+  stops.push(fake.stop);
+  const client = createStrataClient({ baseUrl: fake.baseUrl, apiKey: "k" });
+  const ac = new AbortController();
+  const p = client.chat({ model: "m", messages: [] }, ac.signal);
+  while (fake.received.length === 0) await Bun.sleep(1);
+  ac.abort();
+  await expect(p).rejects.toBeDefined();
+  while (fake.aborted() === 0) await Bun.sleep(1);
+  expect(fake.aborted()).toBe(1);
+});

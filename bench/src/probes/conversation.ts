@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { Usage, type ChatMessage } from "@irl/shared";
+import { Usage, type BenchChatMessage } from "@irl/shared";
 import type { StrataClient } from "../strata/client";
 
 /** mulberry32, the seeded PRNG Task 5 names: uniform floats in [0, 1). */
@@ -37,9 +37,9 @@ const FINAL_TURN = "Reply with this conversation's code word only.";
  * A deterministic long conversation of exactly `approxChars` characters (or the fixed messages alone, when longer).
  * The nonce comes first, so no cached prefix can match another conversation.
  */
-export function buildConversation(opts: { seed: number; nonce: string; codeWord: string; approxChars: number }): ChatMessage[] {
+export function buildConversation(opts: { seed: number; nonce: string; codeWord: string; approxChars: number }): BenchChatMessage[] {
   const rand = mulberry32(opts.seed);
-  const messages: ChatMessage[] = [
+  const messages: BenchChatMessage[] = [
     { role: "system", content: `Session ${opts.nonce}. The code word for this conversation is ${opts.codeWord}. When asked, reply with the code word only.` },
   ];
   let chars = messages[0]!.content.length + FINAL_TURN.length;
@@ -62,7 +62,7 @@ export function buildConversation(opts: { seed: number; nonce: string; codeWord:
   return messages;
 }
 
-export const totalChars = (messages: ChatMessage[]) => messages.reduce((n, m) => n + m.content.length, 0);
+export const totalChars = (messages: BenchChatMessage[]) => messages.reduce((n, m) => n + m.content.length, 0);
 
 const CODE_WORDS = ["AMBER", "COBALT", "JADE", "ONYX", "SCARLET", "VIOLET", "IVORY", "SAFFRON"];
 

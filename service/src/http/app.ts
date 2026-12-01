@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ServiceContext } from "../context";
+import { registerChatRoute } from "../gateway/chat";
+import { registerModelsRoute } from "../gateway/models";
 import type { DeviceRow } from "../identity/devices";
 import type { UserRow } from "../identity/users";
 import { requireAdmin, requireDevice } from "./auth";
@@ -55,6 +57,8 @@ export function createApp(ctx: ServiceContext): Hono<AppEnv> {
   registerDevice(app, ctx);
   registerClient(app, ctx);
   registerAdmin(app, ctx);
+  registerModelsRoute(app, ctx);
+  registerChatRoute(app, ctx);
   installErrorHandling(app, ctx.log);
   return app;
 }

@@ -19,21 +19,21 @@ export const Timings = z.object({
 });
 export type Timings = z.infer<typeof Timings>;
 
-export const ChatMessage = z.object({
+export const BenchChatMessage = z.object({
   role: z.enum(["system", "user", "assistant"]),
   content: z.string(),
 });
-export type ChatMessage = z.infer<typeof ChatMessage>;
+export type BenchChatMessage = z.infer<typeof BenchChatMessage>;
 
-export const ChatCompletionRequest = z.object({
+export const BenchChatRequest = z.object({
   model: z.string().min(1),
-  messages: z.array(ChatMessage).min(1),
+  messages: z.array(BenchChatMessage).min(1),
   stream: z.boolean().optional(),
   stream_options: z.object({ include_usage: z.boolean() }).optional(),
   max_tokens: z.number().int().positive().optional(),
   temperature: z.number().min(0).max(2).optional(),
 });
-export type ChatCompletionRequest = z.infer<typeof ChatCompletionRequest>;
+export type BenchChatRequest = z.infer<typeof BenchChatRequest>;
 
 export const ChatCompletionChunk = z.object({
   id: z.string().optional(),

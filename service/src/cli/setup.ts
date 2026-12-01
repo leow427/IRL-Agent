@@ -8,6 +8,7 @@ import { loadConfig, type ServiceConfig } from "../config";
 import type { ServiceContext } from "../context";
 import { openDb } from "../db/sqlite";
 import { ApiError } from "../errors";
+import { createUpstreamSlot } from "../gateway/upstream";
 import { issueCode } from "../identity/codes";
 import { createEnrollmentLimiter } from "../identity/enrollment";
 import { createUser } from "../identity/users";
@@ -73,6 +74,9 @@ export function openContext(config: ServiceConfig, clock: Clock): ServiceContext
     studentIdKey,
     enrollmentLimiter: createEnrollmentLimiter(),
     hooks: { userDisabled: [] },
+    // Setup never forwards a chat request, so it neither reads the Strata key nor reaches Strata.
+    strata: { chat: () => Promise.reject(new Error("setup does not call Strata")) },
+    upstreamSlot: createUpstreamSlot(),
   });
 }
 

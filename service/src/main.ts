@@ -4,12 +4,13 @@ import { systemClock } from "./clock";
 import { loadConfig } from "./config";
 import type { ServiceContext } from "./context";
 import { openDb } from "./db/sqlite";
+import { createStrataClient, createUpstreamSlot } from "./gateway/upstream";
 import { createApp } from "./http/app";
 import { errorResponse } from "./http/errors";
 import { createEnrollmentLimiter } from "./identity/enrollment";
 import { createLogger } from "./log";
 import { installTurns } from "./scheduler/turns";
-import { readStudentIdKey, STUDENT_ID_KEY_FILE } from "./secrets";
+import { readStrataApiKey, readStudentIdKey, STUDENT_ID_KEY_FILE } from "./secrets";
 import { createSettings } from "./settings";
 
 /** The database file inside `data_dir`. */
@@ -19,6 +20,7 @@ export async function startService(configPath: string): Promise<{ hostname: stri
   const config = loadConfig(configPath);
   // Before the database opens, so a missing key (setup init not run) leaves nothing open.
   const studentIdKey = readStudentIdKey(join(config.secrets_dir, STUDENT_ID_KEY_FILE));
+  const strataApiKey = readStrataApiKey(config.strata.api_key_file);
   const db = openDb(join(config.data_dir, DB_FILE));
   const log = createLogger((line) => console.log(line), systemClock);
   const settings = createSettings(db, systemClock);
@@ -31,6 +33,8 @@ export async function startService(configPath: string): Promise<{ hostname: stri
     studentIdKey,
     enrollmentLimiter: createEnrollmentLimiter(),
     hooks: { userDisabled: [] },
+    strata: createStrataClient({ baseUrl: config.strata.base_url, apiKey: strataApiKey }),
+    upstreamSlot: createUpstreamSlot(),
   });
   const server = Bun.serve({
     hostname: config.listen.host,

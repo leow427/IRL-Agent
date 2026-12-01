@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import type { ChatCompletionRequest } from "@irl/shared";
+import type { BenchChatRequest } from "@irl/shared";
 import { systemClock, type Clock } from "../measure/clock";
 import { measureChatStream } from "../measure/stream";
 import { buildConversation, freshNonce } from "../probes/conversation";
@@ -107,7 +107,7 @@ async function sendOne(client: StrataClient, model: string, marker: string, path
       ? buildConversation({ seed: 1, nonce: freshNonce(), codeWord: marker, approxChars: LONG_CHARS })
       : [{ role: "user" as const, content: `Repeat this reference ten times, separated by spaces: ${marker}` }];
   const stream = path !== "plain";
-  const req: ChatCompletionRequest = { model, messages, max_tokens: MAX_TOKENS, stream };
+  const req: BenchChatRequest = { model, messages, max_tokens: MAX_TOKENS, stream };
   const ac = new AbortController();
   let res: Response;
   try {

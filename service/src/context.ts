@@ -1,6 +1,7 @@
 import type { Clock } from "./clock";
 import type { ServiceConfig } from "./config";
 import type { Db } from "./db/sqlite";
+import type { StrataClient, UpstreamSlot } from "./gateway/upstream";
 import type { EnrollmentLimiter } from "./identity/enrollment";
 import type { Logger } from "./log";
 import type { TurnEngine } from "./scheduler/turns";
@@ -17,4 +18,6 @@ export interface ServiceContext {
   enrollmentLimiter: EnrollmentLimiter;
   hooks: { userDisabled: Array<(userId: number) => void> };
   turns: TurnEngine;
+  strata: StrataClient;
+  upstreamSlot: UpstreamSlot;
 }
