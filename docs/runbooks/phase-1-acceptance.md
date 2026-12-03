@@ -1,0 +1,418 @@
+# Phase 1 acceptance runbook
+
+- **Status:** Proposed. To be run once by the owner on the workstation (Phase 1 plan, Task 13, Step 8).
+- **Purpose:** Show the Phase 1 result from ARCHITECTURE.md section 19 on the real workstation: the owner can enroll a device and use the model through the service. The run also repeats the V-15 marker search with all traffic through the gateway.
+- **References:** "Decision n" refers to the owner decisions listed in `docs/plans/phase-1-progress.md`. D-nn and section numbers refer to ARCHITECTURE.md.
+- **Pass:** Phase 1 is complete when every step below gives its expected result. Any step that does not becomes a follow-up task.
+
+## How to use this runbook
+
+The workstation is reached only through RustDesk, in Windows PowerShell 5.1. No step needs anyone on site, and no step restarts the machine.
+
+- **One command per step.** Each command is a single line, to be copied whole into the window named for the step.
+- **Windows.** The run uses three PowerShell windows, each opened with "Run as administrator":
+
+  | Name | Used for |
+  |---|---|
+  | **Window A** | Setup, the client requests and the V-15 commands |
+  | **Window S** | The service, which runs in the foreground and prints its log lines |
+  | **Window B** | Checks and the engine stop while Window A is busy (Steps 23, 25 and 26) |
+
+  All three are elevated. Setup must be elevated (decision 12), and Step 4 restricts the data folder to Administrators and SYSTEM, so the service must run elevated too. Phase 5 moves the service to its own account. Step 19, which is optional, uses a fourth window, **Window C**, a normal PowerShell window that is not elevated.
+- **Session variables.** Steps 1 and 4 set variables (`$repo`, `$cfg`, `$base`) in Window A, and Step 13 sets `$key` and `$h`. Later steps in the same window use them. If Window A is closed, open a new elevated window and set the first three again with `$repo = "<repo-dir>"; $cfg = "<data-dir>\service.config.json"; $base = "http://127.0.0.1:8787"`. The device key cannot be recovered: get a new code with `issue-code` (Step 34) and repeat Step 13. Later steps also use:
+  - `$body`, set in Step 15 and used in Step 27. To set it again, run the first statement of Step 15 (up to the first `;`).
+  - `$t0`, set in Step 20 and used in Steps 28 and 30. Set it again from the recorded value with `$t0 = "<recorded t0>"`. Never run Step 20 again for this: a later start time makes the scans skip files changed before it, and they would pass falsely.
+  - `BENCH_MARKER_SEED` and `IRL_DEVICE_KEY`, set in Step 21. After enrolling again, repeat Step 21.
+- **Console pauses.** A click inside a PowerShell window can put it into selection mode, which pauses its output and the program writing to it. The title bar then starts with "Select". Press Esc to continue.
+- **Secrets.** The student ID, the marker seed and the device key never appear in a command line, in shell history or on the clipboard. The student ID and the seed are typed by hand into the password field of a `Get-Credential` dialog. The device key stays in a session variable and is never displayed.
+- **curl.** In PowerShell 5.1, `curl` is an alias for `Invoke-WebRequest`. Every command here uses `curl.exe` explicitly, or `Invoke-RestMethod`.
+
+### Values to record
+
+Placeholders in angle brackets stand for values on the workstation. Record each one before the run, in the owner's private notes, not in the repository.
+
+| Placeholder | Meaning |
+|---|---|
+| `<repo-dir>` | The folder holding the repository copy |
+| `<data-dir>` | The service's data folder. A path that does not exist yet, for example `C:\ProgramData\irl-agent\service`. Step 4 creates it |
+| `<secrets-dir>` | The service's secrets folder. A path that does not exist yet, for example `C:\ProgramData\irl-agent\service-secrets`. Step 4 creates it. Strata's own key file stays where it is |
+| `<strata-key-file>` | The key file that Strata's start script reads into `STRATA_API_KEY` |
+| `<strata-ready-file>` | The ready file that Strata's start script names with `--ready-file` |
+| `<strata-run-dir>` | Strata's run folder, which holds its console log and engine log |
+| `<strata-account-dir>` | The Strata account's `Strata` folder under its local application data folder |
+| `<scan-copy-dir>` | The folder for the backup-mode copy in Step 29. A path that does not exist yet, outside every user profile, for example `C:\ProgramData\irl-agent\scan-copy`. Step 29 creates it and Step 30 deletes it |
+| `<lab time zone>` | The lab's IANA time zone name, in the form `Area/City` |
+
+Every path placeholder stands for a full path with no environment variables such as `%ProgramData%`, because PowerShell does not expand them and the path would then be taken as relative. In the configuration file (Step 4), the same paths are written with forward slashes, for example `C:/ProgramData/irl-agent/service`.
+
+The run also records the values in the "Record" lines of the steps. They go into the results file afterwards, as in `docs/results/workstation-session.md`.
+
+## Prerequisites
+
+| Item | Expected | How to check |
+|---|---|---|
+| Phase 0 | The toolkit is built and the workstation session is recorded in `docs/results/workstation-session.md` | Read the file |
+| Repository | `<repo-dir>` holds the Phase 1 commit, copied as a `git archive` zip whose SHA-256 was checked on the workstation, as at the workstation session | Step 1 |
+| Bun | Version 1.4.5, the version pinned in `package.json` | Step 1 |
+| Strata | Runs from the scheduled task "IRL Strata" under its dedicated standard account, listens on `127.0.0.1:8080`, reads its API key from `STRATA_API_KEY`, and the desktop application's model server is off | Steps 2, 8 and 9 |
+| Free port | Nothing listens on `127.0.0.1:8787`, the service's port | Step 2 |
+| Marker seed | A fresh random seed of at least 16 characters, written on paper for Steps 21 to 30. It never goes on the workstation's disk | - |
+
+## Part 1: Check the machine
+
+**Step 1. Install the dependencies and run the tests.** Window A. About 1 minute; the install prints nothing for several seconds.
+
+```powershell
+$repo = "<repo-dir>"; Set-Location $repo; bun --version; bun install --frozen-lockfile; bun test
+```
+
+Expected: `1.4.5`, an install with no changes to `bun.lock`, and a test summary with `0 fail`. Record the pass count. The tests are offline: they use fake servers on free ports and never reach Strata.
+
+**Step 2. Check Strata and the service port.** Window A. A few seconds.
+
+```powershell
+(Get-ScheduledTask -TaskName "IRL Strata").State; Get-NetTCPConnection -State Listen -LocalPort 8080,8787 -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort
+```
+
+Expected: `Running`, and one line, `127.0.0.1 8080`. A line for port 8787 means another program holds the service's port: stop and report.
+
+**Step 3. Confirm the window is elevated.** Window A. Instant.
+
+```powershell
+whoami /groups | findstr S-1-16-12288
+```
+
+Expected: one line containing `Mandatory Label\High Mandatory Level` and `S-1-16-12288`. This is the check the setup command makes (decision 12). No line means the window is not elevated: close it and open a new one with "Run as administrator".
+
+## Part 2: Configuration and setup
+
+**Step 4. Create the configuration file.** Window A. Notepad opens at once.
+
+```powershell
+$cfg = "<data-dir>\service.config.json"; $base = "http://127.0.0.1:8787"; if ((Test-Path "<data-dir>") -or (Test-Path "<secrets-dir>")) { "<data-dir> or <secrets-dir> already exists: choose new folders" } else { New-Item -ItemType Directory "<data-dir>", "<secrets-dir>" | Out-Null; icacls "<data-dir>" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null; icacls "<secrets-dir>" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null; Copy-Item "$repo\service\config.example.json" $cfg; notepad $cfg }
+```
+
+In Notepad, replace `<data-dir>` and `<secrets-dir>` with the real folders, in `data_dir`, `secrets_dir` and `strata.api_key_file`. Write the paths with forward slashes (`/`), because JSON requires a backslash to be doubled. Set `lab_time_zone` to `<lab time zone>`. Leave every other value as it is: the model values are those recorded at the workstation session (Strata model ID `qwen3.8-flash-next-iq3_s`, context 262,144 tokens, output cap 32,768 tokens, D-50, which covers reasoning and answer together), and `request_stream_usage` stays `false` (V-03). Save and close Notepad.
+
+Expected: the file is saved. If the command prints `already exists: choose new folders`, nothing was changed: pick paths that do not exist, so that an existing folder such as the one holding Strata's start script keeps its permissions. To change the configuration later, open it again with `notepad $cfg`; do not run this step again. The two new folders do not inherit the permissions of their parent: only Administrators and SYSTEM can read them or create files in them. Under `%ProgramData%` a new folder would otherwise let every local account read the database and the student ID key, and place files in the data folder, such as a write-ahead log that SQLite would replay at the next start. The gateway's timeouts are not in this file. They are database settings with defaults of 60 s (`gateway.stall_timeout_seconds`) and 180 s (`gateway.first_byte_timeout_seconds`), changed only through the admin API.
+
+**Step 5. Initialise the service.** Window A. A few seconds.
+
+```powershell
+Set-Location "$repo\service"; bun run setup init --config $cfg
+```
+
+Expected: exit without an error, printing the database path, then the student ID key file and the Strata API key file, each marked `created`, and an instruction to copy the Strata key into Strata's key file and restart the task "IRL Strata". No key is printed.
+
+If the command prints `This command requires local administrator rights.` although Step 3 passed, the elevation check has failed its first real test. Stop and report, with the output of Step 3.
+
+**Step 6. Check the permissions of the data and secrets folders.** Window A. Instant.
+
+```powershell
+icacls "<data-dir>"; icacls "<data-dir>\irl.db"; icacls "<secrets-dir>"; icacls "<secrets-dir>\student-id-key"; icacls "<secrets-dir>\strata-api-key"
+```
+
+Expected: `BUILTIN\Administrators` and `NT AUTHORITY\SYSTEM` only, on every one of the five. Record the output. If any other account or group appears, the folders were not restricted. No account exists yet, so start again: run `Remove-Item "<secrets-dir>\student-id-key", "<secrets-dir>\strata-api-key", "<data-dir>\irl.db*"`, then `icacls "<data-dir>" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"; icacls "<secrets-dir>" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"`, then Step 5 and this step again.
+
+**Step 7. Give Strata the service's key.** Window A. Instant.
+
+```powershell
+if (-not (Test-Path "<strata-key-file>")) { "<strata-key-file> not found: check the path" } else { if (-not (Test-Path "<secrets-dir>\strata-key-before-phase-1")) { Copy-Item "<strata-key-file>" "<secrets-dir>\strata-key-before-phase-1" }; icacls "<strata-key-file>" /grant "*S-1-5-32-544:(M)" | Out-Null; Get-Content -Raw "<secrets-dir>\strata-api-key" | ForEach-Object { $_.Trim() } | Set-Content -NoNewline -Encoding ascii "<strata-key-file>"; icacls "<strata-key-file>" /remove:g "*S-1-5-32-544" | Out-Null; icacls "<strata-key-file>" }
+```
+
+Strata's key file grants read access only, to the owner and the Strata account (workstation session, "Key file"), so not even an elevated window can write it. The command first checks that the file exists, so a wrong path never creates a stray copy of the key. It then saves the old key in `<secrets-dir>`, only if no saved copy exists yet, so a rerun never replaces the old key with the new one. It then grants Administrators modify access for the write, writes the new key, removes that grant again, and shows the file's permissions.
+
+Expected: no error, no `not found` line, and a permission list that names the owner and the Strata account, each with `(R)` only. Strata's key file now holds the service's key; writing into the existing file keeps its other permissions. `<secrets-dir>\strata-key-before-phase-1` holds the old key, for going back; delete it once Step 17 passes (`Remove-Item "<secrets-dir>\strata-key-before-phase-1"`). No key is shown. If `icacls` reports `Access is denied`, the owner's account does not own the file: run `takeown /F "<strata-key-file>"`, record that ownership was taken, and run the step again. If the list still shows `BUILTIN\Administrators`, run `icacls "<strata-key-file>" /remove:g "*S-1-5-32-544"` before going on.
+
+**Step 8. Restart Strata so that it reads the new key.** Window A. About 15 s; Strata then needs about 150 s to load the model.
+
+```powershell
+Stop-ScheduledTask -TaskName "IRL Strata"; $p = (Get-NetTCPConnection -State Listen -LocalPort 8080 -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique; foreach ($i in $p) { taskkill /T /F /PID $i }; Stop-Process -Name strata* -Force -ErrorAction SilentlyContinue; Start-Sleep 10; if ((Get-NetTCPConnection -State Listen -LocalPort 8080 -ErrorAction SilentlyContinue) -or (Get-Process -Name strata* -ErrorAction SilentlyContinue)) { "Strata still running: stop and report" } else { Start-ScheduledTask -TaskName "IRL Strata"; (Get-ScheduledTask -TaskName "IRL Strata").State }
+```
+
+`Stop-ScheduledTask` ends only the process the task started, the PowerShell start script. Strata's server (`python`, which holds port 8080) and its engine (`strata`) are child processes, and they keep running. The command therefore ends the server's process tree with `taskkill /T`, then any engine left over, and starts the task again only when port 8080 is free and no engine runs. Otherwise the old server would keep the old key, and every request through the gateway would be refused.
+
+Expected: `SUCCESS` lines from `taskkill` for the server and the engine (none if Strata was not running), then `Running`. If the command prints `Strata still running: stop and report`, record the output of `Get-Process -Name python, strata* | Select-Object Id, Name, StartTime`, then stop and report. No reboot is needed.
+
+**Step 9. Wait for Strata to be ready, and check its key.** Window A. Run it about 150 s after Step 8. A few seconds.
+
+```powershell
+Get-Item "<strata-ready-file>" | Select-Object LastWriteTime; curl.exe -s -o NUL -w "keyless: %{http_code}`n" -X POST -H "Content-Type: application/json" -d "{}" http://127.0.0.1:8080/v1/chat/completions
+```
+
+Expected: the ready file's time is after Step 8, and `keyless: 401`. The 401 shows that Strata requires a key under the task, which the workstation session did not check (its "What stays open" list). If the ready file is older than Step 8, wait 30 s and run the step again.
+
+**Step 9a. Read back Strata's `parallel` value under the task.** Window A. A few seconds.
+
+```powershell
+Select-String -Path "<strata-run-dir>\*.log" -Pattern "parallel" | Select-Object -Last 5 | ForEach-Object { $_.Line }
+```
+
+Expected: a line that states the number of parallel slots, with the value 1 (section 7.1). The workstation session left this value unread under the task ("What stays open"). Strata's documentation names no endpoint that reports it, so the logs are the only source. If no line names it, record "not available under the task": the item then stays open in the results, and the run continues.
+
+## Part 3: Start the service
+
+**Step 10. Start the service.** Window S. A few seconds, then the window stays busy and prints log lines as requests arrive. Silence there is normal.
+
+```powershell
+Set-Location "<repo-dir>\service"; bun run start -- --config "<data-dir>\service.config.json"
+```
+
+Expected: JSON log lines, including `"event":"retention.ran"` and `{"ts":"…","level":"info","event":"service.started","host":"127.0.0.1","port":8787,"version":"…"}`. No line contains a key. The service is started by hand in this phase; Windows service wrappers come in Phase 5. To stop it, press Ctrl+C in Window S.
+
+**Step 11. Check where the service listens.** Window A. Instant.
+
+```powershell
+Get-NetTCPConnection -State Listen -LocalPort 8787 | Select-Object LocalAddress, LocalPort; curl.exe -s "$base/healthz"; curl.exe -s -o NUL -w "`nkeyless: %{http_code}`n" "$base/v1/models"
+```
+
+Expected: one line, `127.0.0.1 8787`; `{"status":"ok"}`; and `keyless: 401`.
+
+## Part 4: Enroll and use the model
+
+**Step 12. Create the owner's admin account.** Window A. A dialog opens; the command finishes a second after it is closed.
+
+```powershell
+$a = Get-Credential -UserName "student-id" -Message "Type the student ID into the password field"; $b = Get-Credential -UserName "student-id" -Message "Type the student ID again, to check it"; if ($a.GetNetworkCredential().Password -cne $b.GetNetworkCredential().Password) { "The entries differ: run the step again" } else { $a.GetNetworkCredential().Password | bun run setup create-admin --config $cfg --name "<display name>" }; Remove-Variable a, b
+```
+
+Two dialogs open, one after the other. The student ID is typed twice because typed text can differ over RustDesk (workstation session, keyboard mapping), and an account created under a mistyped ID never matches at enrollment.
+
+Expected: the prompt and the first line on one line, `Student ID: Created admin account <n>.`, then `One-time code for account <n>: XXXX-XXXX` with its expiry in UTC, 10 minutes ahead. The student ID is not shown. Record the account id. Do Step 13 within the 10 minutes. If the code expires, get a new one with Step 34.
+
+**Step 13. Enroll this machine as a device.** Window A. A dialog and a prompt; then about a second.
+
+```powershell
+$sid = Get-Credential -UserName "student-id" -Message "Type the student ID into the password field"; $code = Read-Host "One-time code"; $r = Invoke-RestMethod -Method Post -Uri "$base/api/device/enroll" -ContentType "application/json; charset=utf-8" -Body (@{ student_id = $sid.GetNetworkCredential().Password; code = $code; device_name = "Workstation acceptance"; platform = "windows" } | ConvertTo-Json); $key = $r.device_key; $h = @{ Authorization = "Bearer $key" }; Remove-Variable sid; $r.user | Format-List id, display_name, role; $r.device | Format-List id, name, limited_until
+```
+
+Expected: the account with `role : admin`, and the device with an empty `limited_until`, because a device enrolled with a code has full rights. The device key is in `$key` and is not shown. Admin routes accept only a device enrolled with a code (decision 4), which this one is. A wrong student ID or code gives `enrollment_failed`, with the same message for every cause. Each attempt counts towards the limit of 5 per student ID in 15 minutes.
+
+**If Step 13 fails twice with a code typed carefully,** the account may have been created in Step 12 under a mistyped student ID. The admin API cannot remove it at this point: with two admin accounts, neither may be disabled ("At least two admin accounts must remain", section 5.1). No other data exists yet, so start the database again:
+
+1. Stop the service with Ctrl+C in Window S.
+2. In Window A, run `Remove-Item "<data-dir>\irl.db*"`. Both key files stay, so Steps 6 to 9 need not be repeated.
+3. Run Step 5 again. Expected: the database path, and both key files `already present, left unchanged`.
+4. Run Steps 10, 12 and 13 again. Restarting the service also clears the in-memory limit per student ID.
+
+If a stray admin account is found only later, once a third admin account exists, disable it from Window A with `(Invoke-RestMethod -Method Post -Uri "$base/api/admin/users/<stray id>/disable" -Headers $h).user | Format-List id, status`. Expected: `status : disabled`. The account list is `(Invoke-RestMethod -Uri "$base/api/admin/users" -Headers $h).users | Format-Table id, display_name, role, status, created_at`.
+
+**Step 14. Read the model list through the gateway.** Window A. Instant.
+
+```powershell
+(Invoke-RestMethod -Uri "$base/v1/models" -Headers $h).data | Format-List id, limits
+```
+
+Expected: `id : irl` and limits with `context=262144` and `output=32768`. The service answers this itself, without asking Strata.
+
+**Step 15. Send a plain chat request: this confirms that Strata accepts the gateway's key.** Window A. Usually under 30 s. Up to about 3 minutes if Strata is still loading the model; silence until then is normal.
+
+```powershell
+$body = @{ model = "irl"; messages = @(@{ role = "user"; content = "Reply with the single word: ready" }) } | ConvertTo-Json -Depth 5; $c = Invoke-RestMethod -Method Post -Uri "$base/v1/chat/completions" -Headers $h -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 400; $c.choices[0].finish_reason; $c.usage
+```
+
+Expected: `stop`, then `prompt_tokens` and `completion_tokens` with whole numbers. The gateway sends the key to Strata as `Authorization: Bearer`, which the workstation session showed Strata accepts.
+
+If the request fails with `model_unavailable`, look in Window S for a line with `"event":"strata.auth_rejected"`. If it is there, Strata refused the key: check Steps 7 to 9, then stop and report. Without that line, Strata may still be loading the model: wait 2 minutes and run the step again.
+
+**Step 16. Send a streamed chat request.** Window A. Usually under 30 s.
+
+```powershell
+$sb = @{ model = "irl"; stream = $true; messages = @(@{ role = "user"; content = "Count from 1 to 5." }) } | ConvertTo-Json -Depth 5; $s = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$base/v1/chat/completions" -Headers $h -ContentType "application/json; charset=utf-8" -Body $sb -TimeoutSec 400; $s.StatusCode; @($s.Content -split "`n" | Where-Object { $_ -like "data:*" }).Count; $s.Content.TrimEnd().EndsWith("data: [DONE]")
+```
+
+Expected: `200`, a count of more than 2 (the events), and `True` (the stream ended normally).
+
+**Step 17. Check the turn, release it, and read the records.** Window A. Instant.
+
+```powershell
+(Invoke-RestMethod -Uri "$base/api/client/status" -Headers $h).machine | Format-List state, held_by_you; Invoke-RestMethod -Method Post -Uri "$base/api/client/release" -Headers $h; (Invoke-RestMethod -Uri "$base/api/client/usage" -Headers $h).requests | Format-Table started_at, stream, outcome, prompt_tokens, completion_tokens, ttft_ms
+```
+
+Expected: `state : held` and `held_by_you : True`; then a one-column table headed `released` with the value `True`; then two request rows, one with `stream` False and one True, both `ok`, with token counts, plus a row for each attempt of Step 15 that failed. The records hold counts and timings only, never text.
+
+**Step 18. Verify the audit log.** Window A. Instant.
+
+```powershell
+Invoke-RestMethod -Uri "$base/api/admin/audit/verify" -Headers $h | Format-List ok, checked
+```
+
+Expected: `ok : True` and `checked : <n>`, the number of entries verified. Record the count.
+
+**Step 19 (optional). Use a stock OpenCode through the service.** Only if OpenCode is installed on the workstation. About 10 minutes.
+
+OpenCode is a coding agent, and its default permissions let it run shell commands and edit files without asking. It therefore runs in Window C, which is not elevated, with its own device, and with every tool denied or set to ask first.
+
+1. **Configure OpenCode** (in Window C's user profile, with Notepad). Add the service as an OpenAI-compatible provider: base URL `http://127.0.0.1:8787/v1`, model `irl`, and the API key read from an environment variable with OpenCode's `{env:IRL_DEVICE_KEY}` substitution, never written into the file. Set the model for helper requests, such as session titles, to the same model (`small_model` in OpenCode v1, `agents.title.model` in v2), and allow only this provider (`enabled_providers` in v1, the `provider.use` policy in v2), so that no request goes anywhere else. Set the tool permissions so that every tool is denied or asks first. Follow the provider and permission sections of the documentation for the installed OpenCode version, and record the version and the configuration used.
+2. **Issue a code for a second device.** Window A. A few seconds.
+
+   ```powershell
+   Set-Location "$repo\service"; bun run setup issue-code --config $cfg --user <n>
+   ```
+
+   Expected: a one-time code for the owner's account `<n>` from Step 12.
+3. **Enroll Window C and start OpenCode.** Window C. A dialog and a prompt; OpenCode then opens in the window.
+
+   ```powershell
+   $sid = Get-Credential -UserName "student-id" -Message "Type the student ID into the password field"; $r = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8787/api/device/enroll" -ContentType "application/json; charset=utf-8" -Body (@{ student_id = $sid.GetNetworkCredential().Password; code = (Read-Host "One-time code"); device_name = "OpenCode check"; platform = "windows" } | ConvertTo-Json); Remove-Variable sid; $r.device.id; $env:IRL_DEVICE_KEY = $r.device_key; opencode
+   ```
+
+   Ask one short question that needs no tool, then quit OpenCode. Expected: the device id, then an answer in OpenCode. If OpenCode asks to run a tool, refuse.
+4. **Clean up.** Window C, then Window A. Instant.
+
+   In Window C: `Remove-Item Env:IRL_DEVICE_KEY` and close the window. In Window A, remove the second device: `Invoke-RestMethod -Method Delete -Uri "$base/api/admin/devices/<device id>" -Headers $h`. Then delete what OpenCode kept of the check, because it holds prompt and reply text. Confirm each location for the installed version:
+   - sessions, with their prompts and replies, in its SQLite database `opencode.db`, under `%USERPROFILE%\.local\share\opencode\` in the documented layout. Delete the session from OpenCode, or the database file if it holds nothing else;
+   - the input history in its state folder, under `%USERPROFILE%\.local\state\opencode\`;
+   - its log files, in the `log` folder of its data folder.
+
+   Record what was deleted.
+
+   Expected: Step 17's usage command, run again in Window A, shows at least one new `ok` row. OpenCode usually sends a separate request for the session title, so one question often adds two.
+
+## Part 5: V-15 with all traffic through the gateway
+
+This repeats the marker search of the workstation session (`docs/results/workstation-session.md`, V-15; Phase 0 plan, Task 8, Part E), with every request sent to the service instead of to Strata. It adds the service's own files to what is searched: its database, its write-ahead log and its folders under `<data-dir>`. As section 12.6 requires, it also searches Strata's per-account folder and the COM crash-dump folders through a backup-mode copy (Step 29).
+
+The `bench markers` command prints `seed check: <8 hex characters>` before it sends anything. The code must match the one on the paper. If it differs, press Ctrl+C at once, enter the seed again (Step 21) and rerun the command.
+
+**Privacy report.** The results of this part go into `docs/security/privacy-verification.md` as a new section, "With the service in the path", in that report's structure: what was tried, what was found, how severe each finding is, and what was changed (section 12.6). The plain-aborted gap below is recorded there as an accepted limit. The owner writes the section after the run.
+
+**Known gap: the plain-aborted path (accepted by the owner).** `bench markers` decides when to abort a plain request by reading Strata's `/v1/telemetry`. The gateway does not pass that endpoint through (section 7.2), so through the gateway the plain-aborted markers are not sent, and each prints `plain-aborted marker <n>: not sent: upstream never idle` after about 10 s. The command then reports those markers as failed. This is expected in this run, and recorded as such. The gateway sends every request to Strata as a stream (decision 15), so an aborted plain request reaches Strata the same way as an aborted streamed one, which the stream-aborted path covers.
+
+**Step 20. Record the start time.** Window A. Instant.
+
+```powershell
+Set-Location $repo; $t0 = (Get-Date).ToUniversalTime().ToString("o"); $t0
+```
+
+Expected: the current time in UTC. Record it exactly as printed: if Window A is closed later, `$t0` is set again from this value (see "Session variables").
+
+**Step 21. Enter the seed and pass the device key to the bench.** Window A. A dialog opens.
+
+```powershell
+$env:BENCH_MARKER_SEED = (Get-Credential -UserName "seed" -Message "Type the marker seed from paper into the password field").GetNetworkCredential().Password; $env:IRL_DEVICE_KEY = $key
+```
+
+Expected: no output. The bench reads the seed from `BENCH_MARKER_SEED` and the device key from `IRL_DEVICE_KEY`. Both exist only in this window's environment.
+
+**Step 22. Send the first markers.** Window A. About 10 to 20 minutes. After the seed check line the command prints nothing except the plain-aborted lines, about 10 s apart, until it ends.
+
+```powershell
+bun run bench markers --seed-env BENCH_MARKER_SEED --base-url http://127.0.0.1:8787 --api-key-env IRL_DEVICE_KEY --per-path 12 --out docs/results/data/session-v15-phase1-sent.json
+```
+
+Expected: `seed check:` with the code from the paper (write it there if this is the first use of the seed); twelve plain-aborted lines `not sent: upstream never idle` (indices 36 to 47); then `error: markers failed: 12 of 60 …`, followed by the JSON result as the last output. Every other index has status 200 in the output file. Record the statuses by path, as in the workstation session's V-15 table.
+
+**Step 23. Watch the cache folders.** Window B, while Step 22's long requests run (its last quarter). Instant.
+
+```powershell
+Get-ChildItem -Path C:\Users -Recurse -Directory -Filter conversation-spill -ErrorAction SilentlyContinue | Select-Object FullName; Get-ChildItem -Recurse "<data-dir>" | Select-Object Name, Length
+```
+
+Expected: at most the empty `conversation-spill` folder left in the owner's profile by the workstation session's foreground run, and in `<data-dir>` only the configuration file and the database files (`irl.db`, `irl.db-wal`, `irl.db-shm`). Record the result.
+
+**Step 24. Send the second markers.** Window A. About 5 to 10 minutes, longer if the engine reloads.
+
+```powershell
+bun run bench markers --seed-env BENCH_MARKER_SEED --base-url http://127.0.0.1:8787 --api-key-env IRL_DEVICE_KEY --per-path 4 --first-index 60
+```
+
+Expected: the same seed check code; four plain-aborted lines (indices 72 to 75), then the long requests (76 to 79) start. Do Step 25 as soon as the fourth plain-aborted line appears.
+
+**Step 25. Stop Strata's engine during a long request.** Window B, right after the fourth plain-aborted line of Step 24. Instant.
+
+```powershell
+Stop-Process -Name strata* -Force; Get-Date
+```
+
+Expected: no error. As at the workstation session, this stops only the engine; Strata's server keeps listening and starts a new engine for the request in flight. If the kill lands before Strata has sent the request's first byte, the gateway waits up to 180 s for it (`gateway.first_byte_timeout_seconds`), which covers one model load of about 150 s. If Strata has already started replying, the gateway ends the request after 60 s without a byte (`gateway.stall_timeout_seconds`). Starting the reload itself is deferred to Phase 5. The bench counts a request as 200 once the reply's headers arrive, so a long request cut off by the kill still counts as sent. Step 24 therefore usually ends with `error: markers failed: 4 of 20 …` (the four plain-aborted markers), followed by the JSON result; 5 of 20 means the killed request was refused before its headers. Record which, and any `strata.` or `gateway.` error line in Window S.
+
+**Step 26. Check what the kill left.** Window B, after Step 24 ends. Instant.
+
+```powershell
+Get-ChildItem -Path C:\Users -Recurse -Directory -Filter conversation-spill -ErrorAction SilentlyContinue | Select-Object FullName; (Get-ScheduledTask -TaskName "IRL Strata").State
+```
+
+Expected: as in Step 23, and `Running`. Record any new folder and its size.
+
+**Step 27. Confirm the gateway answers after the reload.** Window A. Under 30 s once the model is loaded; up to about 3 minutes if it is still loading.
+
+```powershell
+$c = Invoke-RestMethod -Method Post -Uri "$base/v1/chat/completions" -Headers $h -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 400; $c.choices[0].finish_reason
+```
+
+Expected: `stop`.
+
+**Step 28. Search the disk.** Window A. About 5 to 15 minutes. The command prints the seed check, then any skipped files as it goes, and its counts at the end.
+
+```powershell
+bun run bench scan --seed-env BENCH_MARKER_SEED --count 80 --since $t0 --root C:\ --out docs/results/data/session-v15-phase1-scan.json
+```
+
+Expected: the same seed check code, and `0` hits. `--count` is 80 because indices 0 to 79 were derived (the plain-aborted indices were derived but not sent). If the workstation now has a fixed drive other than `C:`, add `--root` for it. Record `filesScanned`, `bytesScanned` and `skipped`, and copy the skipped items as categories only, as in the workstation session. If the service's database files under `<data-dir>` are among the skipped items, record it; they are searched again in Step 30. The output file name matches the `.gitignore` rule for raw scan results, so it is never committed.
+
+**Step 29. Copy the folders the scan cannot read.** Window A. Under a minute.
+
+```powershell
+if (Test-Path "<scan-copy-dir>") { "<scan-copy-dir> already exists: choose a new folder" } else { New-Item -ItemType Directory "<scan-copy-dir>" | Out-Null; icacls "<scan-copy-dir>" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null; robocopy "<strata-account-dir>" "<scan-copy-dir>\strata" /E /B /R:0 /W:0 /NFL /NDL /NP /XD components; robocopy C:\Windows\System32\Com\dmp "<scan-copy-dir>\dmp32" /E /B /R:0 /W:0 /NFL /NDL /NP; robocopy C:\Windows\SysWOW64\Com\dmp "<scan-copy-dir>\dmp64" /E /B /R:0 /W:0 /NFL /NDL /NP }
+```
+
+Expected: three robocopy summaries with no failed files. If the command prints `already exists: choose a new folder`, nothing was copied: pick a path that does not exist and run the step again, because Step 30 deletes this folder. The copy folder is readable by Administrators and SYSTEM only. The engine component copy (`components`), which no request changes, is left out, as at the workstation session. Robocopy keeps the files' times, so `--since` still applies.
+
+**Step 30. Search the copies and the service's folder.** Window A. Under a minute.
+
+```powershell
+bun run bench scan --seed-env BENCH_MARKER_SEED --count 80 --since $t0 --root "<scan-copy-dir>" --root "<data-dir>" --out docs/results/data/session-v15-phase1-scan-copies.json; Remove-Item -Recurse -Force "<scan-copy-dir>"
+```
+
+Expected: the same seed check code, `0` hits, and no skipped files. The copy folder is then deleted. Record the counts.
+
+**Step 31. Clear the secrets from the window.** Window A. Instant.
+
+```powershell
+Remove-Item Env:BENCH_MARKER_SEED, Env:IRL_DEVICE_KEY
+```
+
+Expected: no output. V-15 through the gateway passes when Steps 28 and 30 found no marker.
+
+## Part 6: Roster import (when the owner has a roster)
+
+The service must not be running a request at the same time, but it may stay up. A roster holds student IDs, so it is handled like a secret.
+
+**Preparing the file (on the owner's computer).** In Excel, use the header `display_name,student_id,role`, with one person per row and the role `staff` or `admin`. Format the `student_id` column as Text before entering or pasting the IDs, so that leading zeros survive. Save with "Save as type: CSV UTF-8 (Comma delimited)". Copy the file to the workstation, outside `<repo-dir>`: the import refuses a file inside the repository. Example rows use only the IDs `0000000` and `0000001`.
+
+**Step 32. Check the roster without writing anything.** Window A. A few seconds.
+
+```powershell
+Set-Location "$repo\service"; bun run setup import-roster --config $cfg --dry-run "<roster-file>"
+```
+
+Expected: `Dry run: nothing was written.`, the number of rows read, and `would create: <n> staff, <n> admin`. Problems are listed by line number and reason only (`student_id`, `role`, `duplicate_in_file` and so on), never with a value. Fix the file and run the step again until it reports no problem.
+
+**Step 33. Import the roster.** Window A. A few seconds.
+
+```powershell
+bun run setup import-roster --config $cfg "<roster-file>"
+```
+
+Expected: `created: <n> staff, <n> admin` and `already present: <n>`. For each admin account created, a line names its id and says it needs a one-time code. Running the same file again creates nothing. Delete the roster file from the workstation when it is no longer needed.
+
+**Step 34. Issue a code for an imported admin.** Window A, when that person is ready to enroll, because a code expires after 10 minutes. A few seconds.
+
+```powershell
+Set-Location "$repo\service"; bun run setup issue-code --config $cfg --user <id>
+```
+
+Expected: `One-time code for account <id>: XXXX-XXXX` and its expiry. An admin always enrolls with a code (D-40), and admin routes accept only a device enrolled with one (decision 4).
+
+**Promotion.** When an admin promotes a staff account to admin, its devices and unused codes are removed in the same step (decision 5). The person enrolls again with a code from `issue-code` or from another admin.
+
+## Notes
+
+- **Model reload after an engine crash.** After the engine stops, Strata loads the model again on the next request, which takes about 150 s. The service does not start the reload itself; that logic is deferred to Phase 5. A request in that window may wait up to the 180 s first-byte timeout, or get `model_unavailable`. Sending it again after a minute or two succeeds.
+- **Stopping the service.** Ctrl+C in Window S. Nothing else needs stopping. Strata keeps running under its task.
+- **Going back to the old Strata key.** In Window A, run `if (-not (Test-Path "<strata-key-file>") -or -not (Test-Path "<secrets-dir>\strata-key-before-phase-1")) { "key file or saved copy not found: check the paths" } else { icacls "<strata-key-file>" /grant "*S-1-5-32-544:(M)" | Out-Null; Get-Content -Raw "<secrets-dir>\strata-key-before-phase-1" | ForEach-Object { $_.Trim() } | Set-Content -NoNewline -Encoding ascii "<strata-key-file>"; icacls "<strata-key-file>" /remove:g "*S-1-5-32-544" | Out-Null; icacls "<strata-key-file>" }` (expected: the owner and the Strata account, `(R)` only), then repeat Step 8.
+
+## Results
+
+Record the run in a results file in the form of `docs/results/workstation-session.md`: the date, the versions (Strata, Bun, the repository commit), each step's result and recorded values, and any deviation with its reason. For V-15, copy the counts, the skipped categories and the number of hits by hand, and state that the seed check code matched the paper at every entry. Write the V-15 part also as the new section "With the service in the path" of `docs/security/privacy-verification.md` (Part 5), including the plain-aborted gap as an accepted limit. The results contain no key, seed, seed check code, marker, student ID, account name or private path.

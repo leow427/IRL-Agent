@@ -67,7 +67,10 @@ test("init creates the key files once and never prints their contents", async ()
   expect(first).toContain(p.studentIdKey);
   expect(first).toContain(p.strataKey);
   expect(first).toContain(`Copy the Strata API key from ${p.strataKey} into the key file that Strata's start script reads into STRATA_API_KEY.`);
-  expect(first).toContain('Then restart the scheduled task "IRL Strata" (Stop-ScheduledTask / Start-ScheduledTask -TaskName "IRL Strata") so Strata reads the new key. No reboot is needed.');
+  expect(first).toContain(
+    'Then restart the scheduled task "IRL Strata" so Strata reads the new key, ending its server and engine processes before starting it again ' +
+      "(docs/runbooks/phase-1-acceptance.md, Step 8). Stop-ScheduledTask alone leaves them running. No reboot is needed.",
+  );
   expect(first).not.toContain("api_keys");
   f.clearOutput();
   expect(await runSetup(["init", "--config", f.configPath], f.io)).toBe(0);

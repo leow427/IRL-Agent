@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { version } from "../package.json" with { type: "json" };
 import { parseArgs } from "node:util";
 import { systemClock } from "./clock";
 import { loadConfig } from "./config";
@@ -47,7 +48,7 @@ export async function startService(configPath: string): Promise<{ hostname: stri
     development: false,
     error: () => errorResponse("internal_error", "Internal error."),
   });
-  log.info("service.started", { port: server.port ?? 0 });
+  log.info("service.started", { host: server.hostname ?? config.listen.host, port: server.port ?? 0, version });
   const stopRetention = scheduleRetention(ctx);
   return {
     hostname: server.hostname ?? config.listen.host,

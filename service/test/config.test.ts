@@ -92,4 +92,8 @@ test("loadConfig reads a JSON file, and config.example.json parses", () => {
   const example = loadConfig(join(import.meta.dir, "..", "config.example.json"));
   expect(example.data_dir).toBe("<data-dir>");
   expect(example.lab_time_zone).toBe("America/Chicago");
+  // The values recorded at the workstation session (D-50); the output cap covers reasoning and answer.
+  expect(example.strata.upstream_model).toBe("qwen3.8-flash-next-iq3_s");
+  expect(example.strata.request_stream_usage).toBe(false);
+  expect(example.model).toEqual({ public_name: "irl", context_tokens: 262144, max_output_tokens: 32768 });
 });

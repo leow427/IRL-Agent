@@ -142,7 +142,8 @@ function init(config: ServiceConfig, io: SetupIo): number {
       `Student ID key file: ${studentIdKeyPath} (${studentIdKey})\n` +
       `Strata API key file: ${config.strata.api_key_file} (${strataKey})\n` +
       `Copy the Strata API key from ${config.strata.api_key_file} into the key file that Strata's start script reads into STRATA_API_KEY.\n` +
-      'Then restart the scheduled task "IRL Strata" (Stop-ScheduledTask / Start-ScheduledTask -TaskName "IRL Strata") so Strata reads the new key. No reboot is needed.\n',
+      'Then restart the scheduled task "IRL Strata" so Strata reads the new key, ending its server and engine processes before starting it again ' +
+      "(docs/runbooks/phase-1-acceptance.md, Step 8). Stop-ScheduledTask alone leaves them running. No reboot is needed.\n",
   );
   return 0;
 }

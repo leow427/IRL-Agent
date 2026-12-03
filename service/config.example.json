@@ -6,12 +6,12 @@
   "strata": {
     "base_url": "http://127.0.0.1:8080",
     "api_key_file": "<secrets-dir>/strata-api-key",
-    "upstream_model": "<model id chosen in Phase 0>",
+    "upstream_model": "qwen3.8-flash-next-iq3_s",
     "request_stream_usage": false
   },
   "model": {
     "public_name": "irl",
-    "context_tokens": 32768,
-    "max_output_tokens": 4096
+    "context_tokens": 262144,
+    "max_output_tokens": 32768
   }
 }
