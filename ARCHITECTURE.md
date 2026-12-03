@@ -1,7 +1,7 @@
 # IRL Agent: Architecture
 
-- **Status:** Design. Nothing described here has been built yet.
-- **Last updated:** 2026-11-30
+- **Status:** Design, partly built. Phase 0 and the phase 1 control service core are built. Phase 1's acceptance run on the workstation, done by the owner, is still to do. Phases 2 to 5 are not built.
+- **Last updated:** 2026-12-03
 - **Name:** "IRL Agent" is a working name. Branding is undecided (Q-06).
 
 IRL Agent is a self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University. One workstation with an RTX 5090 runs a language model. Staff run the agent in a terminal on their own laptops and take turns on that one model.
@@ -404,7 +404,8 @@ Admin accounts always require the code (D-40). An admin's student ID would other
 - The first admin account is created by a setup command run on the workstation. The command requires local administrator rights and is logged. It also issues the one-time code for that admin's first laptop.
 - An admin generates the code for another laptop on one that is already signed in, or a second admin issues it.
 - Supervisors install the client like everyone else and open the admin screens with `/admin` (section 10.2).
-- The service checks the caller's role on every admin call (section 8.2).
+- The service checks the caller's role on every admin call (section 8.2). It also accepts admin calls only from a device that was enrolled with a one-time code.
+- When a staff account is promoted to admin, its devices and unused one-time codes are removed in the same step. The person then enrolls again with a code from the setup command or from another admin, so no device enrolled without a code holds admin rights.
 
 An admin's device key is the only credential behind the admin commands. The service asks for nothing further before an admin change, so the lock on an admin's laptop is what protects those commands (section 12.3).
 
@@ -424,9 +425,9 @@ Proposed (D-40).
 
 **New-device notices.** When a new device is enrolled for an account, the person's other signed-in devices show a notice that names the new device. A device that is not connected at the time shows the notice when it next connects. The enrollment is also written to the audit log. A person who has no other device sees no notice. The enrollment then shows only in the audit log and in the account's device list.
 
-**Rate limits.** Enrollment attempts are limited for each account and across the whole service. All staff traffic reaches the service from one address, so the limits are never keyed on a network address alone (D-32). Repeated failures are recorded as security events and alert the admins. How an alert reaches them is open (Q-10). When the service-wide limit is reached, new enrollments pause for everyone until it resets. Devices that are already enrolled keep working, because they use their own keys.
+**Rate limits.** Enrollment attempts are limited for each account and across the whole service. All staff traffic reaches the service from one address, so the limits are never keyed on a network address alone (D-32). Repeated failures are recorded as security events and alert the admins. How an alert reaches them is open (Q-10). Every attempt that the limits let through counts toward them, whether it succeeds or fails. An attempt refused by a limit does not count. The limit for each account is applied to each submitted student ID, whether or not it belongs to an account, so the limit itself does not reveal which IDs exist (phase 1 plan, PA-05). When the service-wide limit is reached, new enrollments pause for everyone until it resets. Devices that are already enrolled keep working, because they use their own keys.
 
-**First-day limits.** A device that is enrolled without a code, on an account that already has another device, has limited rights for its first 24 hours. It cannot remove devices, change the one-time code setting, or edit the profile file. The person's other devices show the notice during that time, so a device that is not theirs can be removed before it can lock them out or change what their agent is told. An admin can still remove any device immediately.
+**First-day limits.** A device that is enrolled without a code, on an account that already has another device, has limited rights for its first 24 hours. It cannot remove devices, change the one-time code setting, issue one-time codes, or edit the profile file. The person's other devices show the notice during that time, so a device that is not theirs can be removed before it can lock them out or change what their agent is told. An admin can still remove any device immediately.
 
 ### 5.7 Departures, lost devices, and lockouts
 
@@ -564,8 +565,9 @@ The gateway is the part of the control service between clients and Strata. Propo
 - It copies only known fields from each request, sets the model name, and caps the output length. Bodies over a size limit are refused.
 - The output cap (32,768 tokens, D-50) covers reasoning and answer together. Strata's `answer_room` setting, on by default, ends the thinking when a quarter of the cap is left, for a request with thinking on, no reasoning budget and `max_tokens` of 1,024 or more. At the full cap about 8,192 tokens then remain for the answer. Strata's documentation advises against a cap far below what the context allows. This cap is a deliberate limit on how long one reply holds the machine, about 5 minutes at the owner's measured 100 to 120 tokens per second (section 7.3). Whether the gateway also sets a reasoning budget is decided in phase 1.
 - It refuses remote image links.
-- It streams replies through as they arrive. If the client disconnects, it closes the upstream connection so Strata stops generating. Strata stops within about 0.13 seconds for plain and streamed requests alike (V-04), so a plain client request is sent to Strata as a plain request.
-- It times out a reply that stalls.
+- It always asks Strata for a streamed reply. A streamed client request is passed through as the reply arrives. For a client that asked for a plain reply, the gateway assembles the standard chat completion from the stream in memory and returns it when the reply ends. The assembled reply drops a tool call that the output cap cut off, as Strata's own plain replies do. If the client disconnects, the gateway closes the upstream connection so Strata stops generating. Strata stops within about 0.13 seconds for plain and streamed requests alike (V-04).
+- It times out a reply that stalls. Because every upstream reply is a stream, a hang shows as silence. The wait for Strata's first byte is limited to 180 seconds, which covers a model load after an engine crash. Once the reply has started, 60 seconds without a byte ends it. Both are admin settings. A stalled streamed reply fails the client's stream, so a cut-off reply never looks complete, and a stalled plain reply is answered `model_unavailable`.
+- An error that Strata reports inside its stream is answered `model_unavailable` to a plain client and recorded as an error for every client. A streamed client receives the stream unchanged. Only the fact of the error is recorded, never its message.
 - Strata returns `usage` and `timings` on plain and streamed replies, with or without `stream_options.include_usage` (V-03). The counts in section 11.2 come from Strata, and no fallback is needed. Reasoning text arrives in `reasoning_content`.
 - After each reply it records counts and timings (section 11.2). It never records the text, and no setting enables content logging.
 
@@ -585,7 +587,7 @@ Errors use one format that OpenAI-compatible clients already understand.
 |---|---|
 | `machine_busy` | Someone else holds the machine. The reply includes when the machine should be free, and the caller's queue position if the caller is in the queue. A refused request does not place the caller in the queue (section 4.5). |
 | `turn_ended` | The caller's turn ended while a request was waiting. |
-| `model_unavailable` | Strata is down or still loading. |
+| `model_unavailable` | Strata is down or still loading, stopped answering, or reported an error in its reply. |
 | `account_disabled` | The account or device key is no longer valid. |
 | `client_too_old` | The client must be updated first (D-26). |
 
@@ -1021,7 +1023,7 @@ Five things limit this exposure:
 
 The owner judges this secure enough for the lab and accepts the exposure that remains.
 
-The mechanics in section 5 are Proposed, and they widen this reach. An enrolled device has the rights of its account, apart from the first-day limits in section 5.6. An impostor's device can therefore read the member's records immediately. After its first 24 hours it can also edit the member's profile file, remove the member's other devices and change the code setting, unless the member has removed it by then. Where the member has no other device, the first-day limits do not apply. The profile file matters most, because the member's agent reads it as instructions. The client shows any change to it and asks before the agent receives it (section 9.7).
+The mechanics in section 5 are Proposed, and they widen this reach. An enrolled device has the rights of its account, apart from the first-day limits in section 5.6. An impostor's device can therefore read the member's records immediately. After its first 24 hours it can also edit the member's profile file, remove the member's other devices, change the code setting and issue one-time codes, unless the member has removed it by then. Where the member has no other device, the first-day limits do not apply. The profile file matters most, because the member's agent reads it as instructions. The client shows any change to it and asks before the agent receives it (section 9.7).
 
 The other accepted risks:
 
@@ -1065,7 +1067,7 @@ Everything runs as a native Windows service or task. No containers are used (D-1
 
 The control service runs under a different low-privilege account, so it cannot restart Strata itself. The watchdog does so. It reads the service's detailed health check on loopback and restarts Strata after 60 seconds of failure, which also catches a hang that Windows cannot detect.
 
-If Strata's engine stops, Strata's server stays up without a model: `/v1/models` is empty until a chat request starts a new engine, which takes one model load, about 140 to 150 seconds (V-15, forced kill). When the service sees an empty model list, it starts the reload itself with a minimal request and answers `model_unavailable` until the model is loaded. The watchdog treats a load in progress as healthy, and allows at least one model load, at boot and after a crash, before it restarts Strata. Proposed.
+If Strata's engine stops, Strata's server stays up without a model: `/v1/models` is empty until a chat request starts a new engine, which takes one model load, about 140 to 150 seconds (V-15, forced kill). When the service sees an empty model list, it starts the reload itself with a minimal request and answers `model_unavailable` until the model is loaded. The watchdog treats a load in progress as healthy, and allows at least one model load, at boot and after a crash, before it restarts Strata. Proposed, and deferred by the owner to phase 5 with the watchdog. Until then the next chat request makes Strata load the model, and the gateway's first-byte timeout (section 7.2) covers the load.
 
 The Strata account is a standard local account, a member of Users only. It holds the right "Log on as a batch job". It has read and execute access to the Strata Terminal, to the model, pack and draft folders and to the desktop application's control folder, and read access to the API key file. It has modify access to its own run folder, which holds its copy of the run config, the engine log, the console log and the ready file. It has no write access to Strata's data folder in the owner's profile, which keeps the conversation cache's disk tier inactive (section 7.1). It runs its own copy of the engine component. The task runs with "Run with highest privileges" and normal priority, because Strata's documentation measures a model load about 30 times slower under the defaults. For a standard account this adds no administrator rights. Started by hand, the task was ready after 151 seconds. A start at a real boot has not yet been observed (V-02). Proposed.
 

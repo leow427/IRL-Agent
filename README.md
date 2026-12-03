@@ -2,7 +2,7 @@
 
 A self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University.
 
-> **Status: design phase.** Nothing has been built yet. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
+> **Status: Phase 1 built, acceptance pending.** Phase 0 (the scaffold and the test toolkit) and the Phase 1 control service core are built. The owner's acceptance run of Phase 1 on the workstation is still to do. The client and the full sharing rules are not built yet. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
 
 ## Why
 
@@ -97,6 +97,10 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 - The design is tested as an attacker would test it, and the results are published: a privacy verification, an agent red team, and a penetration test.
 - The core is built and working first. Decisions about staff access and rollout wait until then.
 
+**Built**
+
+Phase 0 and the Phase 1 control service core are built and tested offline: accounts, student ID enrollment with rate limits, one-time codes, device keys, new-device notices, first-day limits, the client and admin account API, the gateway to Strata, walk-up turns, request records, retention, and the setup command with the roster import. Phase 1's build plan, with the owner decisions made during the build, is in [docs/plans/phase-1-control-service-core.md](docs/plans/phase-1-control-service-core.md). Its acceptance run on the workstation is still to do.
+
 **Proposed**
 
 The details behind those decisions, such as timers, enrollment details, the profile file, the VS Code extension build, retention periods and the technology choices. They are listed in the [decision register](ARCHITECTURE.md#17-decision-register).
@@ -107,10 +111,10 @@ Fifteen questions are still open, including the hostname and where backups go. N
 
 ## Roadmap
 
-No building starts until the design is approved. The core is built first and used by the owner alone. Decisions about how staff get access wait until it works.
+Building follows the owner's approval of the design. The core is built first and used by the owner alone. Decisions about how staff get access wait until it works.
 
 - [x] Phase 0: the project scaffold and the test toolkit, with nothing that needs the workstation
-- [ ] Phase 1: control service core on the workstation (accounts, student ID enrollment, device keys, the gateway, walk-up turns)
+- [ ] Phase 1: control service core on the workstation (accounts, student ID enrollment, device keys, the gateway, walk-up turns). Built and tested offline. The owner's acceptance run on the workstation is pending.
 - [ ] Phase 2: the full sharing rules (bookings, queue, timers)
 - [ ] Phase 3: the fork and its plugin (status line, cards, calendar and booking screens, profile, notice), with the VS Code extension build, then the agent red team and signed requests
 - [ ] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log)
@@ -119,23 +123,39 @@ No building starts until the design is approved. The core is built first and use
 
 ## Repository layout
 
-Planned. None of these folders exist yet.
-
 ```
 IRL-Agent/
 ├── ARCHITECTURE.md   The design
 ├── README.md
 ├── WORKFLOW.md       How each task is built and reviewed
-├── docs/             Build plans, test results, security reports, runbooks
-├── service/          The control service
-├── plugin/           The IRL plugin for the client
-├── shared/           Request and response schemas used by the service and the plugin
-├── deploy/           Reverse proxy config, service definitions, firewall rules
-├── installer/        Client install scripts
-└── bench/            Test toolkit: fake model server, probes, disk scanner
+├── package.json      Bun workspaces and the root scripts
+├── .github/          CI: typecheck, tests and dependency audit on Linux and Windows
+├── docs/
+│   ├── plans/        Build plans and the Phase 1 progress record
+│   ├── results/      Workstation test results and their data
+│   ├── runbooks/     Workstation procedures, such as the Phase 1 acceptance run
+│   └── security/     Security reports, starting with the privacy verification
+├── service/          The control service (Phase 1)
+├── shared/           Request and response schemas used by the service and the bench, and later by the plugin
+├── bench/            Test toolkit: fake model server, probes, disk scanner (Phase 0)
+└── plugin/           The IRL plugin for the client. An empty package until Phase 3.
 ```
 
+Planned for later phases: `deploy/` (reverse proxy config, service definitions, firewall rules) and `installer/` (client install scripts).
+
 The fork of OpenCode, with its build of the VS Code extension, is kept in its own repository.
+
+## Running the tests
+
+The project uses [Bun](https://bun.sh) at the version pinned in `package.json`. From the repository root:
+
+```
+bun install
+bun test
+bun run typecheck
+```
+
+The tests are offline and deterministic. They use a fake model server, a fake clock and a temporary database, and need neither the workstation nor Strata. The acceptance run on the workstation, with the real Strata, follows [docs/runbooks/phase-1-acceptance.md](docs/runbooks/phase-1-acceptance.md).
 
 ## Credits
 

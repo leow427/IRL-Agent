@@ -2,7 +2,7 @@
 
 - **Status:** Proposed. To be run once by the owner on the workstation (Phase 1 plan, Task 13, Step 8).
 - **Purpose:** Show the Phase 1 result from ARCHITECTURE.md section 19 on the real workstation: the owner can enroll a device and use the model through the service. The run also repeats the V-15 marker search with all traffic through the gateway.
-- **References:** "Decision n" refers to the owner decisions listed in `docs/plans/phase-1-progress.md`. D-nn and section numbers refer to ARCHITECTURE.md.
+- **References:** "Phase 1 plan, OQ-n" refers to the owner decisions recorded under "Owner Decisions Recorded" in `docs/plans/phase-1-control-service-core.md` (decision n of `docs/plans/phase-1-progress.md` is OQ-(n + 3)). D-nn and section numbers refer to ARCHITECTURE.md.
 - **Pass:** Phase 1 is complete when every step below gives its expected result. Any step that does not becomes a follow-up task.
 
 ## How to use this runbook
@@ -18,7 +18,7 @@ The workstation is reached only through RustDesk, in Windows PowerShell 5.1. No 
   | **Window S** | The service, which runs in the foreground and prints its log lines |
   | **Window B** | Checks and the engine stop while Window A is busy (Steps 23, 25 and 26) |
 
-  All three are elevated. Setup must be elevated (decision 12), and Step 4 restricts the data folder to Administrators and SYSTEM, so the service must run elevated too. Phase 5 moves the service to its own account. Step 19, which is optional, uses a fourth window, **Window C**, a normal PowerShell window that is not elevated.
+  All three are elevated. Setup must be elevated (Phase 1 plan, OQ-15), and Step 4 restricts the data folder to Administrators and SYSTEM, so the service must run elevated too. Phase 5 moves the service to its own account. Step 19, which is optional, uses a fourth window, **Window C**, a normal PowerShell window that is not elevated.
 - **Session variables.** Steps 1 and 4 set variables (`$repo`, `$cfg`, `$base`) in Window A, and Step 13 sets `$key` and `$h`. Later steps in the same window use them. If Window A is closed, open a new elevated window and set the first three again with `$repo = "<repo-dir>"; $cfg = "<data-dir>\service.config.json"; $base = "http://127.0.0.1:8787"`. The device key cannot be recovered: get a new code with `issue-code` (Step 34) and repeat Step 13. Later steps also use:
   - `$body`, set in Step 15 and used in Step 27. To set it again, run the first statement of Step 15 (up to the first `;`).
   - `$t0`, set in Step 20 and used in Steps 28 and 30. Set it again from the recorded value with `$t0 = "<recorded t0>"`. Never run Step 20 again for this: a later start time makes the scans skip files changed before it, and they would pass falsely.
@@ -82,7 +82,7 @@ Expected: `Running`, and one line, `127.0.0.1 8080`. A line for port 8787 means 
 whoami /groups | findstr S-1-16-12288
 ```
 
-Expected: one line containing `Mandatory Label\High Mandatory Level` and `S-1-16-12288`. This is the check the setup command makes (decision 12). No line means the window is not elevated: close it and open a new one with "Run as administrator".
+Expected: one line containing `Mandatory Label\High Mandatory Level` and `S-1-16-12288`. This is the check the setup command makes (Phase 1 plan, OQ-15). No line means the window is not elevated: close it and open a new one with "Run as administrator".
 
 ## Part 2: Configuration and setup
 
@@ -186,7 +186,7 @@ Expected: the prompt and the first line on one line, `Student ID: Created admin 
 $sid = Get-Credential -UserName "student-id" -Message "Type the student ID into the password field"; $code = Read-Host "One-time code"; $r = Invoke-RestMethod -Method Post -Uri "$base/api/device/enroll" -ContentType "application/json; charset=utf-8" -Body (@{ student_id = $sid.GetNetworkCredential().Password; code = $code; device_name = "Workstation acceptance"; platform = "windows" } | ConvertTo-Json); $key = $r.device_key; $h = @{ Authorization = "Bearer $key" }; Remove-Variable sid; $r.user | Format-List id, display_name, role; $r.device | Format-List id, name, limited_until
 ```
 
-Expected: the account with `role : admin`, and the device with an empty `limited_until`, because a device enrolled with a code has full rights. The device key is in `$key` and is not shown. Admin routes accept only a device enrolled with a code (decision 4), which this one is. A wrong student ID or code gives `enrollment_failed`, with the same message for every cause. Each attempt counts towards the limit of 5 per student ID in 15 minutes.
+Expected: the account with `role : admin`, and the device with an empty `limited_until`, because a device enrolled with a code has full rights. The device key is in `$key` and is not shown. Admin routes accept only a device enrolled with a code (Phase 1 plan, OQ-7), which this one is. A wrong student ID or code gives `enrollment_failed`, with the same message for every cause. Each attempt counts towards the limit of 5 per student ID in 15 minutes.
 
 **If Step 13 fails twice with a code typed carefully,** the account may have been created in Step 12 under a mistyped student ID. The admin API cannot remove it at this point: with two admin accounts, neither may be disabled ("At least two admin accounts must remain", section 5.1). No other data exists yet, so start the database again:
 
@@ -277,7 +277,7 @@ The `bench markers` command prints `seed check: <8 hex characters>` before it se
 
 **Privacy report.** The results of this part go into `docs/security/privacy-verification.md` as a new section, "With the service in the path", in that report's structure: what was tried, what was found, how severe each finding is, and what was changed (section 12.6). The plain-aborted gap below is recorded there as an accepted limit. The owner writes the section after the run.
 
-**Known gap: the plain-aborted path (accepted by the owner).** `bench markers` decides when to abort a plain request by reading Strata's `/v1/telemetry`. The gateway does not pass that endpoint through (section 7.2), so through the gateway the plain-aborted markers are not sent, and each prints `plain-aborted marker <n>: not sent: upstream never idle` after about 10 s. The command then reports those markers as failed. This is expected in this run, and recorded as such. The gateway sends every request to Strata as a stream (decision 15), so an aborted plain request reaches Strata the same way as an aborted streamed one, which the stream-aborted path covers.
+**Known gap: the plain-aborted path (accepted by the owner).** `bench markers` decides when to abort a plain request by reading Strata's `/v1/telemetry`. The gateway does not pass that endpoint through (section 7.2), so through the gateway the plain-aborted markers are not sent, and each prints `plain-aborted marker <n>: not sent: upstream never idle` after about 10 s. The command then reports those markers as failed. This is expected in this run, and recorded as such. The gateway sends every request to Strata as a stream (Phase 1 plan, OQ-18), so an aborted plain request reaches Strata the same way as an aborted streamed one, which the stream-aborted path covers.
 
 **Step 20. Record the start time.** Window A. Instant.
 
@@ -403,9 +403,9 @@ Expected: `created: <n> staff, <n> admin` and `already present: <n>`. For each a
 Set-Location "$repo\service"; bun run setup issue-code --config $cfg --user <id>
 ```
 
-Expected: `One-time code for account <id>: XXXX-XXXX` and its expiry. An admin always enrolls with a code (D-40), and admin routes accept only a device enrolled with one (decision 4).
+Expected: `One-time code for account <id>: XXXX-XXXX` and its expiry. An admin always enrolls with a code (D-40), and admin routes accept only a device enrolled with one (Phase 1 plan, OQ-7).
 
-**Promotion.** When an admin promotes a staff account to admin, its devices and unused codes are removed in the same step (decision 5). The person enrolls again with a code from `issue-code` or from another admin.
+**Promotion.** When an admin promotes a staff account to admin, its devices and unused codes are removed in the same step (Phase 1 plan, OQ-8). The person enrolls again with a code from `issue-code` or from another admin.
 
 ## Notes
 

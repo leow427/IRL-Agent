@@ -2,8 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
-- **Status:** Proposed. Draft for the owner's review. No task starts until the owner approves this plan.
-- **Last updated:** 2026-11-29
+- **Status:** Built. Tasks 1 to 13 are committed. The owner's acceptance run on the workstation (Task 13, Step 8) is pending. The owner decisions made during the build are recorded under Owner Decisions Recorded (OQ-4 to OQ-20), and the plan text below follows them.
+- **Last updated:** 2026-12-03
 
 **Goal:** Build the control service core on the workstation so that the owner can enroll a device and use the model through the service.
 
@@ -149,6 +149,7 @@ service/
   src/gateway/sanitize.ts      upstream body construction
   src/gateway/upstream.ts      Strata client and upstream slot
   src/gateway/meter.ts         usage and first-token meter
+  src/gateway/assemble.ts      plain reply assembled from Strata's stream
   src/gateway/chat.ts          POST /v1/chat/completions
   src/gateway/models.ts        GET /v1/models
   src/http/app.ts              createApp
@@ -177,18 +178,20 @@ Tables from section 8.4 that Phase 1 needs. `profiles`, `projects`, `bookings`, 
 | Table | Columns |
 |---|---|
 | `users` | `id INTEGER PRIMARY KEY`, `display_name TEXT NOT NULL`, `student_id_hash TEXT UNIQUE` (NULL after disable), `role TEXT NOT NULL CHECK (role IN ('staff','admin'))`, `status TEXT NOT NULL CHECK (status IN ('active','disabled'))`, `require_code INTEGER NOT NULL DEFAULT 0`, `created_at INTEGER NOT NULL`, `disabled_at INTEGER`, `name_removed_at INTEGER` |
-| `enrollment_codes` | `id INTEGER PRIMARY KEY`, `user_id INTEGER NOT NULL REFERENCES users(id)`, `code_hash TEXT NOT NULL`, `issued_at INTEGER NOT NULL`, `expires_at INTEGER NOT NULL`, `used_at INTEGER`, `issued_by_kind TEXT NOT NULL CHECK (issued_by_kind IN ('self','admin','setup'))`, `issued_by_user_id INTEGER` |
-| `devices` | `id INTEGER PRIMARY KEY`, `user_id INTEGER NOT NULL REFERENCES users(id)`, `key_hash TEXT NOT NULL UNIQUE`, `name TEXT NOT NULL`, `platform TEXT NOT NULL`, `enrolled_at INTEGER NOT NULL`, `last_used_at INTEGER NOT NULL`, `enrolled_with_code INTEGER NOT NULL`, `limited_until INTEGER`, `notices_seen_at INTEGER NOT NULL` |
+| `enrollment_codes` | `id INTEGER PRIMARY KEY AUTOINCREMENT` (OQ-9), `user_id INTEGER NOT NULL REFERENCES users(id)`, `code_hash TEXT NOT NULL`, `issued_at INTEGER NOT NULL`, `expires_at INTEGER NOT NULL`, `used_at INTEGER`, `issued_by_kind TEXT NOT NULL CHECK (issued_by_kind IN ('self','admin','setup'))`, `issued_by_user_id INTEGER` |
+| `devices` | `id INTEGER PRIMARY KEY AUTOINCREMENT` (OQ-9), `user_id INTEGER NOT NULL REFERENCES users(id)`, `key_hash TEXT NOT NULL UNIQUE`, `name TEXT NOT NULL`, `platform TEXT NOT NULL`, `enrolled_at INTEGER NOT NULL`, `last_used_at INTEGER NOT NULL`, `enrolled_with_code INTEGER NOT NULL`, `limited_until INTEGER`, `notices_seen_at INTEGER NOT NULL` |
 | `turns` | `id INTEGER PRIMARY KEY`, `holder_user_id INTEGER NOT NULL REFERENCES users(id)`, `kind TEXT NOT NULL CHECK (kind IN ('walk_up','booked'))`, `started_at INTEGER NOT NULL`, `ended_at INTEGER`, `end_reason TEXT`, `last_request_at INTEGER`. Index `turns_one_open`: `CREATE UNIQUE INDEX turns_one_open ON turns (ended_at IS NULL) WHERE ended_at IS NULL` |
 | `requests` | `id INTEGER PRIMARY KEY`, `user_id INTEGER NOT NULL`, `turn_id INTEGER`, `started_at INTEGER NOT NULL`, `duration_ms INTEGER NOT NULL`, `ttft_ms INTEGER`, `prompt_tokens INTEGER`, `completion_tokens INTEGER`, `stream INTEGER NOT NULL`, `outcome TEXT NOT NULL CHECK (outcome IN ('ok','error','cancelled','refused'))`, `error_code TEXT`, `http_status INTEGER NOT NULL`, `client_version TEXT` |
-| `daily_totals` | `day TEXT NOT NULL` (lab-local `YYYY-MM-DD`), `user_id INTEGER NOT NULL`, `request_count`, `refused_count`, `error_count`, `prompt_tokens`, `completion_tokens`, `busy_ms` (all `INTEGER NOT NULL DEFAULT 0`), `PRIMARY KEY (day, user_id)` |
-| `security_events` | `id INTEGER PRIMARY KEY`, `at INTEGER NOT NULL`, `type TEXT NOT NULL`, `user_id INTEGER`, `details TEXT NOT NULL DEFAULT '{}'` |
-| `audit_log` | `id INTEGER PRIMARY KEY`, `at INTEGER NOT NULL`, `actor_kind TEXT NOT NULL CHECK (actor_kind IN ('user','setup','system'))`, `actor_user_id INTEGER`, `actor_device_id INTEGER`, `action TEXT NOT NULL`, `target_kind TEXT`, `target_id TEXT`, `details TEXT NOT NULL DEFAULT '{}'`, `prev_hash TEXT NOT NULL`, `hash TEXT NOT NULL UNIQUE`. Trigger `audit_log_no_update` raises on any UPDATE. |
+| `daily_totals` | `day TEXT NOT NULL` (lab-local `YYYY-MM-DD`), `user_id INTEGER NOT NULL`, `request_count`, `refused_count`, `error_count`, `prompt_tokens`, `completion_tokens`, `busy_ms` (all `INTEGER NOT NULL DEFAULT 0`), `PRIMARY KEY (day, user_id)`. `busy_ms` is machine time (OQ-17). |
+| `security_events` | `id INTEGER PRIMARY KEY`, `at INTEGER NOT NULL`, `type TEXT NOT NULL`, `user_id INTEGER`, `details TEXT NOT NULL DEFAULT '{}'`. Index `security_events_type_at` on `(type, at)` (OQ-12). |
+| `audit_log` | `id INTEGER PRIMARY KEY`, `at INTEGER NOT NULL`, `actor_kind TEXT NOT NULL CHECK (actor_kind IN ('user','setup','system'))`, `actor_user_id INTEGER`, `actor_device_id INTEGER`, `action TEXT NOT NULL`, `target_kind TEXT`, `target_id TEXT`, `details TEXT NOT NULL DEFAULT '{}'`, `prev_hash TEXT NOT NULL`, `hash TEXT NOT NULL UNIQUE`. Index `audit_log_action_at` on `(action, at)` (OQ-12). Trigger `audit_log_no_update` raises on any UPDATE. |
 | `settings` | `key TEXT PRIMARY KEY`, `value TEXT NOT NULL` (JSON), `updated_at INTEGER NOT NULL`, `updated_by_user_id INTEGER` |
 
 The only free-text columns are `display_name`, device `name` and `platform` (account data supplied by admins and the client), `client_version` (validated against a pattern), and the JSON `details` columns, whose values are typed in code and never hold request content.
 
 ### Routes
+
+"Admin" means a device key of an admin account whose device was enrolled with a one-time code (OQ-7).
 
 | Method and path | Credential | Task |
 |---|---|---|
@@ -198,7 +201,7 @@ The only free-text columns are `display_name`, device `name` and `platform` (acc
 | `GET /api/client/devices` | Device key | 8 |
 | `DELETE /api/client/devices/:id` | Device key, full rights | 8 |
 | `PUT /api/client/require-code` | Device key, full rights | 8 |
-| `POST /api/client/codes` | Device key | 8 |
+| `POST /api/client/codes` | Device key, full rights (OQ-6) | 8 |
 | `GET /api/client/device-notices` | Device key | 8 |
 | `POST /api/client/device-notices/ack` | Device key | 8 |
 | `GET /api/client/status` | Device key | 9 |
@@ -226,14 +229,14 @@ All API errors use the envelope from section 7.2: `{"error": {"code", "message",
 | Code | HTTP status | Used for |
 |---|---|---|
 | `machine_busy` | `MACHINE_BUSY_STATUS` (V-05, placeholder 409) | Another person holds the machine. `details: { free_at: null, queue_position: null }` in Phase 1. |
-| `turn_ended` | `MACHINE_BUSY_STATUS` | The caller's turn ended while the request waited for the upstream slot. |
-| `model_unavailable` | 503 | Strata unreachable, returned 5xx or 429, or produced no byte within the stall timeout. |
+| `turn_ended` | `MACHINE_BUSY_STATUS` | The caller's turn ended while the request waited for the upstream slot, or the service cut off the reply of an active account (OQ-17). |
+| `model_unavailable` | 503 | Strata unreachable; returned 5xx, 429, 401 or 403 (OQ-17); sent no reply headers within the first-byte timeout; or, for a plain client, sent no first byte within the first-byte timeout, no byte within the stall timeout after that, or reported an error inside its stream (OQ-18). A streamed client whose reply has begun gets a failed stream on a stall, and Strata's stream unchanged on an error inside the stream. |
 | `account_disabled` | 401 | Missing, malformed, unknown or expired device key, or a disabled account. |
 | `client_too_old` | 426 | Client version below `client.min_version`, or missing while a minimum is set. |
 | `invalid_request` | 400 | Schema failure, malformed JSON, remote image link, invalid setting value. |
 | `request_too_large` | 413 | Body over the limit. |
 | `not_found` | 404 | Unknown route or resource, or a resource that belongs to another account. |
-| `forbidden` | 403 | A staff device on an admin route. |
+| `forbidden` | 403 | A staff device on an admin route, or an admin's device that was not enrolled with a code (OQ-7). |
 | `restricted_device` | 403 | A device under first-day limits (section 5.6). |
 | `enrollment_failed` | 401 | Unknown student ID, disabled account, wrong code, or missing code where the account requires one. One fixed message (PA-58). |
 | `enrollment_rate_limited` | 429 | A rate limit applies. `details: { retry_after_seconds }` and a `Retry-After` header. |
@@ -262,11 +265,11 @@ All API errors use the envelope from section 7.2: `{"error": {"code", "message",
   - `service/src/db/migrations.ts`: `MIGRATIONS: readonly string[]`, `migrate(db: Db): void` (uses `PRAGMA user_version`).
   - `service/test/support/test-db.ts`: `openTestDb(): { db: Db; path: string; dir: string; cleanup(): void }` (a file in a fresh temporary directory, because WAL needs a file).
 
-- [ ] **Step 1: Verify the Phase 0 scaffold.** Check every row of the Phase 0 Prerequisites table. Run `bun install` and `bun test` at the root. Expected: both succeed. Record any script-name differences in the task report. Stop on any other mismatch.
+- [x] **Step 1: Verify the Phase 0 scaffold.** Check every row of the Phase 0 Prerequisites table. Run `bun install` and `bun test` at the root. Expected: both succeed. Record any script-name differences in the task report. Stop on any other mismatch.
 
-- [ ] **Step 2: Create or update the two workspace packages.** `shared/package.json`: name `@irl/shared`, `"type": "module"`, `"exports": { ".": "./src/index.ts" }`, dependency `zod` pinned exactly. `service/package.json`: name `@irl/service`, `"type": "module"`, dependencies `hono` and `zod` pinned exactly and `"@irl/shared": "workspace:*"`, script `"start": "bun run src/main.ts"`. Each `tsconfig.json` extends `../tsconfig.base.json`. Run `bun install`. Expected: `bun.lock` gains exactly `hono` and `zod` and their transitive dependencies, if any.
+- [x] **Step 2: Create or update the two workspace packages.** `shared/package.json`: name `@irl/shared`, `"type": "module"`, `"exports": { ".": "./src/index.ts" }`, dependency `zod` pinned exactly. `service/package.json`: name `@irl/service`, `"type": "module"`, dependencies `hono` and `zod` pinned exactly and `"@irl/shared": "workspace:*"`, script `"start": "bun run src/main.ts"`. Each `tsconfig.json` extends `../tsconfig.base.json`. Run `bun install`. Expected: `bun.lock` gains exactly `hono` and `zod` and their transitive dependencies, if any.
 
-- [ ] **Step 3: Write the failing tests.**
+- [x] **Step 3: Write the failing tests.**
 
 ```ts
 // service/test/config.test.ts
@@ -308,15 +311,15 @@ test("turns_one_open rejects a second open turn", () => { /* insert two rows wit
 test("audit_log rejects UPDATE", () => { /* ... */ });
 ```
 
-- [ ] **Step 4: Run the tests to verify they fail.** Run: `bun test service/test/config.test.ts service/test/clock.test.ts service/test/log.test.ts service/test/db`. Expected: FAIL, modules not found.
+- [x] **Step 4: Run the tests to verify they fail.** Run: `bun test service/test/config.test.ts service/test/clock.test.ts service/test/log.test.ts service/test/db`. Expected: FAIL, modules not found.
 
-- [ ] **Step 5: Implement.** `openDb` sets `PRAGMA journal_mode = WAL`, `foreign_keys = ON`, `busy_timeout = 5000`, then calls `migrate`. Migration `0001` creates every table, index and trigger in the Data model section above. The time zone check uses `new Intl.DateTimeFormat("en-US", { timeZone })` inside a try. `config.example.json` uses `<data-dir>` and `<secrets-dir>` placeholders, `lab_time_zone` `America/Chicago`, and `strata.upstream_model` `<model id chosen in Phase 0>`.
+- [x] **Step 5: Implement.** `openDb` sets `PRAGMA journal_mode = WAL`, `foreign_keys = ON`, `busy_timeout = 5000`, then calls `migrate`. Migration `0001` creates every table, index and trigger in the Data model section above. The time zone check uses `new Intl.DateTimeFormat("en-US", { timeZone })` inside a try. `config.example.json` uses `<data-dir>` and `<secrets-dir>` placeholders, `lab_time_zone` `America/Chicago`, and `strata.upstream_model` `<model id chosen in Phase 0>`.
 
-- [ ] **Step 6: Run the tests to verify they pass.** Same command. Expected: PASS. Then `bun run typecheck`. Expected: no errors.
+- [x] **Step 6: Run the tests to verify they pass.** Same command. Expected: PASS. Then `bun run typecheck`. Expected: no errors.
 
-- [ ] **Step 7: Review.** Follow WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 7: Review.** Follow WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 8: Verify and commit.** Run `bun test` once, read the whole diff, check `git status` for stray files and private data. Commit: `feat(service): add workspace packages, config, clock, logger and database`.
+- [x] **Step 8: Verify and commit.** Run `bun test` once, read the whole diff, check `git status` for stray files and private data. Commit: `feat(service): add workspace packages, config, clock, logger and database`.
 
 ### Task 2: Shared error envelope and HTTP skeleton
 
@@ -328,7 +331,7 @@ test("audit_log rejects UPDATE", () => { /* ... */ });
 **Interfaces:**
 - Consumes: Task 1 (`Clock`, `Logger`, `Db`, `ServiceConfig`).
 - Produces:
-  - `shared/src/errors.ts`: `ERROR_CODES` (the 15 codes in the Error codes table, as a `const` tuple), `type ErrorCode`, `MACHINE_BUSY_STATUS: number`, `ERROR_HTTP_STATUS: Record<ErrorCode, number>`, `ErrorBody` (Zod: `{ error: { code: enum, message: string, details?: Record<string, unknown> } }`).
+  - `shared/src/errors.ts`: `ERROR_CODES` (the 15 codes in the Error codes table, as a `const` tuple), `type ErrorCode`, `MACHINE_BUSY_STATUS: number`, `ERROR_HTTP_STATUS: Record<ErrorCode, number>`, `ErrorBody` (Zod: `{ error: { code: enum, message: string, details?: Record<string, unknown> } }`), and `ErrorEnvelope`, an alias of `ErrorBody` kept for the Phase 0 bench. The 15 codes replace Phase 0's five-code enum, and the Phase 0 test checks that the five codes of section 7.2 are contained in the list (OQ-4).
   - `service/src/errors.ts`: `class ApiError extends Error { constructor(code: ErrorCode, publicMessage: string, details?: Record<string, unknown>) }`.
   - `service/src/context.ts`: `interface ServiceContext { config: ServiceConfig; db: Db; clock: Clock; log: Logger; hooks: { userDisabled: Array<(userId: number) => void> } }`. Later tasks add fields here: `settings` (Task 3), `studentIdKey: Uint8Array` (Task 4), `enrollmentLimiter` (Task 6), `turns` (Task 9), `strata` and `upstreamSlot` (Task 10).
   - `service/src/http/app.ts`: `type AppEnv`, `createApp(ctx: ServiceContext): Hono<AppEnv>`.
@@ -336,7 +339,7 @@ test("audit_log rejects UPDATE", () => { /* ... */ });
   - `service/src/main.ts`: `startService(configPath: string): Promise<{ port: number; stop(): void }>`.
   - `service/test/support/harness.ts`: `createTestContext(overrides?: Partial<ServiceConfig>): { ctx: ServiceContext; clock: FakeClock; logLines: string[]; app: Hono<AppEnv>; cleanup(): void }`, `call(app, method: string, path: string, opts?: { key?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; signal?: AbortSignal }): Promise<Response>`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // shared/test/errors.test.ts
@@ -365,15 +368,15 @@ test("request log lines carry method, route pattern, status and duration only", 
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test shared/test/errors.test.ts service/test/http/app.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test shared/test/errors.test.ts service/test/http/app.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** The request logger records `c.req.routePath` (the pattern, never the concrete path or query). `onError` logs `{ event: "http.unhandled", route, error_name }` and never `error.message`, because messages from parsers can quote input. `/healthz` reports whether the service process is up and the database answers `SELECT 1` (PA-04). `startService` loads the config, opens `<data_dir>/irl.db`, builds the context, and calls `Bun.serve({ hostname, port, fetch: app.fetch, idleTimeout: 0 })`. Bun's default idle timeout closes quiet connections after about 10 seconds, which would cut a stream while Strata reads a long prompt. If the pinned Bun version does not accept `0`, use its maximum (255 seconds) and note it. Test-only routes (`/__throw`) are registered by the harness, not by `createApp`.
+- [x] **Step 3: Implement.** The request logger records `c.req.routePath` (the pattern, never the concrete path or query). `onError` logs `{ event: "http.unhandled", route, error_name }` and never `error.message`, because messages from parsers can quote input. `/healthz` reports whether the service process is up and the database answers `SELECT 1` (PA-04). `startService` loads the config, opens `<data_dir>/irl.db`, builds the context, and calls `Bun.serve({ hostname, port, fetch: app.fetch, idleTimeout: 0 })`. Bun's default idle timeout closes quiet connections after about 10 seconds, which would cut a stream while Strata reads a long prompt. If the pinned Bun version does not accept `0`, use its maximum (255 seconds) and note it. Test-only routes (`/__throw`) are registered by the harness, not by `createApp`.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS, no type errors.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS, no type errors.
 
-- [ ] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Full suite, diff, `git status`. Commit: `feat(service): add error envelope, HTTP skeleton and health endpoint`.
+- [x] **Step 6: Verify and commit.** Full suite, diff, `git status`. Commit: `feat(service): add error envelope, HTTP skeleton and health endpoint`.
 
 ### Task 3: Audit log, security events and settings
 
@@ -401,12 +404,12 @@ test("request log lines carry method, route pattern, status and duration only", 
     - `countSecurityEvents(db: Db, q: { types: SecurityEventType[]; since: number; userId?: number }): { count: number; oldestAt: number | null }`
     - `listSecurityEvents(db: Db, opts: { limit: number }): Array<{ id: number; at: number; type: SecurityEventType; user_id: number | null; details: AuditDetails }>`
   - `service/src/settings.ts`:
-    - `SETTINGS` registry, each entry `{ schema: ZodType; default: value }`. Phase 1 keys and defaults (PA-05, PA-06, PA-07): `enroll.window_minutes` 15, `enroll.id_max_failures` 5, `enroll.service_max_failures` 50, `gateway.max_body_bytes` 16777216, `gateway.stall_timeout_seconds` 300, `client.min_version` null, `retention.requests_days` 90, `retention.daily_totals_days` 365, `retention.turns_days` 365, `retention.security_events_days` 30, `retention.audit_days` 730, `retention.disabled_name_days` 365.
+    - `SETTINGS` registry, each entry `{ schema: ZodType; default: value }`. Phase 1 keys, defaults and bounds (PA-05, PA-06, PA-07, OQ-5). Every numeric setting is an integer with explicit inclusive bounds: `enroll.window_minutes` 15 (1 to 1440), `enroll.id_max_failures` 5 (1 to 1000), `enroll.service_max_failures` 50 (1 to 10000), `gateway.max_body_bytes` 16777216 (65536 to 67108864), `gateway.stall_timeout_seconds` 60 (1 to 3600), `gateway.first_byte_timeout_seconds` 180 (1 to 3600, OQ-18), `client.min_version` null (or a `MAJOR.MINOR.PATCH` string), `retention.requests_days` 90 (1 to 3650), `retention.daily_totals_days` 365 (1 to 3650), `retention.turns_days` 365 (1 to 3650), `retention.security_events_days` 30 (30 to 3650), `retention.audit_days` 730 (730 to 3650), `retention.disabled_name_days` 365 (1 to 3650). The two timeouts stay at or below 3600 seconds, far below the 2^31 - 1 ms at which Bun's timers overflow.
     - `type SettingKey = keyof typeof SETTINGS`, `type SettingValue<K extends SettingKey>`
     - `interface Settings { get<K extends SettingKey>(key: K): SettingValue<K>; set<K extends SettingKey>(key: K, value: unknown, actor: AuditActor): SettingValue<K>; all(): Record<SettingKey, unknown> }`
     - `createSettings(db: Db, clock: Clock): Settings`
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/records/audit.test.ts
@@ -433,15 +436,15 @@ test("set validates, stores and writes setting.changed with old and new values",
 test("set with an invalid value throws ApiError invalid_request and stores nothing", () => { /* set("enroll.window_minutes", -1) */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/records service/test/settings.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/records service/test/settings.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** The hash is SHA-256 hex of `JSON.stringify([at, actor_kind, actor_user_id, actor_device_id, action, target_kind, target_id, details, prev_hash])` with `details` serialized with sorted keys. `appendAudit` reads the last hash and inserts inside one `db.transaction`. `verifyAuditChain` walks rows by `id`. The first remaining row must have `prev_hash` equal to `GENESIS_HASH` or to `details.last_removed_hash` of the latest `audit.checkpoint` row. `pruneAudit` deletes rows with `at < cutoffMs` in one transaction (the trigger blocks UPDATE only, so DELETE needs no change to it) and then appends the checkpoint with `actor: { kind: "system" }` and details `{ last_removed_hash, removed_count }`.
+- [x] **Step 3: Implement.** The hash is SHA-256 hex of `JSON.stringify([at, actor_kind, actor_user_id, actor_device_id, action, target_kind, target_id, details, prev_hash])` with `details` serialized with sorted keys. `appendAudit` reads the last hash and inserts inside one `db.transaction`. `verifyAuditChain` walks rows by `id`. The first remaining row must have `prev_hash` equal to `GENESIS_HASH` or to `details.last_removed_hash` of the latest `audit.checkpoint` row. `pruneAudit` deletes rows with `at < cutoffMs` in one transaction (the trigger blocks UPDATE only, so DELETE needs no change to it) and then appends the checkpoint with `actor: { kind: "system" }` and details `{ last_removed_hash, removed_count }`.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
 
-- [ ] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Commit: `feat(service): add hash-chained audit log, security events and settings`.
+- [x] **Step 6: Verify and commit.** Commit: `feat(service): add hash-chained audit log, security events and settings`.
 
 ### Task 4: Accounts, student ID hashing and one-time codes
 
@@ -471,7 +474,7 @@ test("set with an invalid value throws ApiError invalid_request and stores nothi
   - `service/src/identity/codes.ts`: `CODE_TTL_MS = 600_000`, `issueCode(ctx: ServiceContext, userId: number, issuer: { kind: "self" | "admin" | "setup"; userId: number | null }, actor: AuditActor): { code: string; expiresAt: number }`, `consumeCode(ctx: ServiceContext, userId: number, normalizedCode: string): boolean`.
   - `service/test/support/harness.ts`: `seedUser(ctx, opts?: { role?: Role; studentId?: string; requireCode?: boolean; displayName?: string }): UserRow` (default student ID `0000000`).
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/identity/student-id.test.ts
@@ -510,15 +513,15 @@ test("only the hash is stored", () => { /* code text absent from enrollment_code
 test("key files are never overwritten", () => { /* create twice, second returns "exists", bytes unchanged */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/secrets.test.ts service/test/identity`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/secrets.test.ts service/test/identity`. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** Admin safeguards in `updateUser` and `disableUser`: refuse when the actor targets their own account and the change removes the admin role or disables it, and refuse when `countActiveAdmins(db) >= 2` and the change would leave fewer than two. Display names are trimmed and 1 to 80 characters. `disableUser` sets `status = 'disabled'`, `disabled_at`, `student_id_hash = NULL`, deletes the account's devices and unused codes, calls every function in `ctx.hooks.userDisabled`, and appends `user.disabled`. Re-enabling is not offered (PA-11). Audit details never contain a student ID, a hash or a code.
+- [x] **Step 3: Implement.** Admin safeguards in `updateUser` and `disableUser`: refuse when the actor targets their own account and the change removes the admin role or disables it, and refuse when `countActiveAdmins(db) >= 2` and the change would leave fewer than two. Display names are trimmed and 1 to 80 characters. `disableUser` sets `status = 'disabled'`, `disabled_at`, `student_id_hash = NULL`, deletes the account's devices and unused codes, calls every function in `ctx.hooks.userDisabled`, and appends `user.disabled`. Re-enabling is not offered (PA-11). Audit details never contain a student ID, a hash or a code.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
 
-- [ ] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Commit: `feat(service): add accounts, keyed student ID hash and one-time codes`.
+- [x] **Step 6: Verify and commit.** Commit: `feat(service): add accounts, keyed student ID hash and one-time codes`.
 
 ### Task 5: Device keys and authentication
 
@@ -540,11 +543,11 @@ test("key files are never overwritten", () => { /* create twice, second returns 
     - `hasFullRights(device: DeviceRow, now: number): boolean`
     - `pendingDeviceNotices(db: Db, device: DeviceRow): DeviceRow[]` (other devices of the same account with `enrolled_at > device.notices_seen_at`)
     - `ackDeviceNotices(db: Db, deviceId: number, through: number): void` (sets `notices_seen_at = max(notices_seen_at, through)`)
-  - `service/src/http/auth.ts`: `requireDevice: MiddlewareHandler<AppEnv>` (sets `c.var.user`, `c.var.device`, throws `account_disabled`), `requireAdmin` (throws `forbidden`), `requireFullRights` (throws `restricted_device`).
+  - `service/src/http/auth.ts`: `requireDevice: MiddlewareHandler<AppEnv>` (sets `c.var.user`, `c.var.device`, throws `account_disabled`), `requireAdmin` (throws `forbidden` unless the account is an admin and the device has `enrolled_with_code`, OQ-7), `requireFullRights` (throws `restricted_device`).
   - `service/src/http/version.ts`: `CLIENT_VERSION_HEADER = "X-IRL-Client-Version"` (PA-12), `CLIENT_VERSION_PATTERN = /^[0-9A-Za-z.+-]{1,32}$/`, `compareVersions(a: string, b: string): number` (numeric `MAJOR.MINOR.PATCH`, suffix after `-` or `+` ignored), `checkClientVersion: MiddlewareHandler<AppEnv>` (throws `client_too_old` when `client.min_version` is set and the header is missing, malformed or lower). Sets `c.var.clientVersion: string | null` when the header matches the pattern.
   - `service/test/support/harness.ts`: `seedDevice(ctx, userId: number, opts?: { withCode?: boolean; name?: string }): { device: DeviceRow; key: string }`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/identity/devices.test.ts
@@ -570,15 +573,15 @@ test("no minimum set: any or no version passes", async () => { /* ... */ });
 test("minimum 2.5.0: 2.4.9 and missing fail with client_too_old, 2.5.0 and 2.10.0 pass", async () => { /* ... */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/identity/devices.test.ts service/test/http`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/identity/devices.test.ts service/test/http`. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** `requireDevice` accepts only `Authorization: Bearer irld_...`. Every failure returns the same `account_disabled` body with the message "Sign in again on this device." `checkClientVersion` runs before `requireDevice` on `/v1/*`, `/api/client/*` and `/api/device/*`.
+- [x] **Step 3: Implement.** `requireDevice` accepts only `Authorization: Bearer irld_...`. Every failure returns the same `account_disabled` body with the message "Sign in again on this device." `checkClientVersion` runs before `requireDevice` on `/v1/*`, `/api/client/*` and `/api/device/*`. On `/api/client/*` and `/api/admin/*` the whole body is read, behind the 64 KiB limit, before the device key is checked, so a request held open cannot outlast a promotion, a device removal or a disable. `/v1/*` checks the key again after it has parsed the body (Task 10, OQ-10). `updateUser` (Task 4), when it promotes a staff account to admin, deletes the account's devices and unused one-time codes in the same transaction and records the counts in the `user.updated` details. The person enrolls again with a code from setup or another admin (OQ-8).
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
 
-- [ ] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Commit: `feat(service): add device keys, authentication and client version check`.
+- [x] **Step 6: Verify and commit.** Commit: `feat(service): add device keys, authentication and client version check`.
 
 ### Task 6: Enrollment with a student ID
 
@@ -591,11 +594,11 @@ test("minimum 2.5.0: 2.4.9 and missing fail with client_too_old, 2.5.0 and 2.10.
 - Consumes: Task 4 `findActiveUserByStudentId`, `codeRequired`, `consumeCode`, `normalizeStudentId`, `normalizeOneTimeCode`. Task 5 `insertDevice`. Task 3 security events, settings, audit.
 - Produces:
   - `shared/src/api/device.ts`: `EnrollRequest` (Zod: `{ student_id: string (1-32), code?: string (1-16), device_name: string (1-64, trimmed), platform: string (1-32) }`), `DeviceInfo` (`{ id: number; name: string; platform: string; enrolled_at: string; last_used_at: string; limited_until: string | null }`), `AccountInfo` (`{ id: number; display_name: string; role: "staff" | "admin"; require_code: { enabled: boolean; enforced_by_role: boolean } }`), `EnrollResponse` (`{ device_key: string; device: DeviceInfo; user: AccountInfo }`).
-  - `service/src/identity/enrollment.ts`: `enroll(ctx: ServiceContext, input: EnrollRequest): { key: string; device: DeviceRow; user: UserRow }` (throws `enrollment_failed`, `enrollment_rate_limited`, `invalid_request`). `interface EnrollmentLimiter { failures(idKey: string, since: number): { count: number; oldestAt: number | null }; recordFailure(idKey: string, at: number): void }`, `createEnrollmentLimiter(): EnrollmentLimiter` (in memory only, drops timestamps older than the window on every call, PA-05).
+  - `service/src/identity/enrollment.ts`: `enroll(ctx: ServiceContext, input: EnrollRequest): { key: string; device: DeviceRow; user: UserRow }` (throws `enrollment_failed`, `enrollment_rate_limited`, `invalid_request`). `interface EnrollmentLimiter { attempts(idKey: string, since: number): { count: number; oldestAt: number | null }; recordAttempt(idKey: string, at: number): void; firstRefusal(scopeKey: string, periodStart: number): boolean }`, `createEnrollmentLimiter(): EnrollmentLimiter` (in memory only, drops timestamps older than the window on every call, PA-05. `firstRefusal` is true only for the first refusal of a limited period, OQ-12).
   - `service/src/context.ts`: `ServiceContext` gains `enrollmentLimiter: EnrollmentLimiter`. `startService` and the harness create one each.
   - Route: `POST /api/device/enroll`, body `EnrollRequest`, response 201 `EnrollResponse`. API bodies are limited to 64 KiB (PA-07). The client always offers the optional code field (section 5.2 sequence diagram), because the reply never says that a code is needed (PA-58).
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/identity/enrollment.test.ts
@@ -621,6 +624,8 @@ test("a known and an unknown ID reach the limit at the same attempt", async () =
   // the two status sequences are equal: [401, 401, 401, 401, 401, 429], and the bodies match pairwise
 });
 test("50 failures across the service pause every new enrollment until the window passes", async () => { /* ... */ });
+test("successful enrollments count toward the per-ID and service-wide limits", async () => { /* OQ-11 */ });
+test("refused attempts write one security event per lockout, not one per attempt", async () => { /* OQ-12 */ });
 test("the rate-limit body is identical for account and service limits", async () => { /* compare error.message and keys */ });
 test("the student ID never appears in logs, the database file, audit details or security events", async () => {
   // run a success and a failure with "0000001"; checkpoint; grep logLines, db file bytes, audit_log, security_events
@@ -629,24 +634,24 @@ test("an existing device sees a notice for the new one", async () => { /* pendin
 test("a student ID in the query string is ignored and the body is required", async () => { /* ?student_id=... with empty body => invalid_request */ });
 ```
 
-- [ ] **Step 2: Run the test to verify it fails.** Run: `bun test service/test/identity/enrollment.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the test to verify it fails.** Run: `bun test service/test/identity/enrollment.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement `enroll` in this order** (all synchronous, inside one `db.transaction`):
+- [x] **Step 3: Implement `enroll` in this order** (all synchronous, inside one `db.transaction`):
 
 1. Normalize the student ID. A malformed ID is treated as no match (step 4), not as `invalid_request`, so format errors reveal nothing. Compute `idKey = hashStudentId(ctx.studentIdKey, normalized ?? raw.trim())`.
-2. Service-wide check: `countSecurityEvents({ types: ["enroll_no_match", "enroll_bad_code", "enroll_code_missing"], since: now - window })`. At or over `enroll.service_max_failures`, record `enroll_rate_limited` with `user_id` NULL and throw `enrollment_rate_limited`.
-3. Per-ID check: `ctx.enrollmentLimiter.failures(idKey, now - window)`. At or over `enroll.id_max_failures`, record `enroll_rate_limited` and throw. This check runs before the account lookup, so a known and an unknown ID behave the same.
-4. Find the active account by keyed hash. None: record `enroll_no_match`, call `recordFailure(idKey, now)`, and throw `enrollment_failed`.
-5. Code check. A supplied code that does not normalize or that `consumeCode` rejects: record `enroll_bad_code` with the user, `recordFailure`, throw `enrollment_failed`. No code while `codeRequired(user)`: record `enroll_code_missing` with the user, `recordFailure`, throw `enrollment_failed`.
-6. `insertDevice` with `withCode` true only when a code was consumed. Append `device.enrolled` with actor `{ kind: "user", userId, deviceId }` and details `{ device_id, name, platform, with_code }`.
+2. Service-wide check: `countSecurityEvents({ types: ["enroll_no_match", "enroll_bad_code", "enroll_code_missing"], since: now - window })` plus the `device.enrolled` audit rows in the same window, so successes count too (OQ-11). At or over `enroll.service_max_failures`, throw `enrollment_rate_limited`. The `enroll_rate_limited` event, with `user_id` NULL and details `{ scope: "service" }`, is recorded only for the first refusal of the limited period (OQ-12).
+3. Per-ID check: `ctx.enrollmentLimiter.attempts(idKey, now - window)`. At or over `enroll.id_max_failures`, throw, recording `enroll_rate_limited` with details `{ scope: "id" }` once for the limited period. This check runs before the account lookup, so a known and an unknown ID behave the same.
+4. Find the active account by keyed hash. None: record `enroll_no_match` and throw `enrollment_failed`.
+5. Code check. A supplied code that does not normalize or that `consumeCode` rejects: record `enroll_bad_code` with the user and throw `enrollment_failed`. No code while `codeRequired(user)`: record `enroll_code_missing` with the user and throw `enrollment_failed`.
+6. `insertDevice` with `withCode` true only when a code was consumed. Append `device.enrolled` with actor `{ kind: "user", userId, deviceId }` and details `{ device_id, platform, with_code }`, with no device name, because the audit log outlives the name's retention (OQ-13). Every attempt that reaches step 4, successful or not, then calls `recordAttempt(idKey, now)`. An attempt refused by a limit in steps 2 or 3 is not counted.
 
-`retry_after_seconds` is `ceil((oldestAt + window - now) / 1000)` from whichever limit applied. The `enrollment_failed` message is "Enrollment failed. Check the student ID, and enter a one-time code if your account requires one." The rate-limit message is "Too many enrollment attempts. Try again later." Rate limits count failed attempts only (PA-05). The `idKey` lives only in memory and is never written to the database or a log.
+`retry_after_seconds` is `ceil((oldestAt + window - now) / 1000)` from whichever limit applied. The `enrollment_failed` message is "Enrollment failed. Check the student ID, and enter a one-time code if your account requires one." The rate-limit message is "Too many enrollment attempts. Try again later." Rate limits count every attempt that reaches the account lookup, successful or not (PA-05 as amended by OQ-11). An attempt refused by a limit is not counted, as the build applies OQ-11. The `idKey` lives only in memory and is never written to the database or a log.
 
-- [ ] **Step 4: Run the test to verify it passes.** Same command, then typecheck. Expected: PASS.
+- [x] **Step 4: Run the test to verify it passes.** Same command, then typecheck. Expected: PASS.
 
-- [ ] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Commit: `feat(service): add student ID enrollment with rate limits`.
+- [x] **Step 6: Verify and commit.** Commit: `feat(service): add student ID enrollment with rate limits`.
 
 ### Task 7: Setup command and roster import
 
@@ -667,15 +672,15 @@ test("a student ID in the query string is ignored and the body is required", asy
     - `interface RosterReport { rowsRead: number; createdStaff: number; createdAdmin: number; alreadyPresent: number; adminUserIds: number[]; errors: RosterError[]; dryRun: boolean }`
     - `importRoster(ctx: ServiceContext, rows: RosterRow[], opts: { dryRun: boolean }): RosterReport`
     - `formatRosterReport(r: RosterReport): string` (counts, line numbers, reasons and admin account ids only)
-  - `service/src/cli/elevation.ts`: `isElevated(): boolean` (Windows: `net session` exits 0. Other platforms: `process.getuid?.() === 0`).
+  - `service/src/cli/elevation.ts`: `isElevated(): boolean` (Windows: `%SystemRoot%\System32\whoami.exe /groups` exits 0 and lists the High Mandatory Level SID `S-1-16-12288`, OQ-15. Other platforms: `process.getuid?.() === 0`).
   - `service/src/cli/setup.ts`: `runSetup(argv: string[], io: { readLine(prompt: string): Promise<string>; write(text: string): void; isElevated(): boolean; clock: Clock }): Promise<number>` (exit code). Subcommands:
-    - `init --config <path>`: creates `data_dir` and `secrets_dir`, the database, the student ID key file and the Strata API key file if missing. Prints the two secret file paths and states that the Strata key must be added to Strata's `api_keys` configuration. Never prints a secret.
+    - `init --config <path>`: creates `data_dir` and `secrets_dir`, the database, the student ID key file and the Strata API key file if missing. Prints the two secret file paths. It tells the owner to copy the Strata key into the key file that Strata's start script reads into `STRATA_API_KEY`, and to restart the scheduled task "IRL Strata". No reboot is needed (OQ-14). Never prints a secret.
     - `create-admin --config <path> --name <display name>`: reads the student ID from standard input, creates an admin account, appends `setup.admin_created` with actor `{ kind: "setup" }`, issues a one-time code (`setup.code_issued`), and prints the code and its expiry in UTC.
     - `issue-code --config <path> --user <id>`: issues a one-time code for an existing active account (section 5.7 lockout recovery) and prints it.
     - `import-roster --config <path> [--dry-run] <file>`: reads the roster file, refuses it when its resolved path lies inside the repository working tree, parses it, and imports it with `importRoster`. Prints `formatRosterReport`. Exit 0 when every row was imported or already present, exit 1 when any row is rejected (nothing is written in that case), exit 2 without elevation. For each admin account created, it prints the account id and states that the person needs a one-time code from `issue-code --user <id>` before enrolling (D-40). It ends with a reminder that the file holds student IDs and must stay outside the repository.
   - Every subcommand returns exit code 2 with the message "This command requires local administrator rights." when `isElevated()` is false. The student ID is never accepted as an argument.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/cli/setup.test.ts
@@ -715,15 +720,15 @@ test("each created account is audited as user.created, with one setup.roster_imp
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/cli`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/cli`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** with `parseArgs` from `node:util` (strict mode, so unknown flags fail). The script's top level calls `runSetup(Bun.argv.slice(2), realIo)` only when it is the entry module. Roster parsing rules (PA-56): strip one leading byte order mark, split lines on LF with an optional preceding CR, skip lines that are empty after trimming, require the exact header (case-insensitive, trimmed), split fields on commas, and allow a field wrapped in double quotes in which `""` is a literal quote. A quoted field that spans lines or an unclosed quote is a `quoting` error. Fields are trimmed. The role is case-insensitive. Duplicates are found on the normalized student ID. A file over `ROSTER_MAX_BYTES` or with more than `ROSTER_MAX_ROWS` rows is one `too_large` error at line 0. `importRoster` runs in one `db.transaction`: for each row, an active account with the same keyed hash counts as already present and is not changed, otherwise `createUser` with actor `{ kind: "setup" }`. It then appends `setup.roster_imported`. In dry-run mode the same lookups run and nothing is written. The repository root for the inside-the-repository check is three directories above `service/src/cli/`, resolved with `node:path`.
+- [x] **Step 3: Implement** with `parseArgs` from `node:util` (strict mode, so unknown flags fail). The script's top level calls `runSetup(Bun.argv.slice(2), realIo)` only when it is the entry module. Roster parsing rules (PA-56): strip one leading byte order mark, split lines on LF with an optional preceding CR, skip lines that are empty after trimming, require the exact header (case-insensitive, trimmed), split fields on commas, and allow a field wrapped in double quotes in which `""` is a literal quote. A quoted field that spans lines or an unclosed quote is a `quoting` error. Fields are trimmed. The role is case-insensitive. Duplicates are found on the normalized student ID. A file over `ROSTER_MAX_BYTES` or with more than `ROSTER_MAX_ROWS` rows is one `too_large` error at line 0. `importRoster` runs in one `db.transaction`: for each row, an active account with the same keyed hash counts as already present and is not changed, otherwise `createUser` with actor `{ kind: "setup" }`. It then appends `setup.roster_imported`. In dry-run mode the same lookups run and nothing is written. The repository root for the inside-the-repository check is three directories above `service/src/cli/`, resolved with `node:path`.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
 
-- [ ] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Commit: `feat(service): add setup command, recovery codes and roster import`.
+- [x] **Step 6: Verify and commit.** Commit: `feat(service): add setup command, recovery codes and roster import`.
 
 ### Task 8: Client and admin account API
 
@@ -738,9 +743,9 @@ test("each created account is audited as user.created, with one setup.roster_imp
   - `shared/src/api/client.ts`: `MeResponse` `{ user: AccountInfo; device: DeviceInfo }`, `DeviceListResponse` `{ devices: Array<DeviceInfo & { current: boolean }> }`, `RequireCodeRequest` `{ enabled: boolean }`, `RequireCodeResponse` `{ require_code: { enabled: boolean; enforced_by_role: boolean } }`, `CodeResponse` `{ code: string; expires_at: string }`, `DeviceNoticesResponse` `{ notices: DeviceInfo[] }`, `AckNoticesRequest` `{ through: string }`.
   - `shared/src/api/admin.ts`: `AdminUser` `{ id; display_name; role; status: "active" | "disabled"; require_code: { enabled; enforced_by_role }; created_at: string; disabled_at: string | null; device_count: number }`, `AdminUserListResponse` `{ users: AdminUser[] }`, `CreateUserRequest` `{ display_name: string; student_id: string; role: "staff" | "admin" }`, `UpdateUserRequest` `{ display_name?: string; role?: "staff" | "admin" }` (at least one field), `AdminDevice` `DeviceInfo & { user_id: number; user_display_name: string }`, `AdminDeviceListResponse` `{ devices: AdminDevice[] }`, `AuditEntry` (fields of `AuditRow`, `at` as ISO), `AuditListResponse` `{ entries: AuditEntry[]; next_after_id: number | null }`, `AuditVerifyResponse` `{ ok: boolean; checked?: number; broken_at_id?: number }`, `SecurityEventListResponse` `{ events: Array<{ id; at: string; type; user_id: number | null; details: Record<string, unknown> }> }`, `SettingsResponse` `{ settings: Record<string, unknown> }`, `SetSettingRequest` `{ value: unknown }`.
   - Routes as listed in the Routes table for Task 8. `GET /api/admin/audit` takes `after_id` and `limit` (default 100, maximum 500). `GET /api/admin/security-events` takes `limit` (default 100, maximum 500). Responses never contain a student ID, a student ID hash, a key hash or a code hash.
-  - `DELETE /api/client/devices/:id` returns 204, or `not_found` for a device of another account. `POST /api/client/codes` is allowed under first-day limits (section 5.6 does not list it). `PUT /api/client/require-code` stores the flag, and `enforced_by_role` reports whether the role forces it.
+  - `DELETE /api/client/devices/:id` returns 204, or `not_found` for a device of another account. `POST /api/client/codes` requires full rights: a device under first-day limits cannot issue one-time codes (OQ-6). `PUT /api/client/require-code` stores the flag, and `enforced_by_role` reports whether the role forces it.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/http/admin.test.ts
@@ -760,8 +765,8 @@ test("setting changes are validated and audited", async () => { /* PUT enroll.wi
 
 // service/test/http/client-account.test.ts
 test("me returns the account and the calling device", async () => { /* ... */ });
-test("a limited device cannot remove devices or change require-code, but can issue a code", async () => {
-  // 403 restricted_device, 403 restricted_device, 200 CodeResponse
+test("a limited device cannot remove devices, change require-code, or issue a code", async () => {
+  // 403 restricted_device for each of the three (OQ-6)
 });
 test("after 24 hours the same device has full rights", async () => { /* clock.advance(FIRST_DAY_MS) */ });
 test("a device of another account is not_found on delete", async () => { /* ... */ });
@@ -769,15 +774,15 @@ test("notices appear, then clear after ack through the newest enrolled_at", asyn
 test("an admin's require-code shows enforced_by_role true even when disabled", async () => { /* ... */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/http/client-account.test.ts service/test/http/admin.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/http/client-account.test.ts service/test/http/admin.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** Mount `requireDevice` on `/api/client/*` and `/api/admin/*`, then `requireAdmin` on `/api/admin/*`. Validate every body and query with the shared schemas before calling the identity functions. Map rows to API shapes in one helper per type (`toDeviceInfo`, `toAccountInfo`, `toAdminUser`, `toAuditEntry`).
+- [x] **Step 3: Implement.** Mount `requireDevice` on `/api/client/*` and `/api/admin/*`, then `requireAdmin` on `/api/admin/*`. `requireFullRights` guards `DELETE /api/client/devices/:id`, `PUT /api/client/require-code` and `POST /api/client/codes`. Validate every body and query with the shared schemas before calling the identity functions. Map rows to API shapes in one helper per type (`toDeviceInfo`, `toAccountInfo`, `toAdminUser`, `toAuditEntry`).
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
 
-- [ ] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Commit: `feat(service): add client and admin account API`.
+- [x] **Step 6: Verify and commit.** Commit: `feat(service): add client and admin account API`.
 
 ### Task 9: Turn engine with walk-up turns
 
@@ -809,9 +814,9 @@ test("an admin's require-code shows enforced_by_role true even when disabled", a
   - `service/src/scheduler/walk-up.ts`: `singleHolderWalkUp: AdmissionRule` (holder is the caller: admit. Another holder: refuse with `reason: "held"`, `freeAt: null`, `queuePosition: null`. No turn: start `walk_up`).
   - `shared/src/api/client.ts` additions: `StatusResponse` `{ machine: { state: "free" | "held"; held_by_you: boolean; holder: { display_name: string } | null; turn: { kind: "walk_up" | "booked"; started_at: string } | null }; model: { name: string } }`, `ReleaseResponse` `{ released: boolean }`.
   - Routes: `GET /api/client/status`, `POST /api/client/release`. Phase 2 adds queue and booking fields to `StatusResponse`.
-  - Wiring: `startService` and the harness build the engine with `rules: [singleHolderWalkUp]` and push `(userId) => { const t = engine.current(); if (t?.holderUserId === userId) engine.endTurn(t.id, "account_disabled", { abortInflight: true }); }` onto `ctx.hooks.userDisabled`.
+  - Wiring: `installTurns(ctx)` (used by `startService`, the setup command and the harness) builds the engine with `rules: [singleHolderWalkUp]` and pushes `endTurnOnDisable` onto `ctx.hooks.userDisabled`. It ends the account's open turn with `account_disabled` and `abortInflight: true`, and after the disable commits it aborts any reply still running from a turn the account released earlier (PA-21).
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/scheduler/turns.test.ts
@@ -864,37 +869,37 @@ test("status shows free, then held by you, then held by another person's name", 
 test("POST /api/client/release returns released true for the holder", async () => { /* ... */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/scheduler service/test/http/status.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/scheduler service/test/http/status.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** `admit` must stay synchronous from the rule evaluation to the database insert, with no `await` in between, so two requests cannot both start a turn. It runs inside `db.transaction`, and the `turns_one_open` index is the backstop. On `admit` with an existing turn the engine updates `last_request_at`. On `start` it inserts the turn with `started_at = last_request_at = now`. The in-memory current turn is updated only after the transaction commits. `beforeAdmit` runs before the transaction opens, guarded by a depth flag so a nested `admit()` skips it. `release` calls `endTurn(id, "released")` without aborting in-flight requests. The in-flight registry is a map from turn id to a set of entries, so untrack after an abort is a no-op.
+- [x] **Step 3: Implement.** `admit` must stay synchronous from the rule evaluation to the database insert, with no `await` in between, so two requests cannot both start a turn. It runs inside `db.transaction`, and the `turns_one_open` index is the backstop. On `admit` with an existing turn the engine updates `last_request_at`. On `start` it inserts the turn with `started_at = last_request_at = now`. The in-memory current turn is updated only after the transaction commits. `beforeAdmit` runs before the transaction opens, guarded by a depth flag so a nested `admit()` skips it. `release` calls `endTurn(id, "released")` without aborting in-flight requests. The in-flight registry is a map from turn id to a set of entries, so untrack after an abort is a no-op.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
 
-- [ ] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Commit: `feat(service): add turn engine with walk-up turns`.
+- [x] **Step 6: Verify and commit.** Commit: `feat(service): add turn engine with walk-up turns`.
 
 ### Task 10: Gateway request path
 
 **Files:**
 - Create: `shared/src/chat.ts`, `service/src/gateway/sanitize.ts`, `service/src/gateway/upstream.ts`, `service/src/gateway/chat.ts`, `service/src/gateway/models.ts`, `service/src/scheduler/refusal.ts`, `service/test/support/fake-strata.ts`
-- Modify: `shared/src/index.ts`, `shared/src/errors.ts` (`MACHINE_BUSY_STATUS` from V-05), `service/src/context.ts` (add `strata: StrataClient`, `upstreamSlot: UpstreamSlot`), `service/src/http/app.ts`, `service/src/main.ts`, `service/test/support/harness.ts`
+- Modify: `shared/src/index.ts`, `shared/src/openai.ts` (Phase 0's strict schemas renamed `BenchChatRequest` and `BenchChatMessage`, OQ-16), `shared/src/errors.ts` (`MACHINE_BUSY_STATUS` from V-05), `service/src/context.ts` (add `strata: StrataClient`, `upstreamSlot: UpstreamSlot`), `service/src/http/app.ts`, `service/src/main.ts`, `service/test/support/harness.ts`
 - Test: `shared/test/chat.test.ts`, `service/test/gateway/sanitize.test.ts`, `service/test/gateway/upstream.test.ts`, `service/test/gateway/chat.test.ts`
 
 **Interfaces:**
 - Consumes: Task 9 `TurnEngine`, `Admission`, `RefusalReason`. Task 5 `requireDevice`, `checkClientVersion`. Task 3 settings `gateway.max_body_bytes`.
 - Produces:
   - `shared/src/chat.ts`: `ChatCompletionRequest` (Zod object that strips unknown keys). Known top-level fields (PA-13): `model?`, `messages` (min 1), `stream?`, `stream_options?: { include_usage?: boolean }`, `max_tokens?`, `max_completion_tokens?`, `temperature?`, `top_p?`, `presence_penalty?`, `frequency_penalty?`, `seed?`, `stop?: string | string[]`, `tools?: Array<{ type: "function"; function: { name: string; description?: string; parameters?: Record<string, unknown> } }>`, `tool_choice?: "none" | "auto" | "required" | { type: "function"; function: { name: string } }`, `parallel_tool_calls?`, `response_format?: { type: "text" | "json_object" } | { type: "json_schema"; json_schema: Record<string, unknown> }`, `reasoning_effort?: "none" | "low" | "medium" | "high"`. `ChatMessage`: `{ role: "system" | "developer" | "user" | "assistant" | "tool"; content?: string | null | ContentPart[]; name?: string; tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }>; tool_call_id?: string; reasoning_content?: string }`. `ContentPart`: `{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail?: "auto" | "low" | "high" } }`. Exports `hasRemoteImage(req: ChatCompletionRequest): boolean` (any `image_url.url` not starting with `data:`).
-  - `service/src/gateway/sanitize.ts`: `buildUpstreamBody(req: ChatCompletionRequest, opts: { upstreamModel: string; maxOutputTokens: number; requestStreamUsage: boolean }): Record<string, unknown>` (copies parsed fields only, sets `model`, sets `max_tokens` to the cap when the request gives none or a value `<= 0` and otherwise to `min(value, cap)`, removes `max_completion_tokens`, adds `stream_options.include_usage: true` when `requestStreamUsage` and `stream` are both true).
+  - `service/src/gateway/sanitize.ts`: `buildUpstreamBody(req: ChatCompletionRequest, opts: { upstreamModel: string; maxOutputTokens: number; requestStreamUsage: boolean }): Record<string, unknown>` (copies parsed fields only, sets `model`, sets `max_tokens` to the cap when the request gives none or a value `<= 0` and otherwise to `min(value, cap)`, removes `max_completion_tokens`, always sets `stream: true` (Task 11, OQ-18), and adds `stream_options.include_usage: true` when `requestStreamUsage` is true).
   - `service/src/gateway/upstream.ts`: `interface StrataClient { chat(body: Record<string, unknown>, signal: AbortSignal): Promise<Response> }`, `createStrataClient(opts: { baseUrl: string; apiKey: string; fetchImpl?: typeof fetch }): StrataClient` (POST `<baseUrl>/v1/chat/completions` with exactly `Authorization: Bearer <apiKey>`, `Content-Type: application/json` and `Accept`), `interface UpstreamSlot { acquire(signal: AbortSignal): Promise<() => void>; waiting(): number }`, `createUpstreamSlot(): UpstreamSlot` (FIFO, one holder, an aborted waiter leaves the line and its promise rejects).
   - `service/src/gateway/models.ts`: `GET /v1/models` returns `{ object: "list", data: [{ id: model.public_name, object: "model", created: 0, owned_by: "irl", limits: { context: model.context_tokens, output: model.max_output_tokens } }] }` (PA-14).
   - `service/src/gateway/chat.ts`: `registerChatRoute(app: Hono<AppEnv>, ctx: ServiceContext): void`, and an internal `forwardToStrata(...)` that Task 11 extends with streaming and metering.
   - `service/src/scheduler/refusal.ts` (A-2): `machineBusyBody(ctx: ServiceContext, a: Extract<Admission, { ok: false }>): { message: string; details: Record<string, unknown> }`. The Phase 1 body returns the message "The machine is in use by {display name}." when `a.holderUserId` is not null, otherwise "The machine is not available right now.", and `details: { free_at, queue_position }` (`free_at` as ISO 8601 or null). Phase 2 replaces the body and keeps the signature.
   - `service/test/support/fake-strata.ts`: `startFakeStrata(behaviour: FakeBehaviour): Promise<{ baseUrl: string; received: Array<{ headers: Record<string, string>; body: unknown }>; aborted(): number; stop(): void }>` on `Bun.serve({ port: 0, hostname: "127.0.0.1" })`. `FakeBehaviour`: `{ kind: "json"; status?: number; body: unknown } | { kind: "sse"; events: string[]; delayMs?: number } | { kind: "hang" } | { kind: "status"; status: number; body?: string }`.
 
-Strata facts this task relies on, from `github.com/Niko1221/Strata`, `docs/DETAILS.md` (read 2026-11-29): the server listens on `http://127.0.0.1:8080` and serves `/v1/chat/completions`. Apps are pointed at `/v1` "with any API key", which OpenAI-compatible clients send as a bearer token, and the Prometheus scraper "sends it as a bearer token". `max_tokens` of `-1`, `0` or absent means no cap. Over-long requests "are refused, never cut silently", with no status stated. A key's `max_concurrent` gate queues extra requests and can answer `429` with `queue_wait_timeout`. The docs do not state the error body shape beyond an `error` object with a `code` field. The code therefore relays Strata 4xx responses unchanged and treats 429 and 5xx as `model_unavailable`.
+Strata facts this task relies on, from `github.com/Niko1221/Strata`, `docs/DETAILS.md` (read 2026-11-29): the server listens on `http://127.0.0.1:8080` and serves `/v1/chat/completions`. Apps are pointed at `/v1` "with any API key", which OpenAI-compatible clients send as a bearer token, and the Prometheus scraper "sends it as a bearer token". `max_tokens` of `-1`, `0` or absent means no cap. Over-long requests "are refused, never cut silently", with no status stated. A key's `max_concurrent` gate queues extra requests and can answer `429` with `queue_wait_timeout`. The docs do not state the error body shape beyond an `error` object with a `code` field. The code therefore relays Strata's other 4xx responses unchanged, and treats 429 and 5xx as `model_unavailable`. A 401 or 403 means the service's own key is wrong, so it is also answered `model_unavailable` and never relayed (OQ-17).
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // shared/test/chat.test.ts
@@ -914,7 +919,7 @@ test("the slot serves one at a time in arrival order", async () => { /* ... */ }
 test("an aborted waiter leaves the line and never acquires", async () => { /* ... */ });
 
 // service/test/gateway/chat.test.ts
-test("forwards a non-streamed request and returns Strata's body", async () => { /* fake json; 200 */ });
+test("forwards a non-streamed request as a stream and returns the assembled reply", async () => { /* fake sse; 200 (OQ-18) */ });
 test("Strata receives only its own key and never the device key", async () => {
   await call(app, "POST", "/v1/chat/completions", { key: aliceKey, body: minimalChat });
   const h = fake.received[0]!.headers;
@@ -932,6 +937,8 @@ test("a remote image link returns invalid_request and never reaches Strata", asy
 test("a body over gateway.max_body_bytes returns request_too_large", async () => { /* set the setting low */ });
 test("malformed JSON returns invalid_request", async () => { /* ... */ });
 test("Strata down, 503 or 429 returns model_unavailable", async () => { /* stopped fake, status 503, status 429 */ });
+test("a Strata 401 or 403 means the service's key is wrong: model_unavailable, body not relayed, logged without the key", async () => { /* ... */ });
+test("the key is checked again after a slow body, right before admission", async () => { /* a disable while the body is in transit => account_disabled, no turn (OQ-10) */ });
 test("a Strata 400 is relayed with its status and body", async () => { /* ... */ });
 test("a waiting request whose client disconnects never reaches Strata", async () => {
   // first request holds the slot (hang); second from the same holder waits; abort its signal; release first
@@ -953,32 +960,33 @@ test("Strata's other paths are not served", async () => {
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test shared/test/chat.test.ts service/test/gateway`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test shared/test/chat.test.ts service/test/gateway`. Expected: FAIL.
 
-- [ ] **Step 3: Implement the handler in this order:** `checkClientVersion`, `requireDevice`, body limit (`hono/body-limit` with `gateway.max_body_bytes`, read per request), JSON parse, `ChatCompletionRequest.safeParse` (issues returned as `details.issues: [{ path, code }]` only), remote image check, `ctx.turns.admit(user.id)` (a refusal is answered with `machineBusyBody`, A-2), `ctx.upstreamSlot.acquire(c.req.raw.signal)`, then the A-3 check: `const held = ctx.turns.current()` and `held?.holderUserId === user.id`, else `turn_ended`. Track with `ctx.turns.trackInflight(held.id, abortUpstream)` and record the request under `held.id`, which may differ from the turn returned by `admit`. Then `ctx.strata.chat(...)` with an `AbortController` linked to the request signal. For a non-streamed reply, release the slot and untrack after the body has been read. For a streamed reply, the slot and the in-flight registration pass to the response stream and are released when it ends, errors or is cancelled (Task 11), never when the handler returns. The `turn_ended` message is "Your turn ended before this request started." The `model_unavailable` message is "The model is not available right now." If V-05 has a result, set `MACHINE_BUSY_STATUS` to it. Otherwise keep 409 and flag it in the task report.
+- [x] **Step 3: Implement the handler in this order:** `checkClientVersion`, `requireDevice` (both mounted on `/v1/*` by `createApp`), body limit (`hono/body-limit` with `gateway.max_body_bytes`, read per request), JSON parse, `ChatCompletionRequest.safeParse` (issues returned as `details.issues: [{ path, code }]` only), remote image check, the device key checked again, which also reads the account again (`account_disabled` when it is no longer active), then, with no `await` in between, `ctx.turns.admit(user.id)` (OQ-10) (a refusal is answered with `machineBusyBody`, A-2), `ctx.upstreamSlot.acquire(c.req.raw.signal)`, then the A-3 check: `const held = ctx.turns.current()` and `held?.holderUserId === user.id`, else `turn_ended`. Track with `ctx.turns.trackInflight(held.id, abortUpstream)` and record the request under `held.id`, which may differ from the turn returned by `admit`. Then `ctx.strata.chat(...)` with an `AbortController` linked to the request signal. Strata 401 and 403 mean the service's own key is wrong: they are answered `model_unavailable`, never relayed, and logged with the status only. For a plain reply, release the slot and untrack after the reply has been read and assembled (Task 11). For a streamed reply, the slot and the in-flight registration pass to the response stream and are released when it ends, errors or is cancelled (Task 11), never when the handler returns. The `turn_ended` message is "Your turn ended before this request started." The `model_unavailable` message is "The model is not available right now." If V-05 has a result, set `MACHINE_BUSY_STATUS` to it. Otherwise keep 409 and flag it in the task report.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
 
-- [ ] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Commit: `feat(service): add gateway request path to Strata`.
+- [x] **Step 6: Verify and commit.** Commit: `feat(service): add gateway request path to Strata`.
 
 ### Task 11: Streaming, metering and request records
 
 **Files:**
-- Create: `service/src/gateway/meter.ts`, `service/src/records/requests.ts`
-- Modify: `service/src/gateway/chat.ts`, `service/test/support/fake-strata.ts`
-- Test: `service/test/gateway/meter.test.ts`, `service/test/gateway/streaming.test.ts`, `service/test/records/requests.test.ts`, `service/test/privacy/no-content.test.ts`
+- Create: `service/src/gateway/meter.ts`, `service/src/gateway/assemble.ts`, `service/src/records/requests.ts`
+- Modify: `service/src/gateway/chat.ts`, `service/src/gateway/sanitize.ts`, `service/src/gateway/upstream.ts`, `service/src/settings.ts` (`gateway.first_byte_timeout_seconds`), `service/test/support/fake-strata.ts`
+- Test: `service/test/gateway/meter.test.ts`, `service/test/gateway/assemble.test.ts`, `service/test/gateway/streaming.test.ts`, `service/test/records/requests.test.ts`, `service/test/privacy/no-content.test.ts`
 
 **Interfaces:**
-- Consumes: Task 10 `forwardToStrata`, `startFakeStrata`. Task 3 setting `gateway.stall_timeout_seconds`. Task 1 `Clock`.
+- Consumes: Task 10 `forwardToStrata`, `startFakeStrata`. Task 3 settings `gateway.stall_timeout_seconds` and `gateway.first_byte_timeout_seconds`. Task 1 `Clock`.
 - Produces:
-  - `service/src/gateway/meter.ts`: `interface MeterResult { firstTokenAt: number | null; promptTokens: number | null; completionTokens: number | null }`, `interface SseMeter { push(chunk: Uint8Array, at: number): void; result(): MeterResult }`, `createSseMeter(): SseMeter`, `meterJsonBody(body: unknown): { promptTokens: number | null; completionTokens: number | null }`, `MAX_SSE_LINE_BYTES = 1_048_576`.
-  - `service/src/records/requests.ts`: `type RequestOutcome = "ok" | "error" | "cancelled" | "refused"`, `type RecordErrorCode = ErrorCode | "stalled" | "client_disconnected" | "upstream_rejected"`, `interface RequestRecord { userId: number; turnId: number | null; startedAt: number; durationMs: number; ttftMs: number | null; promptTokens: number | null; completionTokens: number | null; stream: boolean; outcome: RequestOutcome; errorCode: RecordErrorCode | null; httpStatus: number; clientVersion: string | null }`, `recordRequest(ctx: ServiceContext, r: RequestRecord): void` (inserts the row and upserts `daily_totals` in one transaction), `localDay(epochMs: number, timeZone: string): string`.
+  - `service/src/gateway/meter.ts`: `interface MeterResult { firstTokenAt: number | null; promptTokens: number | null; completionTokens: number | null }`, `interface SseMeter { push(chunk: Uint8Array, at: number): void; result(): MeterResult; failed(): boolean }`, `createSseMeter(onEvent?: (event: object) => void): SseMeter`, `meterJsonBody(body: unknown): { promptTokens: number | null; completionTokens: number | null }`, `MAX_SSE_LINE_BYTES = 1_048_576`.
+  - `service/src/records/requests.ts`: `type RequestOutcome = "ok" | "error" | "cancelled" | "refused"`, `type RecordErrorCode = ErrorCode | "stalled" | "client_disconnected" | "upstream_rejected"`, `interface RequestRecord { userId: number; turnId: number | null; startedAt: number; durationMs: number; busyMs: number; ttftMs: number | null; promptTokens: number | null; completionTokens: number | null; stream: boolean; outcome: RequestOutcome; errorCode: RecordErrorCode | null; httpStatus: number; clientVersion: string | null }`, `recordRequest(ctx: ServiceContext, r: RequestRecord): void` (inserts the row and upserts `daily_totals` in one transaction), `localDay(epochMs: number, timeZone: string): string`. `busyMs` is not a column. It feeds `daily_totals.busy_ms` (OQ-17).
+  - `service/src/gateway/assemble.ts`: `createCompletionAssembler()`, which builds the standard non-streamed chat completion (content, `reasoning_content`, tool calls, `finish_reason` and `usage`) from Strata's parsed stream events, in memory and for one response only. A tool call that the output cap cut off is dropped, as Strata's own plain replies do (OQ-18). `createSseMeter` takes an optional per-event callback that feeds the assembler, and reports whether Strata sent an error inside the stream.
 
-Strata facts this task relies on (`docs/DETAILS.md`, read 2026-11-29): with `"stream": true` output "arrives as it is made". While the model reads a long prompt "the stream sends keep-alives", format not stated. "Closing the connection or pressing stop in your app stops the model." Non-streamed replies carry a top-level `timings` object whose fields are not listed. The docs do not state whether a `usage` object appears on streamed or plain replies, or whether a `[DONE]` line ends the stream. V-03 settles the counts on the workstation. The code depends on none of these unstated details: it passes bytes through unchanged, ignores every line that is not `data: <json>`, reads `usage.prompt_tokens` and `usage.completion_tokens` from any event or body that carries them, and stores `NULL` otherwise.
+Strata facts this task relies on (`docs/DETAILS.md`, read 2026-11-29): with `"stream": true` output "arrives as it is made". While the model reads a long prompt "the stream sends keep-alives", format not stated. "Closing the connection or pressing stop in your app stops the model." Non-streamed replies carry a top-level `timings` object whose fields are not listed. The docs do not state whether a `usage` object appears on streamed or plain replies, or whether a `[DONE]` line ends the stream. V-03 settles the counts on the workstation. The code depends on none of these unstated details: it passes a streamed client's bytes through unchanged, builds a plain client's reply from the `data: <json>` events, treats an event with an `error` field, an `event: error` line or an `error:` line as an error inside the stream (OQ-18), ignores every other line, reads `usage.prompt_tokens` and `usage.completion_tokens` from any event or body that carries them, and stores `NULL` otherwise.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/gateway/meter.test.ts
@@ -997,10 +1005,15 @@ test("tool_calls and reasoning_content deltas count as the first token", () => {
 // service/test/gateway/streaming.test.ts
 test("streams bytes through unchanged and in order", async () => { /* concatenated client bytes === fake events joined */ });
 test("a client disconnect aborts the upstream request", async () => { /* abort mid-stream; fake.aborted() === 1; outcome cancelled, error_code client_disconnected */ });
-test("a stall before the first byte returns model_unavailable", async () => { /* hang; clock.advance(300_000) */ });
-test("a stall mid-stream errors the client stream instead of ending it normally", async () => {
-  // reader.read() rejects after clock.advance(300_000); outcome error, error_code stalled
+test("no first byte within 180 s returns model_unavailable", async () => { /* hang; clock.advance(180_000) */ });
+test("60 s of silence mid-stream errors the client stream instead of ending it normally", async () => {
+  // reader.read() rejects after clock.advance(60_000); outcome error, error_code stalled
 });
+test("a plain request goes upstream as a stream and is answered with the assembled reply", async () => { /* OQ-18 */ });
+test("an in-stream error gives a plain client model_unavailable and is relayed byte for byte to a streamed client", async () => {
+  // both recorded as outcome error; Strata's error message reaches neither the database nor the logs
+});
+test("busy_ms counts machine time from dispatch, never the wait for the slot", async () => { /* OQ-17 */ });
 test("request_stream_usage adds include_usage upstream", async () => { /* fake.received[0].body.stream_options */ });
 test("the slot and the in-flight registration last until a streamed reply ends", async () => {
   // fake SSE with delays; after the handler has returned its Response and before the last event:
@@ -1032,15 +1045,15 @@ test("the requests table has no column that could hold content", () => {
 test("a client version carrying text outside the pattern is not stored", async () => { /* header "MARKER-d07-9c1e please" => client_version NULL */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/gateway service/test/records/requests.test.ts service/test/privacy`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/gateway service/test/records/requests.test.ts service/test/privacy`. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** The response body is a `ReadableStream` that reads the upstream body, calls `meter.push(chunk, clock.now())`, enqueues the same bytes, and resets a stall timer (`ctx.clock.setTimeout`, `gateway.stall_timeout_seconds`) on every chunk. Response headers are `Content-Type` from Strata and `Cache-Control: no-cache`, nothing else. On stall the gateway aborts upstream and calls `controller.error(...)` so the client sees a failed stream (PA-15). The stream's end, error and `cancel` paths each release the upstream slot and call the untrack function from `trackInflight`, exactly once, so `inflight_drained` marks the moment the reply finished (A-1). The meter keeps only the current partial line and the three numbers. It never stores parsed text. `ttft_ms` is measured from the upstream dispatch (PA-16). `recordRequest` runs in `finally` for every request that passed authentication and validation. Refused requests have `outcome: "refused"`, `turn_id` NULL, and increment `refused_count` only. Upstream 4xx is recorded as `error_code: "upstream_rejected"` with its status. `busy_ms` adds `duration_ms` for admitted requests.
+- [x] **Step 3: Implement.** Every upstream request is streamed (OQ-18). The first-byte timer (`gateway.first_byte_timeout_seconds`) runs from dispatch until Strata's first body chunk, and headers alone do not end it. From then on every chunk restarts the stall timer (`gateway.stall_timeout_seconds`). Both run on `ctx.clock` and are read per request. The Strata client passes `timeout: false` to `fetch`, because Bun's own idle timeout of 5 minutes would otherwise override the stall timer. For a streamed client, the response body is a `ReadableStream` that reads the upstream body, calls `meter.push(chunk, clock.now())` and enqueues the same bytes. For a plain client, the gateway reads the stream to its end, feeds each event to the assembler, and returns the assembled completion as JSON. An error that Strata reports inside its stream is answered `model_unavailable` to a plain client, and a streamed client receives the stream unchanged. Both are recorded as `outcome: "error"` with `error_code: "model_unavailable"`, and only that flag is kept, never the message. A streamed client's response headers are `Content-Type` from Strata and `Cache-Control: no-cache`, nothing else. An assembled plain reply has `Content-Type: application/json` only. On a stall the gateway aborts upstream. A streamed client's stream is failed with `controller.error(...)` so the client sees a failed stream (PA-15), and a plain client is answered `model_unavailable`. The stream's end, error and `cancel` paths each release the upstream slot and call the untrack function from `trackInflight`, exactly once, so `inflight_drained` marks the moment the reply finished (A-1). The meter keeps only the current partial line and the three numbers. It never stores parsed text. `ttft_ms` is measured from the upstream dispatch (PA-16). `recordRequest` runs in `finally` for every request that passed authentication and validation. Refused requests have `outcome: "refused"`, `turn_id` NULL, and increment `refused_count` only. Upstream 4xx other than 401, 403 and 429 is relayed and recorded as `error_code: "upstream_rejected"` with its status. `duration_ms` is the whole time from arrival. `busy_ms` in `daily_totals` adds only the time from the dispatch to Strata until the reply ends, and nothing for a request that never reached Strata (OQ-17). A request whose turn ended while it waited is recorded as `refused` with `turn_ended`. A reply that the service cuts off is answered `turn_ended` for an active account (`account_disabled` for a disabled one) and recorded as `cancelled`.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
 
-- [ ] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4. The reviewer's mutation check includes writing a message field into `requests` and confirming `no-content.test.ts` fails.
+- [x] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4. The reviewer's mutation check includes writing a message field into `requests` and confirming `no-content.test.ts` fails.
 
-- [ ] **Step 6: Verify and commit.** Commit: `feat(service): stream replies through and record counts and timings only`.
+- [x] **Step 6: Verify and commit.** Commit: `feat(service): stream replies through and record counts and timings only`.
 
 ### Task 12: Retention and own usage records
 
@@ -1059,7 +1072,7 @@ test("a client version carrying text outside the pattern is not stored", async (
   - `account` also carries `student_id_stored: boolean`. No API returns the hash itself (section 11.2, OQ-3 resolved).
   - The retention job logs one line, `{ event: "retention.ran", ...RetentionReport }`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/records/retention.test.ts
@@ -1079,15 +1092,15 @@ test("usage never contains the student ID, a key or code hash, or another accoun
 test("usage says that a student ID hash is stored and never returns it", async () => { /* account.student_id_stored is true; no field in the body equals users.student_id_hash */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/records/retention.test.ts service/test/http/usage.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/records/retention.test.ts service/test/http/usage.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** Each deletion is one statement with a cutoff computed from `ctx.clock.now()` and the matching `retention.*` setting. Codes are deleted once used or past `expires_at`. `startService` calls `scheduleRetention(ctx)` and cancels it in `stop()`.
+- [x] **Step 3: Implement.** Each deletion is one statement with a cutoff computed from `ctx.clock.now()` and the matching `retention.*` setting. Codes are deleted once used or past `expires_at`. `startService` calls `scheduleRetention(ctx)` and cancels it in `stop()`.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
 
-- [ ] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Commit: `feat(service): add retention job and own usage records`.
+- [x] **Step 6: Verify and commit.** Commit: `feat(service): add retention job and own usage records`.
 
 ### Task 13: End-to-end test and workstation acceptance
 
@@ -1099,19 +1112,19 @@ test("usage says that a student ID hash is stored and never returns it", async (
 - Consumes: everything above. `startService`, `runSetup`, `startFakeStrata`.
 - Produces: the Phase 1 result from section 19, "the owner can enroll a device and use the model through the service", shown offline by the test and on the workstation by the runbook.
 
-- [ ] **Step 1: Write the failing end-to-end test.** It writes a temporary config pointing at a fake Strata, runs `runSetup(["init", ...])` and `runSetup(["create-admin", ...])` with an injected elevation check and the student ID `0000000`, calls `startService(configPath)` (real `Bun.serve` on loopback, port 0 through a config override), and then over real HTTP: enrolls with the printed code, reads `/v1/models`, streams one chat completion and reads it to the end, reads `/api/client/status` (held by you), releases, and reads `/api/client/usage` (one request row with the fake's token counts). It also asserts that the listening address is `127.0.0.1`, that the audit chain verifies, and that the startup log line contains the port and no secret. It stops the service and confirms the port is closed.
+- [x] **Step 1: Write the failing end-to-end test.** It writes a temporary config pointing at a fake Strata, runs `runSetup(["init", ...])` and `runSetup(["create-admin", ...])` with an injected elevation check and the student ID `0000000`, calls `startService(configPath)` (real `Bun.serve` on loopback, port 0 through a config override), and then over real HTTP: enrolls with the printed code, reads `/v1/models`, streams one chat completion and reads it to the end, reads `/api/client/status` (held by you), releases, and reads `/api/client/usage` (one request row with the fake's token counts). It also asserts that the listening address is `127.0.0.1`, that the audit chain verifies, and that the startup log line contains the port and no secret. It stops the service and confirms the port is closed.
 
-- [ ] **Step 2: Run it to verify it fails.** Run: `bun test service/test/e2e/phase1.test.ts`. Expected: FAIL until the startup log line and any wiring gaps are fixed.
+- [x] **Step 2: Run it to verify it fails.** Run: `bun test service/test/e2e/phase1.test.ts`. Expected: FAIL until the startup log line and any wiring gaps are fixed.
 
-- [ ] **Step 3: Close the wiring gaps the test finds** in `service/src/main.ts`. The startup log line is `{ event: "service.started", host, port, version }`.
+- [x] **Step 3: Close the wiring gaps the test finds** in `service/src/main.ts`. The startup log line is `{ event: "service.started", host, port, version }`.
 
-- [ ] **Step 4: Run it to verify it passes.** Same command, then the full suite and typecheck. Expected: PASS.
+- [x] **Step 4: Run it to verify it passes.** Same command, then the full suite and typecheck. Expected: PASS.
 
-- [ ] **Step 5: Write `docs/runbooks/phase-1-acceptance.md`.** Formal register, placeholders only. Sections: prerequisites (the Phase 0 toolkit built and the workstation session done, Strata running from its terminal installation per V-02 with an API key configured and the desktop application's server off, Bun installed at the pinned version), configuration (copy `service/config.example.json` to `<data-dir>/service.config.json` and fill in the model values recorded at the workstation session), setup (`bun run setup init` and `bun run setup create-admin` from an elevated terminal), the roster import when the owner has a roster (the file kept outside the repository, `--dry-run` first, the student ID column saved as text so leading zeros survive, then `issue-code --user <id>` for each imported admin when that person is ready to enroll), starting the service by hand (`bun run start -- --config <path>`, since Windows service wrappers are Phase 5), enrollment with `curl` reading the JSON body from standard input so the student ID stays out of shell history, a chat request with the device key as the bearer token, an optional check with a stock OpenCode configured with the service as an OpenAI-compatible provider and the device key as its API key, confirming the Strata key header (the gateway sends `Authorization: Bearer`, so Strata must accept it, else stop and report), and a repeat of the V-15 marker search with all traffic through the gateway. Each step states its expected result.
+- [x] **Step 5: Write `docs/runbooks/phase-1-acceptance.md`.** Formal register, placeholders only. Sections: prerequisites (the Phase 0 toolkit built and the workstation session done, Strata running from its terminal installation per V-02 with an API key configured and the desktop application's server off, Bun installed at the pinned version), configuration (copy `service/config.example.json` to `<data-dir>/service.config.json` and fill in the model values recorded at the workstation session), setup (`bun run setup init` and `bun run setup create-admin` from an elevated terminal), the roster import when the owner has a roster (the file kept outside the repository, `--dry-run` first, the student ID column saved as text so leading zeros survive, then `issue-code --user <id>` for each imported admin when that person is ready to enroll), starting the service by hand (`bun run start -- --config <path>`, since Windows service wrappers are Phase 5), enrollment with `Invoke-RestMethod`, the student ID typed into the password field of a `Get-Credential` dialog so that it stays out of shell history and the clipboard, a chat request with the device key as the bearer token, an optional check with a stock OpenCode configured with the service as an OpenAI-compatible provider and the device key as its API key, confirming the Strata key header (the gateway sends `Authorization: Bearer`, so Strata must accept it, else stop and report), and a repeat of the V-15 marker search with all traffic through the gateway. The plain-aborted markers of `bench markers` cannot run through the gateway, because the command decides when to abort by polling Strata's `/v1/telemetry`, which the gateway does not pass through. The runbook marks those indices as expected failures and explains why. This is a known gap that the owner accepted, with no bench change (OQ-20). Each step states its expected result.
 
-- [ ] **Step 6: Review.** WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 6: Review.** WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 7: Verify and commit.** Full suite, whole diff, `git status`, and a check that the runbook contains no real paths, hostnames, addresses or student IDs. Commit: `test(service): add Phase 1 end-to-end test and acceptance runbook`.
+- [x] **Step 7: Verify and commit.** Full suite, whole diff, `git status`, and a check that the runbook contains no real paths, hostnames, addresses or student IDs. Commit: `test(service): add Phase 1 end-to-end test and acceptance runbook`.
 
 - [ ] **Step 8: Owner acceptance.** The owner runs the runbook on the workstation. Any failure becomes a follow-up task. Phase 1 is complete when every runbook step passes.
 
@@ -1119,18 +1132,54 @@ test("usage says that a student ID hash is stored and never returns it", async (
 
 **OQ-3. Who can see the stored student ID hash. Resolved.** Section 11.2 holds: no one sees the hash, and no API returns it. `/usage` reports only that a keyed hash of the person's student ID is stored. Section 11.4 of the architecture was corrected to say the same. The full student ID is never returned.
 
+OQ-4 to OQ-20 record the decisions made during the build, numbered 1 to 17 in `docs/plans/phase-1-progress.md`, in the same order. Each overrides the original plan text, and the plan text above has been corrected to match. All are resolved except OQ-17, which the orchestrator decided where the plan is silent and which awaits the owner's confirmation. In OQ-5, the bounds other than the retention floors and the stall timeout's maximum also await the owner's confirmation.
+
+**OQ-4. Error codes (Task 2). Resolved.** The plan's 15 `ERROR_CODES` replace Phase 0's five-code enum. `ErrorEnvelope` remains as an alias of `ErrorBody`. The Phase 0 test checks that the five codes of section 7.2 are contained in the list.
+
+**OQ-5. Setting bounds and retention floors (Task 3). Resolved.** Every numeric setting has explicit bounds, listed in Task 3. `retention.audit_days` is at least 730 and `retention.security_events_days` at least 30, the periods of section 11.2, so an admin can lengthen them but never shorten them. `gateway.stall_timeout_seconds` is at most 3600, because Bun's timers overflow above about 24.8 days. The other bounds were chosen by the workers and await the owner's confirmation (`docs/plans/phase-1-progress.md`, open items).
+
+**OQ-6. First-day limits and one-time codes (Task 8). Resolved.** A device under first-day limits cannot issue one-time codes. `POST /api/client/codes` requires full rights. This reverses the original Task 8 text and its test.
+
+**OQ-7. Admin devices (Task 5). Resolved.** `requireAdmin` accepts only a device of an admin account that was enrolled with a one-time code (`enrolled_with_code`).
+
+**OQ-8. Promotion to admin (Task 5). Resolved.** Promoting an account from staff to admin deletes its devices and unused one-time codes in the same transaction. The person enrolls again with a code from setup or from another admin.
+
+**OQ-9. Identifiers (Task 5). Resolved.** `devices` and `enrollment_codes` use `INTEGER PRIMARY KEY AUTOINCREMENT` in migration `0001`, so an identifier is never reused.
+
+**OQ-10. Body before key (Task 5). Resolved.** On `/api/client/*` and `/api/admin/*` the whole body is read, behind the 64 KiB limit, before the device key is checked. On `/v1/*` the key is checked again after the body has been parsed, and the account is read again immediately before `ctx.turns.admit`, with no `await` in between (Task 10).
+
+**OQ-11. Enrollment limits (Task 6). Resolved.** Every enrollment attempt that reaches the account lookup, successful or not, counts toward the per-ID and service-wide limits. This amends PA-05. The build applies the decision so that an attempt refused by a limit does not count. That rule is the build's reading of the decision and awaits the owner's confirmation. The setting names `enroll.id_max_failures` and `enroll.service_max_failures` are unchanged.
+
+**OQ-12. Lockout events (Task 6). Resolved.** `enroll_rate_limited` is recorded once per limited period for each scope. Migration `0001` has indexes on `security_events (type, at)` and `audit_log (action, at)`.
+
+**OQ-13. Audit details of an enrollment (Task 6). Resolved.** `device.enrolled` records `device_id`, `platform` and `with_code`, with no device name.
+
+**OQ-14. Strata key (Task 7). Resolved.** Strata reads its API key from `STRATA_API_KEY`, which its start script fills from a key file. `init` tells the owner to copy the key into that file and to restart the scheduled task "IRL Strata". No reboot is needed.
+
+**OQ-15. Elevation check (Task 7). Resolved.** On Windows the setup command runs `%SystemRoot%\System32\whoami.exe /groups` and requires the High Mandatory Level SID `S-1-16-12288`. This replaces `net session`, which needs the Server service.
+
+**OQ-16. Chat schema names (Task 10). Resolved.** Phase 0's strict schemas in `shared/src/openai.ts` are renamed `BenchChatRequest` and `BenchChatMessage`. The gateway's `ChatCompletionRequest` and `ChatMessage` in `shared/src/chat.ts` keep the plan's names.
+
+**OQ-17. Request records (Task 11). Decided by the orchestrator where the plan is silent. Proposed.** `busy_ms` in `daily_totals` adds only the time from the dispatch to Strata until the reply ends, and nothing for a request that never reached Strata. `duration_ms` in `requests` is the whole time from arrival. A request whose turn ended while it waited is recorded as `refused` with `turn_ended`. Strata 401 and 403 become `model_unavailable`. A reply that the service cuts off is answered `turn_ended` for an active account and recorded as `cancelled`.
+
+**OQ-18. Always stream upstream (Task 11). Resolved.** The gateway always sends `stream: true` to Strata. For a client that asked for a plain reply, it assembles the standard chat completion JSON in memory. This reverses the earlier choice to send plain requests to Strata as plain requests. An event that carries an error inside Strata's stream is answered `model_unavailable` (503) to a plain client and recorded as an error for every client. Only that flag is kept, never the message. The assembled plain reply drops tool calls that the output cap cut off, as Strata does. `gateway.stall_timeout_seconds` defaults to 60 (amending PA-06) and bounds the silence once Strata has sent its first byte. A new setting, `gateway.first_byte_timeout_seconds` (default 180), bounds the wait for the first byte, so a model load after an engine crash still succeeds. A hang is therefore detected within 60 seconds once a reply has started, and within 180 seconds before it starts.
+
+**OQ-19. Reload after an engine crash. Resolved.** Deferred to Phase 5, with the watchdog and the detailed health check (Gaps, item 8). Reviewers do not report its absence.
+
+**OQ-20. V-15 through the gateway (Task 13). Resolved.** The plain-aborted markers cannot run through the gateway, because `bench markers` polls Strata's `/v1/telemetry`, which the gateway does not pass through. The owner accepted this as a known gap. The runbook marks those indices as expected failures and explains why. The bench is not changed.
+
 ## Plan Assumptions
 
 Each item is a decision where the spec is silent. All are Proposed and await the owner's confirmation.
 
 | ID | Assumption |
 |---|---|
-| PA-01 | API errors outside the gateway use the section 7.2 envelope, with the ten extra codes in the Error codes table. An unknown, expired or missing device key returns `account_disabled`. |
+| PA-01 | API errors outside the gateway use the section 7.2 envelope, with the ten extra codes in the Error codes table (OQ-4). An unknown, expired or missing device key returns `account_disabled`. |
 | PA-02 | The service listens on `127.0.0.1:8787` by default. |
 | PA-03 | The stable public model name is `irl`. |
 | PA-04 | `/healthz` reports the service process and its database only. See Gaps, item 1. |
-| PA-05 | Enrollment rate limits count failed attempts (unknown ID, wrong code or missing code) in a sliding 15-minute window: 5 per submitted student ID (`enroll.id_max_failures`) and 50 across the service. The per-ID count applies whether or not the ID belongs to an account, so the limit itself reveals nothing. It is kept in memory, keyed by the keyed hash of the submitted ID, and resets when the service restarts. The service-wide count is kept in `security_events` and survives a restart. This is how the plan reads "limited for each account" in section 5.6. |
-| PA-06 | The stall timeout is 300 seconds without an upstream byte, for streamed and plain replies. |
+| PA-05 | Amended by OQ-11: every attempt that reaches the account lookup counts, successful or not. As built, an attempt refused by a limit does not count, which awaits the owner's confirmation. Enrollment rate limits count attempts in a sliding 15-minute window: 5 per submitted student ID (`enroll.id_max_failures`) and 50 across the service. The per-ID count applies whether or not the ID belongs to an account, so the limit itself reveals nothing. It is kept in memory, keyed by the keyed hash of the submitted ID, and resets when the service restarts. The service-wide count is read from `security_events` (failures) and from the `device.enrolled` audit entries (successes), and survives a restart. This is how the plan reads "limited for each account" in section 5.6. |
+| PA-06 | Amended by OQ-18. The first-byte timeout is 180 seconds from the dispatch to Strata, and the stall timeout is 60 seconds without an upstream byte once the first byte has arrived, for streamed and plain replies alike. |
 | PA-07 | Chat request bodies are limited to 16 MiB and other API bodies to 64 KiB. |
 | PA-08 | A student ID is 5 to 12 digits, with surrounding whitespace removed before hashing. |
 | PA-09 | Device keys have the form `irld_` plus base64url of 32 random bytes, hashed with unkeyed SHA-256. |
@@ -1159,7 +1208,7 @@ Each item is a decision where the spec is silent. All are Proposed and await the
 5. **Who sees the student ID hash (OQ-3).** Resolved. No API returns it, and section 11.4 was corrected to match section 11.2.
 6. **Unstated values.** The spec gives no stall timeout, body size limit, rate-limit numbers, key or code formats, student ID format, or error codes outside the gateway. PA-01 to PA-10 fill them.
 7. **Daily totals by project.** Section 11.2 keeps request records by project. Projects arrive in Phase 3, and adding a project column to the `daily_totals` primary key then requires rebuilding that table in a migration.
-8. **Reload after an engine crash.** Sections 13.1 and 13.3 now say that when Strata's model list is empty, the service starts the reload itself and answers `model_unavailable` until the model is loaded, and that the watchdog allows one model load before it restarts Strata. Both were added after this plan was written. The owner deferred them to Phase 5, with the watchdog and the detailed health check in item 1. Phase 1 still works after an engine crash: the next chat request makes Strata load the model again, which takes about 150 seconds, and the 300-second stall timeout (PA-06) covers it. The person waits for a slow first reply and sees no loading message.
+8. **Reload after an engine crash.** Sections 13.1 and 13.3 now say that when Strata's model list is empty, the service starts the reload itself and answers `model_unavailable` until the model is loaded, and that the watchdog allows one model load before it restarts Strata. Both were added after this plan was written. The owner deferred them to Phase 5, with the watchdog and the detailed health check in item 1. Phase 1 still works after an engine crash: the next chat request makes Strata load the model again, which takes about 150 seconds, and the 180-second first-byte timeout (PA-06, as amended by OQ-18) covers it. The person waits for a slow first reply and sees no loading message.
 
 ## Self-Review
 
