@@ -1,0 +1,81 @@
+import type { ServiceContext } from "../context";
+import { DEVICE_IDLE_EXPIRY_MS } from "../identity/devices";
+import type { SettingKey } from "../settings";
+import { pruneAudit } from "./audit";
+import { localDay } from "./requests";
+
+const DAY_MS = 86_400_000;
+
+/** PA-17: the "nightly" job runs at startup and then every 24 hours. */
+export const RETENTION_INTERVAL_MS = DAY_MS;
+
+/** PA-11: what a disabled account's name becomes one year after disabling. */
+export const REMOVED_NAME = "Removed account";
+
+export interface RetentionReport {
+  requests: number;
+  dailyTotals: number;
+  turns: number;
+  securityEvents: number;
+  audit: number;
+  expiredDevices: number;
+  codes: number;
+  namesRemoved: number;
+}
+
+/**
+ * Deletes rows past their retention period (section 11.5) in one transaction, then truncates the WAL so deleted pages
+ * do not linger in it. Nothing references devices or codes by foreign key, and the open turn has ended_at NULL, so no
+ * deletion here can fail on a reference or touch the turn engine's state.
+ */
+export function runRetention(ctx: ServiceContext): RetentionReport {
+  const { db, settings } = ctx;
+  const now = ctx.clock.now();
+  const before = (key: Extract<SettingKey, `retention.${string}`>) => now - settings.get(key) * DAY_MS;
+  const report = db.transaction(
+    (): RetentionReport => ({
+      requests: db.run("DELETE FROM requests WHERE started_at < ?", before("retention.requests_days")).changes,
+      // Daily totals are kept by the lab's local day, so the cutoff is a day too.
+      dailyTotals: db.run("DELETE FROM daily_totals WHERE day < ?", localDay(before("retention.daily_totals_days"), ctx.config.lab_time_zone)).changes,
+      turns: db.run("DELETE FROM turns WHERE ended_at IS NOT NULL AND ended_at < ?", before("retention.turns_days")).changes,
+      securityEvents: db.run("DELETE FROM security_events WHERE at < ?", before("retention.security_events_days")).changes,
+      audit: pruneAudit(db, ctx.clock, before("retention.audit_days")),
+      // The same test authenticateDeviceKey uses, so only keys that no longer work are removed.
+      expiredDevices: db.run("DELETE FROM devices WHERE last_used_at <= ?", now - DEVICE_IDLE_EXPIRY_MS).changes,
+      codes: db.run("DELETE FROM enrollment_codes WHERE used_at IS NOT NULL OR expires_at <= ?", now).changes,
+      namesRemoved: db.run(
+        "UPDATE users SET display_name = ?, name_removed_at = ? WHERE status = 'disabled' AND name_removed_at IS NULL AND disabled_at <= ?",
+        REMOVED_NAME,
+        now,
+        before("retention.disabled_name_days"),
+      ).changes,
+    }),
+  );
+  try {
+    db.checkpoint();
+  } catch {
+    // A reader held the WAL open; the deletions are committed, and the next run or SQLite's own checkpoints catch up.
+    ctx.log.warn("retention.checkpoint_incomplete");
+  }
+  ctx.log.info("retention.ran", { ...report });
+  return report;
+}
+
+/** Runs the job now and then every RETENTION_INTERVAL_MS on ctx.clock; a failed run is logged and the next one still happens. */
+export function scheduleRetention(ctx: ServiceContext): () => void {
+  let timer: number | null = null;
+  const tick = () => {
+    try {
+      runRetention(ctx);
+    } catch (e) {
+      // The name only: a message could quote a row.
+      ctx.log.error("retention.failed", { error_name: e instanceof Error ? e.name : typeof e });
+    }
+    timer = ctx.clock.setTimeout(tick, RETENTION_INTERVAL_MS);
+  };
+  tick();
+  return () => {
+    if (timer !== null) ctx.clock.clearTimeout(timer);
+    timer = null;
+  };
+}

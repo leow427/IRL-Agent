@@ -38,3 +38,38 @@ export type StatusResponse = z.infer<typeof StatusResponse>;
 
 export const ReleaseResponse = z.object({ released: z.boolean() });
 export type ReleaseResponse = z.infer<typeof ReleaseResponse>;
+
+/**
+ * GET /api/client/usage: what the service holds about the caller (sections 11.4 and 12.3). The student ID hash itself
+ * is returned by no API (OQ-3); `student_id_stored` says only whether one is held. Phase 3 adds the profile file.
+ */
+export const UsageResponse = z.object({
+  account: AccountInfo.extend({ created_at: z.iso.datetime(), student_id_stored: z.boolean() }),
+  devices: z.array(DeviceInfo),
+  daily: z.array(
+    z.object({
+      day: z.string(),
+      request_count: z.number(),
+      refused_count: z.number(),
+      error_count: z.number(),
+      prompt_tokens: z.number(),
+      completion_tokens: z.number(),
+      busy_ms: z.number(),
+    }),
+  ),
+  turns: z.array(z.object({ kind: z.string(), started_at: z.iso.datetime(), ended_at: z.iso.datetime().nullable(), end_reason: z.string().nullable() })),
+  requests: z.array(
+    z.object({
+      started_at: z.iso.datetime(),
+      duration_ms: z.number(),
+      ttft_ms: z.number().nullable(),
+      prompt_tokens: z.number().nullable(),
+      completion_tokens: z.number().nullable(),
+      stream: z.boolean(),
+      outcome: z.string(),
+      error_code: z.string().nullable(),
+      client_version: z.string().nullable(),
+    }),
+  ),
+});
+export type UsageResponse = z.infer<typeof UsageResponse>;

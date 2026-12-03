@@ -9,6 +9,7 @@ import { createApp } from "./http/app";
 import { errorResponse } from "./http/errors";
 import { createEnrollmentLimiter } from "./identity/enrollment";
 import { createLogger } from "./log";
+import { scheduleRetention } from "./records/retention";
 import { installTurns } from "./scheduler/turns";
 import { readStrataApiKey, readStudentIdKey, STUDENT_ID_KEY_FILE } from "./secrets";
 import { createSettings } from "./settings";
@@ -47,10 +48,12 @@ export async function startService(configPath: string): Promise<{ hostname: stri
     error: () => errorResponse("internal_error", "Internal error."),
   });
   log.info("service.started", { port: server.port ?? 0 });
+  const stopRetention = scheduleRetention(ctx);
   return {
     hostname: server.hostname ?? config.listen.host,
     port: server.port ?? 0,
     stop() {
+      stopRetention();
       server.stop(true);
       db.close();
     },

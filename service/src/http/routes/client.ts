@@ -1,10 +1,11 @@
-import { AckNoticesRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type ReleaseResponse, type RequireCodeResponse, type StatusResponse } from "@irl/shared";
+import { AckNoticesRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type ReleaseResponse, type RequireCodeResponse, type StatusResponse, type UsageResponse } from "@irl/shared";
 import type { Context, Hono } from "hono";
 import type { ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
 import { issueCode } from "../../identity/codes";
 import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevice } from "../../identity/devices";
-import { getUser, setRequireCode } from "../../identity/users";
+import { getUser, hasStudentIdHash, setRequireCode } from "../../identity/users";
+import { usageForUser } from "../../records/requests";
 import type { AuditActor } from "../../records/audit";
 import type { AppEnv } from "../app";
 import { requireFullRights } from "../auth";
@@ -60,6 +61,19 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
       },
       model: { name: ctx.config.model.public_name },
     } satisfies StatusResponse);
+  });
+
+  // Section 12.3: the caller's own records only. PA-18: the newest 1000 request rows.
+  app.get("/api/client/usage", (c) => {
+    const user = c.var.user;
+    const { daily, turns, requests } = usageForUser(ctx.db, user.id, { limit: 1000 });
+    return c.json({
+      account: { ...toAccountInfo(user), created_at: iso(user.created_at), student_id_stored: hasStudentIdHash(ctx.db, user.id) },
+      devices: listDevicesForUser(ctx.db, user.id).map(toDeviceInfo),
+      daily,
+      turns: turns.map((x) => ({ kind: x.kind, started_at: iso(x.startedAt), ended_at: x.endedAt === null ? null : iso(x.endedAt), end_reason: x.endReason })),
+      requests: requests.map((r) => ({ ...r, started_at: iso(r.started_at) })),
+    } satisfies UsageResponse);
   });
 
   app.post("/api/client/release", (c) => c.json({ released: ctx.turns.release(c.var.user.id) !== null } satisfies ReleaseResponse));

@@ -1,5 +1,7 @@
 import type { ErrorCode } from "@irl/shared";
 import type { ServiceContext } from "../context";
+import type { Db } from "../db/sqlite";
+import type { Turn, TurnEndReason, TurnKind } from "../scheduler/types";
 
 export type RequestOutcome = "ok" | "error" | "cancelled" | "refused";
 export type RecordErrorCode = ErrorCode | "stalled" | "client_disconnected" | "upstream_rejected";
@@ -70,4 +72,51 @@ export function recordRequest(ctx: ServiceContext, r: RequestRecord): void {
       refused ? 0 : r.busyMs,
     );
   });
+}
+
+export interface DailyRow {
+  day: string;
+  request_count: number;
+  refused_count: number;
+  error_count: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  busy_ms: number;
+}
+
+/** The request columns a person may see about their own requests: no user, turn or HTTP status. */
+export interface RequestRow {
+  started_at: number;
+  duration_ms: number;
+  ttft_ms: number | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  stream: boolean;
+  outcome: RequestOutcome;
+  error_code: string | null;
+  client_version: string | null;
+}
+
+/** One account's own records, newest first (section 12.3). PA-18: all daily totals and turns, the newest `limit` requests. */
+export function usageForUser(db: Db, userId: number, opts: { limit: number }): { daily: DailyRow[]; turns: Turn[]; requests: RequestRow[] } {
+  const daily = db.all<DailyRow>(
+    `SELECT day, request_count, refused_count, error_count, prompt_tokens, completion_tokens, busy_ms
+     FROM daily_totals WHERE user_id = ? ORDER BY day DESC`,
+    userId,
+  );
+  const turns = db
+    .all<{ id: number; kind: TurnKind; started_at: number; ended_at: number | null; end_reason: TurnEndReason | null; last_request_at: number | null }>(
+      "SELECT id, kind, started_at, ended_at, end_reason, last_request_at FROM turns WHERE holder_user_id = ? ORDER BY started_at DESC, id DESC",
+      userId,
+    )
+    .map((r) => ({ id: r.id, holderUserId: userId, kind: r.kind, startedAt: r.started_at, endedAt: r.ended_at, endReason: r.end_reason, lastRequestAt: r.last_request_at }));
+  const requests = db
+    .all<Omit<RequestRow, "stream"> & { stream: number }>(
+      `SELECT started_at, duration_ms, ttft_ms, prompt_tokens, completion_tokens, stream, outcome, error_code, client_version
+       FROM requests WHERE user_id = ? ORDER BY started_at DESC, id DESC LIMIT ?`,
+      userId,
+      opts.limit,
+    )
+    .map((r) => ({ ...r, stream: r.stream !== 0 }));
+  return { daily, turns, requests };
 }

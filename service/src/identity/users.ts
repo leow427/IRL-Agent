@@ -34,6 +34,10 @@ export function getUser(db: Db, id: number): UserRow | null {
   return r ? toUser(r) : null;
 }
 
+/** Whether a student ID hash is held for the account; the hash itself is never read out (OQ-3). */
+export const hasStudentIdHash = (db: Db, id: number): boolean =>
+  db.get<{ stored: number }>("SELECT student_id_hash IS NOT NULL AS stored FROM users WHERE id = ?", id)?.stored === 1;
+
 /** Changes are refused on unknown and disabled accounts alike (a disabled account is never re-enabled, PA-11). */
 export function requireActiveUser(db: Db, id: number): UserRow {
   const u = getUser(db, id);

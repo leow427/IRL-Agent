@@ -65,3 +65,28 @@ test("configPathFromArgs reads --config and refuses anything else", () => {
   expect(configPathFromArgs(["x.json"])).toBeUndefined();
   expect(configPathFromArgs(["--config", "x.json", "--other"])).toBeUndefined();
 });
+
+test("startService runs retention at startup and stop() cancels the daily run", async () => {
+  const configPath = writeConfig();
+  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
+  createStrataKeyFile(join(dir, "strata.key"));
+  const logged = spyOn(console, "log").mockImplementation(() => {});
+  const setTimer = spyOn(globalThis, "setTimeout");
+  const clearTimer = spyOn(globalThis, "clearTimeout");
+  try {
+    const svc = await startService(configPath);
+    stop = svc.stop;
+    const events = logged.mock.calls.map((c) => JSON.parse(String(c[0])).event);
+    expect(events).toContain("retention.ran");
+    const daily = setTimer.mock.results.find((_, i) => setTimer.mock.calls[i]![1] === 86_400_000);
+    expect(daily).toBeDefined();
+    svc.stop();
+    stop = () => {};
+    // systemClock passes the timer's numeric id.
+    expect(clearTimer.mock.calls.map((c) => Number(c[0]))).toContain(Number(daily!.value));
+  } finally {
+    logged.mockRestore();
+    setTimer.mockRestore();
+    clearTimer.mockRestore();
+  }
+});
