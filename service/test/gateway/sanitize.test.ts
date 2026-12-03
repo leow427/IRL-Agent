@@ -36,13 +36,16 @@ test("the model is always the configured upstream model", () => {
 
 test("only parsed fields are copied", () => {
   const b = buildUpstreamBody(req({ temperature: 0.3, foo: 1, n: 4 }), opts);
-  expect(b).toEqual({ model: "fake-upstream", messages: [{ role: "user", content: "hi" }], temperature: 0.3, max_tokens: 4096 });
+  expect(b).toEqual({ model: "fake-upstream", messages: [{ role: "user", content: "hi" }], temperature: 0.3, max_tokens: 4096, stream: true });
 });
 
-test("request_stream_usage adds include_usage to streamed requests only", () => {
+test("Strata always receives a streamed request, whatever the client asked for", () => {
+  for (const stream of [undefined, false, true]) expect(buildUpstreamBody(req({ stream }), opts).stream).toBe(true);
+});
+
+test("request_stream_usage adds include_usage to every request, since every upstream request streams", () => {
   const on = { ...opts, requestStreamUsage: true };
-  expect(buildUpstreamBody(req({ stream: true }), on).stream_options).toEqual({ include_usage: true });
+  for (const stream of [undefined, false, true]) expect(buildUpstreamBody(req({ stream }), on).stream_options).toEqual({ include_usage: true });
   expect(buildUpstreamBody(req({ stream: true, stream_options: { include_usage: false } }), on).stream_options).toEqual({ include_usage: true });
-  expect("stream_options" in buildUpstreamBody(req({ stream: false }), on)).toBe(false);
   expect("stream_options" in buildUpstreamBody(req({ stream: true }), opts)).toBe(false);
 });

@@ -77,3 +77,15 @@ test("aborting the signal aborts the upstream request", async () => {
   while (fake.aborted() === 0) await Bun.sleep(1);
   expect(fake.aborted()).toBe(1);
 });
+
+test("the Strata client turns off Bun's own fetch idle timeout, so the stall timer alone decides", async () => {
+  const inits: RequestInit[] = [];
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    inits.push(init);
+    return new Response("{}");
+  }) as unknown as typeof fetch;
+  const client = createStrataClient({ baseUrl: "http://127.0.0.1:1", apiKey: "k", fetchImpl });
+  await client.chat({ stream: true }, new AbortController().signal);
+  await client.chat({}, new AbortController().signal);
+  for (const init of inits) expect((init as RequestInit & { timeout?: unknown }).timeout).toBe(false);
+});

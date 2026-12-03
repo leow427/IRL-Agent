@@ -4,7 +4,7 @@ import { MACHINE_BUSY_STATUS } from "@irl/shared";
 import { createStrataClient } from "../../src/gateway/upstream";
 import { removeDevice } from "../../src/identity/devices";
 import { disableUser } from "../../src/identity/users";
-import { startFakeStrata, type FakeBehaviour } from "../support/fake-strata";
+import { assembledCompletion, sseCompletion, startFakeStrata, type FakeBehaviour } from "../support/fake-strata";
 import { call, createTestContext, seedDevice, seedUser, TEST_STRATA_KEY } from "../support/harness";
 
 let t: ReturnType<typeof createTestContext>;
@@ -33,7 +33,8 @@ function people() {
 }
 
 const minimalChat = { model: "whatever", messages: [{ role: "user", content: "hello" }] };
-const REPLY = { id: "x", object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", content: "hi" }, finish_reason: "stop" }] };
+/** Strata's answer: every upstream request streams, so a plain reply arrives as SSE and the gateway assembles it. */
+const REPLY = sseCompletion("hi");
 const chat = (key: string, body: unknown = minimalChat, signal?: AbortSignal) => call(t.app, "POST", "/v1/chat/completions", { key, body, signal });
 const turnRows = () => t.ctx.db.get<{ n: number }>("SELECT count(*) AS n FROM turns")!.n;
 
@@ -41,20 +42,20 @@ async function until(cond: () => boolean) {
   while (!cond()) await Bun.sleep(1);
 }
 
-test("forwards a non-streamed request and returns Strata's body", async () => {
-  const fake = await useFake({ kind: "json", body: REPLY });
+test("forwards a non-streamed request as a stream and returns the assembled reply", async () => {
+  const fake = await useFake(REPLY);
   const { aliceKey } = people();
   const res = await chat(aliceKey, { ...minimalChat, max_tokens: 0, foo: "dropped" });
   expect(res.status).toBe(200);
-  expect(res.headers.get("content-type")).toContain("application/json");
-  expect(await res.json()).toEqual(REPLY);
-  expect(fake.received[0]!.body).toEqual({ model: "fake-model", messages: [{ role: "user", content: "hello" }], max_tokens: 4096 });
+  expect(res.headers.get("content-type")).toBe("application/json");
+  expect(await res.json()).toEqual(assembledCompletion("hi"));
+  expect(fake.received[0]!.body).toEqual({ model: "fake-model", messages: [{ role: "user", content: "hello" }], max_tokens: 4096, stream: true });
   // The slot is free again.
   expect((await chat(aliceKey)).status).toBe(200);
 });
 
 test("Strata receives only its own key and never the device key", async () => {
-  const fake = await useFake({ kind: "json", body: REPLY });
+  const fake = await useFake(REPLY);
   const { aliceKey } = people();
   await call(t.app, "POST", "/v1/chat/completions", { key: aliceKey, body: minimalChat, headers: { "x-irl-client-version": "1.0.0", cookie: "c=1" } });
   const h = fake.received[0]!.headers;
@@ -86,7 +87,7 @@ test("only Strata's content type is relayed, never its other headers", async () 
 });
 
 test("another person's request returns machine_busy with null free_at and queue_position", async () => {
-  const fake = await useFake({ kind: "json", body: REPLY });
+  const fake = await useFake(REPLY);
   const { aliceKey, bobKey } = people();
   expect((await chat(aliceKey)).status).toBe(200);
   const res = await chat(bobKey);
@@ -96,7 +97,7 @@ test("another person's request returns machine_busy with null free_at and queue_
 });
 
 test("A-2: the machine_busy body comes from machineBusyBody", async () => {
-  await useFake({ kind: "json", body: REPLY });
+  await useFake(REPLY);
   const { aliceKey, bobKey } = people();
   await chat(aliceKey);
   expect(await (await chat(bobKey)).json()).toEqual({
@@ -105,7 +106,7 @@ test("A-2: the machine_busy body comes from machineBusyBody", async () => {
 });
 
 test("a remote image link returns invalid_request and never reaches Strata", async () => {
-  const fake = await useFake({ kind: "json", body: REPLY });
+  const fake = await useFake(REPLY);
   const { aliceKey } = people();
   const body = { messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://example.com/a.png" } }] }] };
   const res = await chat(aliceKey, body);
@@ -116,7 +117,7 @@ test("a remote image link returns invalid_request and never reaches Strata", asy
 });
 
 test("a body over gateway.max_body_bytes returns request_too_large", async () => {
-  const fake = await useFake({ kind: "json", body: REPLY });
+  const fake = await useFake(REPLY);
   const { aliceKey } = people();
   t.ctx.settings.set("gateway.max_body_bytes", 65_536, { kind: "setup" });
   const big = JSON.stringify({ messages: [{ role: "user", content: "a".repeat(70_000) }] });
@@ -132,7 +133,7 @@ test("a body over gateway.max_body_bytes returns request_too_large", async () =>
 });
 
 test("malformed JSON returns invalid_request", async () => {
-  const fake = await useFake({ kind: "json", body: REPLY });
+  const fake = await useFake(REPLY);
   const { aliceKey } = people();
   const res = await call(t.app, "POST", "/v1/chat/completions", { key: aliceKey, rawBody: '{"messages": [MARKER-x' });
   expect(res.status).toBe(400);
@@ -143,7 +144,7 @@ test("malformed JSON returns invalid_request", async () => {
 });
 
 test("a schema failure returns only issue paths and codes, never the input", async () => {
-  await useFake({ kind: "json", body: REPLY });
+  await useFake(REPLY);
   const { aliceKey } = people();
   const res = await chat(aliceKey, { messages: [{ role: "MARKER-role", content: "MARKER-text" }] });
   expect(res.status).toBe(400);
@@ -157,7 +158,7 @@ test("a schema failure returns only issue paths and codes, never the input", asy
 
 test("Strata down, 503 or 429 returns model_unavailable", async () => {
   const { aliceKey } = people();
-  const down = await useFake({ kind: "json", body: REPLY });
+  const down = await useFake(REPLY);
   down.stop();
   for (const b of [null, { kind: "status", status: 503 }, { kind: "status", status: 429, body: "queue_wait_timeout" }] as const) {
     if (b) await useFake(b);
@@ -182,6 +183,16 @@ test("a Strata 401 or 403 means the service's key is wrong: model_unavailable, b
     expect(logs).not.toContain(aliceKey);
     expect(logs).not.toContain("MARKER");
   }
+});
+
+test("a 2xx reply that is not an event stream is relayed as it is, with its usage recorded", async () => {
+  const body = { id: "x", object: "chat.completion", choices: [], usage: { prompt_tokens: 3, completion_tokens: 2 } };
+  await useFake({ kind: "json", body });
+  const { aliceKey } = people();
+  const res = await chat(aliceKey);
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual(body);
+  expect(t.ctx.db.get("SELECT outcome, prompt_tokens, completion_tokens FROM requests")).toEqual({ outcome: "ok", prompt_tokens: 3, completion_tokens: 2 });
 });
 
 test("a Strata 400 is relayed with its status and body", async () => {
@@ -211,7 +222,7 @@ test("a waiting request whose client disconnects never reaches Strata", async ()
 });
 
 test("a client that leaves in the tick its slot is granted never reaches Strata", async () => {
-  const fake = await useFake({ kind: "json", body: REPLY });
+  const fake = await useFake(REPLY);
   const { aliceKey } = people();
   const hold = await t.ctx.upstreamSlot.acquire(new AbortController().signal);
   const ac = new AbortController();
@@ -309,6 +320,8 @@ test("A-3: a waiting request is served under the new turn when its sender holds 
   expect(t.ctx.turns.inflight(turn1.id)).toBe(0);
   second.abort();
   await p2;
+  // Recorded under the turn each request was served in: the second under turn 2, not the turn it was admitted under.
+  expect(t.ctx.db.all("SELECT turn_id FROM requests ORDER BY id")).toEqual([{ turn_id: turn1.id }, { turn_id: turn2.id }]);
   await until(() => fake.received.length === 3);
   third.abort();
   await p3;
@@ -352,7 +365,7 @@ test("GET /v1/models returns one stable name with limits and requires a key", as
 });
 
 test("Strata's other paths are not served", async () => {
-  const fake = await useFake({ kind: "json", body: REPLY });
+  const fake = await useFake(REPLY);
   const { aliceKey } = people();
   for (const p of ["/v1/load", "/v1/unload", "/metrics", "/health", "/slots", "/status", "/v1/telemetry", "/api-monitor"]) {
     expect((await call(t.app, "GET", p, { key: aliceKey })).status).toBe(404);
@@ -392,7 +405,7 @@ async function heldChatStatus(key: string, change: () => void): Promise<number> 
 }
 
 test("the key is checked again after a slow body, right before admission", async () => {
-  const fake = await useFake({ kind: "json", body: REPLY });
+  const fake = await useFake(REPLY);
   const { alice, aliceKey, bob } = people();
   // Removing the device while the body arrives.
   const { key: bobKey, device: bobDevice } = seedDevice(t.ctx, bob.id);

@@ -18,6 +18,8 @@ export function createStrataClient(opts: { baseUrl: string; apiKey: string; fetc
         // A redirect could carry the key elsewhere; it fails as model_unavailable instead.
         redirect: "error",
         signal,
+        // Bun's own 5-minute idle timeout would override a gateway.stall_timeout_seconds above 300; the stall timer decides.
+        timeout: false,
       }),
   };
 }

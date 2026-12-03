@@ -10,7 +10,8 @@ export function buildUpstreamBody(
 ): Record<string, unknown> {
   const { max_completion_tokens, max_tokens, ...rest } = req;
   const asked = [max_tokens, max_completion_tokens].filter((v): v is number => v !== undefined && v > 0);
-  const body: Record<string, unknown> = { ...rest, model: opts.upstreamModel, max_tokens: Math.min(opts.maxOutputTokens, ...asked) };
-  if (opts.requestStreamUsage && req.stream) body.stream_options = { ...req.stream_options, include_usage: true };
+  // Always streamed upstream (owner decision), so a hang shows as silence within the stall timeout; plain replies are assembled.
+  const body: Record<string, unknown> = { ...rest, model: opts.upstreamModel, max_tokens: Math.min(opts.maxOutputTokens, ...asked), stream: true };
+  if (opts.requestStreamUsage) body.stream_options = { ...req.stream_options, include_usage: true };
   return body;
 }

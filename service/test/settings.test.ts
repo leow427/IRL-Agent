@@ -31,7 +31,9 @@ test("the registry holds the Phase 1 keys and defaults", () => {
     "enroll.id_max_failures": 5,
     "enroll.service_max_failures": 50,
     "gateway.max_body_bytes": 16777216,
-    "gateway.stall_timeout_seconds": 300,
+    // PA-06 as amended: the longest silence once Strata has sent its first byte, and the longest wait for that byte.
+    "gateway.stall_timeout_seconds": 60,
+    "gateway.first_byte_timeout_seconds": 180,
     "client.min_version": null,
     "retention.requests_days": 90,
     "retention.daily_totals_days": 365,
@@ -92,6 +94,8 @@ test("set with an invalid value throws ApiError invalid_request and stores nothi
     ["gateway.max_body_bytes", 67108865],
     ["gateway.stall_timeout_seconds", 3601],
     ["gateway.stall_timeout_seconds", 2_147_484],
+    ["gateway.first_byte_timeout_seconds", 0],
+    ["gateway.first_byte_timeout_seconds", 3601],
     ["retention.requests_days", 3651],
     ["retention.audit_days", -730],
     // Floors at the section 11.2 periods: retention can be lengthened, never shortened.
@@ -175,6 +179,7 @@ const RANGES: Array<[SettingKey, number, number]> = [
   ["enroll.service_max_failures", 1, 10000],
   ["gateway.max_body_bytes", 65536, 67108864],
   ["gateway.stall_timeout_seconds", 1, 3600],
+  ["gateway.first_byte_timeout_seconds", 1, 3600],
   ["retention.requests_days", 1, 3650],
   ["retention.daily_totals_days", 1, 3650],
   ["retention.turns_days", 1, 3650],
@@ -212,7 +217,7 @@ test("a corrupt or out-of-range stored value reads as the default and set repair
   expect(settings.get("client.min_version")).toBeNull();
   expect(settings.get("enroll.window_minutes")).toBe(15);
   expect(settings.get("retention.audit_days")).toBe(730);
-  expect(settings.get("gateway.stall_timeout_seconds")).toBe(300);
+  expect(settings.get("gateway.stall_timeout_seconds")).toBe(60);
   const all = settings.all();
   expect([all["client.min_version"], all["enroll.window_minutes"], all["retention.audit_days"]]).toEqual([null, 15, 730]);
 
