@@ -7,7 +7,7 @@ export interface MeterResult {
 export interface SseMeter {
   push(chunk: Uint8Array, at: number): void;
   result(): MeterResult;
-  /** True once Strata reported an error in the stream. Only the flag is kept, never the message (D-07). */
+  /** True once the engine reported an error in the stream. Only the flag is kept, never the message (D-07). */
   failed(): boolean;
 }
 
@@ -31,7 +31,7 @@ export function meterJsonBody(body: unknown): { promptTokens: number | null; com
 const nonEmpty = (v: unknown) => (typeof v === "string" ? v.length > 0 : Array.isArray(v) && v.length > 0);
 
 /**
- * Reads usage, the first token time and whether Strata reported an error from an SSE reply as it passes. D-07: it
+ * Reads usage, the first token time and whether the engine reported an error from an SSE reply as it passes. D-07: it
  * keeps only the current partial line, three numbers and one flag; each parsed event is inspected and dropped, never
  * stored. onEvent, if given, sees each event object (the plain-reply assembler).
  */

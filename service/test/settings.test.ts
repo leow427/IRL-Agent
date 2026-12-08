@@ -31,7 +31,7 @@ test("the registry holds the Phase 1 keys and defaults", () => {
     "enroll.id_max_failures": 5,
     "enroll.service_max_failures": 50,
     "gateway.max_body_bytes": 16777216,
-    // PA-06 as amended: the longest silence once Strata has sent its first byte, and the longest wait for that byte.
+    // PA-06 as amended: the longest silence once the engine has sent its first byte, and the longest wait for that byte.
     "gateway.stall_timeout_seconds": 60,
     "gateway.first_byte_timeout_seconds": 180,
     "client.min_version": null,

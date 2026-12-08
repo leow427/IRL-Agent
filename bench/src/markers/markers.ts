@@ -3,7 +3,7 @@ import type { BenchChatRequest } from "@irl/shared";
 import { systemClock, type Clock } from "../measure/clock";
 import { measureChatStream } from "../measure/stream";
 import { buildConversation, freshNonce } from "../probes/conversation";
-import { UpstreamError, type StrataClient } from "../strata/client";
+import { UpstreamError, type EngineClient } from "../engine/client";
 
 /** "IRLMK" and the first 20 uppercase hex characters of HMAC-SHA256(seed, index). Derived on demand, never stored. */
 export function markerFor(seed: string, index: number): string {
@@ -42,7 +42,7 @@ const ACTIVE_POLL_MS = 25;
 type Timing = { clock: Clock; sleep: (ms: number) => Promise<void> };
 
 /** Polls the active count until `done` holds (true), or `stop` returns true or ACTIVE_WAIT_MS passes (false). A failed read is retried. */
-async function waitForActive(client: StrataClient, t: Timing, done: (active: number) => boolean, stop: () => boolean): Promise<boolean> {
+async function waitForActive(client: EngineClient, t: Timing, done: (active: number) => boolean, stop: () => boolean): Promise<boolean> {
   const deadline = t.clock.now() + ACTIVE_WAIT_MS;
   for (;;) {
     if (stop()) return false;
@@ -66,7 +66,7 @@ export type PlainAbortOutcome =
  * A plain request aborted while upstream is generating: a plain reply arrives only when generation ends, so the
  * abort waits for the active count instead of a first chunk. A reply or failure that came first is recorded as it is.
  */
-async function sendPlainAborted(client: StrataClient, t: Timing, model: string, marker: string): Promise<{ status: number | null; outcome: PlainAbortOutcome }> {
+async function sendPlainAborted(client: EngineClient, t: Timing, model: string, marker: string): Promise<{ status: number | null; outcome: PlainAbortOutcome }> {
   // Activity only counts as ours when upstream was idle before we sent; an earlier request still running (and ours
   // queued behind it) must never pass for a clean abort. Without idle, nothing is sent.
   if (!(await waitForActive(client, t, (n) => n === 0, () => false))) return { status: null, outcome: "not sent: upstream never idle" };
@@ -101,7 +101,7 @@ async function sendPlainAborted(client: StrataClient, t: Timing, model: string, 
 }
 
 /** Sends one marker down one path and returns the HTTP status, or null when upstream could not be reached. */
-async function sendOne(client: StrataClient, model: string, marker: string, path: Exclude<MarkerPath, "plain-aborted">): Promise<number | null> {
+async function sendOne(client: EngineClient, model: string, marker: string, path: Exclude<MarkerPath, "plain-aborted">): Promise<number | null> {
   const messages =
     path === "long"
       ? buildConversation({ seed: 1, nonce: freshNonce(), codeWord: marker, approxChars: LONG_CHARS })
@@ -138,7 +138,7 @@ async function sendOne(client: StrataClient, model: string, marker: string, path
  * both record a null status.
  */
 export async function sendMarkers(
-  client: StrataClient,
+  client: EngineClient,
   opts: { seed: string; perPath: number; firstIndex?: number; onPlainAborted?: (index: number, outcome: PlainAbortOutcome) => void; clock?: Clock; sleep?: (ms: number) => Promise<void> },
 ): Promise<MarkerSendResult> {
   const timing: Timing = { clock: opts.clock ?? systemClock, sleep: opts.sleep ?? ((ms) => Bun.sleep(ms)) };

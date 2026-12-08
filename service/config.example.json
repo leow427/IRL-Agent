@@ -3,9 +3,9 @@
   "data_dir": "<data-dir>",
   "secrets_dir": "<secrets-dir>",
   "lab_time_zone": "America/Chicago",
-  "strata": {
+  "engine": {
     "base_url": "http://127.0.0.1:8080",
-    "api_key_file": "<secrets-dir>/strata-api-key",
+    "api_key_file": "<secrets-dir>/engine-api-key",
     "upstream_model": "qwen3.8-flash-next-iq3_s",
     "request_stream_usage": false
   },

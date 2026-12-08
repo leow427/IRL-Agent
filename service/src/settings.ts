@@ -14,10 +14,10 @@ export const SETTINGS = {
   "enroll.service_max_failures": setting(int(1, 10000), 50),
   // 64 KiB to 64 MiB.
   "gateway.max_body_bytes": setting(int(65536, 67108864), 16777216),
-  // PA-06 (amended): the longest silence once Strata has sent its first byte. Both timeouts are bounded well below
+  // PA-06 (amended): the longest silence once the engine has sent its first byte. Both timeouts are bounded well below
   // the 2^31-1 ms where timers overflow to 1 ms.
   "gateway.stall_timeout_seconds": setting(int(1, 3600), 60),
-  // The longest wait for Strata's first byte after dispatch; covers a model load of about 150 s after an engine crash.
+  // The longest wait for the engine's first byte after dispatch; covers Strata's model load of about 150 s after an engine crash.
   "gateway.first_byte_timeout_seconds": setting(int(1, 3600), 180),
   // MAJOR.MINOR.PATCH, which is what the client version check compares.
   "client.min_version": setting(z.string().regex(/^\d{1,9}\.\d{1,9}\.\d{1,9}$/).nullable(), null),

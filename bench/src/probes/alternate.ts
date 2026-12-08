@@ -1,6 +1,6 @@
 import type { Clock } from "../measure/clock";
 import { deriveRates, measureChatStream } from "../measure/stream";
-import type { StrataClient } from "../strata/client";
+import type { EngineClient } from "../engine/client";
 import { buildConversation, calibrateConversation, codeWords, freshNonce } from "./conversation";
 
 export interface AlternateStep {
@@ -51,7 +51,7 @@ export function summarizeAlternate(steps: AlternateStep[], targetTokens: number)
  * same) and checks that every answer carries its own conversation's code word. Conversations stay in memory.
  */
 export async function probeAlternate(
-  client: StrataClient,
+  client: EngineClient,
   clock: Clock,
   opts: { targetTokens: number; switches: number; seed: number; maxTokens: number },
 ): Promise<AlternateResult> {

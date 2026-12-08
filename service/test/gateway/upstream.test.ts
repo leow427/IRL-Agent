@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { createStrataClient, createUpstreamSlot } from "../../src/gateway/upstream";
-import { startFakeStrata } from "../support/fake-strata";
+import { createEngineClient, createUpstreamSlot } from "../../src/gateway/upstream";
+import { startFakeEngine } from "../support/fake-engine";
 
 let stops: Array<() => void> = [];
 afterEach(() => {
@@ -52,23 +52,23 @@ test("an aborted waiter leaves the line and never acquires", async () => {
   expect(slot.waiting()).toBe(0);
 });
 
-test("the Strata client posts to /v1/chat/completions with only its own key", async () => {
-  const fake = await startFakeStrata({ kind: "json", body: { ok: true } });
+test("the engine client posts to /v1/chat/completions with only its own key", async () => {
+  const fake = await startFakeEngine({ kind: "json", body: { ok: true } });
   stops.push(fake.stop);
-  const client = createStrataClient({ baseUrl: fake.baseUrl, apiKey: "strata-test-key" });
+  const client = createEngineClient({ baseUrl: fake.baseUrl, apiKey: "engine-test-key" });
   const res = await client.chat({ model: "m", messages: [] }, new AbortController().signal);
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ ok: true });
   const { headers, body } = fake.received[0]!;
-  expect(headers.authorization).toBe("Bearer strata-test-key");
+  expect(headers.authorization).toBe("Bearer engine-test-key");
   expect(headers["content-type"]).toBe("application/json");
   expect(body).toEqual({ model: "m", messages: [] });
 });
 
 test("aborting the signal aborts the upstream request", async () => {
-  const fake = await startFakeStrata({ kind: "hang" });
+  const fake = await startFakeEngine({ kind: "hang" });
   stops.push(fake.stop);
-  const client = createStrataClient({ baseUrl: fake.baseUrl, apiKey: "k" });
+  const client = createEngineClient({ baseUrl: fake.baseUrl, apiKey: "k" });
   const ac = new AbortController();
   const p = client.chat({ model: "m", messages: [] }, ac.signal);
   while (fake.received.length === 0) await Bun.sleep(1);
@@ -78,13 +78,13 @@ test("aborting the signal aborts the upstream request", async () => {
   expect(fake.aborted()).toBe(1);
 });
 
-test("the Strata client turns off Bun's own fetch idle timeout, so the stall timer alone decides", async () => {
+test("the engine client turns off Bun's own fetch idle timeout, so the stall timer alone decides", async () => {
   const inits: RequestInit[] = [];
   const fetchImpl = (async (_url: string, init: RequestInit) => {
     inits.push(init);
     return new Response("{}");
   }) as unknown as typeof fetch;
-  const client = createStrataClient({ baseUrl: "http://127.0.0.1:1", apiKey: "k", fetchImpl });
+  const client = createEngineClient({ baseUrl: "http://127.0.0.1:1", apiKey: "k", fetchImpl });
   await client.chat({ stream: true }, new AbortController().signal);
   await client.chat({}, new AbortController().signal);
   for (const init of inits) expect((init as RequestInit & { timeout?: unknown }).timeout).toBe(false);

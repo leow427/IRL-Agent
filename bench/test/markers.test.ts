@@ -3,7 +3,7 @@ import { main, type CliIo } from "../src/cli";
 import { startFakeModelServer, type FakeReply, type FakeServer } from "../src/fake/server";
 import { FakeClock } from "../src/measure/clock";
 import { markerFor, markerPatterns, seedCheck, sendMarkers } from "../src/markers/markers";
-import { createStrataClient } from "../src/strata/client";
+import { createEngineClient } from "../src/engine/client";
 
 const SEED = "seed-0123456789ab";
 
@@ -91,7 +91,7 @@ test("utf16le pattern interleaves zero bytes", () => {
 
 test("sendMarkers covers every path, honours firstIndex, and its result holds no marker", async () => {
   fake = await startFakeModelServer({ script: stallAt(3) });
-  const client = createStrataClient({ baseUrl: fake.url, apiKey: null });
+  const client = createEngineClient({ baseUrl: fake.url, apiKey: null });
   const outcomes: [number, string][] = [];
   const result = await sendMarkers(client, { seed: SEED, perPath: 1, firstIndex: 10, onPlainAborted: (i, o) => outcomes.push([i, o]) });
   expect(result.sent).toEqual([
@@ -117,7 +117,7 @@ test("sendMarkers covers every path, honours firstIndex, and its result holds no
 
 test("sendMarkers numbers markers in path order and records an upstream error status", async () => {
   fake = await startFakeModelServer({ script: (_r, i) => (i === 1 ? { kind: "error", status: 503, body: { error: { message: "busy" } } } : stallAt(6, 7)(_r, i)) });
-  const client = createStrataClient({ baseUrl: fake.url, apiKey: null });
+  const client = createEngineClient({ baseUrl: fake.url, apiKey: null });
   const result = await sendMarkers(client, { seed: SEED, perPath: 2 });
   expect(result.sent.map((s) => `${s.index}:${s.path}`)).toEqual([
     "0:plain", "1:plain", "2:stream", "3:stream", "4:stream-aborted", "5:stream-aborted", "6:plain-aborted", "7:plain-aborted", "8:long", "9:long",
@@ -128,7 +128,7 @@ test("sendMarkers numbers markers in path order and records an upstream error st
 test("sendMarkers records null when upstream cannot be reached", async () => {
   // A fetch that always fails, so no real connection is attempted (polling a closed port floods the OS).
   const refused = Object.assign(async () => Promise.reject(new TypeError("connection refused")), { preconnect: fetch.preconnect });
-  const client = createStrataClient({ baseUrl: "http://127.0.0.1:9", apiKey: null, fetch: refused });
+  const client = createEngineClient({ baseUrl: "http://127.0.0.1:9", apiKey: null, fetch: refused });
   const outcomes: [number, string][] = [];
   const clock = new FakeClock(0);
   const result = await sendMarkers({ ...client, modelId: async () => "m" }, { seed: SEED, perPath: 1, onPlainAborted: (i, o) => outcomes.push([i, o]), clock, sleep: fakeSleep(clock) });
@@ -153,7 +153,7 @@ test("cli: markers exits 1 when a request did not get HTTP 200", async () => {
 
 test("plain-aborted records the real status when the reply arrives before any activity is seen", async () => {
   fake = await startFakeModelServer({ script: () => ({ kind: "text", content: "fast" }) });
-  const client = createStrataClient({ baseUrl: fake.url, apiKey: null });
+  const client = createEngineClient({ baseUrl: fake.url, apiKey: null });
   const outcomes: [number, string][] = [];
   // Telemetry that never reports activity, so the reply wins the race.
   const result = await sendMarkers({ ...client, activeRequests: async () => 0 }, { seed: SEED, perPath: 1, onPlainAborted: (i, o) => outcomes.push([i, o]) });
@@ -278,7 +278,7 @@ test("cli: markers exits 1 when an earlier request stays active, and never count
 
 test("plain-aborted keeps polling through failed telemetry reads", async () => {
   fake = await startFakeModelServer({ script: stallAt(3) });
-  const client = createStrataClient({ baseUrl: fake.url, apiKey: null });
+  const client = createEngineClient({ baseUrl: fake.url, apiKey: null });
   let reads = 0;
   // Every other read fails, the idle read and the activity read included.
   const flaky = { ...client, activeRequests: async () => (++reads % 2 === 1 ? Promise.reject(new Error("telemetry down")) : client.activeRequests()) };

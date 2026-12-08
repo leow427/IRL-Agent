@@ -93,7 +93,7 @@ Expected: one line containing `Mandatory Label\High Mandatory Level` and `S-1-16
 $cfg = "<data-dir>\service.config.json"; $base = "http://127.0.0.1:8787"; if ((Test-Path "<data-dir>") -or (Test-Path "<secrets-dir>")) { "<data-dir> or <secrets-dir> already exists: choose new folders" } else { New-Item -ItemType Directory "<data-dir>", "<secrets-dir>" | Out-Null; icacls "<data-dir>" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null; icacls "<secrets-dir>" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null; Copy-Item "$repo\service\config.example.json" $cfg; notepad $cfg }
 ```
 
-In Notepad, replace `<data-dir>` and `<secrets-dir>` with the real folders, in `data_dir`, `secrets_dir` and `strata.api_key_file`. Write the paths with forward slashes (`/`), because JSON requires a backslash to be doubled. Set `lab_time_zone` to `<lab time zone>`. Leave every other value as it is: the model values are those recorded at the workstation session (Strata model ID `qwen3.8-flash-next-iq3_s`, context 262,144 tokens, output cap 32,768 tokens, D-50, which covers reasoning and answer together), and `request_stream_usage` stays `false` (V-03). Save and close Notepad.
+In Notepad, replace `<data-dir>` and `<secrets-dir>` with the real folders, in `data_dir`, `secrets_dir` and `engine.api_key_file`. Write the paths with forward slashes (`/`), because JSON requires a backslash to be doubled. Set `lab_time_zone` to `<lab time zone>`. Leave every other value as it is: the model values are those recorded at the workstation session (Strata model ID `qwen3.8-flash-next-iq3_s`, context 262,144 tokens, output cap 32,768 tokens, D-50, which covers reasoning and answer together), and `request_stream_usage` stays `false` (V-03). Save and close Notepad.
 
 Expected: the file is saved. If the command prints `already exists: choose new folders`, nothing was changed: pick paths that do not exist, so that an existing folder such as the one holding Strata's start script keeps its permissions. To change the configuration later, open it again with `notepad $cfg`; do not run this step again. The two new folders do not inherit the permissions of their parent: only Administrators and SYSTEM can read them or create files in them. Under `%ProgramData%` a new folder would otherwise let every local account read the database and the student ID key, and place files in the data folder, such as a write-ahead log that SQLite would replay at the next start. The gateway's timeouts are not in this file. They are database settings with defaults of 60 s (`gateway.stall_timeout_seconds`) and 180 s (`gateway.first_byte_timeout_seconds`), changed only through the admin API.
 
@@ -103,14 +103,14 @@ Expected: the file is saved. If the command prints `already exists: choose new f
 Set-Location "$repo\service"; bun run setup init --config $cfg
 ```
 
-Expected: exit without an error, printing the database path, then the student ID key file and the Strata API key file, each marked `created`, and an instruction to copy the Strata key into Strata's key file and restart the task "IRL Strata". No key is printed.
+Expected: exit without an error, printing the database path, then the student ID key file and the engine API key file, each marked `created`, and an instruction to copy the engine key into Strata's key file and restart the task "IRL Strata". No key is printed.
 
 If the command prints `This command requires local administrator rights.` although Step 3 passed, the elevation check has failed its first real test. Stop and report, with the output of Step 3.
 
 **Step 6. Check the permissions of the data and secrets folders.** Window A. Instant.
 
 ```powershell
-icacls "<data-dir>"; icacls "<data-dir>\irl.db"; icacls "<secrets-dir>"; icacls "<secrets-dir>\student-id-key"; icacls "<secrets-dir>\strata-api-key"
+icacls "<data-dir>"; icacls "<data-dir>\irl.db"; icacls "<secrets-dir>"; icacls "<secrets-dir>\student-id-key"; icacls "<secrets-dir>\engine-api-key"
 ```
 
 Expected: `BUILTIN\Administrators` and `NT AUTHORITY\SYSTEM` only, on every one of the five. Record the output. If any other account or group appears, the folders were not restricted. No account exists yet, so start again: run `Remove-Item "<secrets-dir>\student-id-key", "<secrets-dir>\strata-api-key", "<data-dir>\irl.db*"`, then `icacls "<data-dir>" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"; icacls "<secrets-dir>" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"`, then Step 5 and this step again.
@@ -118,7 +118,7 @@ Expected: `BUILTIN\Administrators` and `NT AUTHORITY\SYSTEM` only, on every one 
 **Step 7. Give Strata the service's key.** Window A. Instant.
 
 ```powershell
-if (-not (Test-Path "<strata-key-file>")) { "<strata-key-file> not found: check the path" } else { if (-not (Test-Path "<secrets-dir>\strata-key-before-phase-1")) { Copy-Item "<strata-key-file>" "<secrets-dir>\strata-key-before-phase-1" }; icacls "<strata-key-file>" /grant "*S-1-5-32-544:(M)" | Out-Null; Get-Content -Raw "<secrets-dir>\strata-api-key" | ForEach-Object { $_.Trim() } | Set-Content -NoNewline -Encoding ascii "<strata-key-file>"; icacls "<strata-key-file>" /remove:g "*S-1-5-32-544" | Out-Null; icacls "<strata-key-file>" }
+if (-not (Test-Path "<strata-key-file>")) { "<strata-key-file> not found: check the path" } else { if (-not (Test-Path "<secrets-dir>\strata-key-before-phase-1")) { Copy-Item "<strata-key-file>" "<secrets-dir>\strata-key-before-phase-1" }; icacls "<strata-key-file>" /grant "*S-1-5-32-544:(M)" | Out-Null; Get-Content -Raw "<secrets-dir>\engine-api-key" | ForEach-Object { $_.Trim() } | Set-Content -NoNewline -Encoding ascii "<strata-key-file>"; icacls "<strata-key-file>" /remove:g "*S-1-5-32-544" | Out-Null; icacls "<strata-key-file>" }
 ```
 
 Strata's key file grants read access only, to the owner and the Strata account (workstation session, "Key file"), so not even an elevated window can write it. The command first checks that the file exists, so a wrong path never creates a stray copy of the key. It then saves the old key in `<secrets-dir>`, only if no saved copy exists yet, so a rerun never replaces the old key with the new one. It then grants Administrators modify access for the write, writes the new key, removes that grant again, and shows the file's permissions.
@@ -214,7 +214,7 @@ $body = @{ model = "irl"; messages = @(@{ role = "user"; content = "Reply with t
 
 Expected: `stop`, then `prompt_tokens` and `completion_tokens` with whole numbers. The gateway sends the key to Strata as `Authorization: Bearer`, which the workstation session showed Strata accepts.
 
-If the request fails with `model_unavailable`, look in Window S for a line with `"event":"strata.auth_rejected"`. If it is there, Strata refused the key: check Steps 7 to 9, then stop and report. Without that line, Strata may still be loading the model: wait 2 minutes and run the step again.
+If the request fails with `model_unavailable`, look in Window S for a line with `"event":"engine.auth_rejected"`. If it is there, Strata refused the key: check Steps 7 to 9, then stop and report. Without that line, Strata may still be loading the model: wait 2 minutes and run the step again.
 
 **Step 16. Send a streamed chat request.** Window A. Usually under 30 s.
 

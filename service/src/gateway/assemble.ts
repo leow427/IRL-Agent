@@ -26,7 +26,7 @@ interface Choice {
 }
 
 /**
- * Builds the non-streamed chat completion a plain client asked for from Strata's streamed chunks (Strata is always
+ * Builds the non-streamed chat completion a plain client asked for from the engine's streamed chunks (the engine is always
  * asked to stream). D-07: the text lives only in this object, for one response, and is never logged or stored.
  */
 export function createCompletionAssembler() {

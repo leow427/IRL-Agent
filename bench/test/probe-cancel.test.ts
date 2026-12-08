@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { startFakeModelServer, type FakeServer } from "../src/fake/server";
 import { FakeClock } from "../src/measure/clock";
 import { probeCancel } from "../src/probes/cancel";
-import { createStrataClient, type StrataClient } from "../src/strata/client";
+import { createEngineClient, type EngineClient } from "../src/engine/client";
 
 let fake: FakeServer | null = null;
 afterEach(async () => {
@@ -33,7 +33,7 @@ for (const stream of [true, false]) {
   test(`cancel probe passes when the server stops (${stream ? "stream" : "non-stream"})`, async () => {
     fake = await startFakeModelServer({ script: longReply });
     const clock = new FakeClock(0);
-    const r = await probeCancel(createStrataClient({ baseUrl: fake.url, apiKey: null }), clock, {
+    const r = await probeCancel(createEngineClient({ baseUrl: fake.url, apiKey: null }), clock, {
       stream,
       abortAfterMs: 3000,
       limitS: 5,
@@ -59,7 +59,7 @@ for (const stream of [true, false]) {
 test("cancel probe fails when the server keeps generating", async () => {
   fake = await startFakeModelServer({ script: longReply, simulateNoCancel: true });
   const clock = new FakeClock(0);
-  const r = await probeCancel(createStrataClient({ baseUrl: fake.url, apiKey: null }), clock, {
+  const r = await probeCancel(createEngineClient({ baseUrl: fake.url, apiKey: null }), clock, {
     stream: true,
     abortAfterMs: 3000,
     limitS: 5,
@@ -81,7 +81,7 @@ test("cancel probe surfaces an upstream error instead of measuring", async () =>
     await Bun.sleep(50); // the error reply is sent as soon as the request is counted
     clock.advance(ms);
   };
-  const p = probeCancel(createStrataClient({ baseUrl: fake.url, apiKey: null }), clock, { stream: true, abortAfterMs: 3000, limitS: 5, pollMs: 100, sleep });
+  const p = probeCancel(createEngineClient({ baseUrl: fake.url, apiKey: null }), clock, { stream: true, abortAfterMs: 3000, limitS: 5, pollMs: 100, sleep });
   expect(p).rejects.toThrow("upstream returned HTTP 503");
   await p.catch(() => {});
 });
@@ -93,7 +93,7 @@ test("cancel probe surfaces an upstream error instead of measuring", async () =>
 function scripted(clock: FakeClock, readings: number[], readMs = 0) {
   let i = 0;
   let aborted = false;
-  const client: StrataClient = {
+  const client: EngineClient = {
     baseUrl: "http://scripted",
     chat: (_req, signal) =>
       new Promise((_ok, fail) =>
@@ -112,7 +112,7 @@ function scripted(clock: FakeClock, readings: number[], readMs = 0) {
   return { client, aborted: () => aborted, reads: () => i };
 }
 
-const runScripted = (clock: FakeClock, client: StrataClient, limitS = 5) =>
+const runScripted = (clock: FakeClock, client: EngineClient, limitS = 5) =>
   probeCancel(client, clock, { stream: true, abortAfterMs: 3000, limitS, pollMs: 100, sleep: async (ms) => clock.advance(ms) });
 
 /** activeDuring 1, then `busyPolls` readings of 1 after the abort, then 0. */

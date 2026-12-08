@@ -6,10 +6,10 @@ export type FakeBehaviour =
   | { kind: "status"; status: number; body?: string };
 
 /**
- * A stand-in for Strata's chat endpoint on loopback, recording each request's headers and body. Smaller than the
+ * A stand-in for the engine's chat endpoint on loopback, recording each request's headers and body. Smaller than the
  * bench's fake model server, which scripts generated replies and does not record headers.
  */
-export async function startFakeStrata(behaviour: FakeBehaviour): Promise<{
+export async function startFakeEngine(behaviour: FakeBehaviour): Promise<{
   baseUrl: string;
   received: Array<{ headers: Record<string, string>; body: unknown }>;
   aborted(): number;
@@ -54,7 +54,7 @@ export async function startFakeStrata(behaviour: FakeBehaviour): Promise<{
   return { baseUrl: `http://127.0.0.1:${server.port}`, received, aborted: () => aborted, stop: () => void server.stop(true) };
 }
 
-/** How Strata answers a request: every upstream request streams, so a plain reply arrives as these events. */
+/** How the engine answers a request: every upstream request streams, so a plain reply arrives as these events. */
 export function sseCompletion(content: string, usage: Record<string, number> = { prompt_tokens: 65, completion_tokens: 87 }): FakeBehaviour {
   const head = { id: "chatcmpl-fake", object: "chat.completion.chunk", created: 0, model: "fake-model" };
   const ev = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`;

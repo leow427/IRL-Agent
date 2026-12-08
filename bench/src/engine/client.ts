@@ -11,7 +11,7 @@ export class UpstreamError extends Error {
   }
 }
 
-export interface StrataClient {
+export interface EngineClient {
   baseUrl: string;
   chat(req: BenchChatRequest, signal?: AbortSignal): Promise<Response>;
   modelId(): Promise<string>;
@@ -34,7 +34,7 @@ async function upstreamError(res: Response): Promise<UpstreamError> {
   return new UpstreamError(res.status, code);
 }
 
-export function createStrataClient(opts: { baseUrl: string; apiKey: string | null; fetch?: typeof fetch }): StrataClient {
+export function createEngineClient(opts: { baseUrl: string; apiKey: string | null; fetch?: typeof fetch }): EngineClient {
   const baseUrl = opts.baseUrl.replace(/\/+$/, "");
   const doFetch = opts.fetch ?? fetch;
   const headers = (extra: Record<string, string> = {}): Record<string, string> =>

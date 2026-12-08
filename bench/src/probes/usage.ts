@@ -1,7 +1,7 @@
 import { Timings, Usage, type BenchChatRequest } from "@irl/shared";
 import { systemClock } from "../measure/clock";
 import { deriveRates, measureChatStream } from "../measure/stream";
-import type { StrataClient } from "../strata/client";
+import type { EngineClient } from "../engine/client";
 
 export type FieldPresence = { usage: boolean; timings: boolean; promptTokens: number | null; completionTokens: number | null; decodeTps: number | null };
 
@@ -25,7 +25,7 @@ function presence(usage: Usage | null, timings: Timings | null): FieldPresence {
 }
 
 /** V-03: are token counts and timings present on a plain reply, a stream with `include_usage`, and a stream without it? */
-export async function probeUsage(client: StrataClient): Promise<UsageProbeResult> {
+export async function probeUsage(client: EngineClient): Promise<UsageProbeResult> {
   const base: BenchChatRequest = { model: await client.modelId(), messages: [{ role: "user", content: PROMPT }], max_tokens: 256 };
 
   // Parsed field by field, so that one malformed field does not hide the others.

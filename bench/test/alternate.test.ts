@@ -3,7 +3,7 @@ import type { IncomingChatRequest } from "../src/fake/server";
 import { startFakeModelServer, type FakeServer } from "../src/fake/server";
 import { FakeClock } from "../src/measure/clock";
 import { probeAlternate, summarizeAlternate, type AlternateStep } from "../src/probes/alternate";
-import { createStrataClient } from "../src/strata/client";
+import { createEngineClient } from "../src/engine/client";
 import { slowStreams } from "./helpers";
 
 let fake: FakeServer | null = null;
@@ -16,7 +16,7 @@ const codeWordOf = (req: IncomingChatRequest) => /code word for this conversatio
 
 test("alternation sequence and correctness against an honest fake", async () => {
   fake = await startFakeModelServer({ script: (req) => ({ kind: "text", reasoning: "think", content: `It is ${codeWordOf(req)}` }) });
-  const r = await probeAlternate(createStrataClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, switches: 2, seed: 1, maxTokens: 4096 });
+  const r = await probeAlternate(createEngineClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, switches: 2, seed: 1, maxTokens: 4096 });
   expect(r.steps.map((s) => s.kind)).toEqual(["first", "same", "first", "same", "switch", "same", "switch", "same"]);
   expect(r.steps.map((s) => s.conversation)).toEqual(["A", "A", "B", "B", "A", "A", "B", "B"]);
   expect(r.steps.every((s) => s.correct === true)).toBe(true);
@@ -56,7 +56,7 @@ test("alternation detects a crossed answer", async () => {
       return { kind: "text", content: answer };
     },
   });
-  const r = await probeAlternate(createStrataClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, switches: 2, seed: 1, maxTokens: 4096 });
+  const r = await probeAlternate(createEngineClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, switches: 2, seed: 1, maxTokens: 4096 });
   expect(r.steps.map((s) => [s.kind, s.correct])).toEqual([
     ["first", true],
     ["same", true],
@@ -78,7 +78,7 @@ test("alternation rejects an answer that also carries the other conversation's c
       return { kind: "text", content: [...seen, codeWordOf(req)].join(" ") };
     },
   });
-  const r = await probeAlternate(createStrataClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, switches: 1, seed: 1, maxTokens: 64 });
+  const r = await probeAlternate(createEngineClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, switches: 1, seed: 1, maxTokens: 64 });
   // Once B is seen, every answer names both code words.
   expect(r.steps.map((s) => s.correct)).toEqual([true, true, false, false, false, false]);
   expect(r.allCorrect).toBe(false);
@@ -94,7 +94,7 @@ test("alternation measures each step in seconds from dispatch and reports cached
   });
   const clock = new FakeClock(0);
   let n = 0;
-  const client = createStrataClient({ baseUrl: fake.url, apiKey: null, fetch: slowStreams(clock, () => delaysMs[n++]!) });
+  const client = createEngineClient({ baseUrl: fake.url, apiKey: null, fetch: slowStreams(clock, () => delaysMs[n++]!) });
   const r = await probeAlternate(client, clock, { targetTokens: 30000, switches: 2, seed: 1, maxTokens: 64 });
   expect(r.steps.map((s) => s.ttftS)).toEqual([9, 1, 9, 1.2, 4, 1.1, 5, 1]);
   expect(r.steps.map((s) => s.cachedTokens)).toEqual(cached);
@@ -112,7 +112,7 @@ test("alternation marks a step with no answer text as null, which is not all cor
       return { kind: "text", content: third ? "" : codeWordOf(req), reasoning: "think", finishReason: third ? "length" : "stop" };
     },
   });
-  const r = await probeAlternate(createStrataClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, switches: 1, seed: 1, maxTokens: 16 });
+  const r = await probeAlternate(createEngineClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, switches: 1, seed: 1, maxTokens: 16 });
   expect(r.steps.map((s) => s.correct)).toEqual([true, true, null, true, true, true]);
   expect(r.allCorrect).toBe(false);
 });

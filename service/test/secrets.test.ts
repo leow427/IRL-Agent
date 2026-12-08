@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createStrataKeyFile, createStudentIdKeyFile, readStrataApiKey, readStudentIdKey } from "../src/secrets";
+import { createEngineKeyFile, createStudentIdKeyFile, readEngineApiKey, readStudentIdKey } from "../src/secrets";
 
 let dir = "";
 beforeEach(() => {
@@ -12,13 +12,13 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 test("key files are never overwritten", () => {
   const sid = join(dir, "sid");
-  const strata = join(dir, "strata");
+  const engine = join(dir, "engine");
   expect(createStudentIdKeyFile(sid)).toBe("created");
-  expect(createStrataKeyFile(strata)).toBe("created");
-  const before = [readFileSync(sid), readFileSync(strata)];
+  expect(createEngineKeyFile(engine)).toBe("created");
+  const before = [readFileSync(sid), readFileSync(engine)];
   expect(createStudentIdKeyFile(sid)).toBe("exists");
-  expect(createStrataKeyFile(strata)).toBe("exists");
-  expect([readFileSync(sid), readFileSync(strata)]).toEqual(before);
+  expect(createEngineKeyFile(engine)).toBe("exists");
+  expect([readFileSync(sid), readFileSync(engine)]).toEqual(before);
 });
 
 test("the student ID key file holds 32 random bytes as 64 hex characters, readable only by its owner", () => {
@@ -54,16 +54,16 @@ test("readStudentIdKey throws unless the file holds exactly 32 bytes, without qu
   expect(() => readStudentIdKey(join(dir, "missing"))).toThrow();
 });
 
-test("the Strata key file holds base64url of 32 random bytes, read back trimmed", () => {
-  const p = join(dir, "strata");
-  createStrataKeyFile(p);
+test("the engine key file holds base64url of 32 random bytes, read back trimmed", () => {
+  const p = join(dir, "engine");
+  createEngineKeyFile(p);
   const text = readFileSync(p, "utf8");
   expect(text).toMatch(/^[A-Za-z0-9_-]{43}$/);
   expect(Buffer.from(text, "base64url").length).toBe(32);
-  expect(readStrataApiKey(p)).toBe(text);
+  expect(readEngineApiKey(p)).toBe(text);
   if (process.platform !== "win32") expect(statSync(p).mode & 0o777).toBe(0o600);
   writeFileSync(p, "  some-key\r\n");
-  expect(readStrataApiKey(p)).toBe("some-key");
+  expect(readEngineApiKey(p)).toBe("some-key");
   writeFileSync(p, " \n");
-  expect(() => readStrataApiKey(p)).toThrow();
+  expect(() => readEngineApiKey(p)).toThrow();
 });

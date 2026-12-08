@@ -39,7 +39,7 @@ test("only parsed fields are copied", () => {
   expect(b).toEqual({ model: "fake-upstream", messages: [{ role: "user", content: "hi" }], temperature: 0.3, max_tokens: 4096, stream: true });
 });
 
-test("Strata always receives a streamed request, whatever the client asked for", () => {
+test("the engine always receives a streamed request, whatever the client asked for", () => {
   for (const stream of [undefined, false, true]) expect(buildUpstreamBody(req({ stream }), opts).stream).toBe(true);
 });
 

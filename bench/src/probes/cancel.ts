@@ -1,6 +1,6 @@
 import type { BenchChatRequest } from "@irl/shared";
 import type { Clock } from "../measure/clock";
-import type { StrataClient } from "../strata/client";
+import type { EngineClient } from "../engine/client";
 
 export interface CancelProbeResult {
   stream: boolean;
@@ -17,7 +17,7 @@ const PROMPT = "Write the whole numbers from 1 to 5000, separated by spaces.";
  * count every `pollMs` until it reads 0 or `limitS` passes.
  */
 export async function probeCancel(
-  client: StrataClient,
+  client: EngineClient,
   clock: Clock,
   opts: { stream: boolean; abortAfterMs: number; limitS: number; pollMs: number; sleep: (ms: number) => Promise<void> },
 ): Promise<CancelProbeResult> {

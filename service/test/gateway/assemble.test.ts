@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createCompletionAssembler } from "../../src/gateway/assemble";
 
-const head = { id: "chatcmpl-1", object: "chat.completion.chunk", created: 1764600000, model: "strata-model" };
+const head = { id: "chatcmpl-1", object: "chat.completion.chunk", created: 1764600000, model: "engine-model" };
 
 test("assembles content, reasoning, tool calls split across chunks, finish_reason and usage", () => {
   const a = createCompletionAssembler();
@@ -23,7 +23,7 @@ test("assembles content, reasoning, tool calls split across chunks, finish_reaso
     id: "chatcmpl-1",
     object: "chat.completion",
     created: 1764600000,
-    model: "strata-model",
+    model: "engine-model",
     choices: [
       {
         index: 0,
@@ -51,7 +51,7 @@ test("a plain text reply has no reasoning_content, tool_calls or usage keys", ()
     id: "chatcmpl-1",
     object: "chat.completion",
     created: 1764600000,
-    model: "strata-model",
+    model: "engine-model",
     choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "hi" } }],
   });
 });

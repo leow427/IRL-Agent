@@ -1,6 +1,6 @@
 import type { Clock } from "../measure/clock";
 import { deriveRates, measureChatStream } from "../measure/stream";
-import type { StrataClient } from "../strata/client";
+import type { EngineClient } from "../engine/client";
 import { buildConversation, calibrateConversation, codeWords, freshNonce, withinTolerance } from "./conversation";
 
 export interface LatencyRun {
@@ -40,7 +40,7 @@ export function judgeLatency(runs: LatencyRun[], opts: { targetTokens: number; l
 
 /** Calibrates, then sends `runs` cold conversations of `targetTokens` and measures their first token and first answer. */
 export async function probeLatency(
-  client: StrataClient,
+  client: EngineClient,
   clock: Clock,
   opts: { targetTokens: number; runs: number; limitS: number; tolerance: number; seed: number },
 ): Promise<LatencyResult> {

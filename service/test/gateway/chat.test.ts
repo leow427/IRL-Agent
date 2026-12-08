@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { connect } from "node:net";
 import { MACHINE_BUSY_STATUS } from "@irl/shared";
-import { createStrataClient } from "../../src/gateway/upstream";
+import { createEngineClient } from "../../src/gateway/upstream";
 import { removeDevice } from "../../src/identity/devices";
 import { disableUser } from "../../src/identity/users";
-import { assembledCompletion, sseCompletion, startFakeStrata, type FakeBehaviour } from "../support/fake-strata";
-import { call, createTestContext, seedDevice, seedUser, TEST_STRATA_KEY } from "../support/harness";
+import { assembledCompletion, sseCompletion, startFakeEngine, type FakeBehaviour } from "../support/fake-engine";
+import { call, createTestContext, seedDevice, seedUser, TEST_ENGINE_KEY } from "../support/harness";
 
 let t: ReturnType<typeof createTestContext>;
 let fakes: Array<() => void> = [];
@@ -18,11 +18,11 @@ afterEach(() => {
   t.cleanup();
 });
 
-/** Points the context's Strata client at a new fake. */
+/** Points the context's engine client at a new fake. */
 async function useFake(b: FakeBehaviour) {
-  const fake = await startFakeStrata(b);
+  const fake = await startFakeEngine(b);
   fakes.push(fake.stop);
-  t.ctx.strata = createStrataClient({ baseUrl: fake.baseUrl, apiKey: TEST_STRATA_KEY });
+  t.ctx.engine = createEngineClient({ baseUrl: fake.baseUrl, apiKey: TEST_ENGINE_KEY });
   return fake;
 }
 
@@ -33,7 +33,7 @@ function people() {
 }
 
 const minimalChat = { model: "whatever", messages: [{ role: "user", content: "hello" }] };
-/** Strata's answer: every upstream request streams, so a plain reply arrives as SSE and the gateway assembles it. */
+/** The engine's answer: every upstream request streams, so a plain reply arrives as SSE and the gateway assembles it. */
 const REPLY = sseCompletion("hi");
 const chat = (key: string, body: unknown = minimalChat, signal?: AbortSignal) => call(t.app, "POST", "/v1/chat/completions", { key, body, signal });
 const turnRows = () => t.ctx.db.get<{ n: number }>("SELECT count(*) AS n FROM turns")!.n;
@@ -54,31 +54,31 @@ test("forwards a non-streamed request as a stream and returns the assembled repl
   expect((await chat(aliceKey)).status).toBe(200);
 });
 
-test("Strata receives only its own key and never the device key", async () => {
+test("the engine receives only its own key and never the device key", async () => {
   const fake = await useFake(REPLY);
   const { aliceKey } = people();
   await call(t.app, "POST", "/v1/chat/completions", { key: aliceKey, body: minimalChat, headers: { "x-irl-client-version": "1.0.0", cookie: "c=1" } });
   const h = fake.received[0]!.headers;
-  expect(h["authorization"]).toBe(`Bearer ${TEST_STRATA_KEY}`);
+  expect(h["authorization"]).toBe(`Bearer ${TEST_ENGINE_KEY}`);
   expect(JSON.stringify(h)).not.toContain(aliceKey);
   expect(Object.keys(h).filter((k) => k.startsWith("x-irl"))).toEqual([]);
   expect(h["cookie"]).toBeUndefined();
 });
 
-test("the Strata key never reaches the client, even in a relayed error", async () => {
+test("the engine key never reaches the client, even in a relayed error", async () => {
   await useFake({ kind: "status", status: 400, body: '{"error":{"code":"bad"}}' });
   const { aliceKey } = people();
   const res = await chat(aliceKey);
-  expect(JSON.stringify([...res.headers]) + (await res.text())).not.toContain(TEST_STRATA_KEY);
+  expect(JSON.stringify([...res.headers]) + (await res.text())).not.toContain(TEST_ENGINE_KEY);
 });
 
-test("only Strata's content type is relayed, never its other headers", async () => {
+test("only the engine's content type is relayed, never its other headers", async () => {
   const { aliceKey } = people();
-  t.ctx.strata = {
+  t.ctx.engine = {
     chat: async () =>
       new Response('{"error":{"code":"bad"}}', {
         status: 400,
-        headers: { "content-type": "application/json", "set-cookie": "s=1", "x-echo-key": TEST_STRATA_KEY },
+        headers: { "content-type": "application/json", "set-cookie": "s=1", "x-echo-key": TEST_ENGINE_KEY },
       }),
   };
   const res = await chat(aliceKey);
@@ -105,7 +105,7 @@ test("A-2: the machine_busy body comes from machineBusyBody", async () => {
   });
 });
 
-test("a remote image link returns invalid_request and never reaches Strata", async () => {
+test("a remote image link returns invalid_request and never reaches the engine", async () => {
   const fake = await useFake(REPLY);
   const { aliceKey } = people();
   const body = { messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://example.com/a.png" } }] }] };
@@ -156,7 +156,7 @@ test("a schema failure returns only issue paths and codes, never the input", asy
   expect(t.logLines.join("\n")).not.toContain("MARKER");
 });
 
-test("Strata down, 503 or 429 returns model_unavailable", async () => {
+test("engine down, 503 or 429 returns model_unavailable", async () => {
   const { aliceKey } = people();
   const down = await useFake(REPLY);
   down.stop();
@@ -168,18 +168,18 @@ test("Strata down, 503 or 429 returns model_unavailable", async () => {
   }
 });
 
-test("a Strata 401 or 403 means the service's key is wrong: model_unavailable, body not relayed, logged without the key", async () => {
+test("an engine 401 or 403 means the service's key is wrong: model_unavailable, body not relayed, logged without the key", async () => {
   const { aliceKey } = people();
   for (const status of [401, 403]) {
-    await useFake({ kind: "status", status, body: "MARKER-strata-body" });
+    await useFake({ kind: "status", status, body: "MARKER-engine-body" });
     t.logLines.length = 0;
     const res = await chat(aliceKey);
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: { code: "model_unavailable", message: "The model is not available right now." } });
-    const line = t.logLines.find((l) => l.includes("strata.auth_rejected"))!;
-    expect(JSON.parse(line)).toMatchObject({ event: "strata.auth_rejected", status });
+    const line = t.logLines.find((l) => l.includes("engine.auth_rejected"))!;
+    expect(JSON.parse(line)).toMatchObject({ event: "engine.auth_rejected", status });
     const logs = t.logLines.join("\n");
-    expect(logs).not.toContain(TEST_STRATA_KEY);
+    expect(logs).not.toContain(TEST_ENGINE_KEY);
     expect(logs).not.toContain(aliceKey);
     expect(logs).not.toContain("MARKER");
   }
@@ -195,7 +195,7 @@ test("a 2xx reply that is not an event stream is relayed as it is, with its usag
   expect(t.ctx.db.get("SELECT outcome, prompt_tokens, completion_tokens FROM requests")).toEqual({ outcome: "ok", prompt_tokens: 3, completion_tokens: 2 });
 });
 
-test("a Strata 400 is relayed with its status and body", async () => {
+test("an engine 400 is relayed with its status and body", async () => {
   await useFake({ kind: "json", status: 400, body: { error: { code: "context_length_exceeded", message: "too long" } } });
   const { aliceKey } = people();
   const res = await chat(aliceKey);
@@ -203,7 +203,7 @@ test("a Strata 400 is relayed with its status and body", async () => {
   expect(await res.json()).toEqual({ error: { code: "context_length_exceeded", message: "too long" } });
 });
 
-test("a waiting request whose client disconnects never reaches Strata", async () => {
+test("a waiting request whose client disconnects never reaches the engine", async () => {
   const fake = await useFake({ kind: "hang" });
   const { aliceKey } = people();
   const first = new AbortController();
@@ -221,7 +221,7 @@ test("a waiting request whose client disconnects never reaches Strata", async ()
   expect(fake.received.length).toBe(1);
 });
 
-test("a client that leaves in the tick its slot is granted never reaches Strata", async () => {
+test("a client that leaves in the tick its slot is granted never reaches the engine", async () => {
   const fake = await useFake(REPLY);
   const { aliceKey } = people();
   const hold = await t.ctx.upstreamSlot.acquire(new AbortController().signal);
@@ -269,7 +269,7 @@ test("a waiting request whose sender no longer holds the machine gets turn_ended
   expect(res.status).toBe(MACHINE_BUSY_STATUS);
   expect((await res.json()).error.code).toBe("turn_ended");
   await until(() => fake.received.length === 2);
-  expect(fake.received[1]!.headers.authorization).toBe(`Bearer ${TEST_STRATA_KEY}`);
+  expect(fake.received[1]!.headers.authorization).toBe(`Bearer ${TEST_ENGINE_KEY}`);
   expect(t.ctx.turns.inflight(t.ctx.turns.current()!.id)).toBe(1);
   bob.abort();
   await p3;
@@ -314,7 +314,7 @@ test("A-3: a waiting request is served under the new turn when its sender holds 
   expect(turn2.holderUserId).toBe(alice.id);
   first.abort();
   await p1;
-  // The second request reaches Strata and is tracked under turn 2, not the turn it was admitted under.
+  // The second request reaches the engine and is tracked under turn 2, not the turn it was admitted under.
   await until(() => fake.received.length === 2);
   expect(t.ctx.turns.inflight(turn2.id)).toBe(1);
   expect(t.ctx.turns.inflight(turn1.id)).toBe(0);
@@ -364,7 +364,7 @@ test("GET /v1/models returns one stable name with limits and requires a key", as
   expect((await call(t.app, "GET", "/v1/models")).status).toBe(401);
 });
 
-test("Strata's other paths are not served", async () => {
+test("the engine's other paths are not served", async () => {
   const fake = await useFake(REPLY);
   const { aliceKey } = people();
   for (const p of ["/v1/load", "/v1/unload", "/metrics", "/health", "/slots", "/status", "/v1/telemetry", "/api-monitor"]) {

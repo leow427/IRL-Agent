@@ -20,12 +20,12 @@ const BASE_CONFIG = {
   data_dir: "<data-dir>",
   secrets_dir: "<secrets-dir>",
   lab_time_zone: "America/Chicago",
-  strata: { base_url: "http://127.0.0.1:8080", api_key_file: "<secrets-dir>/strata.key", upstream_model: "fake-model" },
+  engine: { base_url: "http://127.0.0.1:8080", api_key_file: "<secrets-dir>/engine.key", upstream_model: "fake-model" },
   model: { public_name: "irl", context_tokens: 32768, max_output_tokens: 4096 },
 };
 
-/** The fake Strata key the gateway sends upstream in tests. */
-export const TEST_STRATA_KEY = "test-strata-key-0001";
+/** The fake engine key the gateway sends upstream in tests. */
+export const TEST_ENGINE_KEY = "test-engine-key-0001";
 
 /** Fixed so test hashes are reproducible. */
 export const TEST_STUDENT_ID_KEY = new Uint8Array(32).fill(1);
@@ -51,8 +51,8 @@ export function createTestContext(overrides?: Partial<ServiceConfig>): {
     studentIdKey: TEST_STUDENT_ID_KEY,
     enrollmentLimiter: createEnrollmentLimiter(),
     hooks: { userDisabled: [] },
-    // Never the configured address: bun test runs on the workstation, where the real Strata listens. Tests swap in a fake.
-    strata: { chat: () => Promise.reject(new Error("no fake Strata in this test")) },
+    // Never the configured address: bun test runs on the workstation, where the real engine listens. Tests swap in a fake.
+    engine: { chat: () => Promise.reject(new Error("no fake engine in this test")) },
     upstreamSlot: createUpstreamSlot(),
   });
   return { ctx, clock, logLines, app: createApp(ctx), cleanup };
@@ -100,7 +100,7 @@ export function createSetupFixture() {
   setupDirs.add(dir);
   const configPath = join(dir, "config.json");
   const secrets = join(dir, "secrets");
-  const config = { ...BASE_CONFIG, data_dir: join(dir, "data"), secrets_dir: secrets, strata: { ...BASE_CONFIG.strata, api_key_file: join(secrets, "strata.key") } };
+  const config = { ...BASE_CONFIG, data_dir: join(dir, "data"), secrets_dir: secrets, engine: { ...BASE_CONFIG.engine, api_key_file: join(secrets, "engine.key") } };
   writeFileSync(configPath, JSON.stringify(config));
   const clock = new FakeClock();
   const answers: string[] = [];

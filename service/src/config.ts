@@ -16,7 +16,7 @@ const isTimeZone = (timeZone: string) => {
 const loopbackUrl = (s: string) => {
   try {
     const u = new URL(s);
-    // Origin only: later code appends /v1/..., so a path, query or fragment could reach another Strata endpoint.
+    // Origin only: later code appends /v1/..., so a path, query or fragment could reach another engine endpoint.
     const originOnly = u.pathname === "/" && !u.search && !u.hash && !u.username && !u.password;
     return (u.protocol === "http:" || u.protocol === "https:") && LOOPBACK.has(u.hostname) && originOnly;
   } catch {
@@ -36,10 +36,10 @@ const ServiceConfigSchema = z.strictObject({
   data_dir: z.string().min(1),
   secrets_dir: z.string().min(1),
   lab_time_zone: z.string().refine(isTimeZone, "lab_time_zone must be an IANA time zone name"),
-  strata: z.strictObject({
+  engine: z.strictObject({
     base_url: z
       .string()
-      .refine(loopbackUrl, "strata.base_url must be an http URL on a loopback address, with no path, query or credentials")
+      .refine(loopbackUrl, "engine.base_url must be an http URL on a loopback address, with no path, query or credentials")
       .transform((s) => new URL(s).origin)
       .default("http://127.0.0.1:8080"),
     api_key_file: z.string().min(1),

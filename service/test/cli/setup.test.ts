@@ -10,7 +10,7 @@ import { createApp } from "../../src/http/app";
 import { listDevicesForUser, removeDevice } from "../../src/identity/devices";
 import { listUsers } from "../../src/identity/users";
 import { listAudit, verifyAuditChain } from "../../src/records/audit";
-import { readStrataApiKey, readStudentIdKey, STUDENT_ID_KEY_FILE } from "../../src/secrets";
+import { readEngineApiKey, readStudentIdKey, STUDENT_ID_KEY_FILE } from "../../src/secrets";
 import { call, cleanupSetupFixtures, createSetupFixture } from "../support/harness";
 
 afterEach(cleanupSetupFixtures);
@@ -20,7 +20,7 @@ const CODE = /[0-9A-Z]{4}-[0-9A-Z]{4}/;
 
 const paths = (configPath: string) => {
   const c = loadConfig(configPath);
-  return { db: join(c.data_dir, "irl.db"), studentIdKey: join(c.secrets_dir, STUDENT_ID_KEY_FILE), strataKey: c.strata.api_key_file };
+  return { db: join(c.data_dir, "irl.db"), studentIdKey: join(c.secrets_dir, STUDENT_ID_KEY_FILE), engineKey: c.engine.api_key_file };
 };
 
 async function initialized() {
@@ -60,13 +60,13 @@ test("init creates the key files once and never prints their contents", async ()
   expect(await runSetup(["init", "--config", f.configPath], f.io)).toBe(0);
   const p = paths(f.configPath);
   expect(readStudentIdKey(p.studentIdKey).length).toBe(32);
-  expect(readStrataApiKey(p.strataKey).length).toBeGreaterThan(0);
+  expect(readEngineApiKey(p.engineKey).length).toBeGreaterThan(0);
   expect(existsSync(p.db)).toBe(true);
-  const before = [readFileSync(p.studentIdKey, "utf8"), readFileSync(p.strataKey, "utf8")];
+  const before = [readFileSync(p.studentIdKey, "utf8"), readFileSync(p.engineKey, "utf8")];
   const first = f.output();
   expect(first).toContain(p.studentIdKey);
-  expect(first).toContain(p.strataKey);
-  expect(first).toContain(`Copy the Strata API key from ${p.strataKey} into the key file that Strata's start script reads into STRATA_API_KEY.`);
+  expect(first).toContain(p.engineKey);
+  expect(first).toContain(`Copy the engine API key from ${p.engineKey} into the key file that Strata's start script reads into STRATA_API_KEY.`);
   expect(first).toContain(
     'Then restart the scheduled task "IRL Strata" so Strata reads the new key, ending its server and engine processes before starting it again ' +
       "(docs/runbooks/phase-1-acceptance.md, Step 8). Stop-ScheduledTask alone leaves them running. No reboot is needed.",
@@ -75,7 +75,7 @@ test("init creates the key files once and never prints their contents", async ()
   f.clearOutput();
   expect(await runSetup(["init", "--config", f.configPath], f.io)).toBe(0);
   expect(f.output()).toContain("already present");
-  expect([readFileSync(p.studentIdKey, "utf8"), readFileSync(p.strataKey, "utf8")]).toEqual(before);
+  expect([readFileSync(p.studentIdKey, "utf8"), readFileSync(p.engineKey, "utf8")]).toEqual(before);
   for (const secret of before) expect(first + f.output()).not.toContain(secret.trim());
   if (process.platform !== "win32") expect(statSync(loadConfig(f.configPath).secrets_dir).mode & 0o777).toBe(0o700);
 });
