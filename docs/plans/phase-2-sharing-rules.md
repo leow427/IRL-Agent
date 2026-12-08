@@ -3,7 +3,8 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
 - **Status:** Proposed. Draft for the owner's review. No task starts until the owner approves this plan and the Phase 1 amendments it requests.
-- **Last updated:** 2026-11-29
+- **Engine change (2026-12-08):** The model engine is now Basalt (ARCHITECTURE.md D-51). Where this plan says Strata, it means the engine. Basalt documents `GET /v1/models` behind its API key (PA-23), and also `/health` and `/v1/status`. What `/v1/models` answers while a model loads and after the engine stops is checked at the Basalt session (V-26) before Task 2 is built, because outage detection depends on it. The Phase 2 acceptance runbook's prerequisite becomes Basalt running from its scheduled task with idle unload and sleep off, since an unloaded model would read as an outage. `createStrataProbe` and `startFakeStrata` keep their names unless the configuration section is renamed.
+- **Last updated:** 2026-12-08
 
 **Goal:** Implement every sharing rule in ARCHITECTURE.md section 4 on the server (bookings, the queue, turn timers, outages, maintenance and the live status stream) so that section 4 works end to end with a named test for every rule.
 
