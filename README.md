@@ -30,7 +30,7 @@ flowchart LR
 - **The lab's model works only on makerspace Wi-Fi.**
 - **Other models stay available.** The client keeps most of what OpenCode offers, and you can connect a Codex or Claude Code subscription of your own. Turns and bookings apply to the lab's model only.
 
-You use the agent in a terminal, including the terminal inside VS Code. Booking, the calendar, the queue, your usage records and the admin screens are in the same terminal interface. The client is a fork of [OpenCode](https://github.com/anomalyco/opencode).
+You use the agent in a terminal, including the terminal inside VS Code. Booking, the calendar, the queue, your usage records and the admin screens are in the same terminal interface. The client is [OpenCode](https://github.com/anomalyco/opencode) at a pinned version, with an IRL plugin. It is not built by the OpenCode team.
 
 ## Sharing the machine
 
@@ -73,7 +73,7 @@ You can see exactly what the service holds about you with `/usage`. See [section
 
 | Component | Function | Built on |
 |---|---|---|
-| Client | The coding agent on your laptop, in a terminal or inside VS Code. It also carries booking, your records and the admin screens. | A fork of OpenCode, plus an IRL plugin |
+| Client | The coding agent on your laptop, in a terminal or inside VS Code. It also carries booking, your records and the admin screens. | OpenCode, pinned, plus the IRL plugin and a launcher |
 | Control service | Accounts, bookings, turns, the model gateway and records | TypeScript and SQLite (proposed) |
 | Model engine | Runs the model on the GPU | Strata |
 
@@ -91,7 +91,7 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 - The terminal interface is the only interface. Every staff and admin function is in it.
 - Sign-in uses the student ID, with an optional one-time code for new devices.
 - Records only. No conversation content is stored.
-- The client is a fork of OpenCode.
+- The client is stock OpenCode with the IRL plugin, with no fork.
 - The server side is one custom service on Windows.
 - The client keeps other models, and staff can connect their own Codex or Claude Code subscription.
 - The design is tested as an attacker would test it, and the results are published: a privacy verification, an agent red team, and a penetration test.
@@ -103,7 +103,7 @@ Phase 0 and the Phase 1 control service core are built and tested offline: accou
 
 **Proposed**
 
-The details behind those decisions, such as timers, enrollment details, the profile file, the VS Code extension build, retention periods and the technology choices. They are listed in the [decision register](ARCHITECTURE.md#17-decision-register).
+The details behind those decisions, such as timers, enrollment details, the profile file, the VS Code extension copy, retention periods and the technology choices. They are listed in the [decision register](ARCHITECTURE.md#17-decision-register).
 
 **Open**
 
@@ -116,7 +116,7 @@ Building follows the owner's approval of the design. The core is built first and
 - [x] Phase 0: the project scaffold and the test toolkit, with nothing that needs the workstation
 - [ ] Phase 1: control service core on the workstation (accounts, student ID enrollment, device keys, the gateway, walk-up turns). Built and tested offline. The owner's acceptance run on the workstation is pending.
 - [ ] Phase 2: the full sharing rules (bookings, queue, timers)
-- [ ] Phase 3: the fork and its plugin (status line, cards, calendar and booking screens, profile, notice), with the VS Code extension build, then the agent red team and signed requests
+- [ ] Phase 3: the plugin and launcher (sign-in and greeting, status line, cards, calendar and booking screens, profile, notice), with the VS Code extension copy, then the agent red team and signed requests
 - [ ] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log)
 - [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test)
 - [ ] Later, if staff ask: booking from a phone or from off campus
@@ -134,16 +134,15 @@ IRL-Agent/
 │   ├── plans/        Build plans and the Phase 1 progress record
 │   ├── results/      Workstation test results and their data
 │   ├── runbooks/     Workstation procedures, such as the Phase 1 acceptance run
-│   └── security/     Security reports, starting with the privacy verification
+│   ├── security/     Security reports, starting with the privacy verification
+│   └── superpowers/  Design specs and plans for changes to the architecture
 ├── service/          The control service (Phase 1)
 ├── shared/           Request and response schemas used by the service and the bench, and later by the plugin
 ├── bench/            Test toolkit: fake model server, probes, disk scanner (Phase 0)
 └── plugin/           The IRL plugin for the client. An empty package until Phase 3.
 ```
 
-Planned for later phases: `deploy/` (reverse proxy config, service definitions, firewall rules) and `installer/` (client install scripts).
-
-The fork of OpenCode, with its build of the VS Code extension, is kept in its own repository.
+Planned for later phases: `deploy/` (reverse proxy config, service definitions, firewall rules), `installer/` (the launcher and install scripts) and `editor/vscode/` (the copy of OpenCode's VS Code extension).
 
 ## Running the tests
 
