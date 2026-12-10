@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-08
 - **Status:** Approved by the owner on 2026-12-10
-- **Changes:** D-08 (the client is a fork), D-17 (fork policy), D-38 (the fork's VS Code extension build) and the wording of D-45. Settles Q-19 and narrows Q-21.
+- **Changes:** Rewrites D-08 (the client), D-17 (client policy), D-38 (the VS Code extension) and D-45 in place. Removes Q-19 and narrows Q-21.
 - **Facts checked:** OpenCode source at v2.4.6 (master, 2026-12-08). OpenCode ships a release every two to three days, so each mechanism named here is checked again against the version phase 3 pins.
 
 ## 1. Intent
@@ -42,7 +42,7 @@ Staff are developers who mostly direct the agent and sometimes edit by hand, so 
 - The TUI plugin API is not stable in practice. OpenTUI upgrades broke TUI plugins in v2.2.0, v2.2.3 and v2.4.0. The plugin is written against one pinned version and re-checked before each upgrade.
 - The client is not trusted. The service enforces every rule, and the client only displays state and sends button presses (architecture section 4.5). Nothing in the plugin is a security control.
 - Every screen and card follows the build rules in architecture section 10.4: keyboard alone, every state also in words, legible at 80 columns, the same in a plain terminal and inside VS Code.
-- `ARCHITECTURE.md` conventions apply to the update: IDs are never reused or renumbered, a replaced decision keeps its row and is marked Superseded, a withdrawn test keeps its row, and every statement is labelled Confirmed, Proposed or Open.
+- The owner asked on 2026-12-10 that the fork material be deleted, not kept and marked Superseded. A changed decision, question or test is rewritten in place under its own ID, and Q-19 is removed. Only new items get new IDs. Every statement is still labelled Confirmed, Proposed or Open.
 - Repository text contains no personal names. Examples use "Person A" and student ID `0000000`.
 
 ## 4. Approaches considered
@@ -50,7 +50,7 @@ Staff are developers who mostly direct the agent and sometimes edit by hand, so 
 | Approach | Trade-off | Outcome |
 |---|---|---|
 | **Stock OpenCode, pinned, with the IRL plugin, configuration and a launcher** | No merging, no binaries to build, and security fixes arrive by moving the pin. The stock VS Code extension's command is hard-coded, so a small copy of it is needed. The plugin works around a few gaps (section 4.2). OpenCode's logo and window title stay. If upstream drops a hook, the project cannot keep it. | **Chosen by the owner** |
-| A fork of OpenCode, run plugin-first (the previous D-08 and D-17) | Full control of the name, logo, command and every hook. Every upstream release becomes a merge, the project builds and signs binaries for every platform, and security fixes wait for a merge. The plugin is the same work either way, so the fork only adds cost. | Superseded |
+| A fork of OpenCode, run plugin-first (the earlier design) | Full control of the name, logo, command and every hook. Every upstream release becomes a merge, the project builds and signs binaries for every platform, and security fixes wait for a merge. The plugin is the same work either way, so the fork only adds cost. | Not chosen |
 | DeepSeek Harness with an IRL plugin | Its plugin API covers sign-in, headers, the profile and personal subscriptions well. It has no terminal interface and no VS Code extension, its Agent Client Protocol mode is described as automation-only, it is a developer preview with breaking changes announced, and its desktop app sends usage analytics by default with no setting to stop them. It runs against D-37 and against the reason for the change. | Rejected |
 
 ## 5. Design
@@ -151,19 +151,19 @@ These were not decided by the owner. Each is Proposed.
 
 ## 7. Changes to `ARCHITECTURE.md` and the README
 
-**New decisions**
+**Decisions, rewritten or new**
 
 | ID | Decision | Status |
 |---|---|---|
-| D-51 | The client is stock OpenCode V2 at a pinned version, plus the IRL plugin, shipped configuration and a launcher. It carries no source patches. A need the plugin, configuration and launcher cannot meet goes back to the owner. Supersedes D-08. | Confirmed |
-| D-52 | Upgrade policy: the pin moves monthly or sooner for a security fix, a compatibility checklist runs before each release, and the README states that the client is not affiliated with OpenCode. Supersedes D-17. | Proposed |
-| D-53 | The project releases a copy of OpenCode's VS Code extension that runs the launcher. Other editors are deferred. Supersedes D-38. | Proposed |
-| D-54 | When the IRL model is selected on a laptop with no device key, the client asks "Enter student ID for IRL Agent", with an optional one-time code line under it every time. It then greets the person as "Hello again, " and their name, typed out as if someone were typing into the terminal. | Confirmed |
-| D-55 | The greeting's details in section 5.6: "Hello, " on a person's first device, once per client start, never blocking, skipped by any key, and a setting that turns the effect off. | Proposed |
+| D-08 | The client is stock OpenCode V2 at a pinned version, plus the IRL plugin, shipped configuration and a launcher. It carries no source patches. A need the plugin, configuration and launcher cannot meet goes back to the owner. | Confirmed |
+| D-17 | Upgrade policy: the pin moves monthly or sooner for a security fix, a compatibility checklist runs before each release, and the README states that the client is not affiliated with OpenCode. | Proposed |
+| D-38 | The project releases a copy of OpenCode's VS Code extension that runs the launcher. Other editors are deferred. | Proposed |
+| D-51 | When the IRL model is selected on a laptop with no device key, the client asks "Enter student ID for IRL Agent", with an optional one-time code line under it every time. It then greets the person as "Hello again, " and their name, typed out as if someone were typing into the terminal. | Confirmed |
+| D-52 | The greeting's details in section 5.6: "Hello, " on a person's first device, once per client start, never blocking, skipped by any key, and a setting that turns the effect off. | Proposed |
 
-**Changed rows:** D-08, D-17 and D-38 are marked Superseded. The 9.3 row "OpenCode's hosted services" becomes "Available as other providers (D-44)". D-25 and D-44 say "the client" in place of "the fork". Q-19 moves to the resolved table, answered by D-51. D-45 now reads: staff can connect their own Claude Code and ChatGPT (Codex) subscriptions through OpenCode's built-in sign-ins, and the installer provides the `claude` command-line tool. Section 9.8 drops "the same approach as the owner's earlier project" in favour of the built-in sign-ins, as the owner confirmed on 2026-12-10. Q-21 becomes a question about how the installer provides `claude`. Q-06 notes that OpenCode's logo and window title stay. New Q-23 asks what the agent remembers about a person over time and where that is kept.
+**Changed rows:** D-08, D-17 and D-38 are rewritten in place as above, and D-51 and D-52 are new. The 9.3 row "OpenCode's hosted services" becomes "Available as other providers (D-44)". D-25 and D-44 say "the client" in place of "the fork". Q-19 is removed, because D-08 answers it. D-45 now reads: staff can connect their own Claude Code and ChatGPT (Codex) subscriptions through OpenCode's built-in sign-ins, and the installer provides the `claude` command-line tool. Section 9.8 drops "the same approach as the owner's earlier project" in favour of the built-in sign-ins, as the owner confirmed on 2026-12-10. Q-21 becomes a question about how the installer provides `claude`. Q-06 notes that OpenCode's logo and window title stay. New Q-23 asks what the agent remembers about a person over time and where that is kept.
 
-**Tests:** V-11 tests the launcher's install on each platform and its separate folders. V-17 adds the GitHub parser download, the files OpenCode always reads, and the browser interface. V-19 and V-20 fall back to "the gap is documented and the fork question goes to the owner" in place of `PATCHES.md`. V-21 tests the extension copy. V-06 adds the greeting's typing effect.
+**Tests:** V-11 tests the launcher's install on each platform and its separate folders. V-17 adds the GitHub parser download, the files OpenCode always reads, and the browser interface. V-19 and V-20 fall back to "the gap is documented and goes back to the owner (D-08)" in place of `PATCHES.md`. V-21 tests the extension copy. V-06 adds the greeting's typing effect.
 
 **Sections to update:** 1 (failure conditions), 3.1 and 3.2, 9.1 to 9.6 and 9.8, 12.4, 13.4, 14, 15.6 (with the DeepSeek Harness row), 16 to 20, and the line that says when OpenCode's facts were last checked. `PATCHES.md` no longer exists, and references to it go. The README's component table, status list, roadmap and repository layout follow.
 
