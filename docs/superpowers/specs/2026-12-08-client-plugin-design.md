@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-08
 - **Status:** Draft for the owner's approval
-- **Changes:** D-08 (the client is a fork), D-17 (fork policy) and D-38 (the fork's VS Code extension build). Settles Q-19.
+- **Changes:** D-08 (the client is a fork), D-17 (fork policy), D-38 (the fork's VS Code extension build) and the wording of D-45. Settles Q-19 and narrows Q-21.
 - **Facts checked:** OpenCode source at v2.4.6 (master, 2026-12-08). OpenCode ships a release every two to three days, so each mechanism named here is checked again against the version phase 3 pins.
 
 ## 1. Intent
@@ -81,7 +81,7 @@ The mechanisms below are as found in v2.4.6.
 | Live status | The server part's setup keeps the connection to the service open and passes updates to the TUI part through `ctx.rpc`. The configuration sets `experimental.location_idle_timeout` to `false`, because by default the server part unloads after 60 idle minutes. | V-06 |
 | Signed requests later (D-48) | An `http.request` hook can sign each outgoing IRL request. Where the private key is kept is still V-25's question. | V-25 |
 | Ask before shell commands and files outside the project (D-25) | Configuration rules: `shell` and `external_directory` set to `ask`. | None |
-| Other providers and personal subscriptions (D-44, D-45) | Stock. OpenCode's "Claude Agent" provider uses the person's own `claude` login and never sees the token. ChatGPT sign-in covers Codex. Q-21 becomes an installer question: whether the installer includes the `claude` and `codex` command-line tools or fetches them from their official sources. | V-22 |
+| Other providers and personal subscriptions (D-44, D-45) | Stock, as the owner confirmed on 2026-12-10. OpenCode's "Claude Agent" provider runs Claude Code under the person's own `claude` login and never sees the token. "Sign in with ChatGPT" talks to OpenAI directly and needs no extra tool. Q-21 becomes an installer question only: whether the installer includes the `claude` command-line tool or fetches it from its official source. | V-22 |
 
 ### 5.3 The launcher and separation from a personal OpenCode
 
@@ -109,9 +109,13 @@ The stock extension runs the command `opencode`, which is hard-coded. The projec
 
 The owner asked for this experience (Confirmed): a prompt that says "Enter student ID for IRL Agent", then "Hello again, " and the person's name, typed out as if someone were typing into the terminal.
 
+The service gives every failed enrollment the same reply, so it never reveals which student IDs exist or which accounts need a one-time code (PA-58). The prompt therefore always shows an optional code line under the student ID. The owner chose this on 2026-12-10 over asking for a code only after a failed attempt, which would show admins an error first and spend an attempt against the rate limits.
+
 ```
   Enter student ID for IRL Agent
   > 0000000
+  One-time code, if your account needs one (Enter to skip)
+  >
 
   Hello again, Person A▌
 ```
@@ -119,7 +123,7 @@ The owner asked for this experience (Confirmed): a prompt that says "Enter stude
 **Flow**
 
 1. The plugin watches the selected model. The first time the IRL model is selected on a laptop with no device key, it shows "Enter student ID for IRL Agent". The IRL model is the default (D-25), so for most people this happens on the first run. Someone who uses only other models is never asked.
-2. If the person's account requires a one-time code for new devices (section 5.3 of the architecture), the plugin asks for it next. A refusal from the service is shown in the service's own words.
+2. The optional code line follows the student ID line every time. A person whose account requires a code (architecture sections 5.3 and 5.4) enters it there, and everyone else presses Enter. A refusal from the service is shown in the service's own words, and the person can try again.
 3. When enrollment succeeds, the plugin stores the key and shows the greeting.
 4. The greeting is "Hello, " and the display name on the person's first device ever, and "Hello again, " and the display name otherwise. The display name is the one an admin entered, taken from the enrollment reply or from `/api/me`.
 5. After the first greeting on the person's first device, the short notice and the usage rules follow (architecture section 5.2, step 5).
@@ -154,10 +158,10 @@ These were not decided by the owner. Each is Proposed.
 | D-51 | The client is stock OpenCode V2 at a pinned version, plus the IRL plugin, shipped configuration and a launcher. It carries no source patches. A need the plugin, configuration and launcher cannot meet goes back to the owner. Supersedes D-08. | Confirmed |
 | D-52 | Upgrade policy: the pin moves monthly or sooner for a security fix, a compatibility checklist runs before each release, and the README states that the client is not affiliated with OpenCode. Supersedes D-17. | Proposed |
 | D-53 | The project releases a copy of OpenCode's VS Code extension that runs the launcher. Other editors are deferred. Supersedes D-38. | Proposed |
-| D-54 | When the IRL model is selected on a laptop with no device key, the client asks "Enter student ID for IRL Agent". It then greets the person as "Hello again, " and their name, typed out as if someone were typing into the terminal. | Confirmed |
+| D-54 | When the IRL model is selected on a laptop with no device key, the client asks "Enter student ID for IRL Agent", with an optional one-time code line under it every time. It then greets the person as "Hello again, " and their name, typed out as if someone were typing into the terminal. | Confirmed |
 | D-55 | The greeting's details in section 5.6: "Hello, " on a person's first device, once per client start, never blocking, skipped by any key, and a setting that turns the effect off. | Proposed |
 
-**Changed rows:** D-08, D-17 and D-38 are marked Superseded. The 9.3 row "OpenCode's hosted services" becomes "Available as other providers (D-44)". D-25 and D-44 say "the client" in place of "the fork". Q-19 moves to the resolved table, answered by D-51. Q-21 becomes a question about the installer only. Q-06 notes that OpenCode's logo and window title stay. New Q-23 asks what the agent remembers about a person over time and where that is kept.
+**Changed rows:** D-08, D-17 and D-38 are marked Superseded. The 9.3 row "OpenCode's hosted services" becomes "Available as other providers (D-44)". D-25 and D-44 say "the client" in place of "the fork". Q-19 moves to the resolved table, answered by D-51. D-45 now reads: staff can connect their own Claude Code and ChatGPT (Codex) subscriptions through OpenCode's built-in sign-ins, and the installer provides the `claude` command-line tool. Section 9.8 drops "the same approach as the owner's earlier project" in favour of the built-in sign-ins, as the owner confirmed on 2026-12-10. Q-21 becomes a question about how the installer provides `claude`. Q-06 notes that OpenCode's logo and window title stay. New Q-23 asks what the agent remembers about a person over time and where that is kept.
 
 **Tests:** V-11 tests the launcher's install on each platform and its separate folders. V-17 adds the GitHub parser download, the files OpenCode always reads, and the browser interface. V-19 and V-20 fall back to "the gap is documented and the fork question goes to the owner" in place of `PATCHES.md`. V-21 tests the extension copy. V-06 adds the greeting's typing effect.
 
@@ -170,4 +174,4 @@ These were not decided by the owner. Each is Proposed.
 - A separate port for OpenCode's background service, or standalone mode.
 - How the plugin knows a device is the person's first: the plugin can ask `/api/devices`, or the service can add a flag to the enrollment reply.
 - Whether the greeting uses a stored name when the service cannot be reached at startup, or is skipped.
-- How the installer provides the `claude` and `codex` command-line tools (Q-21, V-22).
+- How the installer provides the `claude` command-line tool (Q-21, V-22).
