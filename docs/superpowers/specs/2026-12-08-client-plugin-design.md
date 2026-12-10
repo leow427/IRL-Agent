@@ -1,7 +1,7 @@
 # Design: the client as a plugin on stock OpenCode
 
 - **Date:** 2026-12-08
-- **Status:** Draft for the owner's approval
+- **Status:** Approved by the owner on 2026-12-10
 - **Changes:** D-08 (the client is a fork), D-17 (fork policy), D-38 (the fork's VS Code extension build) and the wording of D-45. Settles Q-19 and narrows Q-21.
 - **Facts checked:** OpenCode source at v2.4.6 (master, 2026-12-08). OpenCode ships a release every two to three days, so each mechanism named here is checked again against the version phase 3 pins.
 
