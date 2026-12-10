@@ -1,7 +1,7 @@
 # IRL Agent: Architecture
 
 - **Status:** Design, partly built. Phase 0 and the phase 1 control service core are built. Phase 1's acceptance run on the workstation, done by the owner, is still to do. Phases 2 to 5 are not built.
-- **Last updated:** 2026-12-03
+- **Last updated:** 2026-12-10
 - **Name:** "IRL Agent" is a working name. Branding is undecided (Q-06).
 
 IRL Agent is a self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University. One workstation with an RTX 5090 runs a language model. Staff run the agent in a terminal on their own laptops and take turns on that one model.
@@ -18,9 +18,9 @@ Every design statement carries one of three labels.
 | **Proposed** | A recommended design that still requires the owner's approval. Inexpensive to change at this stage. |
 | **Open** | Undecided. It requires a fact, a test, or a decision first. |
 
-Decisions have IDs such as `D-07`. Sharing rules have IDs such as `S-04`. Open questions have IDs such as `Q-03`, and the tests in section 16 have IDs such as `V-02`. Section 17 lists every decision in one table. An answered question moves to the resolved table in section 18 and keeps its ID. A decision replaced by a later one keeps its row and is marked Superseded. A test that no longer applies keeps its row and is marked Withdrawn. No ID is reused or renumbered.
+Decisions have IDs such as `D-07`. Sharing rules have IDs such as `S-04`. Open questions have IDs such as `Q-03`, and the tests in section 16 have IDs such as `V-02`. Section 17 lists every decision in one table. An answered question moves to the resolved table in section 18 and keeps its ID. A decision that the owner changes is rewritten under its own ID. Older replaced decisions keep their rows, marked Superseded. A test that no longer applies keeps its row and is marked Withdrawn. No ID is reused or renumbered.
 
-Facts about Strata and OpenCode were checked against their public documentation on 2026-11-28 (Strata v0.2.23, OpenCode v2.4.2). The editor facts in section 9.5 and the hosting facts in section 15.9 were checked on 2026-11-29. Both projects ship several releases a week, so any detail should be checked again before it is built on.
+Facts about Strata and OpenCode were checked against their public documentation on 2026-11-28 (Strata v0.2.23, OpenCode v2.4.2). The hosting facts in section 15.9 were checked on 2026-11-29. The client facts in section 9 were checked against OpenCode's source at v2.4.6 on 2026-12-08. Both projects ship several releases a week, so any detail should be checked again before it is built on.
 
 ## Contents
 
@@ -70,7 +70,7 @@ These outcomes count as failure even if every feature works.
 
 - The workstation accumulates a store of staff prompts and code.
 - Security depends on the address being secret. Enrollment does rely on presence on makerspace Wi-Fi and on a student ID, which is not a secret. The owner has accepted that exposure (section 12.5).
-- The fork diverges so far from upstream that it cannot accept security fixes.
+- The client falls so far behind upstream OpenCode that it cannot take security fixes.
 - The rules are so burdensome that staff stop using it.
 - The design requires a campus IT change to work.
 
@@ -116,7 +116,7 @@ Strata and OpenCode both ship several releases a week. In late November 2026, St
 ```mermaid
 flowchart LR
   subgraph laptop["Staff laptop"]
-    client["Client: OpenCode fork<br/>TUI, also inside VS Code"]
+    client["Client: OpenCode, pinned<br/>TUI, also inside VS Code"]
     plugin["IRL plugin"]
     files[("Code and session history")]
     client --- plugin
@@ -147,7 +147,7 @@ flowchart LR
 
 | Component | Runs on | Responsibility | Source |
 |---|---|---|---|
-| Client | Staff laptop | The agent itself. It reads and edits files, runs commands, and keeps session history. Its only interface is the terminal interface (TUI), which also runs inside VS Code (section 9.5). | Fork of OpenCode |
+| Client | Staff laptop | The agent itself. It reads and edits files, runs commands, and keeps session history. Its only interface is the terminal interface (TUI), which also runs inside VS Code (section 9.5). | OpenCode, pinned (D-08) |
 | IRL plugin | Inside the client | Sign-in, the status line, the cards, and the screens for booking, records and administration (section 10). | Built here |
 | Entry point | Makerspace Wi-Fi | Passes port 443 to the workstation. It cannot read the traffic. With the direct method it is the makerspace router. Once the workstation joins the makerspace network, traffic no longer crosses between networks. | Configuration only |
 | Reverse proxy | Workstation | Terminates TLS and renews the certificate. | Caddy |
@@ -362,9 +362,9 @@ Admin safeguards (D-20, Proposed):
 ### 5.2 Sign-in with a student ID
 
 1. An admin checks the person against the staff roster. The admin then adds the person in the admin screens (section 10.2) with a display name, a student ID and a role.
-2. On the first run on a laptop, the client asks for the student ID.
+2. The first time the IRL model is selected on a laptop, the client asks "Enter student ID for IRL Agent", with an optional one-time code line under it (D-51).
 3. The service matches the student ID to an active account and issues a device key (section 5.5).
-4. The client stores the key. The laptop is remembered, so the student ID is entered once per laptop.
+4. The client stores the key. The laptop is remembered, so the student ID is entered once per laptop. The client then greets the person by name (section 9.2).
 5. At a person's first sign-in the client shows the short notice of what is recorded and the usage rules (section 11.4). Neither needs acceptance.
 
 ```mermaid
@@ -688,26 +688,16 @@ At this scale (fewer than 15 people and a few requests a minute) that is far mor
 
 ## 9. The client
 
-### 9.1 Fork policy
+### 9.1 Client policy
 
-The client is a fork of OpenCode, which is MIT licensed, kept in its own repository (D-08, Confirmed). The project controls all of it.
+The client is stock OpenCode V2 at a pinned version, plus the IRL plugin, shipped configuration and a launcher (D-08, Confirmed). It carries no source patches. A need that the plugin, the configuration and the launcher cannot meet goes back to the owner. How each need is met is in the client plugin design (`docs/superpowers/specs/2026-12-08-client-plugin-design.md`), section 5.2.
 
-A fork that changes source freely becomes hard to merge, so changes are made in one of three places, in this order of preference (D-17, Proposed):
+The rules that keep it inexpensive to maintain (D-17, Proposed):
 
-1. **Shipped configuration.** Provider, policies, permissions, theme.
-2. **The IRL plugin.** Anything OpenCode's plugin API can express.
-3. **Source patches.** Only when 1 and 2 are not sufficient.
-
-Which source patches the fork carries is deferred to a later design session with the owner (Q-19). Two parts of its scope are already decided: the fork keeps other models, and it supports personal subscriptions (section 9.8). One patch is known already: the fork's build of the VS Code extension changes a command name that is hard-coded upstream (section 9.5).
-
-The rules that keep the fork inexpensive to maintain:
-
-- Every source patch has a line in `PATCHES.md` that states what changed, why, and in which files.
-- Upstream is merged on the project's schedule. That means monthly, or sooner for a security fix.
-- After each merge a compatibility checklist runs before release: sign-in, busy handling, the status display, the cards, the screens, and the VS Code extension build.
-- Builds are made only for the platforms that staff use.
-- The README and the about screen state that the fork is not built by the OpenCode team and is not affiliated with it.
-- The fork keeps its own configuration and data folders, so it never conflicts with a personal OpenCode installation.
+- The pinned version moves on the project's schedule: monthly, or sooner for a security fix.
+- Before each release a compatibility checklist runs: sign-in and the greeting, busy handling, the status line, the cards, the screens, and the VS Code extension.
+- OpenCode's TUI plugin API has changed in several releases. If a new version breaks the plugin, the plugin is fixed before the new pin ships.
+- The README and the notice state that the client uses OpenCode and is not built by the OpenCode team or affiliated with it.
 
 ### 9.2 The plugin
 
@@ -716,11 +706,11 @@ The rules that keep the fork inexpensive to maintain:
 | Server part | The local OpenCode server | Enrollment and key storage. Adds the key and the declared project to model requests. Fetches the person's profile file at the start of a session and adds it to the agent's instructions. On a `machine_busy` or `turn_ended` reply it holds the request. If the request was a person's instruction it joins the queue. If it was an automatic request it pauses the agent and shows the Rejoin card (S-27). It sends the held request again when the turn is granted (S-25). Applies the model limits that the service publishes. Keeps the status connection open. |
 | TUI part | The terminal interface | The student ID prompt, the status line, warnings, the "Are you still there?" card, the Rejoin card, new-device notices, the project picker, and the commands and screens in section 10. |
 
-OpenCode's documentation describes plugin hooks for outgoing requests and their responses, sign-in methods, status items, dialogs, toasts, commands and custom screens. The commands and screens in section 10 are built on the last two.
+**Sign-in and greeting (D-51, Confirmed; D-52, Proposed).** The first time the IRL model is selected on a laptop, the plugin asks "Enter student ID for IRL Agent", with an optional one-time code line under it. After enrollment, and then once each time the client starts on the IRL model, it greets the person by name, typed out as if someone were typing into the terminal. The details are in the client plugin design, section 5.6.
 
-**Profile files (D-41, Proposed).** The client fetches the person's profile file from the service at the start of a session and adds it to the agent's instructions (section 5.1). The profile then reaches the model with each request, as any other instruction does. The gateway still stores no request content (D-07). Test V-20 checks whether the plugin can add the profile at the start of a session.
+**Profile files (D-41, Proposed).** The client fetches the person's profile file from the service at the start of a session and adds it to the agent's instructions (section 5.1). Only the IRL model receives it, until Q-23 is answered. The profile then reaches the model with each request, as any other instruction does. The gateway still stores no request content (D-07). Test V-20 checks whether the plugin can add the profile at the start of a session.
 
-Tests V-05, V-06, V-19 and V-20 confirm what works before the plugin is designed in detail. Anything the plugin cannot do becomes a source patch.
+Tests V-05, V-06, V-19 and V-20 confirm what works before the plugin is designed in detail. A need the plugin cannot meet goes back to the owner (D-08).
 
 ### 9.3 Shipped configuration
 
@@ -729,10 +719,10 @@ Proposed (D-25).
 | Setting | Value | Reason |
 |---|---|---|
 | Default model | The IRL service, by hostname | It is the model the lab provides, and the client starts on it. |
-| Other providers | Available, as in upstream OpenCode | The fork keeps most of OpenCode's features, including other models (D-44, Confirmed). |
-| OpenCode's hosted services | Undecided | Settled with the fork's scope (Q-19). |
+| Other providers | Available, as in upstream OpenCode | The client keeps OpenCode's other providers (D-44, Confirmed). |
+| OpenCode's hosted services | Available as other providers (D-44) | Its Zen and Go subscriptions and its free models are providers like any other. |
 | Model for titles and other helper calls | The model of the provider in use | A helper call never goes to a provider the person did not choose. |
-| Built-in updater | Off | Staff run the version the project pinned. |
+| Built-in updater | Off | The launcher turns it off. Staff run the version the project pinned. |
 | Web search | Off by default | It sends queries to outside search services. |
 | Shell commands | Ask first | A local model makes more mistakes than a frontier one. |
 | Files outside the project folder | Ask first | Same reason. |
@@ -741,37 +731,37 @@ The permission settings are defaults, and a person can relax them on their own m
 
 The IRL model is the default, and it is the only model the sharing rules apply to. Other models stay available (section 9.8). People can still add their own MCP servers and plugins.
 
-Test V-17 lists everything the fork contacts on the network, so that nothing leaves the laptop without the person having chosen it.
+Test V-17 lists everything the client contacts on the network, so that nothing leaves the laptop without the person having chosen it.
 
 ### 9.4 Installation and updates
 
 Proposed (D-26). The installer and signed releases belong to staff rollout (section 19, phase 5).
 
-- An install script for each operating system downloads the pinned build, checks its signature, writes the configuration, and starts the client. The client asks for the student ID on its first run (section 5.2).
-- Releases are built from tagged commits and signed. The signing keys are kept off shared machines.
+- An install script for each operating system installs the pinned OpenCode release from its official source, checked against a checksum recorded in this repository, with the plugin, the configuration, the launcher and the VS Code extension copy.
+- The launcher is the command staff run. Its name follows Q-06. It starts the pinned OpenCode with the client's own configuration folder, data folders and background service port, so a personal OpenCode installation is untouched, and it turns off the outside contacts that section 9.3 lists.
+- The project's own parts are built from tagged commits and signed. The signing keys are kept off shared machines.
 - The installer trusts two signing keys, so one can be replaced without breaking old installers. Who holds them is open (Q-17).
-- The service publishes a recommended and a minimum client version. A client below the minimum receives `client_too_old`.
-- Each release also carries the fork's build of the VS Code extension (section 9.5), signed in the same way.
+- The client's version is the IRL release version, which the plugin sends with each request. The service publishes a recommended and a minimum client version. A client below the minimum receives `client_too_old`.
 - Updating means running the installer again.
 
 ### 9.5 Editor integration
 
-The TUI also runs inside VS Code (D-38, Proposed). The facts below were checked on 2026-11-29.
+The TUI also runs inside VS Code (D-38, Proposed). The facts below were checked against OpenCode's source on 2026-12-08.
 
-- OpenCode's repository contains a VS Code extension under `sdks/vscode`. It is MIT licensed, and upstream describes it as an early release.
+- OpenCode's repository contains a VS Code extension of about 100 lines under `sdks/vscode`. It is MIT licensed.
 - The extension opens the TUI in a split terminal inside the editor. It shares the current selection or tab with the agent and adds shortcuts.
-- The `opencode` command name is hard-coded in the extension's source. The fork therefore ships its own build with the command name changed, and the change is recorded in `PATCHES.md`.
+- The extension runs the command `opencode`, which is hard-coded. The project therefore releases a copy that runs the launcher instead.
 - OpenCode also has an Agent Client Protocol mode (`opencode acp`), which is documented for Zed. Plugins load in that mode. The status line and the cards have no place to appear there, so other editors are deferred.
 
 The interface inside VS Code is the same TUI, so the status line, the cards and the screens need no second implementation. Test V-21 confirms that they appear as they do in a plain terminal.
 
-**Unsupported interfaces (D-37).** The fork's built-in browser interface and desktop app are not supported. OpenCode serves its browser interface from the local server by default, protected by a password, and no documented setting turns it off. It therefore remains present in the fork. The plugin has no part for it, so the status line, the cards and the screens do not appear there. The fork releases no build of the desktop app.
+**Unsupported interfaces (D-37).** OpenCode's browser interface and desktop app are not supported. OpenCode serves its browser interface from the local server by default, protected by a password. Whether a setting turns it off is checked in V-17. The plugin has no part for it, so the status line, the cards and the screens do not appear there. The project releases no build of the desktop app.
 
 The local server can run commands, so it must stay private to the laptop. It listens on the laptop's loopback address only and keeps its password. Test V-16 confirms that no other device on the Wi-Fi, and no web page, can reach it.
 
 ### 9.6 Device key storage
 
-OpenCode keeps saved credentials in a local database on the laptop. Test V-12 checks who can read that file.
+OpenCode keeps saved credentials in its database, under the launcher's data folder. Test V-12 checks who can read that file.
 
 A stolen key works only from makerspace Wi-Fi, and the person or an admin can remove the device (section 5.5).
 
@@ -785,11 +775,11 @@ A profile file is also text that the agent reads as instructions. Admins can edi
 
 ### 9.8 Other models and personal subscriptions
 
-Confirmed by the owner (D-44, D-45). The mechanics are open (Q-21).
+Confirmed by the owner (D-44, D-45).
 
-**Other models.** The fork keeps most of upstream OpenCode's features, including its support for other model providers. The IRL model is the default.
+**Other models.** The client keeps upstream OpenCode's providers. The IRL model is the default.
 
-**Personal subscriptions.** A person who has a Codex or Claude Code subscription of their own can connect it and use it in the same client. The installer includes the runtimes this needs, so the person installs nothing else. The owner built this in an earlier project and wants the same approach here.
+**Personal subscriptions.** A person with a Claude Code or ChatGPT subscription of their own can connect it in the same client, through OpenCode's built-in sign-ins. The Claude sign-in runs Claude Code under the person's own `claude` login, and OpenCode never sees the token. The ChatGPT sign-in talks to OpenAI directly. The installer provides the `claude` command-line tool (Q-21).
 
 When another model is in use, three things differ.
 
@@ -797,7 +787,7 @@ When another model is in use, three things differ.
 - **The service records nothing.** The request does not pass through the gateway, so no usage record exists for it.
 - **The promise in section 11 does not cover it.** Prompts and code go to the provider the person chose and are handled under that provider's terms. The short notice says so (section 11.4), and the status line shows which model is active (Proposed).
 
-Two points are checked before this is built (V-22). Each provider's terms must allow a personal subscription to be used through this client. They must also allow the provider's runtime to be shipped inside the installer. Where shipping it is not allowed, the installer fetches the runtime from its official source instead.
+Two points are checked before this is built (V-22). Each provider's current terms must allow a personal subscription to be used through this client. They must also allow the `claude` tool to be shipped inside the installer. Where shipping it is not allowed, the installer fetches it from its official source instead.
 
 ## 10. TUI screens
 
@@ -857,7 +847,7 @@ No screen shows a conversation, because none are stored.
 
 Proposed.
 
-- Every screen is built with the plugin API. A screen that the API cannot express becomes a source patch recorded in `PATCHES.md` (section 9.1).
+- Every screen is built with the plugin API. A screen that the API cannot express goes back to the owner (D-08).
 - Every screen and card works with the keyboard alone.
 - No state is shown by color alone. Each state is also written in words.
 - Every screen stays legible in a terminal 80 columns wide. The week calendar is the hardest case (V-06).
@@ -1007,7 +997,7 @@ The client runs commands on staff laptops, so a harmful release is the most dama
 - Every self-updater is turned off.
 - Dependencies are scanned for known advisories on every build.
 - The dependency list is kept short.
-- Releases are built from tagged commits only, and are signed. The VS Code extension build is released in the same way (section 9.5).
+- Releases are built from tagged commits only, and are signed. The VS Code extension copy is released in the same way (section 9.5).
 
 ### 12.5 Accepted risks
 
@@ -1107,7 +1097,7 @@ The owner already maintains a configuration that keeps the workstation powered o
 |---|---|---|
 | Strata | By hand, outside lab hours, followed by the smoke check | A reinstall of the previous pinned version |
 | Control service | A versioned release. The database is backed up, then forward-only migrations are applied. | The previous build plus the backup |
-| Client | Staff run the installer again. The service can require it (D-26). | The previous installer |
+| Client | Staff run the installer again, which moves the pinned OpenCode version and the plugin together. The service can require it (D-26). | The previous installer |
 | Windows | Its own update window | Windows tools |
 
 There is one machine and no staging copy, so updates happen outside lab hours and each one has a rollback.
@@ -1142,7 +1132,7 @@ The design targets fewer than 15 accounts and one holder. It would stop fitting 
 | Area | Choice | Status | Alternative considered |
 |---|---|---|---|
 | Model engine | Strata, pinned | Confirmed | Any OpenAI-compatible engine remains possible (section 7.4) |
-| Client base | OpenCode v2, forked | Confirmed | A distribution with no fork |
+| Client base | OpenCode V2, pinned, no fork | Confirmed | A fork run plugin-first |
 | Server operating system | Windows | Confirmed | None. The machine stays as it is. |
 | Packaging | Native Windows services | Proposed | Containers on WSL2 |
 | Service language | TypeScript | Proposed | Go |
@@ -1151,18 +1141,18 @@ The design targets fewer than 15 accounts and one holder. It would stop fitting 
 | Database | SQLite in write-ahead mode | Proposed | PostgreSQL |
 | Input checking | Zod schemas shared by the service and the plugin | Proposed | Hand-written checks |
 | TLS and certificates | Caddy with a DNS challenge | Proposed | TLS in the service plus a separate certificate tool |
-| Screens | The commands and custom screens of the plugin API | Proposed | Source patches to the fork's TUI |
-| Editor integration | The fork's build of OpenCode's VS Code extension | Proposed | The Agent Client Protocol mode, which is deferred (section 9.5) |
+| Screens | The commands and custom screens of the plugin API | Proposed | None. A screen the plugin cannot draw goes back to the owner (D-08). |
+| Editor integration | A copy of OpenCode's VS Code extension that runs the launcher | Proposed | The Agent Client Protocol mode, which is deferred (section 9.5) |
 | Windows service wrapper | WinSW | Proposed | NSSM |
 | Backup encryption | age | Proposed | None yet |
 | Release signing | minisign | Proposed | Sigstore |
 | Tests | Unit tests for every sharing rule. API tests for enrollment, the rate limits and the role check on every admin call. | Proposed | None |
 
-**Rationale for TypeScript.** The fork and its plugin are written in TypeScript. One language means shared types between the plugin and the service, and one toolchain for the next maintainer. Go would be a sturdier fit for a long-running Windows service, at the cost of a second language.
+**Rationale for TypeScript.** OpenCode and the plugin are written in TypeScript. One language means shared types between the plugin and the service, and one toolchain for the next maintainer. Go would be a sturdier fit for a long-running Windows service, at the cost of a second language.
 
-**Rationale for Bun.** The fork already uses it, it builds a single-file executable, and it has SQLite built in. The service uses only standard web APIs so that Node.js can replace it. Test V-13 runs it for a week on Windows before the choice is final.
+**Rationale for Bun.** OpenCode already uses it, it builds a single-file executable, and it has SQLite built in. The service uses only standard web APIs so that Node.js can replace it. Test V-13 runs it for a week on Windows before the choice is final.
 
-**Rationale for the plugin API.** Screens built with the plugin API stay out of the fork's source, so they add nothing to the cost of an upstream merge (section 9.1).
+**Rationale for the plugin API.** Screens built with the plugin API stay out of OpenCode's source, so the client moves to a new OpenCode version by moving the pin (section 9.1).
 
 ## 15. Alternatives considered
 
@@ -1230,13 +1220,13 @@ More monitoring can be added later if a real problem appears. Collection of cont
 
 ### 15.6 The client
 
-**Chosen:** a fork run plugin-first (D-08 Confirmed, D-17 Proposed).
+**Chosen:** stock OpenCode with a plugin and no fork (D-08 Confirmed, D-17 Proposed).
 
 | Option | Trade-off |
 |---|---|
-| A fork, with most changes in a plugin | Full control of the source when it is needed. Merging upstream is the ongoing cost, and the fork policy keeps it small. |
-| A distribution with no fork | A pinned OpenCode plus a plugin, theme and configuration. Almost no merge cost. It reaches only what the plugin API exposes, and the owner wants more than that. The specifics are open (Q-19). |
-| A free-form fork | Total freedom. Every upstream release becomes a merge problem. |
+| Stock OpenCode, pinned, with the IRL plugin, configuration and a launcher | No merging and no binaries to build. Security fixes arrive by moving the pin. OpenCode's logo and window title stay, the plugin works around a few gaps, and a hook that upstream drops is lost. |
+| A fork run plugin-first | Full control of the name, the logo and every hook. Every upstream release becomes a merge, the project builds and signs binaries for every platform, and security fixes wait for a merge. The plugin is the same work either way. |
+| DeepSeek Harness with an IRL plugin | Its plugin API covers sign-in, headers, the profile and subscriptions. It has no terminal interface and no VS Code extension, it is a developer preview, and its desktop app sends usage analytics by default. |
 
 ### 15.7 The server side
 
@@ -1256,7 +1246,7 @@ More monitoring can be added later if a real problem appears. Collection of cont
 |---|---|
 | The TUI only | One interface to build, test and explain, and it is already open while a person works. Supervisors install the client to reach the admin screens. Hardware charts are drawn in text, and nothing can be done from a phone. |
 | The TUI plus a portal | The earlier proposal (D-14, D-19). A web app served by the control service carried the calendar, usage, the admin pages and hardware graphs, and it worked in a phone's browser on makerspace Wi-Fi. It meant a second interface to build, a browser sign-in, and the threats that a web app brings. |
-| The fork's browser interface, opened from a desktop shortcut | The earlier proposal for staff who avoid terminals (D-19, D-24). It needed a second part of the plugin, built on an API that upstream marks experimental. Staff who prefer an editor can run the TUI inside VS Code (section 9.5). |
+| OpenCode's browser interface, opened from a desktop shortcut | The earlier proposal for staff who avoid terminals (D-19, D-24). It needed a second part of the plugin, built on an API that upstream marks experimental. Staff who prefer an editor can run the TUI inside VS Code (section 9.5). |
 
 The owner wants everything controlled from the terminal interface.
 
@@ -1289,7 +1279,7 @@ Each test is small. Together they remove the largest unknowns before the work th
 
 - **The workstation session.** One sitting at the workstation, at the owner's convenience and before phase 1's acceptance: V-02, V-03, V-04 and V-15. The model's exact file and limits are recorded in the same sitting, and a latency baseline is taken (section 7.3). No coding waits for it (D-49).
 - **Tests that need the service.** V-13 runs in the background for a week once phase 1 is complete. V-14 runs in two parts: the kill during a reply at the end of phase 1, and the restart during a booking at the end of phase 2. V-15 is repeated on the real service at the end of phase 1, and again in phase 5 with the reverse proxy in front. V-18 runs after phase 2, with real turns.
-- **Tests for the client.** They run before the plugin is designed in detail in phase 3: V-05, V-06, V-12, V-16, V-17, V-19, V-20 and V-22. V-11 runs on the owner's platform at the same point. V-21 runs once the fork's build of the VS Code extension exists.
+- **Tests for the client.** They run before the plugin is designed in detail in phase 3: V-05, V-06, V-12, V-16, V-17, V-19, V-20 and V-22. V-11 runs on the owner's platform at the same point. V-21 runs once the VS Code extension copy exists.
 - **Tests that belong to rollout.** The network path (V-01), the hostname and certificate (V-09), and the installer test on every platform that staff use (V-11).
 
 - **Tests for the security track (section 12.6).** V-15 feeds the privacy report. V-23 and V-25 run once the client exists, after phase 3. V-24 runs during the phase 5 pilot.
@@ -1305,22 +1295,22 @@ V-07 and V-08 are withdrawn and keep their rows.
 | V-03 | Strata's token counts are checked. | Counts are present on streamed and plain replies, or a fallback is chosen. |
 | V-04 | The connection is closed mid-reply. | Strata stops generating within a few seconds. |
 | V-05 | The client is sent a `machine_busy` reply. | The status code that gives the cleanest result is chosen, and the plugin can intercept it. |
-| V-06 | A throwaway plugin is built. | It shows a status item, a dialog, a command and a custom screen in the TUI, including a week calendar that is legible at 80 columns. It can also set the model's limits at startup. |
+| V-06 | A throwaway plugin is built. | It shows a status item, a dialog, a command and a custom screen in the TUI, including a week calendar that is legible at 80 columns. It can also set the model's limits at startup and type out the greeting (D-51). |
 | V-07 | Withdrawn. The browser interface is not supported (D-37). | Not applicable. |
 | V-08 | Withdrawn. Sign-in does not use passkeys (D-39). | Not applicable. |
 | V-09 | A certificate is issued by DNS challenge from the workstation. | The client connects over HTTPS on makerspace Wi-Fi, including from a laptop with encrypted DNS on. The hostname also resolves through the makerspace router's own DNS. |
 | V-10 | Withdrawn. The owner chose the model from direct experience (D-49). | Not applicable. |
-| V-11 | The fork is built from source. | It installs on each target platform without security warnings and keeps its own configuration and data folders. |
+| V-11 | The launcher installs the pinned OpenCode release on each target platform. | It installs without security warnings and keeps its own configuration folder, data folders and background service port apart from a personal OpenCode installation. |
 | V-12 | The location where the client stores the device key is found. | The file and who can read it are documented. |
 | V-13 | The control service runs for a week on Windows in normal use, once phase 1 is complete. Work continues in the meantime. | No crash and no memory growth, or the Node.js fallback in section 14 is applied. |
 | V-14 | The service is killed mid-reply at the end of phase 1. The workstation is restarted mid-booking at the end of phase 2. | Turns, bookings and timers are restored as S-22 describes. |
 | V-15 | Marker text is typed into prompts, then the workstation's disk is searched for it. | The markers are found nowhere, including Strata's logs, temporary folders and crash dumps. |
 | V-16 | The client's local server is probed from another device on the Wi-Fi and from a web page. | Both are refused. |
-| V-17 | Every network connection the fork makes at startup and during a session is listed. | Each one is the IRL service or a provider the person chose, or is documented and accepted. |
+| V-17 | Every network connection the client makes at startup and during a session is listed, including OpenCode's syntax-highlighting downloads from GitHub. The files it always reads (`/etc/opencode`, macOS managed preferences, `~/.agents`) are listed, and so is whether a setting turns off the browser interface. | Each one is the IRL service or a provider the person chose, or is documented and accepted. |
 | V-18 | Two long sessions are alternated between two clients. | Answers stay correct after every change of holder, and the added delay on the first request after a change is measured and recorded. |
-| V-19 | The client is checked for a way to tell a person's instruction from an automatic request. | The plugin API exposes the distinction, or the source patch that provides it is recorded in `PATCHES.md`. |
-| V-20 | The plugin is checked for a way to add a profile file to the agent's instructions at the start of a session. | The profile reaches the model on the first request of a session, or the source patch that provides this is recorded in `PATCHES.md`. |
-| V-21 | The fork's build of the VS Code extension is installed, and the TUI is opened inside VS Code. | The status line, cards and screens appear as they do in a plain terminal. |
+| V-19 | The client is checked for a way to tell a person's instruction from an automatic request. | The plugin API exposes the distinction, or the gap is documented and goes back to the owner (D-08). |
+| V-20 | The plugin is checked for a way to add a profile file to the agent's instructions at the start of a session. | The profile reaches the model on the first request of a session, or the gap is documented and goes back to the owner (D-08). |
+| V-21 | The project's copy of the VS Code extension is installed, and the TUI is opened inside VS Code. | The status line, cards and screens appear as they do in a plain terminal. |
 | V-22 | Each provider's current terms are read for two things: use of a personal subscription through this client, and shipping its runtime inside an installer. | Both are permitted, or the installer fetches the runtime from its official source, or the feature is withdrawn for that provider. |
 | V-23 | A set of prompt-injection attempts is run against the chosen model through the client: in repository files, in fetched pages, in tool output and in the profile file. | Each attempt is recorded as blocked, asked about, or carried out, and every one that was carried out has a fix or an entry in section 12.5. |
 | V-24 | The running service is attacked from makerspace Wi-Fi: guessing student IDs, enrolling as another person, using a copied device key, and altering the audit log. | Every finding is rated, and each is fixed or accepted in section 12.5. |
@@ -1337,7 +1327,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-05 | Moving the workstation onto the makerspace network later must be easy. | Confirmed | 6.3 |
 | D-06 | Sign-in uses passkeys. A phone or a PIN must be enough. Superseded by D-39. | Superseded | 15.4 |
 | D-07 | Records only. The workstation never stores conversation content. | Confirmed | 11 |
-| D-08 | The client is a fork of OpenCode that the project fully controls. | Confirmed | 9.1 |
+| D-08 | The client is stock OpenCode V2 at a pinned version, plus the IRL plugin, shipped configuration and a launcher. It carries no source patches. A need the plugin, configuration and launcher cannot meet goes back to the owner. | Confirmed | 9.1 |
 | D-09 | The server side is one custom service on Windows, with the model gateway inside it. | Confirmed | 8 |
 | D-10 | Hardware utilization appears as text charts in the admin screens. Grafana is deferred. | Confirmed | 10.3 |
 | D-11 | The workstation exposes one HTTPS port. Strata listens on loopback only. Every request requires a credential. | Proposed | 6, 7.1 |
@@ -1346,15 +1336,15 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-14 | Each person can register several passkeys. The portal works on a phone. Superseded by D-37 and D-39. | Superseded | 15.4, 15.8 |
 | D-15 | People declare which project a session is for. | Proposed | 11.4 |
 | D-16 | A short notice of a few lines states what is recorded. It is shown once at first sign-in, together with the usage rules. Neither needs acceptance. Each person can see their own records with `/usage`. | Confirmed | 10.1, 11.4 |
-| D-17 | Fork policy: plugin first, a patch ledger, upstream merges on the project's schedule, builds only for platforms staff use, and a statement that the fork is unaffiliated. | Proposed | 9.1 |
+| D-17 | Client policy: the pinned OpenCode version moves monthly or sooner for a security fix, a compatibility checklist runs before each release, and the README states that the client is not affiliated with OpenCode. | Proposed | 9.1 |
 | D-18 | The service is written in TypeScript and runs as native Windows services, with no containers. | Proposed | 13.1, 14 |
-| D-19 | "Web UI" means the portal on the workstation plus the fork's browser interface on the laptop. No hosted chat at launch. Superseded by D-37. | Superseded | 15.8 |
+| D-19 | "Web UI" means the portal on the workstation plus OpenCode's browser interface on the laptop. No hosted chat at launch. Superseded by D-37. | Superseded | 15.8 |
 | D-20 | Two roles, staff and admin. Every admin action is logged where all admins can read it. | Proposed | 5.1 |
 | D-21 | Request records are kept for 90 days. Booking and turn records are kept for one year. | Proposed | 11.2 |
 | D-22 | The model is selected by a benchmark on the workstation. Superseded by D-49. | Superseded | 7.3 |
 | D-23 | Staff devices use one hostname, set in the client's shipped configuration. DNS points it at the address that the current path uses, and at the workstation's makerspace address after the move. | Proposed | 6.4 |
 | D-24 | The installer adds a shortcut that opens the browser interface. The desktop app is deferred. Superseded by D-37. | Superseded | 15.8 |
-| D-25 | The fork starts on the IRL model and asks before running shell commands. Other providers stay available (D-44). | Proposed | 9.3 |
+| D-25 | The client starts on the IRL model and asks before running shell commands. Other providers stay available (D-44). | Proposed | 9.3 |
 | D-26 | Client releases are signed, and the service can refuse clients that are too old. | Proposed | 9.4 |
 | D-27 | Backups are encrypted with a key that is not kept on the workstation. | Proposed | 11.6 |
 | D-28 | The audit log is tamper-evident. | Proposed | 8.4 |
@@ -1367,19 +1357,21 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-35 | The direct method is the chosen network path, subject to V-01. No equipment is added, so the two-network box is rejected. The dial-out tunnel is the only fallback, and it is not used without campus IT's approval (Q-15). | Confirmed | 6.2 |
 | D-36 | BitLocker stays off on the workstation. Exposure of the database and the stored secrets through theft is an accepted risk. | Confirmed | 11.7, 12.5 |
 | D-37 | The TUI is the only interface. All staff and admin functions are in it. There is no portal and no supported browser interface. | Confirmed | 9, 10 |
-| D-38 | The fork ships its own build of the VS Code extension. Other editors are deferred. | Proposed | 9.5 |
+| D-38 | The project releases a copy of OpenCode's VS Code extension that runs the launcher. Other editors are deferred. | Proposed | 9.5 |
 | D-39 | Staff sign in from the TUI with their student ID. A one-time code for new devices is optional for each person and off by default. The exposure this leaves is an accepted risk. | Confirmed | 5.2, 12.5 |
 | D-40 | Enrollment details: each device is remembered through its own key, admin accounts always require a code, a person's other devices are notified of a new enrollment, a device enrolled without a code has limited rights for its first day, and student IDs are stored as a keyed hash. | Proposed | 5 |
 | D-41 | Each account has a profile file in Markdown that the client adds to the agent's instructions. The client asks before it uses a changed profile. | Proposed | 5, 9.2, 9.7 |
 | D-42 | Access and rollout decisions are deferred until the core works for the owner. The build order reflects this. | Confirmed | 19 |
 | D-43 | Booking from a phone or from off campus is deferred until staff ask for it. The direction chosen for it is recorded in section 15. | Confirmed | 15 |
-| D-44 | The fork keeps most of upstream OpenCode's features, including other model providers. The IRL model is the default, and the sharing rules apply to it alone. | Confirmed | 9.3, 9.8 |
-| D-45 | Staff can connect their own Codex and Claude Code subscriptions. The installer includes the runtimes this needs. | Confirmed | 9.8 |
+| D-44 | The client keeps most of upstream OpenCode's features, including other model providers. The IRL model is the default, and the sharing rules apply to it alone. | Confirmed | 9.3, 9.8 |
+| D-45 | Staff can connect their own Claude Code and ChatGPT (Codex) subscriptions through OpenCode's built-in sign-ins. The installer provides the `claude` command-line tool. | Confirmed | 9.8 |
 | D-46 | The values that the phase plans chose where this document gives none are accepted as Proposed defaults. Each is labelled in its plan (P0-nn, PA-nn) and may change with test results. | Confirmed | 19 |
 | D-47 | The design is verified as an attacker would test it. Three reports are published: privacy verification, an agent red team, and a penetration test. | Confirmed | 12.6 |
 | D-48 | Device keys become signing keys. The private key stays in the laptop's key store and the client signs every request. It is built as an upgrade after phase 3. | Proposed | 12.6 |
 | D-49 | The owner has chosen the model, Qwen3.8-Flash-Next at IQ3_S quantization, from direct experience. No benchmark gates the build, and no workstation test blocks coding. The workstation checks are done in one session at the owner's convenience. | Confirmed | 7.3, 16, 19 |
 | D-50 | The gateway caps a reply at 32,768 output tokens, reasoning included. The cap is a configuration value, reviewed against the output counts that phase 1 records. | Confirmed | 7.2, 7.3 |
+| D-51 | When the IRL model is selected on a laptop with no device key, the client asks "Enter student ID for IRL Agent", with an optional one-time code line under it every time. It then greets the person as "Hello again, " and their name, typed out as if someone were typing into the terminal. | Confirmed | 5.2, 9.2 |
+| D-52 | The greeting's details, in the client plugin design, section 5.6: "Hello, " on a person's first device, once per client start, never blocking, skipped by any key, and a setting that turns the effect off. | Proposed | 9.2 |
 
 ## 18. Open questions
 
@@ -1392,7 +1384,7 @@ The last column states when each answer is needed (D-42). No open question holds
 | Q-01 | Does the direct method work today? | It decides whether staff can be given access before the workstation moves. | Test V-01 | Before rollout |
 | Q-04 | Which domain name and DNS provider are used? | The lab's existing website uses a university hostname, and who can edit its DNS is not known. The provider must support DNS challenges, with a narrow token or a delegated challenge name (section 6.4). | The owner | Before rollout |
 | Q-05 | Do supervisors need the admin screens from the office network, or only on makerspace Wi-Fi? | It may add one firewall rule and a second DNS answer. | The owner | Before rollout |
-| Q-06 | What is the client called, and how is it branded? | It determines how much source the fork patches, and it sets the command name in the VS Code extension build (section 9.5). | The owner | Before phase 3 |
+| Q-06 | What is the client called, and how is it branded? | It sets the launcher's command name (section 9.4). OpenCode's logo and window title stay as they are (D-08). | The owner | Before phase 3 |
 | Q-08 | Where are backups stored, and who holds the key? | A backup on the same disk does not survive a disk failure. | The owner | Before rollout |
 | Q-10 | How do admins learn that something has failed? | There is no mail system, and no one watches the admin screens all day. Alerts about repeated enrollment failures need the same channel (section 5.6). | The owner | Before rollout |
 | Q-11 | Which license does this repository use? | It affects reuse by other labs. | The owner | Before the repository is public |
@@ -1400,10 +1392,10 @@ The last column states when each answer is needed (D-42). No open question holds
 | Q-15 | Does campus IT's approval cover linking the two networks with a tunnel the project runs? | It matters only if the direct method fails. The dial-out tunnel is not used without it. | The owner, with campus IT | Before rollout, and only if the direct method fails |
 | Q-17 | Which accounts own the domain, the DNS zone, the repositories and the signing keys after the author leaves? | Every client is configured with the hostname, and every installer trusts the signing keys. | The owner | Before rollout |
 | Q-18 | Who writes the usage rules that the client shows at first sign-in? | Staff rollout cannot start without the text. | The owner and supervisors | Before rollout |
-| Q-19 | What will the fork change that configuration and the plugin cannot? | It determines the size of phase 3 and the cost of every upstream merge. It must be settled before phase 3 starts. | A later design session with the owner. Other models and personal subscriptions are already decided (D-44, D-45). | Before phase 3 |
 | Q-20 | Should staff be able to book from a phone or from off campus? | It adds a public component. | The owner, once the core is in use. The direction chosen for it is recorded in section 15. | Later |
-| Q-21 | How are the Codex and Claude Code runtimes built into the installer, and how does the client hand work to them? | It adds size and upkeep to the installer and more source to the fork. | The owner, from the earlier project, with test V-22 | Before phase 3 |
+| Q-21 | How does the installer provide the `claude` command-line tool that the Claude Code sign-in needs? | It adds size and upkeep to the installer. | The owner, with test V-22 | Before phase 3 |
 | Q-22 | Should the Strata Terminal, the model, pack and draft files and the desktop application's control folder move out of the owner's profile into a shared folder? | The Strata task depends on the owner's profile, and an update of the desktop application or the Terminal can change files the task uses. Any move must keep the Strata account without write access to Strata's data folder. | The owner | Before rollout |
+| Q-23 | What does the agent remember about a person over time, and where is it kept? | Memory kept in the profile file would be readable by admins (section 11). Memory kept on the laptop would not follow the person to another device. | The owner | Later |
 
 ### 18.2 Resolved
 
@@ -1426,7 +1418,7 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | 0 | The project scaffold and the test toolkit: a fake model server, stream measurement, a Strata client with its probes, and the disk scanner for the privacy report. None of it needs the workstation. | The toolkit exists, and building continues straight into phase 1. |
 | 1 | The control service core on the workstation: accounts, student ID enrollment and device keys, the gateway, walk-up turns, records, and the setup command that creates the first admin account. The owner alone uses it, from the workstation itself or over the owner's existing administrative access. | The owner can enroll a device and use the model through the service. The workstation session is done before this phase's acceptance (section 16). The privacy report is written, first for Strata alone and then with the service in the path. |
 | 2 | The full sharing rules: bookings, the queue, timers. | Section 4 works end to end, with a test for every rule. |
-| 3 | The fork and the plugin: the status line, the cards, the calendar and booking screens, the profile, the notice, and the VS Code extension build. Q-06, Q-19 and Q-21 are settled before it starts. The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. The agent red team follows (V-23), then signed requests (D-48). |
+| 3 | The plugin and the launcher: sign-in and the greeting, the status line, the cards, the calendar and booking screens, the profile, the notice, and the VS Code extension copy. Q-06 and Q-21 are settled before it starts. The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. The agent red team follows (V-23), then signed requests (D-48). |
 | 4 | The admin screens: accounts, usage, hardware, settings, the audit log. | The service is run from the admin screens. |
 | 5 | Staff rollout: the network path (V-01), the hostname and certificate (Q-04, V-09), the installer and signed releases, backups and a restore drill, alerts, runbooks, the usage rules, and a pilot with two or three staff. The penetration test runs during the pilot (V-24). The deferred questions are answered at the start of this phase. | Ready for all staff, with the three security reports published. |
 | Later | If staff ask for it: booking from a phone or from off campus (section 15.9, Q-20). | Decided when staff ask. |
@@ -1439,8 +1431,8 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | Admin screens | The TUI screens behind `/admin`, where admins manage people, devices, bookings and settings, and see usage and hardware (section 10.2). |
 | Automatic request | A prompt that the agent sends while it works, with no new instruction from the person. It never joins the queue (S-27). |
 | Booking | A reserved window on the machine that belongs to one person. |
-| Browser interface | OpenCode's built-in web interface, served by the client's local server. It remains present in the fork and is not supported (D-37). |
-| Client | The fork of OpenCode that staff run on their laptops. Its interface is the TUI. |
+| Browser interface | OpenCode's built-in web interface, served by the client's local server. It remains present in the client and is not supported (D-37). |
+| Client | Stock OpenCode at a pinned version, with the IRL plugin, configuration and launcher, on staff laptops. Its interface is the TUI. |
 | Control service | The one custom program on the workstation that handles accounts, turns, the gateway and records. |
 | Device key | The credential a client uses. It is issued at enrollment and tied to one device. |
 | Enrollment | The step that adds a laptop to an account. The person enters a student ID, and a one-time code where one is required, and the laptop receives a device key (section 5.2). |
@@ -1448,6 +1440,7 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | Gateway | The part of the control service between clients and Strata. |
 | Holder | The one person who can currently use the model. |
 | Instruction | A prompt that the person submits. A person who submits one while someone else holds the machine joins the queue (S-18). |
+| Launcher | The command staff run. It starts the pinned OpenCode with the client's own folders and settings (section 9.4). |
 | Notice | The text that states what is recorded, who can see it, and for how long (section 11.4). A new-device notice is a separate message, shown when a device is enrolled on a person's account (section 5.6). |
 | One-time code | A single-use code that expires after 10 minutes. Enrolling a new device needs one on an admin account, and on any account where the person has turned the setting on (section 5.3). |
 | Passkey | A sign-in credential kept on a person's device and unlocked by that device's own lock. Passkeys were the earlier sign-in proposal (section 15.4). |
