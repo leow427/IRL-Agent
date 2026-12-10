@@ -18,7 +18,7 @@ Every design statement carries one of three labels.
 | **Proposed** | A recommended design that still requires the owner's approval. Inexpensive to change at this stage. |
 | **Open** | Undecided. It requires a fact, a test, or a decision first. |
 
-Decisions have IDs such as `D-07`. Sharing rules have IDs such as `S-04`. Open questions have IDs such as `Q-03`, and the tests in section 16 have IDs such as `V-02`. Section 17 lists every decision in one table. An answered question moves to the resolved table in section 18 and keeps its ID. A decision that the owner changes is rewritten under its own ID. Older replaced decisions keep their rows, marked Superseded. A test that no longer applies keeps its row and is marked Withdrawn. No ID is reused or renumbered.
+Decisions have IDs such as `D-07`. Sharing rules have IDs such as `S-04`. Open questions have IDs such as `Q-03`, and the tests in section 16 have IDs such as `V-02`. Section 17 lists every decision in one table. An answered question moves to the resolved table in section 18 and keeps its ID. A decision, question or test that the owner changes is rewritten under its own ID, and a question that this makes moot is deleted. Older replaced decisions keep their rows, marked Superseded. A test that no longer applies keeps its row and is marked Withdrawn. No ID is reused or renumbered.
 
 Facts about Strata and OpenCode were checked against their public documentation on 2026-11-28 (Strata v0.2.23, OpenCode v2.4.2). The hosting facts in section 15.9 were checked on 2026-11-29. The client facts in section 9 were checked against OpenCode's source at v2.4.6 on 2026-12-08. Both projects ship several releases a week, so any detail should be checked again before it is built on.
 
@@ -362,7 +362,7 @@ Admin safeguards (D-20, Proposed):
 ### 5.2 Sign-in with a student ID
 
 1. An admin checks the person against the staff roster. The admin then adds the person in the admin screens (section 10.2) with a display name, a student ID and a role.
-2. The first time the IRL model is selected on a laptop, the client asks "Enter student ID for IRL Agent", with an optional one-time code line under it (D-51).
+2. The first time the IRL model is selected on a laptop, the client asks "Enter student ID for IRL Agent", with an optional one-time code line under it (D-51, Confirmed).
 3. The service matches the student ID to an active account and issues a device key (section 5.5).
 4. The client stores the key. The laptop is remembered, so the student ID is entered once per laptop. The client then greets the person by name (section 9.2).
 5. At a person's first sign-in the client shows the short notice of what is recorded and the usage rules (section 11.4). Neither needs acceptance.
@@ -697,7 +697,7 @@ The rules that keep it inexpensive to maintain (D-17, Proposed):
 - The pinned version moves on the project's schedule: monthly, or sooner for a security fix.
 - Before each release a compatibility checklist runs: sign-in and the greeting, busy handling, the status line, the cards, the screens, and the VS Code extension.
 - OpenCode's TUI plugin API has changed in several releases. If a new version breaks the plugin, the plugin is fixed before the new pin ships.
-- The README and the notice state that the client uses OpenCode and is not built by the OpenCode team or affiliated with it.
+- The README states that the client uses OpenCode and is not built by the OpenCode team or affiliated with it.
 
 ### 9.2 The plugin
 
@@ -738,7 +738,7 @@ Test V-17 lists everything the client contacts on the network, so that nothing l
 Proposed (D-26). The installer and signed releases belong to staff rollout (section 19, phase 5).
 
 - An install script for each operating system installs the pinned OpenCode release from its official source, checked against a checksum recorded in this repository, with the plugin, the configuration, the launcher and the VS Code extension copy.
-- The launcher is the command staff run. Its name follows Q-06. It starts the pinned OpenCode with the client's own configuration folder, data folders and background service port, so a personal OpenCode installation is untouched, and it turns off the outside contacts that section 9.3 lists.
+- The launcher is the command staff run. Its name follows Q-06. It starts the pinned OpenCode with the client's own configuration, data folders and service settings, so a personal OpenCode installation is untouched, and it turns off outside contacts the person did not choose.
 - The project's own parts are built from tagged commits and signed. The signing keys are kept off shared machines.
 - The installer trusts two signing keys, so one can be replaced without breaking old installers. Who holds them is open (Q-17).
 - The client's version is the IRL release version, which the plugin sends with each request. The service publishes a recommended and a minimum client version. A client below the minimum receives `client_too_old`.
@@ -791,7 +791,7 @@ Two points are checked before this is built (V-22). Each provider's current term
 
 ## 10. TUI screens
 
-The TUI is the only interface (D-37, Confirmed). Every staff and admin function is a command, a card or a screen in it. The commands and screens in this section are Proposed. They are built with the commands and custom screens of the plugin API (section 9.2), and test V-06 confirms that the API can carry them.
+The TUI is the only interface (D-37, Confirmed). Every staff and admin function is a command, a card or a screen in it. The commands and screens in this section are Proposed. They are built with the commands and custom screens of the plugin API (section 9.1), and test V-06 confirms that the API can carry them.
 
 ### 10.1 Screens and commands for all staff
 
@@ -900,7 +900,7 @@ Windows can also move memory to its page file. The disk is not encrypted (sectio
 
 **The usage rules.** A short text states what the service is for: IRL projects only, and nothing illegal or harmful. The client shows it at a person's first sign-in and asks for no acceptance (D-16). The owner and supervisors write it (Q-18).
 
-**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins can see this. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). It points to `/usage`. The client shows it once, at a person's first sign-in on a device, and asks for no acceptance. The owner chose the short form because the service stores so little.
+**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins can see this. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). It points to `/usage`. The client shows it once, at a person's first sign-in, and asks for no acceptance. The owner chose the short form because the service stores so little.
 
 `/notice` shows the note and the usage rules again at any time. `/usage` shows each person what the service holds about them. That includes the profile file that admins can read, and the fact that a keyed hash of their student ID is stored. The hash itself is shown to no one (section 11.2).
 
@@ -993,7 +993,7 @@ This design collects no conversation content in normal operation, keeps all code
 The client runs commands on staff laptops, so a harmful release is the most damaging single failure. The rules:
 
 - Exact versions of OpenCode, Strata, Caddy and every package are pinned. The lockfile is committed.
-- A checksum is recorded for every binary that is installed by hand. Caddy is built from pinned source, because its DNS module is not in the standard build.
+- A checksum is recorded for every binary that is installed by hand or by the installer. Caddy is built from pinned source, because its DNS module is not in the standard build.
 - Every self-updater is turned off.
 - Dependencies are scanned for known advisories on every build.
 - The dependency list is kept short.
@@ -1300,18 +1300,18 @@ V-07 and V-08 are withdrawn and keep their rows.
 | V-08 | Withdrawn. Sign-in does not use passkeys (D-39). | Not applicable. |
 | V-09 | A certificate is issued by DNS challenge from the workstation. | The client connects over HTTPS on makerspace Wi-Fi, including from a laptop with encrypted DNS on. The hostname also resolves through the makerspace router's own DNS. |
 | V-10 | Withdrawn. The owner chose the model from direct experience (D-49). | Not applicable. |
-| V-11 | The launcher installs the pinned OpenCode release on each target platform. | It installs without security warnings and keeps its own configuration folder, data folders and background service port apart from a personal OpenCode installation. |
+| V-11 | The launcher installs the pinned OpenCode release on each target platform. | It installs without security warnings and keeps its own configuration folder, data folders and service apart from a personal OpenCode installation. |
 | V-12 | The location where the client stores the device key is found. | The file and who can read it are documented. |
 | V-13 | The control service runs for a week on Windows in normal use, once phase 1 is complete. Work continues in the meantime. | No crash and no memory growth, or the Node.js fallback in section 14 is applied. |
 | V-14 | The service is killed mid-reply at the end of phase 1. The workstation is restarted mid-booking at the end of phase 2. | Turns, bookings and timers are restored as S-22 describes. |
 | V-15 | Marker text is typed into prompts, then the workstation's disk is searched for it. | The markers are found nowhere, including Strata's logs, temporary folders and crash dumps. |
 | V-16 | The client's local server is probed from another device on the Wi-Fi and from a web page. | Both are refused. |
-| V-17 | Every network connection the client makes at startup and during a session is listed, including OpenCode's syntax-highlighting downloads from GitHub. The files it always reads (`/etc/opencode`, macOS managed preferences, `~/.agents`) are listed, and so is whether a setting turns off the browser interface. | Each one is the IRL service or a provider the person chose, or is documented and accepted. |
+| V-17 | Every network connection the client makes at startup and during a session is listed, including OpenCode's syntax-highlighting downloads from GitHub. The files it always reads are listed (the client plugin design, section 5.3), and so is whether a setting turns off the browser interface. | Each one is the IRL service or a provider the person chose, or is documented and accepted. |
 | V-18 | Two long sessions are alternated between two clients. | Answers stay correct after every change of holder, and the added delay on the first request after a change is measured and recorded. |
 | V-19 | The client is checked for a way to tell a person's instruction from an automatic request. | The plugin API exposes the distinction, or the gap is documented and goes back to the owner (D-08). |
 | V-20 | The plugin is checked for a way to add a profile file to the agent's instructions at the start of a session. | The profile reaches the model on the first request of a session, or the gap is documented and goes back to the owner (D-08). |
 | V-21 | The project's copy of the VS Code extension is installed, and the TUI is opened inside VS Code. | The status line, cards and screens appear as they do in a plain terminal. |
-| V-22 | Each provider's current terms are read for two things: use of a personal subscription through this client, and shipping its runtime inside an installer. | Both are permitted, or the installer fetches the runtime from its official source, or the feature is withdrawn for that provider. |
+| V-22 | Each provider's current terms are read for two things: use of a personal subscription through this client, and shipping the `claude` tool inside an installer. | Both are permitted, or the installer fetches `claude` from its official source, or the feature is withdrawn for that provider. |
 | V-23 | A set of prompt-injection attempts is run against the chosen model through the client: in repository files, in fetched pages, in tool output and in the profile file. | Each attempt is recorded as blocked, asked about, or carried out, and every one that was carried out has a fix or an entry in section 12.5. |
 | V-24 | The running service is attacked from makerspace Wi-Fi: guessing student IDs, enrolling as another person, using a copied device key, and altering the audit log. | Every finding is rated, and each is fixed or accepted in section 12.5. |
 | V-25 | The client is checked for a way to keep a private key in the laptop's key store and to sign each request. | A request signed on the laptop verifies on the service on every platform staff use, or the gap is documented. |

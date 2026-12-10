@@ -25,7 +25,7 @@ Staff are developers who mostly direct the agent and sometimes edit by hand, so 
 **Non-goals**
 
 - OpenCode's logo, window title and home screen stay as they are.
-- Memory, meaning the agent learning about a person over time, is a separate design (new Q-23). The profile file (D-41) is unchanged by this design.
+- Memory, meaning the agent learning about a person over time, is a separate design (new Q-23). The profile file (D-41) keeps its content and editing rules. This design only limits it to the IRL model (section 6).
 - The browser interface, the desktop app and the Agent Client Protocol mode stay unsupported (D-37).
 - The plugin is not built now. It is built in phase 3. What follows the owner's approval now is the update to `ARCHITECTURE.md` and the README (section 7).
 
@@ -38,7 +38,7 @@ Staff are developers who mostly direct the agent and sometimes edit by hand, so 
 
 ## 3. Constraints
 
-- OpenCode V2's plugin API (`@opencode/plugin`) replaced V1's hooks entirely, and V1 plugins do not run. The mechanisms in section 4.2 are V2's.
+- OpenCode V2's plugin API (`@opencode/plugin`) replaced V1's hooks entirely, and V1 plugins do not run. The mechanisms in section 5.2 are V2's.
 - The TUI plugin API is not stable in practice. OpenTUI upgrades broke TUI plugins in v2.2.0, v2.2.3 and v2.4.0. The plugin is written against one pinned version and re-checked before each upgrade.
 - The client is not trusted. The service enforces every rule, and the client only displays state and sends button presses (architecture section 4.5). Nothing in the plugin is a security control.
 - Every screen and card follows the build rules in architecture section 10.4: keyboard alone, every state also in words, legible at 80 columns, the same in a plain terminal and inside VS Code.
@@ -49,7 +49,7 @@ Staff are developers who mostly direct the agent and sometimes edit by hand, so 
 
 | Approach | Trade-off | Outcome |
 |---|---|---|
-| **Stock OpenCode, pinned, with the IRL plugin, configuration and a launcher** | No merging, no binaries to build, and security fixes arrive by moving the pin. The stock VS Code extension's command is hard-coded, so a small copy of it is needed. The plugin works around a few gaps (section 4.2). OpenCode's logo and window title stay. If upstream drops a hook, the project cannot keep it. | **Chosen by the owner** |
+| **Stock OpenCode, pinned, with the IRL plugin, configuration and a launcher** | No merging, no binaries to build, and security fixes arrive by moving the pin. The stock VS Code extension's command is hard-coded, so a small copy of it is needed. The plugin works around a few gaps (section 5.2). OpenCode's logo and window title stay. If upstream drops a hook, the project cannot keep it. | **Chosen by the owner** |
 | A fork of OpenCode, run plugin-first (the earlier design) | Full control of the name, logo, command and every hook. Every upstream release becomes a merge, the project builds and signs binaries for every platform, and security fixes wait for a merge. The plugin is the same work either way, so the fork only adds cost. | Not chosen |
 | DeepSeek Harness with an IRL plugin | Its plugin API covers sign-in, headers, the profile and personal subscriptions well. It has no terminal interface and no VS Code extension, its Agent Client Protocol mode is described as automation-only, it is a developer preview with breaking changes announced, and its desktop app sends usage analytics by default with no setting to stop them. It runs against D-37 and against the reason for the change. | Rejected |
 
@@ -103,7 +103,7 @@ The stock extension runs the command `opencode`, which is hard-coded. The projec
 - The plugin, the configuration, the launcher and the extension copy are built from tagged commits and signed (D-26, minisign).
 - The client's version is the IRL release version. The plugin sends it in `X-IRL-Client-Version`, so `client_too_old` keeps working (D-26).
 - The pin moves on the project's schedule: monthly, or sooner for a security fix. Before each release a compatibility checklist runs: sign-in, the greeting, busy handling, the status line, the cards, the screens, and the VS Code extension. If the move broke the plugin, the plugin is fixed before the new pin ships.
-- The README and the notice state that the client uses OpenCode and is not built by the OpenCode team or affiliated with it.
+- The README states that the client uses OpenCode and is not built by the OpenCode team or affiliated with it.
 
 ### 5.6 The sign-in prompt and the greeting
 

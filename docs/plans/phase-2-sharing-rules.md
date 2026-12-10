@@ -82,7 +82,7 @@ The first draft of this plan raised two rule collisions. The owner answered both
 
 In scope, on the server: bookings (S-02 to S-06, S-09, S-10, S-12, S-14 to S-17, S-26), the queue and turn timers (S-08, S-11, S-18, and the server half of S-25 and S-27), the handover grace (S-13), outages with the heartbeat and the model probe (S-22), admin controls and maintenance (S-20, section 4.3), the capacity setting (S-21), the timer and cap settings (D-30), the state machine (section 4.3), the edge cases (section 4.7), the live status stream (section 8.3), booking retention (section 11.2), and the Phase 2 part of V-14 (a workstation restart during a booking) in the acceptance runbook. The Phase 1 part of V-14 (a kill during a reply) belongs to the Phase 1 acceptance.
 
-Out of scope: the client fork, the plugin, the status line, the cards and the Rejoin flow as screens, and the client half of S-25 and S-27 (Phase 3). Admin screens and hardware views (Phase 4). TLS, the network path, the installer, backups and alerts (Phase 5). Booking from a phone or off campus (deferred, D-43). Projects on bookings arrive with the projects table in Phase 3.
+Out of scope: the plugin and launcher, the status line, the cards and the Rejoin flow as screens, and the client half of S-25 and S-27 (Phase 3). Admin screens and hardware views (Phase 4). TLS, the network path, the installer, backups and alerts (Phase 5). Booking from a phone or off campus (deferred, D-43). Projects on bookings arrive with the projects table in Phase 3.
 
 ### Rule coverage
 

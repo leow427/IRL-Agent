@@ -73,7 +73,7 @@ Phase 1 tasks that depend on Phase 0 results:
 
 In scope: accounts, student ID enrollment, one-time codes, device keys, new-device notices, first-day limits, the admin account API, the gateway, walk-up turns with a single holder, records (request rows, daily totals, turn history, audit log, security events, settings), retention, and the setup command, including the roster import that loads accounts before the admin screens exist.
 
-Out of scope, with the phase that owns it: bookings, the queue, all turn timers, maintenance mode, the heartbeat and live status stream (Phase 2). Profile files, the usage rules and the notice, projects and the declared project, the client fork and plugin (Phase 3). Hardware samples, usage statistics for admins, and the admin screens (Phase 4). TLS, the hostname, the firewall, Windows service wrappers, file ACLs, backups and alerts (Phase 5).
+Out of scope, with the phase that owns it: bookings, the queue, all turn timers, maintenance mode, the heartbeat and live status stream (Phase 2). Profile files, the usage rules and the notice, projects and the declared project, the client plugin and launcher (Phase 3). Hardware samples, usage statistics for admins, and the admin screens (Phase 4). TLS, the hostname, the firewall, Windows service wrappers, file ACLs, backups and alerts (Phase 5).
 
 ### Sharing rules in Phase 1
 
