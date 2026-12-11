@@ -1,6 +1,6 @@
 # Phase 1: Progress and Handoff
 
-- **Status:** Phase 1's build is complete. All 13 code tasks and the documentation task are committed. The owner's acceptance run on the workstation (Task 13 Step 8) is pending.
+- **Status:** Phase 1's build is complete. All 13 code tasks and the documentation task are committed. The acceptance run on the workstation (Task 13 Step 8) passed on 2026-12-11, against Basalt, with one finding and the follow-ups listed in `docs/results/phase-1-acceptance.md`.
 - **Last updated:** 2026-12-08
 
 This file records where the Phase 1 build stands, so that a new orchestrator can resume it. It also lists the owner decisions made during the build. The documentation task recorded them in the plan, as OQ-4 to OQ-20 under "Owner Decisions Recorded" (decision n is OQ-(n + 3)), and in ARCHITECTURE.md where they change the design.
@@ -21,18 +21,18 @@ This file records where the Phase 1 build stands, so that a new orchestrator can
 | 10. Gateway request path | Committed | `3a57a4f` | 2 |
 | 11. Streaming, metering and request records | Committed. The round 3 fixes went in without another review, at the owner's approval. | `e737d04` | 3 |
 | 12. Retention and own usage records | Committed | `648d34e` | 1 |
-| 13. End-to-end test and acceptance runbook | Committed. The owner's run of the runbook on the workstation (Task 13 Step 8) is still to do. | `cf75efb` | 3 |
+| 13. End-to-end test and acceptance runbook | Committed. The runbook was run on the workstation on 2026-12-11 and passed (`docs/results/phase-1-acceptance.md`). | `cf75efb` | 3 |
 | Documentation: README, plan and architecture updates | Committed | This commit | |
 
 Task 5 has two commits because an owner decision arrived after the first was pushed.
 
 ## Resuming
 
-Nothing is left to build in Phase 1. What remains is the owner's acceptance run of `docs/runbooks/phase-1-acceptance.md` on the workstation (Task 13 Step 8). Any failure in that run becomes a follow-up task, which an orchestrator runs under WORKFLOW.md. Phase 1 is complete when every runbook step passes. The next phase starts only with its own orchestrator. The engine change below comes first.
+Phase 1 is complete. The acceptance run passed on 2026-12-11. Its finding F-1 (the first-byte timeout is shorter than Basalt's model load) and the setup text that still names Strata are Phase 1 follow-up tasks, which an orchestrator runs under WORKFLOW.md. The owner's real setup with the owner's student ID is still to do, because the run used a test account that was removed afterwards.
 
 ## Engine change (2026-12-08)
 
-The owner replaced Strata with Basalt (ARCHITECTURE.md D-55). The service needs no change to reach Basalt, which serves the same OpenAI chat format. The following come before the acceptance run:
+The owner replaced Strata with Basalt (ARCHITECTURE.md D-55). The service needs no change to reach Basalt, which serves the same OpenAI chat format, as the acceptance run of 2026-12-11 confirmed. The owner had that run go ahead before the Basalt session, with its Strata steps adapted as recorded in `docs/results/phase-1-acceptance.md`. The following items remain:
 
 1. **The Basalt session.** It repeats V-02, V-03, V-04 and V-15 for the engine alone, adds V-27, settles which pack replaces IQ3_S (Q-24), and takes a new latency baseline (ARCHITECTURE.md section 16). Phase 0's Task 8 procedure was written for Strata, so the session needs a Basalt version of it.
 2. **Bench toolkit changes, before that session.** `bench cancel` (V-04) and the plain-aborted markers (V-15) poll Strata's `/v1/telemetry` for `work.active`, which Basalt does not document. `deriveRates` reads llama.cpp timing fields (`prompt_n`, `predicted_n`, `predicted_ms`, `cache_n`), and Basalt documents `prompt_ms` and `decode_ms`, so the prompt and decode rates would be missing. The fake server copies Strata's endpoints and fields, so it changes with them. The marker scanner needs Basalt's locations, above all the engine log in the Basalt account's profile.
@@ -91,6 +91,6 @@ Each overrides the original plan text. The plan now records them as OQ-4 to OQ-2
 - Retention deletions and name removals are counted in the `retention.ran` log line, not written to the audit log. A system-actor audit entry can be added if wanted.
 - Indexes on `requests.started_at` and `turns.ended_at` are not needed at the lab's size.
 - ARCHITECTURE section 16 schedules part 1 of V-14 (killing the service mid-reply) for the end of Phase 1, but Task 13's text did not include it. Resolved on 2026-12-11, with the choice delegated by the owner: the acceptance runbook carries it as Part 7 (Steps 35 to 39), and the Phase 2 plan records the resolution (Gaps, item 7).
-- The Windows elevation check has been tested only with fakes. The acceptance run is its first real test.
-- No runbook command has run on Windows yet. The acceptance run will show whether `icacls` can grant Administrators access to Strata's key file (`takeown` is the fallback), whether Strata's logs state the `parallel` value, and the OpenCode v2 configuration key names.
-- After the acceptance run, the owner writes the "With the service in the path" section of `docs/security/privacy-verification.md`, including the plain-aborted gap as an accepted limit.
+- The Windows elevation check passed its first real test in the acceptance run.
+- The acceptance run did not change the engine's key file, so the `icacls` grant on it is still untested. Basalt's console log states one parallel slot. The OpenCode v2 configuration key names are still unchecked, because OpenCode is not installed on the workstation.
+- The "With the service in the path" section of `docs/security/privacy-verification.md` is written, including the plain-aborted gap as an accepted limit. Its one proposal awaits the owner's review.

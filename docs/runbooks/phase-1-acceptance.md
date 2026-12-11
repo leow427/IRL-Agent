@@ -1,6 +1,6 @@
 # Phase 1 acceptance runbook
 
-- **Status:** Proposed. To be run once by the owner on the workstation (Phase 1 plan, Task 13, Step 8).
+- **Status:** Run on 2026-12-11, adapted for Basalt as recorded in `docs/results/phase-1-acceptance.md`. Passed.
 - **Engine change (2026-12-08):** Written for Strata. Basalt replaced it (D-55), so the steps that key, start and check Strata are revised for Basalt after the Basalt session, before this runbook is run. See `docs/plans/phase-1-progress.md`, "Engine change".
 - **Purpose:** Show the Phase 1 result from ARCHITECTURE.md section 19 on the real workstation: the owner can enroll a device and use the model through the service. The run also repeats the V-15 marker search with all traffic through the gateway, and runs the Phase 1 part of V-14 (Part 7).
 - **References:** "Phase 1 plan, OQ-n" refers to the owner decisions recorded under "Owner Decisions Recorded" in `docs/plans/phase-1-control-service-core.md` (decision n of `docs/plans/phase-1-progress.md` is OQ-(n + 3)). D-nn and section numbers refer to ARCHITECTURE.md.

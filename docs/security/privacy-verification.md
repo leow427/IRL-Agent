@@ -68,3 +68,47 @@ No marker was found anywhere the searches reached.
   - **Decision (owner, 2026-11-30):** Approved. Section 12.6 requires every repeat to search these folders. The Phase 1 plan chooses between the backup-privilege copy and a scanner that reads with backup semantics.
 - Nothing is added to section 12.5. The page file stays open until Part F is run at a site visit.
   - **Decision (owner, 2026-11-30):** Changed. Section 12.6 requires a finding to be fixed or added to section 12.5. The disk tier finding is kept inactive by an account permission, not by a setting, so section 12.5 now lists it as an accepted risk. The page-file bullet in section 12.5 now records the observed memory use and that the page file has not yet been searched. The page file stays open until Part F is run at a site visit.
+
+## With the service in the path
+
+- **Date:** 2026-12-11
+- **Scope:** the Phase 1 control service in front of Basalt 0.7.2, which serves Qwen3.8-Flash-Next IQ3_S from the scheduled task under its dedicated standard account. Every request went to the service with a device key, and the service forwarded it to Basalt.
+- **Procedure:** `docs/runbooks/phase-1-acceptance.md`, Part 5, adapted for Basalt. The detailed results are in `docs/results/phase-1-acceptance.md`.
+
+### What was tried
+
+1. **Markers on every request path.** Eighty markers were derived from a new seed, which never reached the workstation's disk. They were sent to the service in the five ways of the workstation session: plain, streamed, streamed and aborted by the client, plain and aborted by the client, and long conversations.
+2. **An engine kill during a long request.** Basalt's engine process was killed while a long request was in flight. Basalt then reloaded the model.
+3. **Watching the cache folders.** During and after the marker run, `C:\Users` was searched for a `conversation-spill` folder, and the service's data folder and Basalt's write locations were listed.
+4. **A disk search while Windows runs.** Every file on the only fixed drive modified since the test began was searched for all 80 markers.
+5. **A backup-mode search.** The Basalt account's profile, Basalt's `state` and `logs` folders, the engine run folder and the COM crash-dump folders were copied with backup privileges into a folder readable only by administrators and SYSTEM, and the copies were searched together with the service's data folder.
+6. **The engine logs by name.** The engine log in the Basalt account's profile and the console log in the engine run folder were searched directly, because both changed during the run.
+
+### What was found
+
+| Item | Result |
+|---|---|
+| Markers on disk, search while running | 0 hits in 399 files, 230,414,382 bytes. 3 items could not be opened: the page file and two Internet cache folders. |
+| Markers in the backup-mode copies and the service's data folder | 0 hits in 4 changed files, 156,293 bytes. 773 files of the Basalt account's profile, which were in use, could not be copied. |
+| Markers in the engine log and the engine's console log | 0 hits in 790,493 bytes |
+| The service's files | Only the configuration file and the database files (`irl.db`, `irl.db-wal`, `irl.db-shm`). The request records hold counts and timings only. |
+| Conversation cache on disk | None. No `conversation-spill` folder existed. |
+| Crash dumps | None. Both COM dump folders were empty after the engine kill. |
+| Plain requests aborted by the client | Not sent. The bench decides when to abort by reading the engine's telemetry, which the gateway does not pass through. |
+| Page file | Not tested |
+
+### Severity
+
+| Finding | Severity | Reason |
+|---|---|---|
+| The plain-aborted path was not exercised through the gateway | Accepted limit | The gateway sends every request to the engine as a stream (Phase 1 plan, OQ-18), so an aborted plain request reaches the engine as an aborted stream, which the stream-aborted markers covered. The owner accepted this gap in the runbook. |
+| The page file was not searched | Open | Unchanged from the section above. It stays open until Part F is run at a site visit. |
+| 773 files in use in the Basalt account's profile could not be copied | Low | The files that changed during the run, the two engine logs, were searched directly. The disk search also read the profile in place. The only folders in user profiles that it could not open were Internet cache folders, where Basalt does not write. |
+
+No marker was found anywhere the searches reached.
+
+### What was changed
+
+- Nothing in the service or the engine.
+- Proposed: the Basalt session and every later repeat search the engine log in the Basalt account's profile and the engine's console log by name, in addition to the backup-mode copy, because Basalt holds the console log open and the copy cannot read it.
+  - **Decision:** Pending the owner's review.
