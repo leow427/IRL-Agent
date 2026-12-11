@@ -115,8 +115,8 @@ Fourteen questions are still open, including the hostname and where backups go. 
 Building follows the owner's approval of the design. The core is built first and used by the owner alone. Decisions about how staff get access wait until it works.
 
 - [x] Phase 0: the project scaffold and the test toolkit, with nothing that needs the workstation
-- [ ] Phase 1: control service core on the workstation (accounts, student ID enrollment, device keys, the gateway, walk-up turns). Built and tested offline. The owner's acceptance run on the workstation is pending.
-- [ ] Phase 2: the full sharing rules (bookings, queue, timers)
+- [x] Phase 1: control service core on the workstation (accounts, student ID enrollment, device keys, the gateway, walk-up turns). The acceptance run on the workstation passed on 2026-12-11.
+- [x] Phase 2: the full sharing rules (bookings, queue, timers). The acceptance run on the workstation passed on 2026-12-11, with one finding about Basalt's reload.
 - [ ] Phase 3: the plugin and launcher (sign-in and greeting, status line, cards, calendar and booking screens, profile, memory, notice), with the VS Code extension copy, then the agent red team and signed requests
 - [ ] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log)
 - [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test)

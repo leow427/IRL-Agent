@@ -1,7 +1,7 @@
 # Phase 2 acceptance runbook
 
-- **Status:** Written with Task 11 of the Phase 2 plan. Not yet run.
-- **Engine:** Basalt (ARCHITECTURE.md D-55), run from a scheduled task as in the Phase 1 acceptance runbook. Its facts here (the engine restarting by itself after a kill, a model reload of about 222 s, and the `status.value` of `GET /v1/models` during the reload) were observed at the Phase 1 acceptance run of 2026-12-11 (`docs/results/phase-1-acceptance.md`).
+- **Status:** Run on 2026-12-11 and passed, with one finding (`docs/results/phase-2-acceptance.md`, F-1). Step 27 was revised after that run, from what the run observed.
+- **Engine:** Basalt (ARCHITECTURE.md D-55), run from a scheduled task as in the Phase 1 acceptance runbook. Its facts here (the engine restarting after a kill while a request was in flight, a model reload of about 222 s, and the `status.value` of `GET /v1/models` during the reload) were observed at the Phase 1 acceptance run of 2026-12-11 (`docs/results/phase-1-acceptance.md`).
 - **Purpose:** Show the Phase 2 result from ARCHITECTURE.md section 19 on the real workstation: section 4 (the sharing rules) works end to end. The run also carries the Phase 2 part of V-14, a workstation restart during a booking (Part 10). The Phase 1 part of V-14, the service killed during a reply, is Part 7 of the Phase 1 acceptance runbook and is not repeated here.
 - **References:** S-nn, D-nn, V-nn and section numbers refer to ARCHITECTURE.md. PA-nn and OQ-n refer to `docs/plans/phase-2-sharing-rules.md`. "Phase 1 runbook, Step n" refers to `docs/runbooks/phase-1-acceptance.md`.
 - **Pass:** Phase 2 is complete when every step below gives its expected result. Any step that does not becomes a follow-up task.
@@ -302,7 +302,7 @@ Expected: `stop`, and a time 10 minutes after the reply (S-11). Record it as Q0.
 Get-CimInstance Win32_Process -Filter "Name='basalt.exe'" | Where-Object { $_.CommandLine -match '--serve\b' -and $_.CommandLine -notmatch ' serve ' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }; Get-Date -Format o
 ```
 
-Expected: one process ID and the time. This is the command of Phase 1 runbook Step 25: it stops only the engine, and Basalt's server starts a new one by itself. Within about 10 s, Window S shows `"event":"model.unavailable"` and both stream windows show `event: status`.
+Expected: one process ID and the time. This is the command of Phase 1 runbook Step 25: it stops only the engine. Basalt's server starts a new one only when a request arrives (Phase 2 acceptance run, F-1), so Step 27 sends one. Within about 10 s, Window S shows `"event":"model.unavailable"` and both stream windows show `event: status`.
 
 **Step 27. Check the paused state and the model's status.** Window A, 15 to 60 s after Step 26. Instant.
 
@@ -310,9 +310,9 @@ Expected: one process ID and the time. This is the command of Phase 1 runbook St
 $st = Invoke-RestMethod -Uri "$base/api/client/status" -Headers $h; $st | Format-List @{ n = "model_available"; e = { $_.model.available } }, timers_paused, @{ n = "quiet_release_at"; e = { $_.your_turn.quiet_release_at } }; $ek = (Get-Content -Raw "<secrets-dir>\engine-api-key").Trim(); (Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/models" -Headers @{ Authorization = "Bearer $ek" }).data | ForEach-Object { "$($_.id) $($_.status.value)" }; Remove-Variable ek
 ```
 
-Expected: `model_available : False`, `timers_paused : True`, and an empty `quiet_release_at`: while the timers are paused no deadline is reported (S-22). Then `<model-id> loading` (expected from the Phase 1 run; `unloaded` is possible in the first seconds). Record the status value shown.
+Expected: `model_available : False`, `timers_paused : True`, and an empty `quiet_release_at`: while the timers are paused no deadline is reported (S-22). Then `<model-id> unloaded`: Basalt does not reload without a request (F-1). Record the status value shown. Then start the reload with one request sent directly to Basalt, so that the service's quiet clock is not touched: `$ek = (Get-Content -Raw "<secrets-dir>\engine-api-key").Trim(); Start-Job -ScriptBlock { param($k) Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/v1/chat/completions" -Headers @{ Authorization = "Bearer $k" } -ContentType "application/json" -Body '{"model":"<model-id>","max_tokens":1,"messages":[{"role":"user","content":"ready"}]}' -TimeoutSec 480 } -ArgumentList $ek | Out-Null; Remove-Variable ek`. Expected: within about 10 s, `/health` shows `loading : True`.
 
-**Step 28. Wait for the reload and check that the timers resumed, extended.** Window A. Run `(Invoke-RestMethod http://127.0.0.1:8080/health) | Format-List loaded, loading, percent` every minute until `loaded : True`, about 4 minutes after Step 26. Within 5 s of that, Window S shows `"event":"model.available"`. Then run (instant):
+**Step 28. Wait for the reload and check that the timers resumed, extended.** Window A. Run `(Invoke-RestMethod http://127.0.0.1:8080/health) | Format-List loaded, loading, percent` every minute until `loaded : True`, about 4 minutes after Step 27's request. Within 5 s of that, Window S shows `"event":"model.available"`. Then run (instant):
 
 ```powershell
 $st = Invoke-RestMethod -Uri "$base/api/client/status" -Headers $h; $st | Format-List @{ n = "phase"; e = { $_.machine.phase } }, @{ n = "model_available"; e = { $_.model.available } }, timers_paused; $q1 = $st.your_turn.quiet_release_at; $q1; "extended by: " + (([DateTime]$q1) - ([DateTime]$q0)).TotalSeconds + " s"
