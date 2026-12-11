@@ -7,6 +7,7 @@ import { runSetup, type SetupIo } from "../../src/cli/setup";
 import { startService } from "../../src/main";
 import { STUDENT_ID_KEY_FILE } from "../../src/secrets";
 import { sseCompletion, startFakeEngine } from "../support/fake-engine";
+import { createFakeProbe } from "../support/harness";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -51,7 +52,7 @@ test("Phase 1 end to end: setup, enroll, models, streamed chat, status, release,
 
   const logged = spyOn(console, "log").mockImplementation(() => {});
   cleanups.push(() => logged.mockRestore());
-  const svc = await startService(configPath);
+  const svc = await startService(configPath, { probe: createFakeProbe().probe });
   let stopped = false;
   cleanups.push(() => void (stopped || svc.stop()));
   expect(svc.hostname).toBe("127.0.0.1");

@@ -1,0 +1,87 @@
+import type { NotifyEvent } from "@irl/shared";
+import type { Hono } from "hono";
+import type { ServiceConfig } from "../../src/config";
+import type { ServiceContext } from "../../src/context";
+import type { AppEnv } from "../../src/http/app";
+import type { DeviceRow } from "../../src/identity/devices";
+import type { UserRow } from "../../src/identity/users";
+import type { Sharing } from "../../src/scheduler/index";
+import type { TurnEngine } from "../../src/scheduler/turns";
+import { sharingOf } from "../../src/context";
+import type { SettingKey } from "../../src/settings";
+import { FakeClock } from "./fake-clock";
+import { createTestContext, seedDevice, seedUser, type FakeProbe } from "./harness";
+import { openTestDb, reopenTestDb } from "./test-db";
+
+export interface SharingTestContext {
+  ctx: ServiceContext;
+  clock: FakeClock;
+  app: Hono<AppEnv>;
+  sharing: Sharing;
+  engine: TurnEngine;
+  probe: FakeProbe;
+  logLines: string[];
+  /** An active staff account with one device; student IDs come from a counter. */
+  user(name: string): { user: UserRow; key: string; device: DeviceRow };
+  secondDevice(userId: number): { key: string; device: DeviceRow };
+  /** Tracks a reply in flight on the turn, as the gateway does; returns its finish. */
+  startReply(turnId: number): () => void;
+  /** How many replies started with startReply were aborted. */
+  abortedReplies(): number;
+  /** The notify events sent to the person, in order. */
+  events(userId: number): NotifyEvent[];
+  /** Stops this runtime, lets downMs pass, and starts a new one on the same database file and clock. */
+  restart(opts?: { downMs?: number; graceful?: boolean }): SharingTestContext;
+  cleanup(): void;
+}
+
+type Opts = {
+  config?: Partial<ServiceConfig>;
+  settings?: Partial<Record<SettingKey, unknown>>;
+  background?: boolean;
+  start?: number;
+};
+
+/** createTestContext with the sharing helpers. Clock start 2026-12-01T15:00:00Z, lab time zone America/Chicago. */
+export function createSharingTestContext(opts: Opts = {}): SharingTestContext {
+  const clock = new FakeClock(opts.start);
+  const t = build(opts, openTestDb(), clock, { n: 0, cleanup: () => {} });
+  for (const [key, value] of Object.entries(opts.settings ?? {})) t.ctx.settings.set(key as SettingKey, value as never, { kind: "setup" });
+  return t;
+}
+
+/** `shared` is common to a context and its restarts: the student ID counter, and the cleanup of the newest context. */
+function build(opts: Opts, testDb: ReturnType<typeof openTestDb>, clock: FakeClock, shared: { n: number; cleanup(): void }): SharingTestContext {
+  const base = createTestContext(opts.config, { testDb, clock, background: opts.background ?? false });
+  shared.cleanup = base.cleanup;
+  const { ctx } = base;
+  const sharing = sharingOf(ctx);
+  const sent: Array<{ userId: number; event: NotifyEvent }> = [];
+  sharing.scheduler.subscribe((e) => void (e.type === "notify" && sent.push({ userId: e.userId, event: e.event })));
+  let aborted = 0;
+  return {
+    ctx,
+    clock,
+    app: base.app,
+    sharing,
+    engine: ctx.turns,
+    probe: base.probe,
+    logLines: base.logLines,
+    user(name) {
+      const user = seedUser(ctx, { displayName: name, studentId: String(shared.n++).padStart(7, "0") });
+      return { user, ...seedDevice(ctx, user.id) };
+    },
+    secondDevice: (userId) => seedDevice(ctx, userId, { name: "Second laptop" }),
+    startReply: (turnId) => ctx.turns.trackInflight(turnId, () => void aborted++),
+    abortedReplies: () => aborted,
+    events: (userId) => sent.filter((s) => s.userId === userId).map((s) => s.event),
+    restart(r) {
+      sharing.stop({ graceful: r?.graceful ?? false });
+      // The service is down: nothing runs, so no timer fires.
+      clock.jump(r?.downMs ?? 0);
+      return build(opts, reopenTestDb(testDb), clock, shared);
+    },
+    // Any context of the chain cleans up the newest, whose database is the one still open.
+    cleanup: () => shared.cleanup(),
+  };
+}

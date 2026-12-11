@@ -10,6 +10,7 @@ import { insertDevice, type DeviceRow } from "../../src/identity/devices";
 import { createEnrollmentLimiter } from "../../src/identity/enrollment";
 import { createUser, setRequireCode, type Role, type UserRow } from "../../src/identity/users";
 import { createLogger } from "../../src/log";
+import { installSharing } from "../../src/scheduler/index";
 import type { Probe } from "../../src/scheduler/model-monitor";
 import { installTurns } from "../../src/scheduler/turns";
 import { createSettings } from "../../src/settings";
@@ -31,16 +32,24 @@ export const TEST_ENGINE_KEY = "test-engine-key-0001";
 /** Fixed so test hashes are reproducible. */
 export const TEST_STUDENT_ID_KEY = new Uint8Array(32).fill(1);
 
-/** A service context on a fresh test database, a FakeClock and an in-memory log. */
-export function createTestContext(overrides?: Partial<ServiceConfig>): {
+/**
+ * A service context on a fresh test database (or the given one, for a restart), a FakeClock and an in-memory log, with
+ * sharing installed and started as startService does, on a fake model probe. `background` (off by default) starts the
+ * heartbeat and the model monitor.
+ */
+export function createTestContext(
+  overrides?: Partial<ServiceConfig>,
+  opts?: { testDb?: ReturnType<typeof openTestDb>; clock?: FakeClock; background?: boolean },
+): {
   ctx: ServiceContext;
   clock: FakeClock;
   logLines: string[];
   app: Hono<AppEnv>;
+  probe: FakeProbe;
   cleanup(): void;
 } {
-  const { db, dir, cleanup } = openTestDb();
-  const clock = new FakeClock();
+  const { db, dir, cleanup } = opts?.testDb ?? openTestDb();
+  const clock = opts?.clock ?? new FakeClock();
   const logLines: string[] = [];
   const config = parseConfig({ ...BASE_CONFIG, data_dir: dir, secrets_dir: dir, ...overrides });
   const ctx: ServiceContext = installTurns({
@@ -56,7 +65,20 @@ export function createTestContext(overrides?: Partial<ServiceConfig>): {
     engine: { chat: () => Promise.reject(new Error("no fake engine in this test")) },
     upstreamSlot: createUpstreamSlot(),
   });
-  return { ctx, clock, logLines, app: createApp(ctx), cleanup };
+  const probe = createFakeProbe();
+  const sharing = installSharing(ctx, { probe: probe.probe, background: opts?.background ?? false });
+  sharing.start();
+  return {
+    ctx,
+    clock,
+    logLines,
+    app: createApp(ctx),
+    probe,
+    cleanup() {
+      sharing.stop();
+      cleanup();
+    },
+  };
 }
 
 /** Sends one request through the app in memory, with no network. */

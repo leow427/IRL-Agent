@@ -4,6 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configPathFromArgs, startService } from "../src/main";
 import { createEngineKeyFile, createStudentIdKeyFile, STUDENT_ID_KEY_FILE } from "../src/secrets";
+import { openDb } from "../src/db/sqlite";
+import { MODEL_PROBE_INTERVAL_MS } from "../src/scheduler/model-monitor";
+import { FakeClock } from "./support/fake-clock";
+import { createFakeProbe } from "./support/harness";
+import { flush } from "./support/wait";
+
+// A fake model probe, so no test reaches the real engine on the workstation.
+const start = (configPath: string) => startService(configPath, { probe: createFakeProbe().probe });
 
 let dir = "";
 let stop = () => {};
@@ -25,14 +33,14 @@ function writeConfig(): string {
 
 test("startService refuses to start without the student ID key file and opens no database", async () => {
   const configPath = writeConfig();
-  await expect(startService(configPath)).rejects.toThrow(STUDENT_ID_KEY_FILE);
+  await expect(start(configPath)).rejects.toThrow(STUDENT_ID_KEY_FILE);
   expect(await Bun.file(join(dir, "irl.db")).exists()).toBe(false);
 });
 
 test("startService refuses to start without the engine key file and opens no database", async () => {
   const configPath = writeConfig();
   createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
-  await expect(startService(configPath)).rejects.toThrow();
+  await expect(start(configPath)).rejects.toThrow();
   expect(await Bun.file(join(dir, "irl.db")).exists()).toBe(false);
 });
 
@@ -42,7 +50,7 @@ test("startService serves /healthz on loopback from the configured data dir", as
   createEngineKeyFile(join(dir, "engine.key"));
   const serve = spyOn(Bun, "serve");
   try {
-    const svc = await startService(configPath);
+    const svc = await start(configPath);
     stop = svc.stop;
     // idleTimeout 0: Bun's default closes a connection after 10 s with no bytes, cutting a long prompt.
     const opts = serve.mock.calls[0]![0] as { idleTimeout?: number; development?: boolean; error?: unknown };
@@ -74,7 +82,7 @@ test("startService runs retention at startup and stop() cancels the daily run", 
   const setTimer = spyOn(globalThis, "setTimeout");
   const clearTimer = spyOn(globalThis, "clearTimeout");
   try {
-    const svc = await startService(configPath);
+    const svc = await start(configPath);
     stop = svc.stop;
     const events = logged.mock.calls.map((c) => JSON.parse(String(c[0])).event);
     expect(events).toContain("retention.ran");
@@ -88,5 +96,33 @@ test("startService runs retention at startup and stop() cancels the daily run", 
     logged.mockRestore();
     setTimer.mockRestore();
     clearTimer.mockRestore();
+  }
+});
+
+test("startService starts sharing in the background and its stop writes a final heartbeat", async () => {
+  const configPath = writeConfig();
+  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
+  createEngineKeyFile(join(dir, "engine.key"));
+  const logged = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    const clock = new FakeClock();
+    const probe = createFakeProbe();
+    const svc = await startService(configPath, { clock, probe: probe.probe });
+    stop = svc.stop;
+    clock.advance(MODEL_PROBE_INTERVAL_MS);
+    await flush();
+    expect(probe.calls()).toBe(1);
+    // Off the heartbeat's grid, so only the graceful stop can write this time.
+    clock.advance(1);
+    svc.stop();
+    stop = () => {};
+    const db = openDb(join(dir, "irl.db"));
+    try {
+      expect(db.get<{ heartbeat_at: number }>("SELECT heartbeat_at FROM scheduler_state WHERE id = 1")!.heartbeat_at).toBe(clock.now());
+    } finally {
+      db.close();
+    }
+  } finally {
+    logged.mockRestore();
   }
 });

@@ -4,6 +4,7 @@ import type { Db } from "./db/sqlite";
 import type { EngineClient, UpstreamSlot } from "./gateway/upstream";
 import type { EnrollmentLimiter } from "./identity/enrollment";
 import type { Logger } from "./log";
+import type { Sharing } from "./scheduler/index";
 import type { TurnEngine } from "./scheduler/turns";
 import type { Settings } from "./settings";
 
@@ -20,4 +21,12 @@ export interface ServiceContext {
   turns: TurnEngine;
   engine: EngineClient;
   upstreamSlot: UpstreamSlot;
+  /** Installed by the running service and the test harness, never by the setup command (installSharing). */
+  sharing?: Sharing;
+}
+
+/** For Phase 2 routes, which exist only where sharing is installed. */
+export function sharingOf(ctx: ServiceContext): Sharing {
+  if (!ctx.sharing) throw new Error("sharing is not installed");
+  return ctx.sharing;
 }

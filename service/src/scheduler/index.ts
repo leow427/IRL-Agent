@@ -1,0 +1,66 @@
+import type { ServiceContext } from "../context";
+import { createHeartbeat, recordRestartGap, type Heartbeat } from "./heartbeat";
+import { createModelMonitor, type ModelMonitor, type Probe } from "./model-monitor";
+import { createPauseLedger, type PauseLedger } from "./pause";
+import { createScheduler, type Scheduler } from "./scheduler";
+import { withSettingConstraints } from "./setting-constraints";
+import { createTurnEngine } from "./turns";
+import { singleHolderWalkUp } from "./walk-up";
+
+export interface Sharing {
+  scheduler: Scheduler;
+  ledger: PauseLedger;
+  heartbeat: Heartbeat;
+  model: ModelMonitor;
+  start(): void;
+  stop(opts?: { graceful?: boolean }): void;
+}
+
+/**
+ * Installs the sharing rules on ctx: a turn engine driven by the scheduler replaces Phase 1's, and settings refuse
+ * meaningless combinations and reconcile on change. Run after installTurns, whose disable hook follows ctx.turns.
+ * `background` starts the heartbeat and the model monitor; tests leave it off.
+ */
+export function installSharing(ctx: ServiceContext, opts: { probe: Probe; background: boolean }): Sharing {
+  const ledger = createPauseLedger(ctx.db, ctx.clock);
+  const scheduler = createScheduler({ ctx, ledger });
+  // For callbacks whose caller cannot handle a throw: logged here.
+  const reconcile = (o?: { changed?: boolean }) => {
+    try {
+      scheduler.reconcile(o);
+    } catch (e) {
+      ctx.log.error("scheduler.reconcile_failed", { error_name: e instanceof Error ? e.name : typeof e });
+    }
+  };
+  // A model or setting change is announced with `changed`.
+  const reconcileChanged = () => reconcile({ changed: true });
+  // A change is stored and audited before this runs, so a failing pass is logged rather than failing the request.
+  ctx.settings = withSettingConstraints(ctx.settings, reconcileChanged);
+  const engine = createTurnEngine({ db: ctx.db, clock: ctx.clock, rules: [...scheduler.rules(), singleHolderWalkUp], beforeAdmit: scheduler.reconcile });
+  scheduler.attach(engine);
+  ctx.turns = engine;
+  const heartbeat = createHeartbeat(ctx.db, ctx.clock);
+  const model = createModelMonitor({ clock: ctx.clock, ledger, probe: opts.probe, log: ctx.log, onChange: reconcileChanged });
+  const sharing: Sharing = {
+    scheduler,
+    ledger,
+    heartbeat,
+    model,
+    start() {
+      recordRestartGap(ctx.db, ctx.clock, ledger);
+      scheduler.reconcile();
+      if (opts.background) {
+        // Every heartbeat also reconciles, so a pass that failed is retried: its wake timer is not re-armed.
+        heartbeat.start(() => reconcile());
+        model.start();
+      }
+    },
+    stop(stopOpts) {
+      scheduler.stop();
+      model.stop();
+      heartbeat.stop({ graceful: stopOpts?.graceful ?? false });
+    },
+  };
+  ctx.sharing = sharing;
+  return sharing;
+}

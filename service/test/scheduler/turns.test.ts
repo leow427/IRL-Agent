@@ -52,8 +52,11 @@ test("S-07: a request on a free machine starts a walk-up turn", () => {
 
 test("S-07: the holder keeps the turn with no time limit", () => {
   engine.admit(alice.id);
-  clock.advance(8 * 3_600_000);
-  expect(engine.admit(alice.id)).toMatchObject({ ok: true, started: false });
+  // Eight hours, with a request every 9 minutes so the S-11 quiet lapse (Phase 2) never ends the turn.
+  for (let i = 0; i < 54; i++) {
+    clock.advance(9 * 60_000);
+    expect(engine.admit(alice.id)).toMatchObject({ ok: true, started: false });
+  }
 });
 
 test("S-01: another person is refused with machine_busy and is not queued", () => {
@@ -144,10 +147,12 @@ test("subscribe returns an unsubscribe function", () => {
 test("endTurn with abortInflight calls every tracked abort, release does not", () => {
   const turn = admitted(engine.admit(alice.id)).turn;
   let aborted = 0;
-  engine.trackInflight(turn.id, () => aborted++);
+  const finish = engine.trackInflight(turn.id, () => aborted++);
   engine.release(alice.id);
   expect(aborted).toBe(0);
   expect(engine.inflight(turn.id)).toBe(1);
+  // The reply finishes, which ends the S-13 handover (Phase 2), so the next person can start.
+  finish();
 
   const next = admitted(engine.admit(bob.id)).turn;
   engine.trackInflight(next.id, () => aborted++);

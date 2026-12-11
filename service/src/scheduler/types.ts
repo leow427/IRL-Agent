@@ -49,15 +49,26 @@ export interface AdmissionContext {
 export type AdmissionDecision =
   | { action: "admit" }
   | { action: "start"; kind: TurnKind }
-  | { action: "refuse"; code: "machine_busy"; reason: RefusalReason; freeAt: number | null; queuePosition: number | null };
+  | { action: "refuse"; code: "machine_busy"; reason: RefusalReason; freeAt: number | null; freeAtMayMove?: boolean; queuePosition: number | null };
 
 /** Returns a decision, or null to defer to the next rule. */
 export type AdmissionRule = (ctx: AdmissionContext) => AdmissionDecision | null;
 
-/** A-2: `holderUserId` is the current holder, or null when nobody holds the machine. */
+/**
+ * A-2: `holderUserId` is the current holder, or null when nobody holds the machine. `freeAtMayMove` (PA-45) is true when
+ * `freeAt` can still change, and absent means false.
+ */
 export type Admission =
   | { ok: true; turn: Turn; started: boolean }
-  | { ok: false; code: "machine_busy"; reason: RefusalReason; freeAt: number | null; queuePosition: number | null; holderUserId: number | null };
+  | {
+      ok: false;
+      code: "machine_busy";
+      reason: RefusalReason;
+      freeAt: number | null;
+      freeAtMayMove?: boolean;
+      queuePosition: number | null;
+      holderUserId: number | null;
+    };
 
 export type TurnEvent =
   | { type: "turn_started"; turn: Turn }

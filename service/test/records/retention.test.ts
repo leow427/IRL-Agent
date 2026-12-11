@@ -80,6 +80,8 @@ test("deletes ended turns after one year and never the open turn", () => {
   // The open turn started two years before the job runs.
   const admitted = t.ctx.turns.admit(holder.id);
   if (!admitted.ok) throw new Error("not admitted");
+  // A reply in flight keeps the S-11 quiet lapse (Phase 2) from ending the turn (PA-24).
+  t.ctx.turns.trackInflight(admitted.turn.id, () => {});
   t.clock.advance(730 * DAY);
   const now = t.clock.now();
   const insertEnded = (ended: number) =>
