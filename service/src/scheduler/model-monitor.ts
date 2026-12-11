@@ -6,9 +6,14 @@ import type { PauseLedger } from "./pause";
 export const MODEL_PROBE_INTERVAL_MS = 5_000;
 export const MODEL_PROBE_TIMEOUT_MS = 3_000;
 export const MODEL_DOWN_AFTER_FAILURES = 2;
+// F-1: Basalt reloads a stopped engine only when a request arrives. A reload took about 220 s on the workstation.
+export const MODEL_WAKE_MIN_INTERVAL_MS = 30_000;
+export const MODEL_WAKE_TIMEOUT_MS = 600_000;
 
 /** Resolves true when the model can answer. A throw counts as false. */
 export type Probe = (signal: AbortSignal) => Promise<boolean>;
+/** Sends the engine a request that makes it load the model. Settles when the engine answers. */
+export type Wake = (signal: AbortSignal) => Promise<void>;
 
 export interface ModelMonitor {
   available(): boolean;
@@ -19,7 +24,8 @@ export interface ModelMonitor {
 
 /**
  * Probes the engine every interval. MODEL_DOWN_AFTER_FAILURES failures in a row open a model outage from the first of
- * them; one success closes it (S-22).
+ * them; one success closes it (S-22). While the model is down, and canWake allows it, it keeps one wake request in
+ * flight, at most one per MODEL_WAKE_MIN_INTERVAL_MS (F-1).
  */
 export function createModelMonitor(deps: {
   clock: Clock;
@@ -27,6 +33,8 @@ export function createModelMonitor(deps: {
   probe: Probe;
   log: Logger;
   onChange: (available: boolean) => void;
+  wake?: Wake;
+  canWake?: () => boolean;
 }): ModelMonitor {
   const { clock, ledger, probe, log, onChange } = deps;
   let up = true;
@@ -36,6 +44,27 @@ export function createModelMonitor(deps: {
   // stop() bumps the epoch, so a probe that settles after it changes nothing.
   let epoch = 0;
   let inflight: AbortController | null = null;
+  let waking: AbortController | null = null;
+  let lastWakeAt = -Infinity;
+
+  const maybeWake = () => {
+    const wake = deps.wake;
+    if (up || !wake || waking || clock.now() - lastWakeAt < MODEL_WAKE_MIN_INTERVAL_MS) return;
+    if (deps.canWake && !deps.canWake()) return;
+    lastWakeAt = clock.now();
+    const controller = new AbortController();
+    waking = controller;
+    const timeout = clock.setTimeout(() => controller.abort(), MODEL_WAKE_TIMEOUT_MS);
+    const done = () => {
+      clock.clearTimeout(timeout);
+      if (waking === controller) waking = null;
+    };
+    // An abort frees the slot even if the wake ignores its signal.
+    controller.signal.addEventListener("abort", done, { once: true });
+    log.info("model.wake_sent");
+    // The result does not matter: the probe decides when the model is back.
+    wake(controller.signal).catch(() => {}).finally(done);
+  };
 
   const probeOnce = async () => {
     const startedAt = clock.now();
@@ -73,6 +102,7 @@ export function createModelMonitor(deps: {
       log.warn("model.unavailable");
       onChange(false);
     }
+    maybeWake();
   };
 
   let running = false;
@@ -98,6 +128,7 @@ export function createModelMonitor(deps: {
       running = false;
       epoch++;
       inflight?.abort();
+      waking?.abort();
       // Failures before a stop must not combine with ones after a restart into an outage spanning the stop.
       failures = 0;
       if (timer !== null) clock.clearTimeout(timer);
@@ -132,6 +163,25 @@ export function createEngineProbe(opts: { baseUrl: string; apiKey: string; model
       );
     } catch {
       return false;
+    }
+  };
+}
+
+/** POST <baseUrl>/v1/chat/completions for one token, with only the engine key. Never throws. */
+export function createEngineWake(opts: { baseUrl: string; apiKey: string; model: string; fetchImpl?: typeof fetch }): Wake {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  return async (signal) => {
+    try {
+      const res = await fetchImpl(`${opts.baseUrl}/v1/chat/completions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${opts.apiKey}`, "content-type": "application/json" },
+        body: JSON.stringify({ model: opts.model, max_tokens: 1, stream: false, messages: [{ role: "user", content: "ready" }] }),
+        redirect: "error",
+        signal,
+      });
+      await res.arrayBuffer();
+    } catch {
+      // The probe reports the outcome.
     }
   };
 }

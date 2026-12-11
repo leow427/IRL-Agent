@@ -12,7 +12,7 @@ import { createEnrollmentLimiter } from "./identity/enrollment";
 import { createLogger } from "./log";
 import { scheduleRetention } from "./records/retention";
 import { installSharing } from "./scheduler/index";
-import { createEngineProbe, type Probe } from "./scheduler/model-monitor";
+import { createEngineProbe, createEngineWake, type Probe } from "./scheduler/model-monitor";
 import { installTurns } from "./scheduler/turns";
 import { readEngineApiKey, readStudentIdKey, STUDENT_ID_KEY_FILE } from "./secrets";
 import { createSettings } from "./settings";
@@ -46,6 +46,8 @@ export async function startService(
   });
   const sharing = installSharing(ctx, {
     probe: opts?.probe ?? createEngineProbe({ baseUrl: config.engine.base_url, apiKey: engineApiKey, model: config.engine.upstream_model }),
+    // A test that injects its own probe gets no wake, so it never reaches a real engine.
+    wake: opts?.probe ? undefined : createEngineWake({ baseUrl: config.engine.base_url, apiKey: engineApiKey, model: config.engine.upstream_model }),
     background: true,
   });
   const server = Bun.serve({

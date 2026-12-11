@@ -11,7 +11,7 @@ import { createEnrollmentLimiter } from "../../src/identity/enrollment";
 import { createUser, setRequireCode, type Role, type UserRow } from "../../src/identity/users";
 import { createLogger } from "../../src/log";
 import { installSharing } from "../../src/scheduler/index";
-import type { Probe } from "../../src/scheduler/model-monitor";
+import type { Probe, Wake } from "../../src/scheduler/model-monitor";
 import { installTurns } from "../../src/scheduler/turns";
 import { createSettings } from "../../src/settings";
 import { FakeClock } from "./fake-clock";
@@ -39,7 +39,7 @@ export const TEST_STUDENT_ID_KEY = new Uint8Array(32).fill(1);
  */
 export function createTestContext(
   overrides?: Partial<ServiceConfig>,
-  opts?: { testDb?: ReturnType<typeof openTestDb>; clock?: FakeClock; background?: boolean },
+  opts?: { testDb?: ReturnType<typeof openTestDb>; clock?: FakeClock; background?: boolean; wake?: Wake },
 ): {
   ctx: ServiceContext;
   clock: FakeClock;
@@ -66,7 +66,7 @@ export function createTestContext(
     upstreamSlot: createUpstreamSlot(),
   });
   const probe = createFakeProbe();
-  const sharing = installSharing(ctx, { probe: probe.probe, background: opts?.background ?? false });
+  const sharing = installSharing(ctx, { probe: probe.probe, wake: opts?.wake, background: opts?.background ?? false });
   sharing.start();
   return {
     ctx,

@@ -1,6 +1,7 @@
 import type { ServiceContext } from "../context";
 import { createHeartbeat, recordRestartGap, type Heartbeat } from "./heartbeat";
-import { createModelMonitor, type ModelMonitor, type Probe } from "./model-monitor";
+import { blockNow } from "./machine";
+import { createModelMonitor, type ModelMonitor, type Probe, type Wake } from "./model-monitor";
 import { createPauseLedger, type PauseLedger } from "./pause";
 import { deleteQueueEntry } from "./queue";
 import { recoverAfterRestart } from "./recovery";
@@ -29,9 +30,10 @@ export interface Sharing {
 /**
  * Installs the sharing rules on ctx: a turn engine driven by the scheduler replaces Phase 1's, and settings refuse
  * meaningless combinations and reconcile on change. Run after installTurns, whose disable hook follows ctx.turns.
- * `background` starts the heartbeat and the model monitor; tests leave it off.
+ * `background` starts the heartbeat and the model monitor; tests leave it off. `wake` reloads a stopped model (F-1),
+ * except during maintenance, when an admin may be working on the engine.
  */
-export function installSharing(ctx: ServiceContext, opts: { probe: Probe; background: boolean }): Sharing {
+export function installSharing(ctx: ServiceContext, opts: { probe: Probe; wake?: Wake; background: boolean }): Sharing {
   const ledger = createPauseLedger(ctx.db, ctx.clock);
   const scheduler = createScheduler({ ctx, ledger });
   // For callbacks whose caller cannot handle a throw: logged here.
@@ -61,7 +63,18 @@ export function installSharing(ctx: ServiceContext, opts: { probe: Probe; backgr
     ctx.db.afterCommit(() => reconcile({ changed: true }));
   });
   const heartbeat = createHeartbeat(ctx.db, ctx.clock);
-  const model = createModelMonitor({ clock: ctx.clock, ledger, probe: opts.probe, log: ctx.log, onChange: reconcileChanged });
+  const model = createModelMonitor({
+    clock: ctx.clock,
+    ledger,
+    probe: opts.probe,
+    log: ctx.log,
+    onChange: reconcileChanged,
+    wake: opts.wake,
+    canWake: () => {
+      const v = scheduler.view();
+      return !v.maintenanceMode && !blockNow(v);
+    },
+  });
   const hub = createStreamHub(ctx, scheduler);
   const sharing: Sharing = {
     scheduler,
