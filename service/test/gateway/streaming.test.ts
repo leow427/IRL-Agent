@@ -376,13 +376,13 @@ test("an unexpected throw before dispatch frees the slot and is recorded", async
   expect(rows()).toEqual([expect.objectContaining({ outcome: "error", error_code: "internal_error", http_status: 500 })]);
 });
 
-test("no first byte within 180 s returns model_unavailable", async () => {
+test("no first byte within 300 s returns model_unavailable", async () => {
   const { aliceKey } = people();
   for (const body of [streamChat, minimalChat]) {
     const fake = await useFake({ kind: "hang" });
     const p = chat(aliceKey, body);
     await until(() => fake.received.length === 1);
-    t.clock.advance(179_999);
+    t.clock.advance(299_999);
     await Bun.sleep(5);
     expect(fake.aborted()).toBe(0);
     t.clock.advance(1);

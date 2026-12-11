@@ -141,9 +141,9 @@ function init(config: ServiceConfig, io: SetupIo): number {
     `Database: ${dbPath}\n` +
       `Student ID key file: ${studentIdKeyPath} (${studentIdKey})\n` +
       `Engine API key file: ${config.engine.api_key_file} (${engineKey})\n` +
-      `Copy the engine API key from ${config.engine.api_key_file} into the key file that Strata's start script reads into STRATA_API_KEY.\n` +
-      'Then restart the scheduled task "IRL Strata" so Strata reads the new key, ending its server and engine processes before starting it again ' +
-      "(docs/runbooks/phase-1-acceptance.md, Step 8). Stop-ScheduledTask alone leaves them running. No reboot is needed.\n",
+      `Copy the engine API key from ${config.engine.api_key_file} into the key file that Basalt reads with --api-key-file.\n` +
+      "Then restart the scheduled task that runs Basalt so Basalt reads the new key, ending all of its processes before starting it again. " +
+      "No reboot is needed.\n",
   );
   return 0;
 }

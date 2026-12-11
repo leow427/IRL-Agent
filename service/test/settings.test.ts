@@ -33,7 +33,7 @@ test("the registry holds the Phase 1 and Phase 2 keys and defaults", () => {
     "gateway.max_body_bytes": 16777216,
     // PA-06 as amended: the longest silence once the engine has sent its first byte, and the longest wait for that byte.
     "gateway.stall_timeout_seconds": 60,
-    "gateway.first_byte_timeout_seconds": 180,
+    "gateway.first_byte_timeout_seconds": 300,
     "client.min_version": null,
     "retention.requests_days": 90,
     "retention.daily_totals_days": 365,

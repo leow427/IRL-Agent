@@ -66,11 +66,12 @@ test("init creates the key files once and never prints their contents", async ()
   const first = f.output();
   expect(first).toContain(p.studentIdKey);
   expect(first).toContain(p.engineKey);
-  expect(first).toContain(`Copy the engine API key from ${p.engineKey} into the key file that Strata's start script reads into STRATA_API_KEY.`);
+  expect(first).toContain(`Copy the engine API key from ${p.engineKey} into the key file that Basalt reads with --api-key-file.`);
   expect(first).toContain(
-    'Then restart the scheduled task "IRL Strata" so Strata reads the new key, ending its server and engine processes before starting it again ' +
-      "(docs/runbooks/phase-1-acceptance.md, Step 8). Stop-ScheduledTask alone leaves them running. No reboot is needed.",
+    'Then restart the scheduled task that runs Basalt so Basalt reads the new key, ending all of its processes before starting it again. ' +
+      "No reboot is needed.",
   );
+  expect(first).not.toContain("Strata");
   expect(first).not.toContain("api_keys");
   f.clearOutput();
   expect(await runSetup(["init", "--config", f.configPath], f.io)).toBe(0);
