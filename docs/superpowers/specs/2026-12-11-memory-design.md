@@ -1,7 +1,7 @@
 # Design: the agent's memory of each person
 
 - **Date:** 2026-12-11
-- **Status:** Draft, for the owner's review
+- **Status:** Approved by the owner on 2026-12-11
 - **Changes:** Answers Q-23. Adds D-53, D-54 and V-26. Rewrites V-20 and V-23 in place.
 - **Facts checked:** OpenCode source (master, 2026-12-11). Each mechanism is checked again against the version phase 3 pins.
 
