@@ -155,7 +155,7 @@ bun test
 bun run typecheck
 ```
 
-The tests are offline and deterministic. They use a fake model server, a fake clock and a temporary database, and need neither the workstation nor the model engine. The acceptance run on the workstation, with the real engine, follows [docs/runbooks/phase-1-acceptance.md](docs/runbooks/phase-1-acceptance.md). The runbook was written for Strata and is revised for Basalt before the run.
+The tests are offline and deterministic. They use a fake model server, a fake clock and a temporary database, and need neither the workstation nor the model engine. The acceptance run on the workstation, with the real engine, follows [docs/runbooks/phase-1-acceptance.md](docs/runbooks/phase-1-acceptance.md). The runbook was written for Strata, run on 2026-12-11, and revised for Basalt after the run. The Phase 2 acceptance run, for the sharing rules, follows [docs/runbooks/phase-2-acceptance.md](docs/runbooks/phase-2-acceptance.md).
 
 ## Credits
 
