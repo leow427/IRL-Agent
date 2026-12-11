@@ -1,7 +1,7 @@
 # Phase 1 acceptance runbook
 
 - **Status:** Proposed. To be run once by the owner on the workstation (Phase 1 plan, Task 13, Step 8).
-- **Purpose:** Show the Phase 1 result from ARCHITECTURE.md section 19 on the real workstation: the owner can enroll a device and use the model through the service. The run also repeats the V-15 marker search with all traffic through the gateway.
+- **Purpose:** Show the Phase 1 result from ARCHITECTURE.md section 19 on the real workstation: the owner can enroll a device and use the model through the service. The run also repeats the V-15 marker search with all traffic through the gateway, and runs the Phase 1 part of V-14 (Part 7).
 - **References:** "Phase 1 plan, OQ-n" refers to the owner decisions recorded under "Owner Decisions Recorded" in `docs/plans/phase-1-control-service-core.md` (decision n of `docs/plans/phase-1-progress.md` is OQ-(n + 3)). D-nn and section numbers refer to ARCHITECTURE.md.
 - **Pass:** Phase 1 is complete when every step below gives its expected result. Any step that does not becomes a follow-up task.
 
@@ -16,7 +16,7 @@ The workstation is reached only through RustDesk, in Windows PowerShell 5.1. No 
   |---|---|
   | **Window A** | Setup, the client requests and the V-15 commands |
   | **Window S** | The service, which runs in the foreground and prints its log lines |
-  | **Window B** | Checks and the engine stop while Window A is busy (Steps 23, 25 and 26) |
+  | **Window B** | Checks, the engine stop and the service kill while Window A is busy (Steps 23, 25, 26 and 36) |
 
   All three are elevated. Setup must be elevated (Phase 1 plan, OQ-15), and Step 4 restricts the data folder to Administrators and SYSTEM, so the service must run elevated too. Phase 5 moves the service to its own account. Step 19, which is optional, uses a fourth window, **Window C**, a normal PowerShell window that is not elevated.
 - **Session variables.** Steps 1 and 4 set variables (`$repo`, `$cfg`, `$base`) in Window A, and Step 13 sets `$key` and `$h`. Later steps in the same window use them. If Window A is closed, open a new elevated window and set the first three again with `$repo = "<repo-dir>"; $cfg = "<data-dir>\service.config.json"; $base = "http://127.0.0.1:8787"`. The device key cannot be recovered: get a new code with `issue-code` (Step 34) and repeat Step 13. Later steps also use:
@@ -407,6 +407,49 @@ Expected: `One-time code for account <id>: XXXX-XXXX` and its expiry. An admin a
 
 **Promotion.** When an admin promotes a staff account to admin, its devices and unused codes are removed in the same step (Phase 1 plan, OQ-8). The person enrolls again with a code from `issue-code` or from another admin.
 
+## Part 7: V-14, part 1 (the service killed during a reply)
+
+This is the Phase 1 part of V-14 (section 16). The service process is killed while it streams a reply, then started again. Phase 1 has no timers, so the check covers what Phase 1 restores: the open turn (section 4.5), the records and the audit chain. The Phase 2 part, a workstation restart during a booking, is in the Phase 2 acceptance runbook. Part 7 does not depend on Part 6.
+
+**Step 35. Start a long streamed reply.** Window A. The command stays busy until Step 36 stops the service, then prints one line.
+
+```powershell
+$n0 = @((Invoke-RestMethod -Uri "$base/api/client/usage" -Headers $h).requests).Count; $lb = @{ model = "irl"; stream = $true; messages = @(@{ role = "user"; content = "Write the numbers from 1 to 3000, one per line, and nothing else." }) } | ConvertTo-Json -Depth 5; try { Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$base/v1/chat/completions" -Headers $h -ContentType "application/json; charset=utf-8" -Body $lb -TimeoutSec 400 | Out-Null; "finished before the kill: run Step 35 again and do Step 36 sooner" } catch { "cut off: " + $_.Exception.Message }
+```
+
+Expected, once Step 36 has run: a line beginning `cut off:`. If the reply finished first, the line says so. Run the step again and do Step 36 sooner.
+
+**Step 36. Kill the service during the reply.** Window B, 10 to 20 seconds after Step 35 starts, while Window A is still busy. A few seconds.
+
+```powershell
+$p = (Get-NetTCPConnection -State Listen -LocalPort 8787).OwningProcess; Stop-Process -Id $p -Force; Start-Sleep -Seconds 2; Get-NetTCPConnection -State Listen -LocalPort 8787 -ErrorAction SilentlyContinue
+```
+
+Expected: no output, because nothing listens on port 8787 any more. Window S returns to its prompt with no further log line, perhaps after a message that the script exited with an error. Window A prints the `cut off:` line of Step 35. Closing the connection stops Strata's generation, as V-04 showed at the workstation session.
+
+**Step 37. Start the service again.** Window S. Run Step 10 again.
+
+Expected: as in Step 10.
+
+**Step 38. Check the restored turn, the records and the audit chain.** Window A. Instant.
+
+```powershell
+(Invoke-RestMethod -Uri "$base/api/client/status" -Headers $h).machine | Format-List state, held_by_you; "new request rows: " + (@((Invoke-RestMethod -Uri "$base/api/client/usage" -Headers $h).requests).Count - $n0); Invoke-RestMethod -Uri "$base/api/admin/audit/verify" -Headers $h | Format-List ok, checked
+```
+
+Expected:
+- `state : held` and `held_by_you : True`. The turn that Step 35 started survived the kill.
+- `new request rows: 0`. The service writes a request row when a request ends, so a reply cut off by a kill leaves none. This is the expected Phase 1 behavior, not a fault.
+- `ok : True`, with a `checked` count no lower than Step 18's.
+
+**Step 39. Confirm that the model answers, then release the turn.** Window A. Usually under 30 s.
+
+```powershell
+$c = Invoke-RestMethod -Method Post -Uri "$base/v1/chat/completions" -Headers $h -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 400; $c.choices[0].finish_reason; Invoke-RestMethod -Method Post -Uri "$base/api/client/release" -Headers $h
+```
+
+Expected: `stop`, then a one-column table headed `released` with the value `True`. The request uses `$body` from Step 15. If it fails with `model_unavailable`, wait 2 minutes and run the step again, as in Step 15.
+
 ## Notes
 
 - **Model reload after an engine crash.** After the engine stops, Strata loads the model again on the next request, which takes about 150 s. The service does not start the reload itself; that logic is deferred to Phase 5. A request in that window may wait up to the 180 s first-byte timeout, or get `model_unavailable`. Sending it again after a minute or two succeeds.
@@ -415,4 +458,4 @@ Expected: `One-time code for account <id>: XXXX-XXXX` and its expiry. An admin a
 
 ## Results
 
-Record the run in a results file in the form of `docs/results/workstation-session.md`: the date, the versions (Strata, Bun, the repository commit), each step's result and recorded values, and any deviation with its reason. For V-15, copy the counts, the skipped categories and the number of hits by hand, and state that the seed check code matched the paper at every entry. Write the V-15 part also as the new section "With the service in the path" of `docs/security/privacy-verification.md` (Part 5), including the plain-aborted gap as an accepted limit. The results contain no key, seed, seed check code, marker, student ID, account name or private path.
+Record the run in a results file in the form of `docs/results/workstation-session.md`: the date, the versions (Strata, Bun, the repository commit), each step's result and recorded values, and any deviation with its reason. For V-15, copy the counts, the skipped categories and the number of hits by hand, and state that the seed check code matched the paper at every entry. For V-14, part 1, record the results of Steps 35 to 39. Write the V-15 part also as the new section "With the service in the path" of `docs/security/privacy-verification.md` (Part 5), including the plain-aborted gap as an accepted limit. The results contain no key, seed, seed check code, marker, student ID, account name or private path.
