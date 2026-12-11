@@ -54,13 +54,13 @@ export function registerChatRoute(app: Hono<AppEnv>, ctx: ServiceContext): void 
         save(ctx, { ...request, ...NO_COUNTS, turnId: null, durationMs: 0, busyMs: 0, outcome: "refused", errorCode: "machine_busy", httpStatus: ERROR_HTTP_STATUS.machine_busy });
         throw new ApiError("machine_busy", message, details);
       }
-      const { upstream_model, request_stream_usage } = ctx.config.strata;
+      const { upstream_model, request_stream_usage } = ctx.config.engine;
       const body = buildUpstreamBody(parsed.data, {
         upstreamModel: upstream_model,
         maxOutputTokens: ctx.config.model.max_output_tokens,
         requestStreamUsage: request_stream_usage,
       });
-      return forwardToStrata(ctx, c.req.raw.signal, { ...request, turnId: admission.turn.id }, body);
+      return forwardToEngine(ctx, c.req.raw.signal, { ...request, turnId: admission.turn.id }, body);
     },
   );
 }
@@ -76,17 +76,17 @@ function save(ctx: ServiceContext, r: RequestRecord): void {
   }
 }
 
-/** Why the gateway stopped an upstream request: the client left, abortInflight cut it off, or Strata stalled. */
+/** Why the gateway stopped an upstream request: the client left, abortInflight cut it off, or the engine stalled. */
 type Cause = "client" | "cut" | "stall";
 
 type Pending = Pick<RequestRecord, "userId" | "turnId" | "startedAt" | "stream" | "clientVersion">;
 
 /**
- * Waits for the upstream slot, checks the turn (A-3), and relays Strata's reply: to a streaming client chunk by chunk
+ * Waits for the upstream slot, checks the turn (A-3), and relays the engine's reply: to a streaming client chunk by chunk
  * as it arrives, to a plain client assembled into one completion, and a non-stream reply once read in full. The slot, the in-flight registration and the stall timer are held until
  * the reply ends, errors or is cancelled, and `end` then releases them and writes the request record, exactly once.
  */
-async function forwardToStrata(ctx: ServiceContext, signal: AbortSignal, r: Pending, body: Record<string, unknown>): Promise<Response> {
+async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pending, body: Record<string, unknown>): Promise<Response> {
   let turnId = r.turnId;
   let metered: MeterResult = { firstTokenAt: null, promptTokens: null, completionTokens: null };
   let dispatchedAt: number | null = null;
@@ -107,7 +107,7 @@ async function forwardToStrata(ctx: ServiceContext, signal: AbortSignal, r: Pend
     }
     const now = ctx.clock.now();
     const ttftMs = metered.firstTokenAt === null || dispatchedAt === null ? null : metered.firstTokenAt - dispatchedAt;
-    // busy_ms is machine time: from dispatch to Strata until the reply ends, nothing for a request that never reached it.
+    // busy_ms is machine time: from dispatch to the engine until the reply ends, nothing for a request that never reached it.
     const busyMs = dispatchedAt === null ? 0 : now - dispatchedAt;
     save(ctx, { ...r, turnId, durationMs: now - r.startedAt, busyMs, ttftMs, promptTokens: metered.promptTokens, completionTokens: metered.completionTokens, outcome, errorCode, httpStatus });
     if (failed) throw first;
@@ -139,7 +139,7 @@ async function forwardToStrata(ctx: ServiceContext, signal: AbortSignal, r: Pend
     turnId = held.id;
 
     const upstream = new AbortController();
-    // Any way the request ends stops Strata; after a body that completed it is a no-op.
+    // Any way the request ends stops the engine; after a body that completed it is a no-op.
     cleanups.push(() => upstream.abort());
     // Declared wide: TypeScript would otherwise keep it narrowed to null across the awaits that set it.
     let cause = null as Cause | null;
@@ -155,7 +155,7 @@ async function forwardToStrata(ctx: ServiceContext, signal: AbortSignal, r: Pend
     const onClientGone = () => stop("client");
     signal.addEventListener("abort", onClientGone, { once: true });
     cleanups.push(() => signal.removeEventListener("abort", onClientGone));
-    // PA-06 (amended), read per request: the first-byte timeout runs from dispatch until Strata's first body chunk
+    // PA-06 (amended), read per request: the first-byte timeout runs from dispatch until the engine's first body chunk
     // (headers alone do not count), then every chunk restarts the stall timeout.
     const firstByteMs = ctx.settings.get("gateway.first_byte_timeout_seconds") * 1000;
     const stallMs = ctx.settings.get("gateway.stall_timeout_seconds") * 1000;
@@ -177,7 +177,7 @@ async function forwardToStrata(ctx: ServiceContext, signal: AbortSignal, r: Pend
     };
     // A disable (PA-21) or, from Phase 2, the end of a turn (S-13) cut the reply off.
     const cutCode = () => (getUser(ctx.db, r.userId)?.status !== "active" ? "account_disabled" : "turn_ended");
-    /** The answer for a request that stopped or failed before any of Strata's reply reached the client. */
+    /** The answer for a request that stopped or failed before any of the engine's reply reached the client. */
     const stopped = (): Response => {
       if (cause === "client") return clientGone();
       if (cause === "cut") {
@@ -191,15 +191,15 @@ async function forwardToStrata(ctx: ServiceContext, signal: AbortSignal, r: Pend
     try {
       dispatchedAt = ctx.clock.now();
       arm(firstByteMs);
-      res = await ctx.strata.chat(body, upstream.signal);
+      res = await ctx.engine.chat(body, upstream.signal);
     } catch {
       return stopped();
     }
     if (cause || res.status === 401 || res.status === 403 || res.status === 429 || res.status >= 500) {
       void res.body?.cancel().catch(() => {});
       if (cause) return stopped();
-      // The service's Strata key is wrong, not the client's: never relayed. The status only, no body or key.
-      if (res.status === 401 || res.status === 403) ctx.log.error("strata.auth_rejected", { status: res.status });
+      // The service's engine key is wrong, not the client's: never relayed. The status only, no body or key.
+      if (res.status === 401 || res.status === 403) ctx.log.error("engine.auth_rejected", { status: res.status });
       throw fail("model_unavailable", UNAVAILABLE, "error");
     }
     const contentType = res.headers.get("content-type") ?? "application/json";
@@ -240,7 +240,7 @@ async function forwardToStrata(ctx: ServiceContext, signal: AbortSignal, r: Pend
           if (ended) return;
           try {
             if (chunk.done) {
-              // The bytes went through unchanged; an error Strata reported in the stream makes the record an error.
+              // The bytes went through unchanged; an error the engine reported in the stream makes the record an error.
               if (meter.failed()) finish("error", "model_unavailable");
               else finish("ok", null);
               c.close();
@@ -286,7 +286,7 @@ async function forwardToStrata(ctx: ServiceContext, signal: AbortSignal, r: Pend
     if (assembler && meter) {
       metered = meter.result();
       const reply = assembler.result();
-      // An error Strata reported in the stream, or a stream with no choice, is not a reply (the message is not kept).
+      // An error the engine reported in the stream, or a stream with no choice, is not a reply (the message is not kept).
       if (meter.failed() || reply.choices.length === 0) throw fail("model_unavailable", UNAVAILABLE, "error");
       end("ok", null, 200);
       return new Response(JSON.stringify(reply), { status: 200, headers: { "content-type": "application/json" } });
@@ -302,7 +302,7 @@ async function forwardToStrata(ctx: ServiceContext, signal: AbortSignal, r: Pend
     } else {
       end("error", "upstream_rejected", res.status);
     }
-    // Strata's other 4xx replies are relayed unchanged, with its content type and nothing else.
+    // The engine's other 4xx replies are relayed unchanged, with its content type and nothing else.
     return new Response(bytes, { status: res.status, headers: { "content-type": contentType } });
   } catch (err) {
     if (!ended) end("error", "internal_error", ERROR_HTTP_STATUS.internal_error);

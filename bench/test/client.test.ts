@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { startFakeModelServer, type FakeServer, type FakeServerOptions } from "../src/fake/server";
-import { createStrataClient, GET_TIMEOUT_MS, UpstreamError } from "../src/strata/client";
+import { createEngineClient, GET_TIMEOUT_MS, UpstreamError } from "../src/engine/client";
 
 let fake: FakeServer | null = null;
 afterEach(async () => {
@@ -36,11 +36,11 @@ test("client sends the bearer key only when one is configured", async () => {
   );
   const f = await start({ script: () => ({ kind: "text", content: "ok" }), apiKey: "k1" });
 
-  const keyed = createStrataClient({ baseUrl: f.url, apiKey: "k1", fetch: spy });
+  const keyed = createEngineClient({ baseUrl: f.url, apiKey: "k1", fetch: spy });
   expect((await keyed.chat(req)).status).toBe(200);
   expect(await keyed.modelId()).toBe("fake-model");
 
-  const keyless = createStrataClient({ baseUrl: f.url, apiKey: null, fetch: spy });
+  const keyless = createEngineClient({ baseUrl: f.url, apiKey: null, fetch: spy });
   expect((await rejection(keyless.chat(req))).status).toBe(401);
   expect((await rejection(keyless.modelId())).status).toBe(401);
 
@@ -49,12 +49,12 @@ test("client sends the bearer key only when one is configured", async () => {
 
 test("modelId returns the first id from /v1/models", async () => {
   const f = await start({ script: () => ({ kind: "text", content: "ok" }) });
-  expect(await createStrataClient({ baseUrl: f.url, apiKey: null }).modelId()).toBe("fake-model");
+  expect(await createEngineClient({ baseUrl: f.url, apiKey: null }).modelId()).toBe("fake-model");
 });
 
 test("activeRequests reads work.active from telemetry, and health reports reachability", async () => {
   const f = await start({ script: () => ({ kind: "stall", chunksBeforeStall: 1 }) });
-  const client = createStrataClient({ baseUrl: `${f.url}/`, apiKey: null });
+  const client = createEngineClient({ baseUrl: `${f.url}/`, apiKey: null });
   expect(await client.activeRequests()).toBe(0);
   expect(await client.health()).toBe(true);
   const ac = new AbortController();
@@ -74,7 +74,7 @@ test("UpstreamError names status and code but never the body text", async () => 
         ? { kind: "error", status: 401, body: { error: { code: "account_disabled", message: "IRLMARK-BODY-1" } } }
         : { kind: "error", status: 503, body: "IRLMARK-BODY-2" },
   });
-  const client = createStrataClient({ baseUrl: f.url, apiKey: null });
+  const client = createEngineClient({ baseUrl: f.url, apiKey: null });
 
   const e1 = await rejection(client.chat(req));
   expect(e1.status).toBe(401);
@@ -91,7 +91,7 @@ test("UpstreamError names status and code but never the body text", async () => 
 
 test("a 200 reply that is not JSON throws without the body text on every GET", async () => {
   const marker: typeof fetch = Object.assign(async () => new Response("IRLMARK-BODY-6 {", { status: 200 }), { preconnect: fetch.preconnect });
-  const client = createStrataClient({ baseUrl: "http://127.0.0.1:1", apiKey: null, fetch: marker });
+  const client = createEngineClient({ baseUrl: "http://127.0.0.1:1", apiKey: null, fetch: marker });
   for (const [p, path] of [
     [client.modelId(), "/v1/models"],
     [client.activeRequests(), "/v1/telemetry"],
@@ -111,7 +111,7 @@ test("activeRequests gives up when its signal aborts", async () => {
       new Promise<Response>((_ok, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal!.reason))),
     { preconnect: fetch.preconnect },
   );
-  const client = createStrataClient({ baseUrl: "http://127.0.0.1:1", apiKey: null, fetch: hang });
+  const client = createEngineClient({ baseUrl: "http://127.0.0.1:1", apiKey: null, fetch: hang });
   let err: unknown = null;
   await client.activeRequests(AbortSignal.timeout(20)).catch((e) => (err = e));
   expect((err as Error).name).toBe("TimeoutError");
@@ -127,7 +127,7 @@ test("every GET is bounded by a timeout when the caller gives no signal", async 
     },
     { preconnect: fetch.preconnect },
   );
-  const client = createStrataClient({ baseUrl: "http://127.0.0.1:1", apiKey: null, fetch: spy });
+  const client = createEngineClient({ baseUrl: "http://127.0.0.1:1", apiKey: null, fetch: spy });
   await client.modelId();
   await client.activeRequests();
   await client.health();

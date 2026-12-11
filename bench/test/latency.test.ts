@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { startFakeModelServer, type FakeServer } from "../src/fake/server";
 import { FakeClock } from "../src/measure/clock";
 import { judgeLatency, probeLatency } from "../src/probes/latency";
-import { createStrataClient } from "../src/strata/client";
+import { createEngineClient } from "../src/engine/client";
 import { scriptedFetch, slowStreams } from "./helpers";
 
 let fake: FakeServer | null = null;
@@ -37,7 +37,7 @@ class TickingClock extends FakeClock {
 
 test("probeLatency measures cold runs at the target size", async () => {
   fake = await startFakeModelServer({ script: () => ({ kind: "text", reasoning: "think", content: "IRLMARK-REPLY" }) });
-  const r = await probeLatency(createStrataClient({ baseUrl: fake.url, apiKey: null }), new TickingClock(0), { targetTokens: 30000, runs: 3, limitS: 10, tolerance: 0.02, seed: 1 });
+  const r = await probeLatency(createEngineClient({ baseUrl: fake.url, apiKey: null }), new TickingClock(0), { targetTokens: 30000, runs: 3, limitS: 10, tolerance: 0.02, seed: 1 });
   expect(r.targetTokens).toBe(30000);
   expect(r.limitS).toBe(10);
   expect(r.runs).toHaveLength(3);
@@ -61,7 +61,7 @@ test("probeLatency measures cold runs at the target size", async () => {
 
 test("probeLatency marks a run invalid when the server reports cached tokens", async () => {
   fake = await startFakeModelServer({ script: (req) => ({ kind: "text", content: "ok", cachedTokens: req.stream ? 5000 : 0 }) });
-  const r = await probeLatency(createStrataClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, runs: 2, limitS: 10, tolerance: 0.02, seed: 1 });
+  const r = await probeLatency(createEngineClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, runs: 2, limitS: 10, tolerance: 0.02, seed: 1 });
   for (const run of r.runs) {
     expect(run.cachedTokens).toBe(5000);
     expect(run.valid).toBe(false);
@@ -72,7 +72,7 @@ test("probeLatency marks a run invalid when the server reports cached tokens", a
 test("probeLatency allows up to 8 cached tokens (the boundary allowance)", async () => {
   for (const [cached, valid] of [[8, true], [9, false]] as const) {
     fake = await startFakeModelServer({ script: (req) => ({ kind: "text", content: "ok", cachedTokens: req.stream ? cached : 0 }) });
-    const r = await probeLatency(createStrataClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, runs: 1, limitS: 10, tolerance: 0.02, seed: 1 });
+    const r = await probeLatency(createEngineClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, runs: 1, limitS: 10, tolerance: 0.02, seed: 1 });
     expect(r.runs[0]!.valid).toBe(valid);
     await fake.stop();
     fake = null;
@@ -87,7 +87,7 @@ test("probeLatency marks a run invalid when its prompt drifts out of tolerance",
       return { kind: "text", content: "ok", promptTokens: Math.ceil((chars / 4) * (req.stream ? 1.1 : 1)) };
     },
   });
-  const r = await probeLatency(createStrataClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, runs: 1, limitS: 10, tolerance: 0.02, seed: 1 });
+  const r = await probeLatency(createEngineClient({ baseUrl: fake.url, apiKey: null }), new FakeClock(0), { targetTokens: 30000, runs: 1, limitS: 10, tolerance: 0.02, seed: 1 });
   expect(r.runs[0]!.valid).toBe(false);
   expect(r.pass).toBe(false);
 });
@@ -95,7 +95,7 @@ test("probeLatency marks a run invalid when its prompt drifts out of tolerance",
 test("probeLatency times from dispatch, so a server that holds headers until the first token is still measured", async () => {
   fake = await startFakeModelServer({ script: () => ({ kind: "text", content: "ok" }) });
   const clock = new FakeClock(0);
-  const client = createStrataClient({ baseUrl: fake.url, apiKey: null, fetch: slowStreams(clock, () => 5000) });
+  const client = createEngineClient({ baseUrl: fake.url, apiKey: null, fetch: slowStreams(clock, () => 5000) });
   const r = await probeLatency(client, clock, { targetTokens: 30000, runs: 2, limitS: 10, tolerance: 0.02, seed: 1 });
   for (const run of r.runs) {
     expect(run.ttftS).toBe(5);
@@ -106,7 +106,7 @@ test("probeLatency times from dispatch, so a server that holds headers until the
 
 test("probeLatency counts a run valid when the server reports no cache fields at all", async () => {
   const usage = { prompt_tokens: 30000, completion_tokens: 1 };
-  const r = await probeLatency(createStrataClient({ baseUrl: "http://scripted", apiKey: null, fetch: scriptedFetch(usage, "ok") }), new FakeClock(0), {
+  const r = await probeLatency(createEngineClient({ baseUrl: "http://scripted", apiKey: null, fetch: scriptedFetch(usage, "ok") }), new FakeClock(0), {
     targetTokens: 30000,
     runs: 1,
     limitS: 10,

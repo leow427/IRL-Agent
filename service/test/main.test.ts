@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configPathFromArgs, startService } from "../src/main";
-import { createStrataKeyFile, createStudentIdKeyFile, STUDENT_ID_KEY_FILE } from "../src/secrets";
+import { createEngineKeyFile, createStudentIdKeyFile, STUDENT_ID_KEY_FILE } from "../src/secrets";
 
 let dir = "";
 let stop = () => {};
@@ -17,7 +17,7 @@ function writeConfig(): string {
   const configPath = join(dir, "config.json");
   writeFileSync(configPath, JSON.stringify({
     listen: { host: "127.0.0.1", port: 0 }, data_dir: dir, secrets_dir: dir, lab_time_zone: "America/Chicago",
-    strata: { api_key_file: join(dir, "strata.key"), upstream_model: "fake" },
+    engine: { api_key_file: join(dir, "engine.key"), upstream_model: "fake" },
     model: { context_tokens: 1000, max_output_tokens: 100 },
   }));
   return configPath;
@@ -29,7 +29,7 @@ test("startService refuses to start without the student ID key file and opens no
   expect(await Bun.file(join(dir, "irl.db")).exists()).toBe(false);
 });
 
-test("startService refuses to start without the Strata key file and opens no database", async () => {
+test("startService refuses to start without the engine key file and opens no database", async () => {
   const configPath = writeConfig();
   createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
   await expect(startService(configPath)).rejects.toThrow();
@@ -39,7 +39,7 @@ test("startService refuses to start without the Strata key file and opens no dat
 test("startService serves /healthz on loopback from the configured data dir", async () => {
   const configPath = writeConfig();
   createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
-  createStrataKeyFile(join(dir, "strata.key"));
+  createEngineKeyFile(join(dir, "engine.key"));
   const serve = spyOn(Bun, "serve");
   try {
     const svc = await startService(configPath);
@@ -69,7 +69,7 @@ test("configPathFromArgs reads --config and refuses anything else", () => {
 test("startService runs retention at startup and stop() cancels the daily run", async () => {
   const configPath = writeConfig();
   createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
-  createStrataKeyFile(join(dir, "strata.key"));
+  createEngineKeyFile(join(dir, "engine.key"));
   const logged = spyOn(console, "log").mockImplementation(() => {});
   const setTimer = spyOn(globalThis, "setTimeout");
   const clearTimer = spyOn(globalThis, "clearTimeout");

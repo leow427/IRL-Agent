@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, reviewed by a fresh reviewer and committed once, at its end.
 
+> **Engine change (2026-12-08):** Basalt replaced Strata (ARCHITECTURE.md D-55). This plan is the record of the toolkit and of the session held for Strata. Task 8 is not run again as written: the Basalt session needs its own procedure, and the toolkit changes it needs are listed in `docs/plans/phase-1-progress.md`, "Engine change".
+
 **Goal:** Build the repository scaffold and an offline test toolkit that need no workstation. Then define the one workstation session, held before Phase 1's acceptance, in which the owner:
 - runs V-02, V-03, V-04, and V-15 for Strata alone;
 - measures a time-to-first-token baseline for later optimization;

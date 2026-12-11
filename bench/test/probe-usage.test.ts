@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { startFakeModelServer, type FakeServer } from "../src/fake/server";
 import { probeUsage } from "../src/probes/usage";
-import { createStrataClient, type StrataClient } from "../src/strata/client";
+import { createEngineClient, type EngineClient } from "../src/engine/client";
 
 let fake: FakeServer | null = null;
 afterEach(async () => {
@@ -11,7 +11,7 @@ afterEach(async () => {
 
 test("usage probe reports usage only where the server sends it", async () => {
   fake = await startFakeModelServer({ script: () => ({ kind: "text", content: "1 2 3", reasoning: "count", promptTokens: 40, chunkDelayMs: 5 }) });
-  const r = await probeUsage(createStrataClient({ baseUrl: fake.url, apiKey: null }));
+  const r = await probeUsage(createEngineClient({ baseUrl: fake.url, apiKey: null }));
   const counts = { usage: true, timings: true, promptTokens: 40, completionTokens: 8 };
   expect(r.plain).toMatchObject(counts);
   expect(r.streamIncludeUsage).toMatchObject(counts);
@@ -34,7 +34,7 @@ test("usage probe reports usage only where the server sends it", async () => {
 
 test("usage probe reports usage on the plain stream when the server sends it unasked, and no reasoning field", async () => {
   fake = await startFakeModelServer({ script: () => ({ kind: "text", content: "1 2 3" }), usageWithoutIncludeOption: true });
-  const r = await probeUsage(createStrataClient({ baseUrl: fake.url, apiKey: null }));
+  const r = await probeUsage(createEngineClient({ baseUrl: fake.url, apiKey: null }));
   expect(r.streamNoOption.usage).toBe(true);
   expect(r.reasoningField).toBeNull();
 });
@@ -42,7 +42,7 @@ test("usage probe reports usage on the plain stream when the server sends it una
 test("usage probe throws without the body text when the plain reply is not JSON", async () => {
   fake = await startFakeModelServer({ script: () => ({ kind: "error", status: 200, body: "IRLMARK-BODY-5 {" }) });
   let err: unknown = null;
-  await probeUsage(createStrataClient({ baseUrl: fake.url, apiKey: null })).catch((e) => (err = e));
+  await probeUsage(createEngineClient({ baseUrl: fake.url, apiKey: null })).catch((e) => (err = e));
   expect(err).toBeInstanceOf(Error);
   const e = err as Error;
   expect(e.message).toBe("upstream sent a non-JSON plain chat reply");
@@ -52,7 +52,7 @@ test("usage probe throws without the body text when the plain reply is not JSON"
 test("usage probe gives no decode rate when the server sends no timings", async () => {
   const sse = (...events: unknown[]) => events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n";
   const usage = { prompt_tokens: 12, completion_tokens: 3 };
-  const client: StrataClient = {
+  const client: EngineClient = {
     baseUrl: "http://scripted",
     modelId: async () => "m",
     activeRequests: async () => 0,
@@ -69,7 +69,7 @@ test("usage probe gives no decode rate when the server sends no timings", async 
 });
 
 /** A scripted client whose plain reply carries `message` and whose streams carry `timings`. */
-function scriptedUsage(message: Record<string, unknown>, timings?: Record<string, number>): StrataClient {
+function scriptedUsage(message: Record<string, unknown>, timings?: Record<string, number>): EngineClient {
   const usage = { prompt_tokens: 12, completion_tokens: 3 };
   const sse = (...events: unknown[]) => events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n";
   return {

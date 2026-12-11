@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { MACHINE_BUSY_STATUS } from "@irl/shared";
-import { createStrataClient } from "../../src/gateway/upstream";
+import { createEngineClient } from "../../src/gateway/upstream";
 import { disableUser } from "../../src/identity/users";
 import type { TurnEvent } from "../../src/scheduler/types";
-import { assembledCompletion, sseCompletion, startFakeStrata, type FakeBehaviour } from "../support/fake-strata";
-import { call, createTestContext, seedDevice, seedUser, TEST_STRATA_KEY } from "../support/harness";
+import { assembledCompletion, sseCompletion, startFakeEngine, type FakeBehaviour } from "../support/fake-engine";
+import { call, createTestContext, seedDevice, seedUser, TEST_ENGINE_KEY } from "../support/harness";
 
 let t: ReturnType<typeof createTestContext>;
 let fakes: Array<() => void> = [];
@@ -18,26 +18,26 @@ afterEach(() => {
 });
 
 async function useFake(b: FakeBehaviour) {
-  const fake = await startFakeStrata(b);
+  const fake = await startFakeEngine(b);
   fakes.push(fake.stop);
-  t.ctx.strata = createStrataClient({ baseUrl: fake.baseUrl, apiKey: TEST_STRATA_KEY });
+  t.ctx.engine = createEngineClient({ baseUrl: fake.baseUrl, apiKey: TEST_ENGINE_KEY });
   return fake;
 }
 
 const enc = (s: string) => new TextEncoder().encode(s);
 
-/** An in-memory Strata whose reply body the test writes chunk by chunk; aborting the request errors the body. */
-function controlledStrata(opts: { contentType?: string; status?: number } = {}) {
+/** An in-memory engine whose reply body the test writes chunk by chunk; aborting the request errors the body. */
+function controlledEngine(opts: { contentType?: string; status?: number } = {}) {
   let ctrl!: ReadableStreamDefaultController<Uint8Array>;
   let dispatched = 0;
   let lastSignal: AbortSignal | undefined;
-  t.ctx.strata = {
+  t.ctx.engine = {
     chat: async (_body, signal) => {
       dispatched++;
       lastSignal = signal;
       const body = new ReadableStream<Uint8Array>({ start: (c) => void (ctrl = c) });
       signal.addEventListener("abort", () => ctrl.error(signal.reason), { once: true });
-      return new Response(body, { status: opts.status ?? 200, headers: { "content-type": opts.contentType ?? "text/event-stream", "x-strata": "1" } });
+      return new Response(body, { status: opts.status ?? 200, headers: { "content-type": opts.contentType ?? "text/event-stream", "x-engine": "1" } });
     },
   };
   return {
@@ -122,10 +122,10 @@ test("streams bytes through unchanged and in order, with only two response heade
 });
 
 test("records counts, and time to first token from the upstream dispatch, not from arrival", async () => {
-  const up = controlledStrata();
+  const up = controlledEngine();
   const { aliceKey } = people();
   const start = t.clock.now();
-  // The slot is held elsewhere for a second before the request reaches Strata.
+  // The slot is held elsewhere for a second before the request reaches the engine.
   const hold = await t.ctx.upstreamSlot.acquire(new AbortController().signal);
   const p = chat(aliceKey, streamChat);
   await until(() => t.ctx.upstreamSlot.waiting() === 1);
@@ -160,7 +160,7 @@ test("busy_ms counts machine time from dispatch, never the wait for the slot", a
   // A streams for 60 s while B waits; B then runs for 5 s; C waits and leaves.
   let ctrl!: ReadableStreamDefaultController<Uint8Array>;
   const bodies: Array<ReadableStreamDefaultController<Uint8Array>> = [];
-  t.ctx.strata = {
+  t.ctx.engine = {
     chat: async (_b, signal) => {
       const body = new ReadableStream<Uint8Array>({ start: (c) => void bodies.push((ctrl = c)) });
       signal.addEventListener("abort", () => ctrl.error(signal.reason), { once: true });
@@ -243,8 +243,8 @@ test("a client that disconnects from the real server aborts the upstream request
   }
 });
 
-test("Strata failing mid-stream errors the client stream", async () => {
-  const up = controlledStrata();
+test("the engine failing mid-stream errors the client stream", async () => {
+  const up = controlledEngine();
   const { aliceKey } = people();
   const res = await chat(aliceKey, streamChat);
   const reader = res.body!.getReader();
@@ -258,7 +258,7 @@ test("Strata failing mid-stream errors the client stream", async () => {
 });
 
 test("a data: null line passes through and the reply ends normally", async () => {
-  const up = controlledStrata();
+  const up = controlledEngine();
   const { aliceKey } = people();
   const res = await chat(aliceKey, streamChat);
   up.send("data: null\n\n");
@@ -270,7 +270,7 @@ test("a data: null line passes through and the reply ends normally", async () =>
 });
 
 test("a throw while relaying a chunk frees the slot and the registration at once", async () => {
-  const up = controlledStrata();
+  const up = controlledEngine();
   const { aliceKey } = people();
   const res = await chat(aliceKey, streamChat);
   const turnId = t.ctx.turns.current()!.id;
@@ -287,7 +287,7 @@ test("a throw while relaying a chunk frees the slot and the registration at once
 });
 
 test("a throw while reading a plain reply aborts upstream and frees the slot at once", async () => {
-  const up = controlledStrata();
+  const up = controlledEngine();
   const { aliceKey } = people();
   const p = chat(aliceKey);
   await until(() => up.dispatched() === 1);
@@ -306,11 +306,11 @@ test("a throw while reading a plain reply aborts upstream and frees the slot at 
 });
 
 // Strata's _chat_failed: after the SSE headers it writes an error event, then [DONE], and ends normally.
-const STRATA_ERROR = 'data: {"error":{"type":"engine_error","code":"engine_died","message":"ERRMSG-7f2a engine said: secret prompt"}}\n\n';
+const ENGINE_ERROR = 'data: {"error":{"type":"engine_error","code":"engine_died","message":"ERRMSG-7f2a engine said: secret prompt"}}\n\n';
 const errorRows = () => t.ctx.db.all("SELECT outcome, error_code FROM requests");
 
 test("an in-stream error after some content gives a plain client model_unavailable", async () => {
-  await useFake({ kind: "sse", events: ['data: {"choices":[{"index":0,"delta":{"content":"partial"}}]}\n\n', STRATA_ERROR, "data: [DONE]\n\n"] });
+  await useFake({ kind: "sse", events: ['data: {"choices":[{"index":0,"delta":{"content":"partial"}}]}\n\n', ENGINE_ERROR, "data: [DONE]\n\n"] });
   const { aliceKey } = people();
   const res = await chat(aliceKey);
   expect(res.status).toBe(503);
@@ -322,7 +322,7 @@ test("an in-stream error after some content gives a plain client model_unavailab
 
 test("an in-stream error alone, or an event: error line, gives a plain client model_unavailable", async () => {
   const { aliceKey } = people();
-  for (const events of [[STRATA_ERROR, "data: [DONE]\n\n"], ['event: error\ndata: {"choices":[{"index":0,"delta":{"content":"x"}}]}\n\n'], ["error: overloaded\n\n"]]) {
+  for (const events of [[ENGINE_ERROR, "data: [DONE]\n\n"], ['event: error\ndata: {"choices":[{"index":0,"delta":{"content":"x"}}]}\n\n'], ["error: overloaded\n\n"]]) {
     await useFake({ kind: "sse", events });
     expect((await chat(aliceKey)).status).toBe(503);
   }
@@ -337,7 +337,7 @@ test("a stream with no choice at all gives a plain client model_unavailable", as
 });
 
 test("an in-stream error is relayed byte for byte to a streamed client and recorded as an error", async () => {
-  const events = ['data: {"choices":[{"index":0,"delta":{"content":"partial"}}]}\n\n', STRATA_ERROR, "data: [DONE]\n\n"];
+  const events = ['data: {"choices":[{"index":0,"delta":{"content":"partial"}}]}\n\n', ENGINE_ERROR, "data: [DONE]\n\n"];
   await useFake({ kind: "sse", events });
   const { aliceKey } = people();
   const res = await chat(aliceKey, streamChat);
@@ -347,9 +347,9 @@ test("an in-stream error is relayed byte for byte to a streamed client and recor
   expect(t.ctx.db.get("SELECT error_count FROM daily_totals")).toEqual({ error_count: 1 });
 });
 
-test("Strata's error message never reaches the database or the logs", async () => {
+test("the engine's error message never reaches the database or the logs", async () => {
   const { aliceKey } = people();
-  await useFake({ kind: "sse", events: [STRATA_ERROR, "data: [DONE]\n\n"] });
+  await useFake({ kind: "sse", events: [ENGINE_ERROR, "data: [DONE]\n\n"] });
   await chat(aliceKey);
   await (await chat(aliceKey, streamChat)).text();
   t.ctx.db.checkpoint();
@@ -360,7 +360,7 @@ test("Strata's error message never reaches the database or the logs", async () =
 });
 
 test("an unexpected throw before dispatch frees the slot and is recorded", async () => {
-  const up = controlledStrata();
+  const up = controlledEngine();
   const { aliceKey } = people();
   const get = t.ctx.settings.get.bind(t.ctx.settings);
   t.ctx.settings.get = ((key: string) => {
@@ -398,11 +398,11 @@ test("no first byte within 180 s returns model_unavailable", async () => {
 
 test("a first byte at 170 s succeeds: headers alone do not end the first-byte wait", async () => {
   for (const body of [streamChat, minimalChat]) {
-    const up = controlledStrata();
+    const up = controlledEngine();
     const user = seedUser(t.ctx, { studentId: body === streamChat ? "0000000" : "0000001" });
     const p = chat(seedDevice(t.ctx, user.id).key, body);
     await until(() => up.dispatched() === 1);
-    // Strata's headers are in; the model takes 170 s to load before the first event.
+    // The engine's headers are in; the model takes 170 s to load before the first event.
     t.clock.advance(170_000);
     up.send('data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n');
     up.end();
@@ -415,7 +415,7 @@ test("a first byte at 170 s succeeds: headers alone do not end the first-byte wa
 });
 
 test("a long healthy plain reply with a chunk every 50 s is not cut off", async () => {
-  const up = controlledStrata();
+  const up = controlledEngine();
   const { aliceKey } = people();
   const p = chat(aliceKey);
   await until(() => up.dispatched() === 1);
@@ -432,7 +432,7 @@ test("a long healthy plain reply with a chunk every 50 s is not cut off", async 
 });
 
 test("a plain request goes upstream as a stream and is answered with the assembled reply", async () => {
-  const head = { id: "chatcmpl-7", object: "chat.completion.chunk", created: 1764600000, model: "strata-model" };
+  const head = { id: "chatcmpl-7", object: "chat.completion.chunk", created: 1764600000, model: "engine-model" };
   const ev = (choice: Record<string, unknown>) => `data: ${JSON.stringify({ ...head, choices: [{ index: 0, ...choice }] })}\n\n`;
   const fake = await useFake({
     kind: "sse",
@@ -460,7 +460,7 @@ test("a plain request goes upstream as a stream and is answered with the assembl
     id: "chatcmpl-7",
     object: "chat.completion",
     created: 1764600000,
-    model: "strata-model",
+    model: "engine-model",
     choices: [
       {
         index: 0,
@@ -478,8 +478,8 @@ test("a plain request goes upstream as a stream and is answered with the assembl
   expect(rows()).toEqual([expect.objectContaining({ outcome: "ok", stream: 0, prompt_tokens: 20, completion_tokens: 9, http_status: 200 })]);
 });
 
-test("Strata failing before a plain reply completes returns model_unavailable", async () => {
-  const up = controlledStrata();
+test("the engine failing before a plain reply completes returns model_unavailable", async () => {
+  const up = controlledEngine();
   const { aliceKey } = people();
   const p = chat(aliceKey);
   await until(() => up.dispatched() === 1);
@@ -494,7 +494,7 @@ test("Strata failing before a plain reply completes returns model_unavailable", 
 });
 
 test("60 s of silence mid-reply returns model_unavailable to a plain client", async () => {
-  const up = controlledStrata();
+  const up = controlledEngine();
   const { aliceKey } = people();
   const p = chat(aliceKey);
   await until(() => up.dispatched() === 1);
@@ -539,7 +539,7 @@ test("60 s of silence mid-stream errors the client stream instead of ending it n
 test("every upstream chunk restarts the stall timer, and the timeout is read from the setting", async () => {
   t.ctx.settings.set("gateway.stall_timeout_seconds", 3600, { kind: "setup" });
   t.ctx.settings.set("gateway.first_byte_timeout_seconds", 3600, { kind: "setup" });
-  const up = controlledStrata();
+  const up = controlledEngine();
   const { aliceKey } = people();
   const res = await chat(aliceKey, streamChat);
   const reader = res.body!.getReader();
@@ -558,7 +558,7 @@ test("every upstream chunk restarts the stall timer, and the timeout is read fro
 test("request_stream_usage adds include_usage upstream", async () => {
   t.cleanup();
   t = createTestContext({
-    strata: { base_url: "http://127.0.0.1:8080", api_key_file: "<secrets-dir>/strata.key", upstream_model: "fake-model", request_stream_usage: true },
+    engine: { base_url: "http://127.0.0.1:8080", api_key_file: "<secrets-dir>/engine.key", upstream_model: "fake-model", request_stream_usage: true },
   });
   const fake = await useFake({ kind: "sse", events: ["data: [DONE]\n\n"] });
   const { aliceKey } = people();
@@ -567,7 +567,7 @@ test("request_stream_usage adds include_usage upstream", async () => {
 });
 
 test("the slot and the in-flight registration last until a streamed reply ends", async () => {
-  const up = controlledStrata();
+  const up = controlledEngine();
   const { aliceKey } = people();
   const events: TurnEvent[] = [];
   t.ctx.turns.subscribe((e) => void events.push(e));
@@ -597,7 +597,7 @@ test("the slot and the in-flight registration last until a streamed reply ends",
 
 test("an aborted stream releases the slot and the registration", async () => {
   for (const disable of [false, true]) {
-    const up = controlledStrata();
+    const up = controlledEngine();
     const user = seedUser(t.ctx, { studentId: disable ? "0000001" : "0000000" });
     const res = await chat(seedDevice(t.ctx, user.id).key, streamChat);
     const turnId = t.ctx.turns.current()!.id;
@@ -641,7 +641,7 @@ test("plain replies, relayed errors and refusals are each recorded once", async 
   ]);
 });
 
-test("requests that never reach Strata are recorded: a client that leaves the line, and a turn that ended", async () => {
+test("requests that never reach the engine are recorded: a client that leaves the line, and a turn that ended", async () => {
   const fake = await useFake({ kind: "hang" });
   const { alice, aliceKey } = people();
   const first = new AbortController();

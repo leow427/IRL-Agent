@@ -1,7 +1,7 @@
 # Phase 1: Progress and Handoff
 
 - **Status:** Phase 1's build is complete. All 13 code tasks and the documentation task are committed. The owner's acceptance run on the workstation (Task 13 Step 8) is pending.
-- **Last updated:** 2026-12-03
+- **Last updated:** 2026-12-08
 
 This file records where the Phase 1 build stands, so that a new orchestrator can resume it. It also lists the owner decisions made during the build. The documentation task recorded them in the plan, as OQ-4 to OQ-20 under "Owner Decisions Recorded" (decision n is OQ-(n + 3)), and in ARCHITECTURE.md where they change the design.
 
@@ -28,7 +28,19 @@ Task 5 has two commits because an owner decision arrived after the first was pus
 
 ## Resuming
 
-Nothing is left to build in Phase 1. What remains is the owner's acceptance run of `docs/runbooks/phase-1-acceptance.md` on the workstation (Task 13 Step 8). Any failure in that run becomes a follow-up task, which an orchestrator runs under WORKFLOW.md. Phase 1 is complete when every runbook step passes. The next phase starts only with its own orchestrator.
+Nothing is left to build in Phase 1. What remains is the owner's acceptance run of `docs/runbooks/phase-1-acceptance.md` on the workstation (Task 13 Step 8). Any failure in that run becomes a follow-up task, which an orchestrator runs under WORKFLOW.md. Phase 1 is complete when every runbook step passes. The next phase starts only with its own orchestrator. The engine change below comes first.
+
+## Engine change (2026-12-08)
+
+The owner replaced Strata with Basalt (ARCHITECTURE.md D-55). The service needs no change to reach Basalt, which serves the same OpenAI chat format. The following come before the acceptance run:
+
+1. **The Basalt session.** It repeats V-02, V-03, V-04 and V-15 for the engine alone, adds V-27, settles which pack replaces IQ3_S (Q-24), and takes a new latency baseline (ARCHITECTURE.md section 16). Phase 0's Task 8 procedure was written for Strata, so the session needs a Basalt version of it.
+2. **Bench toolkit changes, before that session.** `bench cancel` (V-04) and the plain-aborted markers (V-15) poll Strata's `/v1/telemetry` for `work.active`, which Basalt does not document. `deriveRates` reads llama.cpp timing fields (`prompt_n`, `predicted_n`, `predicted_ms`, `cache_n`), and Basalt documents `prompt_ms` and `decode_ms`, so the prompt and decode rates would be missing. The fake server copies Strata's endpoints and fields, so it changes with them. The marker scanner needs Basalt's locations, above all the engine log in the Basalt account's profile.
+3. **Setup text.** `setup init` tells the owner to copy the key into the file that Strata's start script reads into `STRATA_API_KEY`, and to restart the task "IRL Strata" (decision 11). Basalt reads the key through `--api-key-file`, so that text changes. The configuration section is now `engine` (renamed on 2026-12-08, see below), and `engine.upstream_model` takes Basalt's model name.
+4. **Facts taken from Strata, checked again on Basalt** when V-03 and V-27 run: the in-stream error forms the meter recognizes; `reasoning_content` as the reasoning field, on which the first-token time and the assembled plain reply depend; the dropping of a cut-off tool call in plain replies; the 180-second first-byte timeout against Basalt's load time (PA-06); and Basalt's status 400 for a `max_tokens` above the remaining context, unless `fit-max-tokens` is on. Review Focus 3 holds either way, because the gateway always sets the cap.
+5. **The acceptance runbook.** Its steps for Strata's key file, ready file and scheduled task are revised for Basalt after the Basalt session.
+
+**Renamed on 2026-12-08.** The code's Strata names became engine names, so a later engine change leaves no stale names. The configuration section `strata` is now `engine`, and the service's key file in `config.example.json` is `engine-api-key`. `StrataClient` and `createStrataClient` are `EngineClient` and `createEngineClient`, in the service and in `bench/src/engine/client.ts`. `ServiceContext.strata` is `ServiceContext.engine`, `forwardToStrata` is `forwardToEngine`, `createStrataKeyFile` and `readStrataApiKey` are `createEngineKeyFile` and `readEngineApiKey`, and `startFakeStrata` is `startFakeEngine` in `service/test/support/fake-engine.ts`. The log event `strata.auth_rejected` is `engine.auth_rejected`. The bench's default key variable is `ENGINE_API_KEY`. Code comments that state a fact observed on Strata still name Strata, because those facts are checked again on Basalt. This file and the Phase 0 and Phase 1 plans keep the old names where they record what was built.
 
 ## Owner decisions made during the build
 

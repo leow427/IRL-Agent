@@ -4,6 +4,8 @@ This report answers the question set in section 12.6: is any prompt, reply or co
 
 ## Strata alone
 
+Basalt replaced Strata on 2026-12-08 (ARCHITECTURE.md D-55). This section stays as a record. A section for Basalt alone follows the Basalt session.
+
 - **Date:** 2026-11-30
 - **Scope:** Strata v0.2.23 serving Qwen3.8-Flash-Next IQ3_S from a scheduled task under a dedicated standard account, with no control service in front of it (Assumption P0-12). The repeat with the service in the path belongs to Phase 1.
 - **Procedure:** docs/plans/phase-0-benchmark-and-core-tests.md, Task 8, Part E. The detailed results are in `docs/results/workstation-session.md`, section V-15.

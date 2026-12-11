@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { Usage, type BenchChatMessage } from "@irl/shared";
-import type { StrataClient } from "../strata/client";
+import type { EngineClient } from "../engine/client";
 
 /** mulberry32, the seeded PRNG Task 5 names: uniform floats in [0, 1). */
 function mulberry32(seed: number): () => number {
@@ -81,7 +81,7 @@ export function withinTolerance(promptTokens: number, targetTokens: number, tole
 
 /** Sends conversations with `max_tokens: 1` and rescales until upstream counts `targetTokens` ± `tolerance`. */
 export async function calibrateConversation(
-  client: StrataClient,
+  client: EngineClient,
   opts: { targetTokens: number; tolerance: number; maxRounds: number; seed: number },
 ): Promise<{ charsPerToken: number; promptTokens: number }> {
   const model = await client.modelId();

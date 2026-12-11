@@ -3,7 +3,8 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
 - **Status:** Built. Tasks 1 to 13 are committed. The owner's acceptance run on the workstation (Task 13, Step 8) is pending. The owner decisions made during the build are recorded under Owner Decisions Recorded (OQ-4 to OQ-20), and the plan text below follows them.
-- **Last updated:** 2026-12-03
+- **Engine change (2026-12-08):** Basalt replaced Strata (ARCHITECTURE.md D-55). The plan stays as the record of what was built against Strata. The Strata facts it relies on are checked again on Basalt, as listed in `docs/plans/phase-1-progress.md`, "Engine change". The Strata names in this plan were renamed in the code on the same day: `strata` to `engine`, `StrataClient` to `EngineClient`, `startFakeStrata` to `startFakeEngine`, and the rest as that section lists.
+- **Last updated:** 2026-12-08
 
 **Goal:** Build the control service core on the workstation so that the owner can enroll a device and use the model through the service.
 

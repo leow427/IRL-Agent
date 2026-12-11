@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { systemClock, type Clock } from "./measure/clock";
-import { createStrataClient, type StrataClient } from "./strata/client";
+import { createEngineClient, type EngineClient } from "./engine/client";
 import * as alternate from "./commands/alternate";
 import * as cancel from "./commands/cancel";
 import * as fake from "./commands/fake";
@@ -28,7 +28,7 @@ export type OptionValues = Record<string, string | string[] | boolean | undefine
 /** A probe command: its own options, and a run that returns a JSON-safe result and whether it passed (null: no criterion). */
 export interface ProbeCommand {
   options: Record<string, { type: "string" | "boolean"; multiple?: boolean }>;
-  run(values: OptionValues, client: StrataClient, io: CliIo): Promise<{ result: unknown; pass: boolean | null }>;
+  run(values: OptionValues, client: EngineClient, io: CliIo): Promise<{ result: unknown; pass: boolean | null }>;
 }
 
 const USAGE = `usage: bench <command> [options]
@@ -52,7 +52,7 @@ The marker seed (16 characters or more) is read only from the variable --seed-en
 
 common options for usage, cancel, latency, alternate and markers:
   --base-url <url>              default http://127.0.0.1:8080
-  --api-key-env <name>          variable that holds the API key; default STRATA_API_KEY; unset means no key
+  --api-key-env <name>          variable that holds the API key; default ENGINE_API_KEY; unset means no key
   --out <path>                  also write the JSON result to this file`;
 
 export const DEFAULT_BASE_URL = "http://127.0.0.1:8080";
@@ -95,8 +95,8 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       const probe = name === undefined ? undefined : PROBES[name];
       if (!probe) throw new UsageError(name === undefined ? "no command given" : "unknown command");
       values = parse(args, { ...COMMON, ...probe.options });
-      const keyVar = (values["api-key-env"] as string | undefined) ?? "STRATA_API_KEY";
-      const client = createStrataClient({ baseUrl: (values["base-url"] as string | undefined) ?? DEFAULT_BASE_URL, apiKey: io.env[keyVar] || null });
+      const keyVar = (values["api-key-env"] as string | undefined) ?? "ENGINE_API_KEY";
+      const client = createEngineClient({ baseUrl: (values["base-url"] as string | undefined) ?? DEFAULT_BASE_URL, apiKey: io.env[keyVar] || null });
       outcome = await probe.run(values, client, io);
     }
     const { result, pass } = outcome;

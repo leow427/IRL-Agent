@@ -6,7 +6,7 @@ import { systemClock } from "../../src/clock";
 import { runSetup, type SetupIo } from "../../src/cli/setup";
 import { startService } from "../../src/main";
 import { STUDENT_ID_KEY_FILE } from "../../src/secrets";
-import { sseCompletion, startFakeStrata } from "../support/fake-strata";
+import { sseCompletion, startFakeEngine } from "../support/fake-engine";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -15,8 +15,8 @@ afterEach(() => {
 
 /** Section 19, Phase 1: the owner can enroll a device and use the model through the service, here over real HTTP. */
 test("Phase 1 end to end: setup, enroll, models, streamed chat, status, release, usage, audit, stop", async () => {
-  const strata = await startFakeStrata(sseCompletion("hello from the fake", { prompt_tokens: 11, completion_tokens: 7 }));
-  cleanups.push(strata.stop);
+  const engine = await startFakeEngine(sseCompletion("hello from the fake", { prompt_tokens: 11, completion_tokens: 7 }));
+  cleanups.push(engine.stop);
   const dir = mkdtempSync(join(tmpdir(), "irl-e2e-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const secrets = join(dir, "secrets");
@@ -28,7 +28,7 @@ test("Phase 1 end to end: setup, enroll, models, streamed chat, status, release,
       data_dir: join(dir, "data"),
       secrets_dir: secrets,
       lab_time_zone: "America/Chicago",
-      strata: { base_url: strata.baseUrl, api_key_file: join(secrets, "strata-api-key"), upstream_model: "fake-upstream-model" },
+      engine: { base_url: engine.baseUrl, api_key_file: join(secrets, "engine-api-key"), upstream_model: "fake-upstream-model" },
       model: { public_name: "irl", context_tokens: 262144, max_output_tokens: 32768 },
     }),
   );
@@ -46,7 +46,7 @@ test("Phase 1 end to end: setup, enroll, models, streamed chat, status, release,
   expect(await runSetup(["create-admin", "--config", configPath, "--name", "Lab Owner"], io)).toBe(0);
   const code = /One-time code for account \d+: (\S+)/.exec(out)?.[1];
   expect(code).toBeDefined();
-  const strataKey = readFileSync(join(secrets, "strata-api-key"), "utf8").trim();
+  const engineKey = readFileSync(join(secrets, "engine-api-key"), "utf8").trim();
   const studentIdKey = readFileSync(join(secrets, STUDENT_ID_KEY_FILE), "utf8").trim();
 
   const logged = spyOn(console, "log").mockImplementation(() => {});
@@ -62,7 +62,7 @@ test("Phase 1 end to end: setup, enroll, models, streamed chat, status, release,
   const lines = logged.mock.calls.map((c) => String(c[0]));
   const started = lines.map((l) => JSON.parse(l)).find((l) => l.event === "service.started");
   expect(started).toMatchObject({ host: "127.0.0.1", port: svc.port, version: expect.any(String) });
-  for (const secret of [strataKey, studentIdKey, code!, "0000000"]) expect(lines.join("\n")).not.toContain(secret);
+  for (const secret of [engineKey, studentIdKey, code!, "0000000"]) expect(lines.join("\n")).not.toContain(secret);
 
   const enroll = await fetch(`${base}/api/device/enroll`, {
     method: "POST",
@@ -87,11 +87,11 @@ test("Phase 1 end to end: setup, enroll, models, streamed chat, status, release,
   const streamed = await chat.text();
   expect(streamed).toContain("hello from the fake");
   expect(streamed).toContain("data: [DONE]");
-  // Upstream gets the Strata key and the configured model, never the device key.
-  expect(strata.received).toHaveLength(1);
-  expect(strata.received[0]!.headers.authorization).toBe(`Bearer ${strataKey}`);
-  expect(JSON.stringify(strata.received[0]!.headers)).not.toContain(key);
-  expect(strata.received[0]!.body).toMatchObject({ model: "fake-upstream-model" });
+  // Upstream gets the engine key and the configured model, never the device key.
+  expect(engine.received).toHaveLength(1);
+  expect(engine.received[0]!.headers.authorization).toBe(`Bearer ${engineKey}`);
+  expect(JSON.stringify(engine.received[0]!.headers)).not.toContain(key);
+  expect(engine.received[0]!.body).toMatchObject({ model: "fake-upstream-model" });
 
   const status = await (await fetch(`${base}/api/client/status`, { headers: auth })).json();
   expect(status).toMatchObject({ machine: { state: "held", held_by_you: true } });

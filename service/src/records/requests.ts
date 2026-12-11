@@ -13,7 +13,7 @@ export interface RequestRecord {
   startedAt: number;
   /** From arrival to the end of the reply: the person's wait included. */
   durationMs: number;
-  /** Machine time, from dispatch to Strata until the reply ended or was aborted; 0 if it never reached Strata. Not a column: it feeds daily_totals.busy_ms. */
+  /** Machine time, from dispatch to the engine until the reply ended or was aborted; 0 if it never reached the engine. Not a column: it feeds daily_totals.busy_ms. */
   busyMs: number;
   ttftMs: number | null;
   promptTokens: number | null;

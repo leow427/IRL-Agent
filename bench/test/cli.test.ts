@@ -55,9 +55,9 @@ test("cli: usage writes JSON to --out and exits 0", async () => {
   expect(everything(io)).not.toContain("Count from");
 });
 
-test("cli: the key comes from STRATA_API_KEY by default", async () => {
+test("cli: the key comes from ENGINE_API_KEY by default", async () => {
   fake = await startFakeModelServer({ script: () => ({ kind: "text", content: "ok" }), apiKey: "IRLKEY-2" });
-  const io = makeIo({ STRATA_API_KEY: "IRLKEY-2" });
+  const io = makeIo({ ENGINE_API_KEY: "IRLKEY-2" });
   expect(await main(["usage", "--base-url", fake.url], io)).toBe(0);
   expect(io.written.size).toBe(0);
   expect(everything(io)).not.toContain("IRLKEY");
@@ -74,7 +74,7 @@ test("cli: unknown command prints usage to stderr and exits 2", async () => {
 
 test("cli: upstream 401 exits 2 with the status in stderr", async () => {
   fake = await startFakeModelServer({ script: () => ({ kind: "text", content: "ok" }), apiKey: "IRLKEY-3" });
-  const io = makeIo({ STRATA_API_KEY: "wrong" });
+  const io = makeIo({ ENGINE_API_KEY: "wrong" });
   expect(await main(["usage", "--base-url", fake.url, "--out", "r.json"], io)).toBe(2);
   expect(io.err.join("\n")).toContain("HTTP 401");
   expect(everything(io)).not.toContain("invalid api key");
@@ -198,7 +198,7 @@ test("cli: fake without --busy-status replies with the fake reply", async () => 
   expect(await running).toBe(0);
 });
 
-test("cli: defaults are Strata's address and the fake's port", () => {
+test("cli: defaults are the engine's address and the fake's port", () => {
   expect(DEFAULT_BASE_URL).toBe("http://127.0.0.1:8080");
   expect(DEFAULT_PORT).toBe(8090);
 });
@@ -214,7 +214,7 @@ test("cli: an empty key variable means no key is sent", async () => {
     },
   });
   try {
-    const io = makeIo({ STRATA_API_KEY: "" });
+    const io = makeIo({ ENGINE_API_KEY: "" });
     expect(await main(["usage", "--base-url", `http://127.0.0.1:${server.port}`], io)).toBe(2);
     expect(auth).toEqual([null]);
   } finally {

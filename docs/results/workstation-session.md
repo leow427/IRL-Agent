@@ -1,6 +1,7 @@
 # Workstation session
 
 - **Date run:** 2026-11-30
+- **Engine change:** These results are for Strata. Basalt replaced Strata on 2026-12-08 (ARCHITECTURE.md D-55). They stay as a record, and the engine tests are repeated on Basalt.
 - **Versions:** Strata v0.2.23 (Terminal build 0.1.70, engine 0.1.70 `windows-x86_64-cuda-cuda13`), Bun v1.4.5, NVIDIA driver 621.40, Windows build 26200 (version 10.0.26200)
 - **Model:** Qwen3.8-Flash-Next, IQ3_S (file `Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S`, two GGUF shards; Strata model ID `qwen3.8-flash-next-iq3_s`), context 262,144 tokens, output limit 32,768 tokens (gateway cap, owner's decision; Strata's own stated limit is 262,136 tokens)
 - **Procedure:** docs/plans/phase-0-benchmark-and-core-tests.md, Task 8

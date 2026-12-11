@@ -18,7 +18,7 @@ function createSecretFile(path: string, text: string): "created" | "exists" {
 
 export const createStudentIdKeyFile = (path: string) => createSecretFile(path, randomBytes(32).toString("hex"));
 
-export const createStrataKeyFile = (path: string) => createSecretFile(path, randomBytes(32).toString("base64url"));
+export const createEngineKeyFile = (path: string) => createSecretFile(path, randomBytes(32).toString("base64url"));
 
 // Error messages name the problem, never the file's contents.
 export function readStudentIdKey(path: string): Uint8Array {
@@ -27,8 +27,8 @@ export function readStudentIdKey(path: string): Uint8Array {
   return new Uint8Array(Buffer.from(text, "hex"));
 }
 
-export function readStrataApiKey(path: string): string {
+export function readEngineApiKey(path: string): string {
   const key = readFileSync(path, "utf8").trim();
-  if (!key) throw new Error("Strata API key file is empty");
+  if (!key) throw new Error("Engine API key file is empty");
   return key;
 }

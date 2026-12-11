@@ -2,7 +2,7 @@
 
 A self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University.
 
-> **Status: Phase 1 built, acceptance pending.** Phase 0 (the scaffold and the test toolkit) and the Phase 1 control service core are built. The owner's acceptance run of Phase 1 on the workstation is still to do. The client and the full sharing rules are not built yet. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
+> **Status: Phase 1 built, acceptance pending.** Phase 0 (the scaffold and the test toolkit) and the Phase 1 control service core are built. The model engine changed from Strata to Basalt on 2026-12-08, so the workstation checks are repeated on Basalt before the owner's acceptance run of Phase 1. The client and the full sharing rules are not built yet. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
 
 ## Why
 
@@ -17,14 +17,14 @@ flowchart LR
   laptop["Your laptop<br/>the agent and your code"]
   wifi["Makerspace Wi-Fi"]
   svc["Control service<br/>accounts, turns, records"]
-  strata["Strata<br/>the model on an RTX 5090"]
+  basalt["Basalt<br/>the model on an RTX 5090"]
   laptop -->|HTTPS| wifi
   wifi --> svc
-  svc --> strata
+  svc --> basalt
 ```
 
 - **The agent runs on your own laptop.** It reads and edits your files there. The workstation never holds your code or runs your commands.
-- **One workstation runs the model.** It uses [Strata](https://github.com/Niko1221/Strata) as the inference engine.
+- **One workstation runs the model.** It uses [Basalt](https://github.com/jesdga95/basalt), an inference engine built for NVIDIA Blackwell GPUs such as the RTX 5090. Basalt is a fork of [Strata](https://github.com/Niko1221/Strata), which the project used until 2026-12-08.
 - **One person uses the model at a time.** You can book time in advance, or start working when the machine is free.
 - **You sign in once per laptop with your student ID.** You can also require a one-time code before a new device is added to your account. There are no passwords.
 - **The lab's model works only on makerspace Wi-Fi.**
@@ -75,7 +75,7 @@ You can see exactly what the service holds about you with `/usage`. See [section
 |---|---|---|
 | Client | The coding agent on your laptop, in a terminal or inside VS Code. It also carries booking, your records and the admin screens. | OpenCode, pinned, plus the IRL plugin and a launcher |
 | Control service | Accounts, bookings, turns, the model gateway and records | TypeScript and SQLite (proposed) |
-| Model engine | Runs the model on the GPU | Strata |
+| Model engine | Runs the model on the GPU | Basalt |
 
 ## Where the design stands
 
@@ -100,7 +100,7 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 
 **Built**
 
-Phase 0 and the Phase 1 control service core are built and tested offline: accounts, student ID enrollment with rate limits, one-time codes, device keys, new-device notices, first-day limits, the client and admin account API, the gateway to Strata, walk-up turns, request records, retention, and the setup command with the roster import. Phase 1's build plan, with the owner decisions made during the build, is in [docs/plans/phase-1-control-service-core.md](docs/plans/phase-1-control-service-core.md). Its acceptance run on the workstation is still to do.
+Phase 0 and the Phase 1 control service core are built and tested offline: accounts, student ID enrollment with rate limits, one-time codes, device keys, new-device notices, first-day limits, the client and admin account API, the gateway to the model engine, walk-up turns, request records, retention, and the setup command with the roster import. Phase 1's build plan, with the owner decisions made during the build, is in [docs/plans/phase-1-control-service-core.md](docs/plans/phase-1-control-service-core.md). Its acceptance run on the workstation is still to do. The workstation checks of 2026-11-30 were made on Strata. They are repeated on Basalt first (D-55 in the [decision register](ARCHITECTURE.md#17-decision-register)).
 
 **Proposed**
 
@@ -155,11 +155,11 @@ bun test
 bun run typecheck
 ```
 
-The tests are offline and deterministic. They use a fake model server, a fake clock and a temporary database, and need neither the workstation nor Strata. The acceptance run on the workstation, with the real Strata, follows [docs/runbooks/phase-1-acceptance.md](docs/runbooks/phase-1-acceptance.md).
+The tests are offline and deterministic. They use a fake model server, a fake clock and a temporary database, and need neither the workstation nor the model engine. The acceptance run on the workstation, with the real engine, follows [docs/runbooks/phase-1-acceptance.md](docs/runbooks/phase-1-acceptance.md). The runbook was written for Strata and is revised for Basalt before the run.
 
 ## Credits
 
-IRL Agent builds on [OpenCode](https://github.com/anomalyco/opencode) and [Strata](https://github.com/Niko1221/Strata). It is not built by either team and is not affiliated with them.
+IRL Agent builds on [OpenCode](https://github.com/anomalyco/opencode) and [Basalt](https://github.com/jesdga95/basalt), and earlier on [Strata](https://github.com/Niko1221/Strata), which Basalt forks. It is not built by any of these teams and is not affiliated with them.
 
 ## License
 

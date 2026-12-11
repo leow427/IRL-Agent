@@ -16,7 +16,7 @@ import { createLogger } from "../log";
 import { DB_FILE } from "../main";
 import { appendAudit } from "../records/audit";
 import { installTurns } from "../scheduler/turns";
-import { createStrataKeyFile, createStudentIdKeyFile, readStudentIdKey, STUDENT_ID_KEY_FILE } from "../secrets";
+import { createEngineKeyFile, createStudentIdKeyFile, readStudentIdKey, STUDENT_ID_KEY_FILE } from "../secrets";
 import { createSettings } from "../settings";
 import { isElevated } from "./elevation";
 import { formatRosterReport, importRoster, parseRoster, ROSTER_MAX_BYTES, type RosterReport } from "./roster";
@@ -74,8 +74,8 @@ export function openContext(config: ServiceConfig, clock: Clock): ServiceContext
     studentIdKey,
     enrollmentLimiter: createEnrollmentLimiter(),
     hooks: { userDisabled: [] },
-    // Setup never forwards a chat request, so it neither reads the Strata key nor reaches Strata.
-    strata: { chat: () => Promise.reject(new Error("setup does not call Strata")) },
+    // Setup never forwards a chat request, so it neither reads the engine key nor reaches the engine.
+    engine: { chat: () => Promise.reject(new Error("setup does not call the engine")) },
     upstreamSlot: createUpstreamSlot(),
   });
 }
@@ -113,7 +113,7 @@ const codeText = (userId: number, c: { code: string; expiresAt: number }) =>
 function init(config: ServiceConfig, io: SetupIo): number {
   mkdirSync(config.data_dir, { recursive: true });
   mkdirSync(config.secrets_dir, { recursive: true, mode: 0o700 });
-  mkdirSync(dirname(config.strata.api_key_file), { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(config.engine.api_key_file), { recursive: true, mode: 0o700 });
   const studentIdKeyPath = join(config.secrets_dir, STUDENT_ID_KEY_FILE);
   const dbPath = join(config.data_dir, DB_FILE);
   // A new key beside existing accounts would make every stored hash unmatchable, and a re-import would duplicate them.
@@ -135,13 +135,13 @@ function init(config: ServiceConfig, io: SetupIo): number {
   }
   const state = (s: "created" | "exists") => (s === "created" ? "created" : "already present, left unchanged");
   const studentIdKey = state(createStudentIdKeyFile(studentIdKeyPath));
-  const strataKey = state(createStrataKeyFile(config.strata.api_key_file));
+  const engineKey = state(createEngineKeyFile(config.engine.api_key_file));
   openDb(dbPath).close();
   io.write(
     `Database: ${dbPath}\n` +
       `Student ID key file: ${studentIdKeyPath} (${studentIdKey})\n` +
-      `Strata API key file: ${config.strata.api_key_file} (${strataKey})\n` +
-      `Copy the Strata API key from ${config.strata.api_key_file} into the key file that Strata's start script reads into STRATA_API_KEY.\n` +
+      `Engine API key file: ${config.engine.api_key_file} (${engineKey})\n` +
+      `Copy the engine API key from ${config.engine.api_key_file} into the key file that Strata's start script reads into STRATA_API_KEY.\n` +
       'Then restart the scheduled task "IRL Strata" so Strata reads the new key, ending its server and engine processes before starting it again ' +
       "(docs/runbooks/phase-1-acceptance.md, Step 8). Stop-ScheduledTask alone leaves them running. No reboot is needed.\n",
   );

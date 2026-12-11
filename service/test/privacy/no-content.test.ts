@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createStrataClient } from "../../src/gateway/upstream";
-import { sseCompletion, startFakeStrata, type FakeBehaviour } from "../support/fake-strata";
-import { call, createTestContext, seedDevice, seedUser, TEST_STRATA_KEY } from "../support/harness";
+import { createEngineClient } from "../../src/gateway/upstream";
+import { sseCompletion, startFakeEngine, type FakeBehaviour } from "../support/fake-engine";
+import { call, createTestContext, seedDevice, seedUser, TEST_ENGINE_KEY } from "../support/harness";
 
 // D-07: records only, never content.
 const MARKER = "MARKER-d07-9c1e";
@@ -20,9 +20,9 @@ afterEach(() => {
 });
 
 async function useFake(b: FakeBehaviour) {
-  const fake = await startFakeStrata(b);
+  const fake = await startFakeEngine(b);
   fakes.push(fake.stop);
-  t.ctx.strata = createStrataClient({ baseUrl: fake.baseUrl, apiKey: TEST_STRATA_KEY });
+  t.ctx.engine = createEngineClient({ baseUrl: fake.baseUrl, apiKey: TEST_ENGINE_KEY });
   return fake;
 }
 
@@ -53,7 +53,7 @@ test("prompt and reply text never reach the database, its WAL or the logs", asyn
   });
   const streamed = await (await chat(key, { body: { ...markedChat, stream: true } })).text();
   expect(streamed).toContain(MARKER);
-  // A plain request: Strata streams, and the gateway assembles content, reasoning and tool calls in memory.
+  // A plain request: the engine streams, and the gateway assembles content, reasoning and tool calls in memory.
   await useFake({
     kind: "sse",
     events: [

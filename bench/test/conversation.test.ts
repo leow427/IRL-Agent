@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { startFakeModelServer, type FakeServer } from "../src/fake/server";
 import { buildConversation, calibrateConversation } from "../src/probes/conversation";
-import { createStrataClient } from "../src/strata/client";
+import { createEngineClient } from "../src/engine/client";
 
 let fake: FakeServer | null = null;
 afterEach(async () => {
@@ -42,7 +42,7 @@ test("buildConversation has the system message, alternating filler turns and a f
 
 test("calibration converges within tolerance against the fake (4 chars per token)", async () => {
   fake = await startFakeModelServer({ script: () => ({ kind: "text", content: "x" }) });
-  const r = await calibrateConversation(createStrataClient({ baseUrl: fake.url, apiKey: null }), { targetTokens: 30000, tolerance: 0.02, maxRounds: 4, seed: 1 });
+  const r = await calibrateConversation(createEngineClient({ baseUrl: fake.url, apiKey: null }), { targetTokens: 30000, tolerance: 0.02, maxRounds: 4, seed: 1 });
   expect(Math.abs(r.promptTokens - 30000)).toBeLessThanOrEqual(600);
   expect(r.charsPerToken).toBeGreaterThan(0);
   expect(fake.requestCount()).toBeLessThanOrEqual(3);
@@ -61,7 +61,7 @@ test("calibration rescales when the server counts tokens differently, with a fre
       return { kind: "text", content: "x", promptTokens: Math.ceil(chars / 3) };
     },
   });
-  const r = await calibrateConversation(createStrataClient({ baseUrl: fake.url, apiKey: null }), { targetTokens: 30000, tolerance: 0.02, maxRounds: 4, seed: 1 });
+  const r = await calibrateConversation(createEngineClient({ baseUrl: fake.url, apiKey: null }), { targetTokens: 30000, tolerance: 0.02, maxRounds: 4, seed: 1 });
   expect(Math.abs(r.promptTokens - 30000)).toBeLessThanOrEqual(600);
   expect(r.charsPerToken).toBeCloseTo(3, 1);
   const sent = fake.requests();
@@ -80,7 +80,7 @@ test("calibration never sends a prompt far above the target, so a context just a
         return promptTokens > 31000 ? { kind: "error", status: 400, body: { error: { code: "context_exceeded" } } } : { kind: "text", content: "x", promptTokens };
       },
     });
-    const r = await calibrateConversation(createStrataClient({ baseUrl: fake.url, apiKey: null }), { targetTokens: 30000, tolerance: 0.02, maxRounds: 4, seed: 1 });
+    const r = await calibrateConversation(createEngineClient({ baseUrl: fake.url, apiKey: null }), { targetTokens: 30000, tolerance: 0.02, maxRounds: 4, seed: 1 });
     expect(Math.abs(r.promptTokens - 30000)).toBeLessThanOrEqual(600);
     await fake.stop();
     fake = null;
@@ -91,7 +91,7 @@ test("calibration throws without content when it never converges", async () => {
   // Token counts that jump around on every request never settle within 2%.
   fake = await startFakeModelServer({ script: (_r, i) => ({ kind: "text", content: "IRLMARK-REPLY", promptTokens: i % 2 === 0 ? 10000 : 90000 }) });
   let err: unknown = null;
-  await calibrateConversation(createStrataClient({ baseUrl: fake.url, apiKey: null }), { targetTokens: 30000, tolerance: 0.02, maxRounds: 4, seed: 1 }).catch((e) => (err = e));
+  await calibrateConversation(createEngineClient({ baseUrl: fake.url, apiKey: null }), { targetTokens: 30000, tolerance: 0.02, maxRounds: 4, seed: 1 }).catch((e) => (err = e));
   expect(err).toBeInstanceOf(Error);
   expect((err as Error).message).toBe("calibration did not reach 30000 ± 2% prompt tokens in 4 rounds");
   expect(fake.requestCount()).toBe(4);
@@ -100,6 +100,6 @@ test("calibration throws without content when it never converges", async () => {
 test("calibration throws when the server reports no prompt tokens", async () => {
   fake = await startFakeModelServer({ script: () => ({ kind: "error", status: 200, body: { choices: [] } }) });
   let err: unknown = null;
-  await calibrateConversation(createStrataClient({ baseUrl: fake.url, apiKey: null }), { targetTokens: 30000, tolerance: 0.02, maxRounds: 4, seed: 1 }).catch((e) => (err = e));
+  await calibrateConversation(createEngineClient({ baseUrl: fake.url, apiKey: null }), { targetTokens: 30000, tolerance: 0.02, maxRounds: 4, seed: 1 }).catch((e) => (err = e));
   expect((err as Error).message).toBe("upstream reported no usage.prompt_tokens");
 });

@@ -1,6 +1,7 @@
 # Latency baseline
 
 - **Date run:** 2026-11-30
+- **Engine change:** Measured on Strata. Basalt replaced Strata on 2026-12-08 (ARCHITECTURE.md D-55), so a new baseline is taken on Basalt, and later changes are compared against that one.
 - **Procedure:** docs/plans/phase-0-benchmark-and-core-tests.md, Task 8, Step 15b
 - **Data:** [`data/latency-baseline.json`](data/latency-baseline.json) (30,000-token target), [`data/latency-baseline-10k.json`](data/latency-baseline-10k.json) (10,000-token target)
 

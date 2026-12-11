@@ -20,7 +20,7 @@ Every design statement carries one of three labels.
 
 Decisions have IDs such as `D-07`. Sharing rules have IDs such as `S-04`. Open questions have IDs such as `Q-03`, and the tests in section 16 have IDs such as `V-02`. Section 17 lists every decision in one table. An answered question moves to the resolved table in section 18 and keeps its ID. A decision, question or test that the owner changes is rewritten under its own ID, and a question that this makes moot is deleted. Older replaced decisions keep their rows, marked Superseded. A test that no longer applies keeps its row and is marked Withdrawn. No ID is reused or renumbered.
 
-Facts about Strata and OpenCode were checked against their public documentation on 2026-11-28 (Strata v0.2.23, OpenCode v2.4.2). The hosting facts in section 15.9 were checked on 2026-11-29. The client facts in section 9 were checked against OpenCode's source at v2.4.6 on 2026-12-08, and the memory facts against its master branch on 2026-12-11. Both projects ship several releases a week, so any detail should be checked again before it is built on.
+Facts about Basalt were checked against its public documentation on 2026-12-08 (Basalt 0.7.1). Facts about OpenCode were checked against its public documentation on 2026-11-28 (OpenCode v2.4.2). The hosting facts in section 15.9 were checked on 2026-11-29. The client facts in section 9 were checked against OpenCode's source at v2.4.6 on 2026-12-08, and the memory facts against its master branch on 2026-12-11. Basalt replaced Strata as the model engine on 2026-12-08 (D-55). Statements about Strata, which ran at the workstation session of 2026-11-30, refer to Strata v0.2.23. Both Basalt and OpenCode ship releases every few days, so any detail should be checked again before it is built on.
 
 ## Contents
 
@@ -86,7 +86,7 @@ These outcomes count as failure even if every feature works.
 | Workstation use | The design assumes that the owner is the only user of the workstation, as the owner believes. Setup lists the local accounts to confirm it. | Confirmed |
 | Uptime | The owner already maintains a configuration that keeps the workstation powered on and controls restarts. | Confirmed |
 | Disk encryption | BitLocker is available and stays off by the owner's decision (D-36). | Confirmed |
-| Model engine | Strata, with one model loaded at a time. It is installed as the desktop application at present. The service uses the terminal installation alongside it. | Confirmed |
+| Model engine | Basalt, with one model loaded at a time (D-55). It replaced Strata, which it forks. Basalt has no installer or desktop application, and runs from its release archive. Strata's desktop application and terminal installation are still on the workstation from the first session, and must not serve a model (section 7.1). | Confirmed |
 | Agent | Runs on each staff member's laptop. | Confirmed |
 | Network | The workstation is on an office network segment. Makerspace Wi-Fi cannot currently reach it, and it is out of Wi-Fi range. It may join the makerspace network later. The direct method in section 6.2 is the chosen path (D-35). Whether the workstation's campus address and the makerspace router's campus-side address are fixed is not known (V-01). | Confirmed |
 | Makerspace Wi-Fi | The project owner controls the router and its DNS. | Confirmed |
@@ -100,14 +100,14 @@ These outcomes count as failure even if every feature works.
 |---|---|---|
 | A-01 | Using the agent only on makerspace Wi-Fi is acceptable. | The network path in section 6 needs a wider design. |
 | A-02 | The workstation is mostly dedicated to this service, and the owner is its only user. | Other GPU use will slow or stop the model. Another local user would also affect local security (section 12.3). |
-| A-03 | Strata runs natively on Windows. | Section 13 changes if it runs in a container. |
+| A-03 | Basalt runs natively on Windows. Its documentation lists Windows x64 as supported, and also states that quality is not measured on Windows and that there are no benchmark figures for it. | Section 13 changes if it must run in a container or under WSL2. |
 | A-04 | The workstation can make outbound internet connections. | Certificate renewal and updates need another route. |
 | A-05 | The project owner remains the administrator of the workstation, and campus IT does not manage it. | Services and firewall rules cannot be installed, or a managed policy overrides them. |
 | A-06 | Other people use makerspace Wi-Fi. Everyone on it is treated as untrusted. Sign-in with a student ID is the one accepted exception (section 12.5). | No failure results. The design is stricter than necessary. |
 
 ### Upstream release cadence
 
-Strata and OpenCode both ship several releases a week. In late November 2026, Strata advanced from v0.2.14 to v0.2.23 in less than two weeks, and OpenCode tagged a new version every few days. The design pins both and upgrades deliberately (sections 7.1 and 9.1).
+Basalt and OpenCode both ship releases every few days. Basalt published 0.7.0 on 2026-12-05 and 0.7.1 on 2026-12-06. Before it, Strata advanced from v0.2.14 to v0.2.23 in less than two weeks in late November 2026, and OpenCode tagged a new version every few days. The design pins both and upgrades deliberately (sections 7.1 and 9.1).
 
 ## 3. System overview
 
@@ -131,12 +131,12 @@ flowchart LR
     proxy["Reverse proxy<br/>TLS on port 443"]
     svc["Control service"]
     db[("SQLite")]
-    strata["Strata<br/>loopback only"]
+    basalt["Basalt<br/>loopback only"]
     gpu["RTX 5090"]
     proxy --> svc
     svc --> db
-    svc --> strata
-    strata --> gpu
+    svc --> basalt
+    basalt --> gpu
   end
 
   plugin -->|HTTPS| entry
@@ -153,7 +153,7 @@ flowchart LR
 | Reverse proxy | Workstation | Terminates TLS and renews the certificate. | Caddy |
 | Control service | Workstation | Accounts, turns, bookings, the model gateway, and records. | Built here |
 | Database | Workstation | One SQLite file with all service data. | SQLite |
-| Strata | Workstation | Runs the model. | Strata, pinned |
+| Basalt | Workstation | Runs the model. | Basalt, pinned |
 
 ### 3.3 Request lifecycle
 
@@ -161,7 +161,7 @@ flowchart LR
 sequenceDiagram
   participant C as Client on laptop
   participant S as Control service
-  participant M as Strata
+  participant M as Basalt
   C->>S: POST /v1/chat/completions with device key
   S->>S: Check the key, the account, and whose turn it is
   alt Caller holds the machine
@@ -179,7 +179,7 @@ Conversation content passes through the control service in memory and is never r
 ### 3.4 Trust boundaries
 
 1. **Laptop to workstation.** Everything crosses this boundary inside TLS. Every request carries a device key, except the enrollment request that obtains one (section 5.2).
-2. **Control service to Strata.** Loopback only, with an API key, so other programs on the workstation cannot use the model.
+2. **Control service to Basalt.** Loopback only, with an API key, so other programs on the workstation cannot use the model. Basalt's documentation names the key for its `/v1/*` routes. Whether its other routes need it is checked (V-27).
 3. **Staff to admin.** Enforced inside the control service on every admin request.
 
 The entry point lies outside all three. It forwards encrypted bytes and never holds the TLS key or any service credential. It still reaches both networks, so section 12.3 covers the case in which it is compromised.
@@ -326,7 +326,7 @@ The card from S-09 appears as follows in the TUI.
 | A booking's owner arrives 7 minutes late. | The booking has been released (S-04). The owner takes a walk-up turn or joins the queue, as anyone else would. |
 | A booking starts while a walk-up reply is streaming. | The reply may finish within 60 seconds (S-13). The booking's owner then has the machine. |
 | The agent is mid-task when a turn ends. | Its next model call is held by the client and the agent pauses (S-27). The person sees the Rejoin card. If the person rejoins, the task continues when the next turn is granted (S-25). Session history stays on the laptop in either case. |
-| The holder's client sends several requests at once. | Allowed. The service passes them to Strata one at a time. |
+| The holder's client sends several requests at once. | Allowed. The service passes them to Basalt one at a time. |
 | One person uses two laptops. | There is still one holder. Both devices work during the turn. |
 | The service restarts mid-turn. | The holder keeps the turn. Paused timers are extended by the length of the outage (S-22). |
 | The service is down for 20 minutes of a booking. | The booking still ends at its booked time. The lost 20 minutes are credited back to the owner's daily cap (S-15). |
@@ -514,7 +514,7 @@ The hostname will appear in public certificate logs. That is acceptable. The des
 |---|---|---|
 | Reverse proxy | TCP 443 on the workstation | The entry point only |
 | Control service | Loopback | The reverse proxy |
-| Strata | Loopback (`127.0.0.1:8080`) | The control service, with an API key |
+| Basalt | Loopback (`127.0.0.1:8080`) | The control service, with an API key |
 | Database | A file | The control service |
 
 ### 6.6 Firewall
@@ -533,42 +533,51 @@ Remote administration of the workstation is outside this system. The owner may u
 
 ## 7. Model serving
 
-### 7.1 Strata settings
+### 7.1 Basalt settings
 
-Proposed, except that Strata itself and the use of its terminal installation are Confirmed.
+Proposed, except that Basalt itself is Confirmed (D-55). The values come from Basalt's documentation for 0.7.1 and have not been checked on the workstation yet. The Basalt session reads each one back (V-27).
 
 | Setting | Value | Reason |
 |---|---|---|
-| Listen address | `127.0.0.1:8080`, the default | Strata is never reachable from the network (D-11). |
-| API key | Set, and known only to the control service | Other users and programs on the workstation cannot use the model. |
-| `parallel` | 1, the default | One holder at a time (S-01). The whole context is allocated to one session. |
-| `api_monitor` | Off, the default | When on, it keeps prompts and answers in memory. |
-| Conversation spill and session files | Not enabled. Session files are off by default. The conversation cache's disk tier is on by default and has no switch of its own. It is kept off because the Strata account has no write access to Strata's data folder in the owner's profile (section 13.1). | They write prompt-derived data to disk. |
-| `--offline` | On | Strata will not fetch image links found in requests. |
-| `STRATA_UPDATE_CHECK` | `0` | Updates are manual and pinned. |
+| Listen address | `127.0.0.1:8080`, the default (`host`, `port`) | Basalt is never reachable from the network (D-11). |
+| API key | Set with `--api-key-file`, which names a file that only the Basalt account and the owner can read. Basalt reads no environment variable for the key, and the key itself is never a process argument. | Other users and programs on the workstation cannot use the model. |
+| `max-running` | 1, the default | One holder at a time (S-01). The whole context is allocated to one session. It replaces Strata's `parallel`, which Basalt 0.7.0 removed. |
+| `max-context` | 262,144 | Basalt's default is 8,192. |
+| Conversation cache disk tier (`conversation-cache-disk-mib`) | 0, the default, which turns it off | When on, it writes conversations of 8,192 tokens or more to disk. Unlike Strata's disk tier, it has a switch of its own. |
+| `--request-lines` | Off, the default | When on, it writes a line for each request to the console. |
+| Totals file (`totals-file`) | `none` | By default Basalt writes a totals file next to its config. The design writes nothing to disk that it does not name. |
+| Engine log | Always written, to `engine.log` in the model's cache folder in the Basalt account's profile. It has no switch. | V-15 checks that it holds no prompt or reply text. |
+| Trace dumps and the expert profile | Never requested. `expert-profile-save` stays off, the default. | Trace dumps are written only on request, through `POST /v1/trace`, which the gateway never passes through. |
+| Idle unload and sleep (`--idle-unload`, `--idle-sleep`) | Off | The model stays loaded, so a turn never waits for a load. |
+| Remote image links | Open. Basalt's documentation names no `--offline` flag. | The gateway refuses remote image links in any case (section 7.2). Whether Basalt would fetch one itself is checked (V-27). |
+| Update check | Open. Basalt's documentation names no update check and no switch for one. | Updates are manual and pinned. V-27 checks that Basalt makes no outbound connection. |
 | Tunnels, web search, MCP servers | Not configured | They are not needed, and each one widens what the engine can reach. |
-| Version | Pinned. The versioned `install.ps1` is run with `STRATA_FEED` set to that release's folder, and the SHA-256 of the installer, its manifest and the Terminal archive are recorded. A plain run of the versioned installer still installs the latest release. | Releases are published several times a week. |
+| Version | Pinned. The release archive `basalt-vX.Y.Z-windows-x64.zip` of a named release is downloaded, and its SHA-256 is recorded. The Python packages from its `requirements.txt` are installed into Basalt's own virtual environment, and the installed versions are recorded. | Releases are published every few days. |
 
-Strata is installed on the workstation as the desktop application at present. The service uses the terminal installation, installed alongside it, because the terminal installation can be started at boot with no one logged in (V-02). The desktop application must not serve a model at the same time, because both would bind the same port and compete for video memory. Setup turns off the desktop application's server and its start at login.
+Basalt has no installer and no desktop application. It runs from its release archive with a Python 3.12 virtual environment, and needs a current NVIDIA driver and the CUDA 13 runtime on the path. `basalt serve` starts the Python server as a child process. The model files are Basalt's own `.basalt` packs, not GGUF files (section 7.3).
 
-Strata's documentation states that the project has had no outside security audit. The design treats it as a component that may have flaws. Nothing reaches it except the control service, and only chat completion requests pass through.
+Strata's desktop application and its terminal installation remain on the workstation from the first session. Neither may serve a model while Basalt runs, because both use port 8080 and compete for video memory. Setup removes the "IRL Strata" scheduled task and keeps the desktop application's server and its start at login off, or uninstalls Strata.
 
-A Strata upgrade consists of reading the release notes, installing outside lab hours with the version pinned, copying the new engine component into the Strata account's own components folder and updating the paths in its copy of the run config (section 13.1), running the smoke check (section 7.3), and keeping the previous version for rollback.
+Basalt's documentation mentions no outside security audit, and Basalt is a young fork of a young project. The design treats it as a component that may have flaws. Nothing reaches it except the control service, and only chat completion requests pass through.
+
+Basalt's Windows notes state that the driver counts every GPU allocation and all page-locked memory against the commit charge. Little system memory is free with the model loaded (section 12.5), so the page file must be large enough to cover the commit charge. The notes also describe a TDR timeout on a GPU that drives a display. The Basalt session records the commit charge and whether the RTX 5090 drives a display.
+
+A Basalt upgrade consists of reading the release notes, unpacking the new archive beside the previous one outside lab hours, building its virtual environment, running the smoke check (section 7.3), and keeping the previous version for rollback.
 
 ### 7.2 The gateway
 
-The gateway is the part of the control service between clients and Strata. Proposed.
+The gateway is the part of the control service between clients and Basalt. Proposed.
 
-- It exposes two endpoints to clients: `POST /v1/chat/completions` and `GET /v1/models`. Strata's other endpoints (load, unload, settings, metrics, monitor) are never passed through.
+- It exposes two endpoints to clients: `POST /v1/chat/completions` and `GET /v1/models`. Basalt's other endpoints (status, metrics, slots, logs, the state stream, sleep, wake, VRAM and trace) are never passed through.
 - It answers `/v1/models` itself with one stable model name. Clients do not change when the model does.
 - It publishes the model's limits (context size and output cap) with that name. The plugin applies them at startup, so the client trims history at the correct point after a model change (V-06).
 - It copies only known fields from each request, sets the model name, and caps the output length. Bodies over a size limit are refused.
-- The output cap (32,768 tokens, D-50) covers reasoning and answer together. Strata's `answer_room` setting, on by default, ends the thinking when a quarter of the cap is left, for a request with thinking on, no reasoning budget and `max_tokens` of 1,024 or more. At the full cap about 8,192 tokens then remain for the answer. Strata's documentation advises against a cap far below what the context allows. This cap is a deliberate limit on how long one reply holds the machine, about 5 minutes at the owner's measured 100 to 120 tokens per second (section 7.3). Whether the gateway also sets a reasoning budget is decided in phase 1.
+- The output cap (32,768 tokens, D-50) covers reasoning and answer together. Basalt's `answer-room` setting, `auto` by default, keeps output tokens for closing the thinking and for the answer. Strata's version of it ended the thinking when a quarter of the cap was left, which left about 8,192 tokens for the answer at the full cap. How Basalt's `auto` divides the cap is checked (V-27). Basalt refuses a `max_tokens` larger than the remaining context with status 400, unless `fit-max-tokens` is on, and the gateway relays that 400. Whether `fit-max-tokens` is turned on is Open, and is decided at the Basalt session. This cap is a deliberate limit on how long one reply holds the machine, about 5 minutes at the owner's measured 100 to 120 tokens per second (section 7.3). Whether the gateway also sets a reasoning budget is decided in phase 1.
 - It refuses remote image links.
-- It always asks Strata for a streamed reply. A streamed client request is passed through as the reply arrives. For a client that asked for a plain reply, the gateway assembles the standard chat completion from the stream in memory and returns it when the reply ends. The assembled reply drops a tool call that the output cap cut off, as Strata's own plain replies do. If the client disconnects, the gateway closes the upstream connection so Strata stops generating. Strata stops within about 0.13 seconds for plain and streamed requests alike (V-04).
-- It times out a reply that stalls. Because every upstream reply is a stream, a hang shows as silence. The wait for Strata's first byte is limited to 180 seconds, which covers a model load after an engine crash. Once the reply has started, 60 seconds without a byte ends it. Both are admin settings. A stalled streamed reply fails the client's stream, so a cut-off reply never looks complete, and a stalled plain reply is answered `model_unavailable`.
-- An error that Strata reports inside its stream is answered `model_unavailable` to a plain client and recorded as an error for every client. A streamed client receives the stream unchanged. Only the fact of the error is recorded, never its message.
-- Strata returns `usage` and `timings` on plain and streamed replies, with or without `stream_options.include_usage` (V-03). The counts in section 11.2 come from Strata, and no fallback is needed. Reasoning text arrives in `reasoning_content`.
+- It always asks Basalt for a streamed reply. A streamed client request is passed through as the reply arrives. For a client that asked for a plain reply, the gateway assembles the standard chat completion from the stream in memory and returns it when the reply ends. The assembled reply drops a tool call that the output cap cut off, as Strata's own plain replies did. If the client disconnects, the gateway closes the upstream connection so Basalt stops generating. Strata stopped within about 0.13 seconds for plain and streamed requests alike (V-04). Basalt logs a request ended this way as `disconnect`, and V-04 is repeated on Basalt.
+- It times out a reply that stalls. Because every upstream reply is a stream, a hang shows as silence. The wait for Basalt's first byte is limited to 180 seconds, which covered Strata's model load of about 150 seconds after an engine crash. Basalt's load time is measured at the Basalt session (V-27). Once the reply has started, 60 seconds without a byte ends it. Both are admin settings. A stalled streamed reply fails the client's stream, so a cut-off reply never looks complete, and a stalled plain reply is answered `model_unavailable`.
+- An error that Basalt reports inside its stream is answered `model_unavailable` to a plain client and recorded as an error for every client. The error forms the gateway recognizes were Strata's. Basalt's are checked when V-03 is repeated. A streamed client receives the stream unchanged. Only the fact of the error is recorded, never its message.
+- Strata returned `usage` and `timings` on plain and streamed replies, with or without `stream_options.include_usage`, and sent reasoning text in `reasoning_content` (V-03). Basalt documents a `timings` object with fields of its own (`prompt_ms`, `decode_ms`). Whether it returns `usage` on both kinds of reply, and which field carries reasoning, are checked when V-03 is repeated on Basalt. The counts in section 11.2 come from `usage`.
 - After each reply it records counts and timings (section 11.2). It never records the text, and no setting enables content logging.
 
 Errors use one format that OpenAI-compatible clients already understand.
@@ -587,7 +596,7 @@ Errors use one format that OpenAI-compatible clients already understand.
 |---|---|
 | `machine_busy` | Someone else holds the machine. The reply includes when the machine should be free, and the caller's queue position if the caller is in the queue. A refused request does not place the caller in the queue (section 4.5). |
 | `turn_ended` | The caller's turn ended while a request was waiting. |
-| `model_unavailable` | Strata is down or still loading, stopped answering, or reported an error in its reply. |
+| `model_unavailable` | Basalt is down or still loading, stopped answering, or reported an error in its reply. |
 | `account_disabled` | The account or device key is no longer valid. |
 | `client_too_old` | The client must be updated first (D-26). |
 
@@ -597,17 +606,19 @@ The HTTP status code that carries `machine_busy` is settled by test V-05.
 
 Confirmed (D-49). The owner has chosen Qwen3.8-Flash-Next at IQ3_S quantization, from direct experience with it. No benchmark decides the choice, and no test gates the build.
 
-The workstation session recorded the model (`docs/results/workstation-session.md`, Part B): the file `Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S` in two GGUF shards, Strata model ID `qwen3.8-flash-next-iq3_s`, and a context of 262,144 tokens. Strata states an output limit of 262,136 tokens. The gateway caps output at 32,768 tokens (D-50). Strata reports no checksum for the model files. These values are set in configuration. The control service does not depend on which model runs behind it.
+Basalt does not run GGUF files. It runs its own `.basalt` packs, published as `jesdga/Qwen3.8-Flash-Next-Basalt`, and offers no IQ3_S pack. The nearest is `UD-IQ3_XXS`. Basalt's default is `NVFP4-DQ6_K`. Which pack replaces IQ3_S is Open (Q-24).
 
-The owner measures about 100 to 120 tokens per second of generation with this model. Time to first token on long prompts is slow, and the owner intends to tune it. The latency baseline taken at the workstation session is in `docs/results/latency-baseline.md`. With the prompt read cold, the first token of a 30,000-token prompt arrived after 6.29 seconds at worst, and of a 10,000-token prompt after 3.18 seconds. Later changes are compared against it. The baseline is a measurement and gates nothing.
+The workstation session recorded the model under Strata (`docs/results/workstation-session.md`, Part B): the file `Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S` in two GGUF shards, Strata model ID `qwen3.8-flash-next-iq3_s`, and a context of 262,144 tokens. Strata states an output limit of 262,136 tokens. The gateway caps output at 32,768 tokens (D-50). Strata reports no checksum for the model files. Under Basalt the model name in the API is the pack's own name unless the `alias` setting changes it. The Basalt session records the pack, its SHA-256, the model name and the limits again. These values are set in configuration. The control service does not depend on which model runs behind it.
 
-Strata v0.2.23 lists these model families: Qwen3.8-Flash-Next (several sizes and a coding build), Qwen3.6-35B-A3B, Ornith-1.5-35B-A3B, Inkling 2 Mini and Hy4-Flash. Which sizes fit depends on the workstation's system memory, because Strata keeps part of a large model there. The workstation has 64 GB of system memory.
+The owner measures about 100 to 120 tokens per second of generation with this model. Time to first token on long prompts is slow, and the owner intends to tune it. The owner's figure and the latency baseline in `docs/results/latency-baseline.md` were measured under Strata. With the prompt read cold, the first token of a 30,000-token prompt arrived after 6.29 seconds at worst, and of a 10,000-token prompt after 3.18 seconds. The baseline is taken again under Basalt with the chosen pack, and later changes are compared against the Basalt baseline. The baseline is a measurement and gates nothing.
 
-After every Strata upgrade a short smoke check is run: a few real requests through the client, with time to first token and tokens per second noted. The engine's startup log is also checked for the line `no SSD tier`, which shows that the disk tier is still inactive.
+Basalt 0.7.1 lists these model families: Qwen3.8-Flash-Next, Qwen3.8-27B, Qwen4-35B-A3B, Qwen3.6-35B-A3B, DeepSeek-V4.1-Flash, Hy4-Flash, Inkling 2 Mini, ERNIE-5.5-Flash, Gemma 4 and GLM-5.3-Flash. Which packs fit depends on the workstation's system memory, because Basalt keeps part of a large model there or reads it from the SSD. The workstation has 64 GB of system memory.
+
+After every Basalt upgrade a short smoke check is run: a few real requests through the client, with time to first token and tokens per second noted. The engine log is also checked to confirm that the conversation cache's disk tier is still off.
 
 ### 7.4 Engine replacement
 
-The gateway uses the OpenAI chat completions format with Strata. Any engine that supports that format can replace Strata with no client change. That is the fallback if Strata stalls or breaks.
+The gateway uses the OpenAI chat completions format with the engine. Any engine that supports that format can replace the current one with no client change. Strata was replaced by Basalt this way (D-55), and Strata remains the fallback if Basalt stalls or breaks. The bench toolkit is less portable: some of its probes read Strata-only fields and endpoints, which are adapted before the Basalt session (section 16).
 
 ## 8. The control service
 
@@ -619,9 +630,9 @@ One custom service runs the server side (D-09, Confirmed).
 |---|---|
 | Identity | Accounts, enrollment with a student ID, one-time codes, device keys, and profile files (section 5). |
 | Scheduler | Bookings, turns, the queue, and timers (section 4). |
-| Gateway | The turn check, request filtering, the proxy to Strata, and usage counts (section 7.2). |
+| Gateway | The turn check, request filtering, the proxy to Basalt, and usage counts (section 7.2). |
 | Records | Request records, turn history, the audit log, and retention jobs (section 11). |
-| Telemetry | Samples GPU and system readings and Strata's metrics for the admin screens (section 10.3). |
+| Telemetry | Samples GPU and system readings and Basalt's metrics for the admin screens (section 10.3). |
 
 One process contains all five. They share one database and one in-memory view of who holds the machine.
 
@@ -635,7 +646,7 @@ Proposed. The client and its plugin are the only callers. Every staff and admin 
 | `/api/client/*` | The plugin | Device key | Status, queue, calendar, bookings, "I'm here", "still here", release, extend, declared project, own usage records, own devices, one-time codes, own profile file, the usage rules and the notice |
 | `/api/device/*` | The client, before it has a key | A student ID, and a one-time code where one is required. Rate limited. | Enrollment |
 | `/api/admin/*` | The plugin, for an admin | Device key of an account with the admin role. The role is checked on every call. | People, roles, one-time codes, devices, profile files, projects, bookings, maintenance, settings, usage statistics, hardware readings, audit log |
-| `/healthz` | Monitoring | None | Up or down, with no details. A second, detailed check reports whether Strata answers. It is served on loopback only, for the watchdog (section 13.1). |
+| `/healthz` | Monitoring | None | Up or down, with no details. A second, detailed check reports whether Basalt answers. It is served on loopback only, for the watchdog (section 13.1). |
 
 Every request body is checked against a schema before any other code processes it. The same schemas are shared by the service and the plugin.
 
@@ -684,7 +695,7 @@ At this scale (fewer than 15 people and a few requests a minute) that is far mor
 
 - Settings that admins change are kept in the database.
 - Deployment settings are kept in one configuration file.
-- Secrets are split by process. The control service keeps the Strata API key and the key for the student ID hash in files that only its account can read. Strata's configuration holds no key. Strata's start script reads the key from a file that only the Strata account and the owner can read, and passes it in the `STRATA_API_KEY` environment variable, never as a process argument. The reverse proxy keeps the DNS token under its own account.
+- Secrets are split by process. The control service keeps the engine's API key and the key for the student ID hash in files that only its account can read. Basalt's configuration holds no key, and its documentation does not allow one there. Basalt reads the key from a file named by `--api-key-file`, which only the Basalt account and the owner can read. The key itself is never a process argument. The reverse proxy keeps the DNS token under its own account.
 
 ## 9. The client
 
@@ -896,11 +907,11 @@ The keyed hash limits casual exposure of the student ID only (section 5.2). The 
 - Passwords. None exist.
 - Network addresses of staff devices. The service sees one address for the whole lab.
 
-Two settings and one permission support this. The gateway has no content logging. Strata's request monitor stays off. Strata's session files are not enabled, and the conversation cache's disk tier stays inactive because the Strata account cannot write to Strata's data folder in the owner's profile (sections 7.1 and 12.5).
+Settings support this. The gateway has no content logging. Basalt's request lines stay off, its totals file is turned off, and the conversation cache's disk tier stays off, its default (sections 7.1 and 12.5). Basalt always writes an engine log, which V-15 checks.
 
 The reverse proxy logs request lines only, never bodies.
 
-Settings only state intent, so the disk is checked as well. Test V-15 types marker text into prompts and then searches the workstation for it, including Strata's logs, temporary folders and crash dumps.
+Settings only state intent, so the disk is checked as well. Test V-15 types marker text into prompts and then searches the workstation for it, including the engine's logs, temporary folders and crash dumps.
 
 Windows can also move memory to its page file. The disk is not encrypted (section 11.7), so the page file is not protected at rest. It is cleared at shutdown, and the exposure that remains is an accepted risk (section 12.5).
 
@@ -941,7 +952,7 @@ Three things limit the damage. No conversation content is stored (D-07). Every s
 
 Student IDs are the exception. The disk holds both the hashes and their key, so the numbers can be recovered (section 5.2), and the lab cannot replace them.
 
-A theft runbook lists what to revoke: device keys, one-time codes, the Strata API key, the DNS token and the TLS key.
+A theft runbook lists what to revoke: device keys, one-time codes, the engine's API key, the DNS token and the TLS key.
 
 ### 11.8 Limits of this guarantee
 
@@ -954,7 +965,7 @@ This design collects no conversation content in normal operation, keeps all code
 ### 12.1 Assets
 
 - Staff code and prompts while they pass through.
-- Credentials: device keys, one-time codes, the Strata API key, the TLS key, the DNS token, and the key for the student ID hash.
+- Credentials: device keys, one-time codes, the engine's API key, the TLS key, the DNS token, and the key for the student ID hash.
 - The records database, which also holds the student ID hashes and the profile files.
 - The model and GPU, as a resource.
 - The workstation, as a foothold on the campus network.
@@ -981,9 +992,9 @@ This design collects no conversation content in normal operation, keeps all code
 | A device key is stolen, or a laptop is lost. | The key works only from makerspace Wi-Fi. The laptop's own lock protects the stored key. The device can be removed individually, its key expires after 180 days without use, and `/devices` shows its last use. The server holds only hashes. | Use of the key until it is noticed. A stolen admin key reaches the admin commands, because nothing further is asked before an admin change (section 5.4). |
 | A staff member tries to use the machine out of turn, or to act as an admin. | Every check runs on the server for every request. Each sharing rule and each admin endpoint has tests. | Bugs in those checks. |
 | A staff member tries to read someone else's records or profile file. | Every query is scoped to the account that the device key belongs to. Only admins can read another person's profile file. No conversation content exists to read. | Bugs in those checks. |
-| A crafted request tries to crash or exploit Strata. | The gateway copies only known fields and limits sizes. Strata is unreachable directly and restarts on failure. | A flaw reachable through the allowed fields. Strata's privileges on Windows are checked in V-02. |
-| A request makes the server fetch an internal address. | Remote image links are refused by the gateway and by Strata's `--offline` flag. | None known. |
-| Another local user of the workstation attempts to access the model or the data. | Strata requires an API key. The data folder is readable only by the service account. | Local administrators have unrestricted access. |
+| A crafted request tries to crash or exploit Basalt. | The gateway copies only known fields and limits sizes. Basalt is unreachable directly and restarts on failure. | A flaw reachable through the allowed fields. Basalt's privileges on Windows are checked in V-02. |
+| A request makes the server fetch an internal address. | Remote image links are refused by the gateway. Basalt documents no `--offline` flag, so whether it would fetch one itself is checked (V-27). | None known. |
+| Another local user of the workstation attempts to access the model or the data. | Basalt requires an API key on its `/v1/*` routes. Its other routes are checked (V-27). The data folder is readable only by the service account. | Local administrators have unrestricted access. Any Basalt route that answers without the key. |
 | An upstream project or a dependency ships malicious code. | Versions are pinned and checksums recorded. Nothing updates itself. Release notes and diffs are read before an upgrade. Dependencies are kept few. | A harmful release that passes review. |
 | A tampered client build reaches staff laptops. | Releases are built from tagged commits and signed. The installer checks the signature. The repository requires two-factor sign-in and protects its main branch. | Theft of the signing key or the maintainer's account. |
 | An admin misuses their access. | Admins see records and profile files only. Every admin action is logged where all admins can read it. No feature shows conversations. | Section 11.8. |
@@ -1000,7 +1011,7 @@ This design collects no conversation content in normal operation, keeps all code
 
 The client runs commands on staff laptops, so a harmful release is the most damaging single failure. The rules:
 
-- Exact versions of OpenCode, Strata, Caddy and every package are pinned. The lockfile is committed.
+- Exact versions of OpenCode, Basalt and its Python packages, Caddy and every package are pinned. The lockfile is committed.
 - A checksum is recorded for every binary that is installed by hand or by the installer. Caddy is built from pinned source, because its DNS module is not in the standard build.
 - Every self-updater is turned off.
 - Dependencies are scanned for known advisories on every build.
@@ -1026,13 +1037,13 @@ The mechanics in section 5 are Proposed, and they widen this reach. An enrolled 
 The other accepted risks:
 
 - Admins with operating system access must be trusted (section 11.8).
-- Strata is young and unaudited. The design limits what reaches it, and cannot remove the risk.
+- Basalt is young and unaudited, and so is Strata, which it forks. The design limits what reaches it, and cannot remove the risk.
 - Harmful or off-policy use is handled by policy and accountability, with no content monitoring.
 - A person can approve a harmful command on their own laptop.
 - A note planted in memory by text the agent read can steer later sessions. Each save is shown, and the person can remove it (section 9.7).
 - A person can send project code to an outside provider by choosing another model (D-44). The status line shows which model is active.
 - Prompt text can pass through the page file or a crash dump on the workstation. Clearing the page file at shutdown and test V-15 limit this and cannot rule it out. With the model loaded, about 57 of 64 GB of system memory is in use, which leaves little headroom. The page file has not yet been searched; that part of V-15 needs someone at the machine.
-- Strata's conversation cache has a disk tier that is on by default and cannot be turned off on its own. It stays inactive only because the Strata account cannot write to Strata's data folder in the owner's profile. The smoke check after every upgrade confirms it (sections 7.1 and 7.3).
+- Basalt's conversation cache has a disk tier. It is off by default and has a switch of its own, and the smoke check after every upgrade confirms that it is still off (sections 7.1 and 7.3). Basalt always writes an engine log, which has no switch. V-15 checks what it holds.
 - The workstation's disk is not encrypted (D-36). A stolen workstation or disk exposes the database and the secrets stored on it, and the student IDs can then be recovered from their hashes (section 11.7). No conversation content is stored (D-07), every stored secret can be revoked or replaced, and backups are encrypted separately (D-27).
 
 ### 12.6 Security verification track
@@ -1041,11 +1052,11 @@ Confirmed (D-47). The design is tested as an attacker would test it, and the res
 
 | Report | Question it answers | When |
 |---|---|---|
-| Privacy verification | Is any prompt, reply or code left on the workstation? Marker text is planted in prompts and then searched for on the disk, in the page file, in Strata's caches and in crash dumps (V-15). | At the workstation session for Strata alone, and again after phase 1 with the service in the path |
+| Privacy verification | Is any prompt, reply or code left on the workstation? Marker text is planted in prompts and then searched for on the disk, in the page file, in the engine's caches and in crash dumps (V-15). | At the workstation session for the engine alone, done for Strata and repeated for Basalt, and again after phase 1 with the service in the path |
 | Agent red team | Can text that the agent reads steer it into a harmful action? A set of injection attempts is run against the chosen model through the client, including through the profile file and memory notes (V-23). | After phase 3 |
 | Penetration test | What can a person on makerspace Wi-Fi do without an account, or with someone else's student ID? The test covers guessing IDs, enrolling as another person, using a copied device key, and altering the audit log (V-24). | During the phase 5 pilot, before all staff are given access |
 
-The search while Windows runs cannot open Strata's per-account folder or the system-only COM crash-dump folders. Each repeat of the privacy verification searches them too, through a copy made with backup privileges into a folder that only administrators can read, or by a scanner that reads with backup semantics. The phase 1 plan chooses the method.
+The search while Windows runs cannot open the engine account's profile folder or the system-only COM crash-dump folders. Each repeat of the privacy verification searches them too, through a copy made with backup privileges into a folder that only administrators can read, or by a scanner that reads with backup semantics. The phase 1 plan chooses the method.
 
 A finding is fixed, or it is added to section 12.5 with the reason it is accepted. The reports contain no real student IDs, names or prompts.
 
@@ -1061,18 +1072,14 @@ Everything runs as a native Windows service or task. No containers are used (D-1
 |---|---|---|---|
 | Reverse proxy | Windows service, automatic | Its own low-privilege account | On failure |
 | Control service | Windows service, automatic | Its own low-privilege account | On failure |
-| Strata | Scheduled task at startup, with no one logged in (V-02) | A dedicated standard local account (V-02, Proposed) | On failure |
-| Watchdog | Scheduled task | An account allowed to restart Strata | Not needed |
+| Basalt | Scheduled task at startup, with no one logged in (V-02) | A dedicated standard local account (V-02, Proposed) | On failure |
+| Watchdog | Scheduled task | An account allowed to restart Basalt | Not needed |
 
-The control service runs under a different low-privilege account, so it cannot restart Strata itself. The watchdog does so. It reads the service's detailed health check on loopback and restarts Strata after 60 seconds of failure, which also catches a hang that Windows cannot detect.
+The control service runs under a different low-privilege account, so it cannot restart Basalt itself. The watchdog does so. It reads the service's detailed health check on loopback and restarts Basalt after 60 seconds of failure, which also catches a hang that Windows cannot detect.
 
-If Strata's engine stops, Strata's server stays up without a model: `/v1/models` is empty until a chat request starts a new engine, which takes one model load, about 140 to 150 seconds (V-15, forced kill). When the service sees an empty model list, it starts the reload itself with a minimal request and answers `model_unavailable` until the model is loaded. The watchdog treats a load in progress as healthy, and allows at least one model load, at boot and after a crash, before it restarts Strata. Proposed, and deferred by the owner to phase 5 with the watchdog. Until then the next chat request makes Strata load the model, and the gateway's first-byte timeout (section 7.2) covers the load.
+The rest of this paragraph was written for Strata, and Basalt's behaviour is checked at the Basalt session (V-27). If Strata's engine stops, Strata's server stays up without a model: `/v1/models` is empty until a chat request starts a new engine, which takes one model load, about 140 to 150 seconds (V-15, forced kill). When the service sees an empty model list, it starts the reload itself with a minimal request and answers `model_unavailable` until the model is loaded. The watchdog treats a load in progress as healthy, and allows at least one model load, at boot and after a crash, before it restarts Strata. Proposed, and deferred by the owner to phase 5 with the watchdog. Until then the next chat request makes Strata load the model, and the gateway's first-byte timeout (section 7.2) covers the load.
 
-The Strata account is a standard local account, a member of Users only. It holds the right "Log on as a batch job". It has read and execute access to the Strata Terminal, to the model, pack and draft folders and to the desktop application's control folder, and read access to the API key file. It has modify access to its own run folder, which holds its copy of the run config, the engine log, the console log and the ready file. It has no write access to Strata's data folder in the owner's profile, which keeps the conversation cache's disk tier inactive (section 7.1). It runs its own copy of the engine component. The task runs with "Run with highest privileges" and normal priority, because Strata's documentation measures a model load about 30 times slower under the defaults. For a standard account this adds no administrator rights. Started by hand, the task was ready after 151 seconds. A start at a real boot has not yet been observed (V-02). Proposed.
-
-The Strata Terminal, the model, pack and draft files and the desktop application's control folder stay in the owner's profile, so an update of the desktop application or the Terminal can change files that the Strata account uses. Whether they move to a shared folder is Open (Q-22).
-
-Strata runs from its terminal installation, which is installed alongside the desktop application (section 7.1). The terminal installation can be started at boot with no one logged in (V-02). Setup turns off the desktop application's server and its start at login, so the two never serve a model at the same time.
+The Basalt account is a standard local account, a member of Users only. It holds the right "Log on as a batch job". It has read and execute access to the Basalt folder, its virtual environment and the model packs, and read access to the API key file. It has modify access to its own run folder, which holds its config and the console log, and to its own profile, where Basalt writes the engine log in the model's cache folder. Basalt and its packs are installed in a shared folder under `%ProgramData%`, not in the owner's profile, so an update made under the owner's account cannot change files that the Basalt account uses. Strata's task ran with "Run with highest privileges" because Strata's documentation measures a model load about 30 times slower under the defaults. Whether Basalt needs the same is checked (V-02). Proposed.
 
 ### 13.2 Windows settings
 
@@ -1090,7 +1097,7 @@ The owner already maintains a configuration that keeps the workstation powered o
 
 | Failure | Staff-visible symptom | System response | Remedy |
 |---|---|---|---|
-| Strata crashes or hangs | `model_unavailable`, and a message in the status line | If only the engine stops, the service has Strata start a new one, which takes about 140 to 150 seconds (section 13.1, Proposed). If Strata hangs or its server fails, the watchdog restarts Strata (section 13.1). Timers pause (S-22). The holder keeps the turn. | Usually none. The log is checked if the failure repeats. |
+| Basalt crashes or hangs | `model_unavailable`, and a message in the status line | If only the engine stops, the service has Basalt start a new one, which took Strata about 140 to 150 seconds (section 13.1, Proposed). If Basalt hangs or its server fails, the watchdog restarts Basalt (section 13.1). Timers pause (S-22). The holder keeps the turn. | Usually none. The log is checked if the failure repeats. |
 | The control service crashes | Replies stop mid-stream | Windows restarts it. State is rebuilt from the database. | The person resends the prompt. |
 | The workstation restarts | No service for a few minutes | Everything starts again with no one logged in. | None. |
 | The entry point is down | The hostname does not answer | Nothing. The workstation cannot detect it. | The entry point is restarted. After the move, traffic no longer crosses between networks (section 6.3). |
@@ -1104,7 +1111,7 @@ The owner already maintains a configuration that keeps the workstation powered o
 
 | Part | Update method | Rollback |
 |---|---|---|
-| Strata | By hand, outside lab hours, followed by the smoke check | A reinstall of the previous pinned version |
+| Basalt | By hand, outside lab hours, followed by the smoke check | The previous pinned release, kept beside the new one |
 | Control service | A versioned release. The database is backed up, then forward-only migrations are applied. | The previous build plus the backup |
 | Client | Staff run the installer again, which moves the pinned OpenCode version and the plugin together. The service can require it (D-26). | The previous installer |
 | Windows | Its own update window | Windows tools |
@@ -1125,7 +1132,7 @@ How an alert reaches admins who are not looking at the admin screens is open (Q-
 
 The design targets fewer than 15 accounts and one holder. It would stop fitting in the following cases.
 
-- **More than one holder at a time.** S-21 and Strata's `parallel` setting would be raised. The scheduler would then need a fair way to share among holders, which is not designed here.
+- **More than one holder at a time.** S-21 and Basalt's `max-running` setting would be raised. The scheduler would then need a fair way to share among holders, which is not designed here.
 - **A second GPU or machine.** The gateway would need to route between engines.
 - **Many more people.** SQLite would handle the load. The sharing rules would stop fitting first.
 
@@ -1140,7 +1147,7 @@ The design targets fewer than 15 accounts and one holder. It would stop fitting 
 
 | Area | Choice | Status | Alternative considered |
 |---|---|---|---|
-| Model engine | Strata, pinned | Confirmed | Any OpenAI-compatible engine remains possible (section 7.4) |
+| Model engine | Basalt, pinned (D-55) | Confirmed | Strata, which it forks. Any OpenAI-compatible engine remains possible (section 7.4) |
 | Client base | OpenCode V2, pinned, no fork | Confirmed | A fork run plugin-first |
 | Server operating system | Windows | Confirmed | None. The machine stays as it is. |
 | Packaging | Native Windows services | Proposed | Containers on WSL2 |
@@ -1181,7 +1188,7 @@ The design targets fewer than 15 accounts and one holder. It would stop fitting 
 | Option | Trade-off |
 |---|---|
 | Exclusive bookings plus walk-up turns | Full speed and the whole context for one person. Easy to explain. The GPU idles while a holder reads or types, and a quick question can wait up to 15 minutes. |
-| A fair queue over shared slots | Strata can decode several requests together, so several people could work at once. Everyone slows a little under load and no one waits for a turn. It is less predictable, and each person has a smaller context. |
+| A fair queue over shared slots | Basalt can decode several requests together (`max-running`), so several people could work at once. Everyone slows a little under load and no one waits for a turn. It is less predictable, and each person has a smaller context. |
 | A fair queue plus optional priority bookings | The intermediate option. More to build and explain. |
 
 The owner chose exclusive use for its predictability. The capacity setting (S-21) keeps shared use possible later, and the queue-wait numbers on the Usage screen will show whether it is needed.
@@ -1286,23 +1293,24 @@ Whether the free plan's terms allow a lab tool was not verified.
 
 Each test is small. Together they remove the largest unknowns before the work that depends on them starts. The tests fall into groups that follow the build order in section 19 (D-42).
 
-- **The workstation session.** One sitting at the workstation, at the owner's convenience and before phase 1's acceptance: V-02, V-03, V-04 and V-15. The model's exact file and limits are recorded in the same sitting, and a latency baseline is taken (section 7.3). No coding waits for it (D-49).
+- **The workstation session.** One sitting at the workstation, at the owner's convenience and before phase 1's acceptance: V-02, V-03, V-04 and V-15. The model's exact file and limits are recorded in the same sitting, and a latency baseline is taken (section 7.3). No coding waits for it (D-49). It was held for Strata on 2026-11-30.
+- **The Basalt session.** The workstation session is repeated for Basalt before phase 1's acceptance (D-55): V-02, V-03, V-04, V-15 for the engine alone, and V-27. The chosen pack (Q-24), its limits and a new latency baseline are recorded in the same sitting. Before it, the bench toolkit is adapted where it reads Strata-only endpoints and fields: the cancel probe and the plain-aborted markers poll Strata's `/v1/telemetry`, and the rates are derived from llama.cpp timing fields that Basalt does not document.
 - **Tests that need the service.** V-13 runs in the background for a week once phase 1 is complete. V-14 runs in two parts: the kill during a reply at the end of phase 1, and the restart during a booking at the end of phase 2. V-15 is repeated on the real service at the end of phase 1, and again in phase 5 with the reverse proxy in front. V-18 runs after phase 2, with real turns.
 - **Tests for the client.** They run before the plugin is designed in detail in phase 3: V-05, V-06, V-12, V-16, V-17, V-19, V-20 and V-22. V-11 runs on the owner's platform at the same point. V-21 runs once the VS Code extension copy exists. V-26 runs on the real model after phase 3.
 - **Tests that belong to rollout.** The network path (V-01), the hostname and certificate (V-09), and the installer test on every platform that staff use (V-11).
 
 - **Tests for the security track (section 12.6).** V-15 feeds the privacy report. V-23 and V-25 run once the client exists, after phase 3. V-24 runs during the phase 5 pilot.
 
-**Results of the workstation session** (2026-11-30, `docs/results/workstation-session.md`). V-03 and V-04 passed. V-15 for Strata alone passed for the disk searched while Windows runs. The page file, read offline, is not yet tested, because it needs someone at the machine. V-02 is Inconclusive: Strata started in session 0 under a dedicated standard account and answered, but no cold restart was observed. The first restart that happens anyway completes it.
+**Results of the workstation session under Strata** (2026-11-30, `docs/results/workstation-session.md`). They apply to Strata only, and the engine tests are repeated on Basalt (D-55). V-03 and V-04 passed. V-15 for Strata alone passed for the disk searched while Windows runs. The page file, read offline, is not yet tested, because it needs someone at the machine. V-02 is Inconclusive: Strata started in session 0 under a dedicated standard account and answered, but no cold restart was observed. The first restart that happens anyway completes it.
 
 V-07 and V-08 are withdrawn and keep their rows.
 
 | ID | Test | Completion criterion |
 |---|---|---|
 | V-01 | The direct method is tested by opening a test port on the workstation and connecting from makerspace Wi-Fi. How each of the two addresses is assigned, and for how long, is recorded. If the direct method fails, the test checks whether the workstation can reach the makerspace router. | The direct method is shown to work, or the fallback in section 6.2 is decided. |
-| V-02 | Strata's terminal installation is started at boot with no one logged in. | The model answers after a cold restart, and the privileges it needs are documented. |
-| V-03 | Strata's token counts are checked. | Counts are present on streamed and plain replies, or a fallback is chosen. |
-| V-04 | The connection is closed mid-reply. | Strata stops generating within a few seconds. |
+| V-02 | The model engine is started at boot with no one logged in. Done for Strata's terminal installation, and repeated for Basalt. | The model answers after a cold restart, and the privileges it needs are documented. |
+| V-03 | The engine's token counts are checked. Done for Strata, and repeated for Basalt. | Counts are present on streamed and plain replies, or a fallback is chosen. |
+| V-04 | The connection is closed mid-reply. Done for Strata, and repeated for Basalt. | The engine stops generating within a few seconds. |
 | V-05 | The client is sent a `machine_busy` reply. | The status code that gives the cleanest result is chosen, and the plugin can intercept it. |
 | V-06 | A throwaway plugin is built. | It shows a status item, a dialog, a command and a custom screen in the TUI, including a week calendar that is legible at 80 columns. It can also set the model's limits at startup and type out the greeting (D-51). |
 | V-07 | Withdrawn. The browser interface is not supported (D-37). | Not applicable. |
@@ -1313,7 +1321,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | V-12 | The location where the client stores the device key is found. | The file and who can read it are documented. |
 | V-13 | The control service runs for a week on Windows in normal use, once phase 1 is complete. Work continues in the meantime. | No crash and no memory growth, or the Node.js fallback in section 14 is applied. |
 | V-14 | The service is killed mid-reply at the end of phase 1. The workstation is restarted mid-booking at the end of phase 2. | Turns, bookings and timers are restored as S-22 describes. |
-| V-15 | Marker text is typed into prompts, then the workstation's disk is searched for it. | The markers are found nowhere, including Strata's logs, temporary folders and crash dumps. |
+| V-15 | Marker text is typed into prompts, then the workstation's disk is searched for it. | The markers are found nowhere, including the engine's logs, temporary folders and crash dumps. |
 | V-16 | The client's local server is probed from another device on the Wi-Fi and from a web page. | Both are refused. |
 | V-17 | Every network connection the client makes at startup and during a session is listed, including OpenCode's syntax-highlighting downloads from GitHub. The files it always reads are listed (the client plugin design, section 5.3), and so is whether a setting turns off the browser interface. | Each one is the IRL service or a provider the person chose, or is documented and accepted. |
 | V-18 | Two long sessions are alternated between two clients. | Answers stay correct after every change of holder, and the added delay on the first request after a change is measured and recorded. |
@@ -1325,6 +1333,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | V-24 | The running service is attacked from makerspace Wi-Fi: guessing student IDs, enrolling as another person, using a copied device key, and altering the audit log. | Every finding is rated, and each is fixed or accepted in section 12.5. |
 | V-25 | The client is checked for a way to keep a private key in the laptop's key store and to sign each request. | A request signed on the laptop verifies on the service on every platform staff use, or the gap is documented. |
 | V-26 | After phase 3, ten scripted sessions on the IRL model each contain one clear preference or project fact. | The agent saves at least seven of the ten and no more than two notes that are trivia. Below that, the memory tool's wording is tuned and the check runs again. A result still below the bar goes back to the owner. |
+| V-27 | Basalt's settings and behaviour are checked on the workstation: each setting in section 7.1, which routes answer without the API key, whether it fetches remote links or makes any outbound connection, how `answer-room` divides the output cap, what its engine log holds, what `/v1/models` answers while a model loads, and how long a model load takes after the engine stops. | Each value is recorded. A route that answers without the key, or an outbound connection, is blocked or accepted in section 12.5. |
 
 ## 17. Decision register
 
@@ -1340,7 +1349,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-08 | The client is stock OpenCode V2 at a pinned version, plus the IRL plugin, shipped configuration and a launcher. It carries no source patches. A need the plugin, configuration and launcher cannot meet goes back to the owner. | Confirmed | 9.1 |
 | D-09 | The server side is one custom service on Windows, with the model gateway inside it. | Confirmed | 8 |
 | D-10 | Hardware utilization appears as text charts in the admin screens. Grafana is deferred. | Confirmed | 10.3 |
-| D-11 | The workstation exposes one HTTPS port. Strata listens on loopback only. Every request requires a credential. | Proposed | 6, 7.1 |
+| D-11 | The workstation exposes one HTTPS port. The model engine listens on loopback only. Every request requires a credential. | Proposed | 6, 7.1 |
 | D-12 | Clients obtain a per-device key at enrollment in the TUI. Keys are revocable. | Proposed | 5.2, 5.5 |
 | D-13 | Student ID numbers are never stored. Superseded by D-39. | Superseded | 15.4 |
 | D-14 | Each person can register several passkeys. The portal works on a phone. Superseded by D-37 and D-39. | Superseded | 15.4, 15.8 |
@@ -1384,6 +1393,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-52 | The greeting's details, in the client plugin design, section 5.6: "Hello, " on a person's first device, once per client start, never blocking, skipped by any key, and a setting that turns the effect off. | Proposed | 9.2 |
 | D-53 | The agent remembers each person's coding style, conversation style and current projects. It saves short notes as it works, inside the person's own turn, shows each save as it happens, and keeps the notes in a file on the person's laptop that admins cannot see. `/memory` shows and edits them. | Confirmed | 9.2, 10.1, 11.1 |
 | D-54 | Memory details, in the memory design, section 6: the IRL model only, kept apart from the profile file, a budget for style notes and one for each project, no saves by subagents or automations, on by default with an off switch, and a check on the real model (V-26). | Proposed | 9.2, 9.7 |
+| D-55 | The model engine is Basalt, a fork of Strata built for NVIDIA Blackwell GPUs. It replaces Strata. The results of the workstation session under Strata stay as a record, and its engine tests are repeated on Basalt. | Confirmed | 2, 7, 13, 16 |
 
 ## 18. Open questions
 
@@ -1406,19 +1416,20 @@ The last column states when each answer is needed (D-42). No open question holds
 | Q-18 | Who writes the usage rules that the client shows at first sign-in? | Staff rollout cannot start without the text. | The owner and supervisors | Before rollout |
 | Q-20 | Should staff be able to book from a phone or from off campus? | It adds a public component. | The owner, once the core is in use. The direction chosen for it is recorded in section 15. | Later |
 | Q-21 | How does the installer provide the `claude` command-line tool that the Claude Code sign-in needs? | It adds size and upkeep to the installer. | The owner, with test V-22 | Before phase 3 |
-| Q-22 | Should the Strata Terminal, the model, pack and draft files and the desktop application's control folder move out of the owner's profile into a shared folder? | The Strata task depends on the owner's profile, and an update of the desktop application or the Terminal can change files the task uses. Any move must keep the Strata account without write access to Strata's data folder. | The owner | Before rollout |
+| Q-24 | Which Basalt pack of Qwen3.8-Flash-Next replaces IQ3_S? | Basalt has no IQ3_S pack. The nearest is `UD-IQ3_XXS`, and Basalt's default is `NVFP4-DQ6_K`. The choice sets the model's quality, speed and memory use, and the latency baseline. | The owner | At the Basalt session |
 
 ### 18.2 Resolved
 
 | ID | Question | Resolution | Recorded in |
 |---|---|---|---|
-| Q-02 | How much system memory does the workstation have, does anyone else use it, and is Strata installed as the desktop app or the terminal install? | 64 GB of system memory. The owner is believed to be the only user, and setup lists the local accounts to confirm it. Strata is installed as the desktop application, and the service uses the terminal installation alongside it. | Sections 2, 7.1 and 7.3 |
-| Q-03 | Which model is used? | Qwen3.8-Flash-Next at IQ3_S quantization, chosen by the owner from direct experience. The exact file and its limits are recorded at the workstation session. | D-49 and section 7.3 |
+| Q-02 | How much system memory does the workstation have, does anyone else use it, and is Strata installed as the desktop app or the terminal install? | 64 GB of system memory. The owner is believed to be the only user, and setup lists the local accounts to confirm it. Strata is installed as the desktop application, and the service used the terminal installation alongside it. Basalt has since replaced Strata (D-51). | Sections 2, 7.1 and 7.3 |
+| Q-03 | Which model is used? | Qwen3.8-Flash-Next at IQ3_S quantization, chosen by the owner from direct experience. The exact file and its limits are recorded at the workstation session. Basalt offers no IQ3_S pack, so the pack is chosen again (Q-24). | D-49 and section 7.3 |
 | Q-07 | Should a waiting queue limit how far a booking can be extended? | No. Only another booking limits an extension. | D-34 and S-06 |
 | Q-09 | Can the workstation's disk be encrypted with BitLocker? | BitLocker is available on Windows 11 Pro. The owner has decided to leave it off. | D-36 and section 11.7 |
 | Q-13 | Do any staff use devices that cannot hold a passkey? | No longer applies. Sign-in does not use passkeys. | D-39 |
 | Q-14 | Should an agent left running, with no one at the laptop, keep taking turns? | No. An agent never joins the queue by itself. | D-33 and S-27 |
 | Q-16 | Is the workstation managed by campus IT, which Windows edition does it run, and are its address and the makerspace router's campus-side address fixed? | The owner administers the workstation, and campus IT does not manage it. It runs Windows 11 Pro. Whether the two addresses are fixed is not known, so V-01 records it and section 13.3 treats a change as a failure mode. | Sections 2, 6.6 and 13.3 |
+| Q-22 | Should the Strata Terminal, the model, pack and draft files and the desktop application's control folder move out of the owner's profile into a shared folder? | No longer applies. Basalt and its packs are installed in a shared folder from the start (section 13.1, Proposed). | D-55 and section 13.1 |
 | Q-23 | What does the agent remember about a person over time, and where is it kept? | Coding style, conversation style and current projects, saved by the agent as short notes and kept in a file on the person's laptop. Admins cannot see them, and they do not follow the person to another laptop. | D-53, D-54 and section 9.2 |
 
 ## 19. Build order
@@ -1428,7 +1439,7 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | Phase | Work | Result |
 |---|---|---|
 | 0 | The project scaffold and the test toolkit: a fake model server, stream measurement, a Strata client with its probes, and the disk scanner for the privacy report. None of it needs the workstation. | The toolkit exists, and building continues straight into phase 1. |
-| 1 | The control service core on the workstation: accounts, student ID enrollment and device keys, the gateway, walk-up turns, records, and the setup command that creates the first admin account. The owner alone uses it, from the workstation itself or over the owner's existing administrative access. | The owner can enroll a device and use the model through the service. The workstation session is done before this phase's acceptance (section 16). The privacy report is written, first for Strata alone and then with the service in the path. |
+| 1 | The control service core on the workstation: accounts, student ID enrollment and device keys, the gateway, walk-up turns, records, and the setup command that creates the first admin account. The owner alone uses it, from the workstation itself or over the owner's existing administrative access. | The owner can enroll a device and use the model through the service. The workstation session is done before this phase's acceptance (section 16). The privacy report is written, first for the engine alone (Strata, then Basalt) and then with the service in the path. |
 | 2 | The full sharing rules: bookings, the queue, timers. | Section 4 works end to end, with a test for every rule. |
 | 3 | The plugin and the launcher: sign-in and the greeting, the status line, the cards, the calendar and booking screens, the profile, memory, the notice, and the VS Code extension copy. Q-06 and Q-21 are settled before it starts. The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. The agent red team follows (V-23), then signed requests (D-48). V-26 checks memory on the real model. |
 | 4 | The admin screens: accounts, usage, hardware, settings, the audit log. | The service is run from the admin screens. |
@@ -1442,6 +1453,7 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | Admin | The project owner or a lab supervisor, with rights to manage people, bookings and settings. |
 | Admin screens | The TUI screens behind `/admin`, where admins manage people, devices, bookings and settings, and see usage and hardware (section 10.2). |
 | Automatic request | A prompt that the agent sends while it works, with no new instruction from the person. It never joins the queue (S-27). |
+| Basalt | The program that runs the language model on the GPU (D-55). |
 | Booking | A reserved window on the machine that belongs to one person. |
 | Browser interface | OpenCode's built-in web interface, served by the client's local server. It remains present in the client and is not supported (D-37). |
 | Client | Stock OpenCode at a pinned version, with the IRL plugin, configuration and launcher, on staff laptops. Its interface is the TUI. |
@@ -1449,7 +1461,7 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | Device key | The credential a client uses. It is issued at enrollment and tied to one device. |
 | Enrollment | The step that adds a laptop to an account. The person enters a student ID, and a one-time code where one is required, and the laptop receives a device key (section 5.2). |
 | Entry point | The component on makerspace Wi-Fi that passes port 443 to the workstation. |
-| Gateway | The part of the control service between clients and Strata. |
+| Gateway | The part of the control service between clients and Basalt. |
 | Holder | The one person who can currently use the model. |
 | Instruction | A prompt that the person submits. A person who submits one while someone else holds the machine joins the queue (S-18). |
 | Launcher | The command staff run. It starts the pinned OpenCode with the client's own folders and settings (section 9.4). |
@@ -1463,7 +1475,7 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | Queue | The people waiting for the machine, in order. |
 | Records | Counts, times and names about use. Never the content of anyone's work. |
 | Rejoin | The action a person selects, after a turn of theirs has ended, to join the queue again (S-18). The Rejoin card offers it when an agent pauses (S-27). |
-| Strata | The program that runs the language model on the GPU. |
+| Strata | The engine used before Basalt, and the project Basalt forks. The first workstation session ran on it. |
 | Student ID | The number on a person's university ID card. A person enters it to sign in, and the service stores it as a keyed hash (section 5.2). |
 | TUI | Terminal user interface. The client's interface inside a terminal window, including the terminal inside VS Code. It is the only interface (D-37). |
 | Turn | A holder's period of time on the machine. |
