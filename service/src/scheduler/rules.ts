@@ -1,4 +1,4 @@
-import { currentBooking, deadlines, maintenanceEnd, phaseOf, reservedBooking, type MachineView } from "./machine";
+import { expectedFreeAt, phaseOf, reservedBooking, type MachineView } from "./machine";
 import type { Scheduler } from "./scheduler";
 import type { AdmissionRule } from "./types";
 
@@ -10,11 +10,11 @@ const queuePosition = (v: MachineView, userId: number) => {
 
 /** The Phase 2 admission rules, ahead of Phase 1's singleHolderWalkUp. */
 export function createSharingRules(s: Scheduler): AdmissionRule[] {
-  // S-13: nobody is admitted while replies of an ended turn finish.
+  // S-13: nobody is admitted while replies of an ended turn finish. Owner decision: free_at is the grace's end, as in the status.
   const handoverRule: AdmissionRule = ({ userId }) => {
     const v = s.view();
     if (phaseOf(v) !== "handover") return null;
-    return { action: "refuse", code: "machine_busy", reason: "handover", freeAt: null, queuePosition: queuePosition(v, userId) };
+    return { action: "refuse", code: "machine_busy", reason: "handover", freeAt: expectedFreeAt(v).at, queuePosition: queuePosition(v, userId) };
   };
 
   const heldRule: AdmissionRule = ({ userId }) => {
@@ -22,22 +22,9 @@ export function createSharingRules(s: Scheduler): AdmissionRule[] {
     const phase = phaseOf(v);
     if (phase !== "walk_up" && phase !== "booked") return null;
     if (v.turn!.holderUserId === userId) return { action: "admit" };
-    // S-03: a booked turn holds until its booking ends, which an extension can move (S-06).
-    if (phase === "booked") {
-      const freeAt = currentBooking(v)?.endAt ?? null;
-      return { action: "refuse", code: "machine_busy", reason: "held", freeAt, freeAtMayMove: true, queuePosition: queuePosition(v, userId) };
-    }
-    const { limitAt, turnHardEnd } = deadlines(v);
-    // The S-08 limit pauses with outages (S-22), so it may move; a booking or block start does not.
-    const limitFirst = limitAt !== null && (turnHardEnd === null || limitAt < turnHardEnd);
-    return {
-      action: "refuse",
-      code: "machine_busy",
-      reason: "held",
-      freeAt: limitFirst ? limitAt : turnHardEnd,
-      ...(limitFirst && { freeAtMayMove: true }),
-      queuePosition: queuePosition(v, userId),
-    };
+    // S-03: a booked turn holds until its booking ends; a walk-up turn until its S-08 limit or the next start.
+    const { at, mayMove } = expectedFreeAt(v);
+    return { action: "refuse", code: "machine_busy", reason: "held", freeAt: at, ...(mayMove && { freeAtMayMove: true }), queuePosition: queuePosition(v, userId) };
   };
 
   // S-18: only the offered person may start, and starts a walk-up turn.
@@ -52,16 +39,16 @@ export function createSharingRules(s: Scheduler): AdmissionRule[] {
   const reservedRule: AdmissionRule = ({ userId }) => {
     const v = s.view();
     if (phaseOf(v) !== "reserved") return null;
-    const r = reservedBooking(v)!;
-    if (r.ownerUserId === userId) return { action: "start", kind: "booked" };
-    return { action: "refuse", code: "machine_busy", reason: "reserved", freeAt: r.endAt, freeAtMayMove: true, queuePosition: queuePosition(v, userId) };
+    if (reservedBooking(v)!.ownerUserId === userId) return { action: "start", kind: "booked" };
+    const { at, mayMove } = expectedFreeAt(v);
+    return { action: "refuse", code: "machine_busy", reason: "reserved", freeAt: at, freeAtMayMove: mayMove, queuePosition: queuePosition(v, userId) };
   };
 
   // Section 4.3: nobody starts a turn while the switch is on or a block covers now.
   const maintenanceRule: AdmissionRule = ({ userId }) => {
     const v = s.view();
     if (phaseOf(v) !== "maintenance") return null;
-    return { action: "refuse", code: "machine_busy", reason: "maintenance", freeAt: maintenanceEnd(v), queuePosition: queuePosition(v, userId) };
+    return { action: "refuse", code: "machine_busy", reason: "maintenance", freeAt: expectedFreeAt(v).at, queuePosition: queuePosition(v, userId) };
   };
 
   return [handoverRule, heldRule, maintenanceRule, offeredRule, reservedRule];

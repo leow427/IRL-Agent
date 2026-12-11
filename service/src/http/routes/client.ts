@@ -4,9 +4,10 @@ import { sharingOf, type ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
 import { issueCode } from "../../identity/codes";
 import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevice } from "../../identity/devices";
-import { getUser, hasStudentIdHash, setRequireCode } from "../../identity/users";
+import { hasStudentIdHash, setRequireCode } from "../../identity/users";
 import { usageForUser } from "../../records/requests";
 import { listOwnBookings } from "../../scheduler/bookings";
+import { buildStatus } from "../../scheduler/status";
 import type { AuditActor } from "../../records/audit";
 import type { AppEnv } from "../app";
 import { requireFullRights } from "../auth";
@@ -51,20 +52,14 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
     return c.body(null, 204);
   });
 
-  // S-19: who holds the machine.
+  // S-19 and section 4.6: the machine, the queue and the caller's own turn.
   app.get("/api/client/status", (c) => {
+    const { scheduler } = sharingOf(ctx);
+    // Transitions already due apply first (A-4), so a contact already timed out is not renewed by this poll.
+    scheduler.reconcile();
     // A status poll is queue contact (S-18, PA-39).
-    sharingOf(ctx).scheduler.touch(c.var.user.id);
-    const turn = ctx.turns.current();
-    return c.json({
-      machine: {
-        state: turn ? "held" : "free",
-        held_by_you: turn?.holderUserId === c.var.user.id,
-        holder: turn ? { display_name: getUser(ctx.db, turn.holderUserId)!.display_name } : null,
-        turn: turn ? { kind: turn.kind, started_at: iso(turn.startedAt) } : null,
-      },
-      model: { name: ctx.config.model.public_name },
-    } satisfies StatusResponse);
+    scheduler.touch(c.var.user.id);
+    return c.json(buildStatus(ctx, c.var.user.id) satisfies StatusResponse);
   });
 
   // Section 12.3: the caller's own records only. PA-18: the newest 1000 request rows.

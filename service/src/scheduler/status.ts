@@ -1,0 +1,84 @@
+import type { Card, StatusResponse } from "@irl/shared";
+import { sharingOf, type ServiceContext } from "../context";
+import { getUser } from "../identity/users";
+import { deadlines, expectedFreeAt, reservedBooking, stillHere } from "./machine";
+import type { TurnKind } from "./types";
+
+const iso = (ms: number) => new Date(ms).toISOString();
+const isoOrNull = (ms: number | null) => (ms === null ? null : iso(ms));
+
+/**
+ * S-19 and section 4.6, read from the scheduler's view as it stands: callers reconcile first (A-4). Names are the only
+ * detail of another person it carries.
+ */
+export function buildStatus(ctx: ServiceContext, userId: number): StatusResponse {
+  const { scheduler, model } = sharingOf(ctx);
+  const v = scheduler.view();
+  const dl = deadlines(v);
+  const names = new Map<number, string>();
+  const nameOf = (id: number) => {
+    if (!names.has(id)) names.set(id, getUser(ctx.db, id)!.display_name);
+    return names.get(id)!;
+  };
+  const turn = v.turn;
+  const mine = turn?.holderUserId === userId ? turn : null;
+  const free = expectedFreeAt(v);
+  const place = v.queue.findIndex((q) => q.userId === userId);
+  const offer = v.queue.find((q) => q.offeredAt !== null);
+  const reserved = dl.phase === "reserved" ? reservedBooking(v) : null;
+  const block = v.blocks.find((b) => b.startAt <= v.now && v.now < b.endAt) ?? null;
+  const next = v.bookings.find((b) => b.state === "scheduled" && b.startAt > v.now) ?? null;
+  const last = ctx.db.get<{ kind: TurnKind; ended_at: number; end_reason: string }>(
+    "SELECT kind, ended_at, end_reason FROM turns WHERE holder_user_id = ? AND ended_at IS NOT NULL ORDER BY ended_at DESC, id DESC LIMIT 1",
+    userId,
+  );
+
+  const cards: Card[] = [];
+  if (mine && scheduler.cardShowing()) cards.push({ type: "still_there", release_at: isoOrNull(dl.quietReleaseAt) });
+  // S-12: the warnings already due, as the stream sent them.
+  if (mine && dl.nextStartAt !== null) {
+    dl.warningsAt.forEach((at, i) => {
+      if (at <= v.now) cards.push({ type: "booking_warning", starts_at: iso(dl.nextStartAt!), minutes_before: v.d.bookingWarningsMs[i]! / 60_000 });
+    });
+  }
+
+  return {
+    machine: {
+      state: turn ? "held" : "free",
+      held_by_you: mine !== null,
+      holder: turn ? { display_name: nameOf(turn.holderUserId) } : null,
+      turn: turn ? { kind: turn.kind, started_at: iso(turn.startedAt) } : null,
+      phase: dl.phase,
+      free_at: isoOrNull(free.at),
+      free_at_may_move: free.mayMove,
+      handover_until: isoOrNull(dl.handoverUntil),
+      offer: offer ? { to_you: offer.userId === userId, display_name: nameOf(offer.userId), expires_at: isoOrNull(dl.offerExpiresAt) } : null,
+      reserved: reserved && {
+        booking_id: reserved.id,
+        owner: { display_name: nameOf(reserved.ownerUserId) },
+        yours: reserved.ownerUserId === userId,
+        no_show_at: isoOrNull(dl.noShowAt),
+        end_at: iso(reserved.endAt),
+      },
+    },
+    model: { name: ctx.config.model.public_name, available: model.available() },
+    timers_paused: v.paused,
+    maintenance: { mode: v.maintenanceMode, block: block && { id: block.id, start_at: iso(block.startAt), end_at: iso(block.endAt) } },
+    your_turn: mine && {
+      kind: mine.kind,
+      ends_at: isoOrNull(dl.turnHardEnd),
+      limit_at: isoOrNull(dl.limitAt),
+      quiet_release_at: isoOrNull(dl.quietReleaseAt),
+      still_here: stillHere(mine),
+    },
+    cards,
+    queue: {
+      entries: v.queue.map((q, i) => ({ position: i + 1, display_name: nameOf(q.userId), you: q.userId === userId, offered: q.offeredAt !== null })),
+      your_position: place === -1 ? null : place + 1,
+    },
+    next_booking: next && { id: next.id, owner: { display_name: nameOf(next.ownerUserId) }, yours: next.ownerUserId === userId, start_at: iso(next.startAt), end_at: iso(next.endAt) },
+    your_last_turn: last ? { kind: last.kind, ended_at: iso(last.ended_at), reason: last.end_reason } : null,
+    time_zone: ctx.config.lab_time_zone,
+    now: iso(v.now),
+  };
+}

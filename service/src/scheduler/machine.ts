@@ -1,8 +1,9 @@
+import type { Phase } from "@irl/shared";
 import type { SharingDurations } from "./setting-constraints";
 import type { TurnEndReason, TurnKind } from "./types";
 
-/** The section 4.3 states plus maintenance. Pure: no I/O and no clock; time comes from the view. */
-export type Phase = "free" | "walk_up" | "booked" | "offered" | "reserved" | "handover" | "maintenance";
+/** The section 4.3 states plus maintenance, as the API reports them. Pure: no I/O and no clock; time comes from the view. */
+export type { Phase };
 
 /** `quietFrom` is `max(last_request_at, last_reply_end_at)`. */
 export interface ViewTurn {
@@ -93,7 +94,7 @@ const blockNow = (v: MachineView) => v.blocks.some((b) => covers(b, v.now));
 const offeredEntry = (v: MachineView) => v.queue.find((e) => e.offeredAt !== null);
 /** Inclusive (PA-29), and never while paused (S-22). */
 const due = (v: MachineView, anchor: number, duration: number) => !v.paused && v.elapsed(anchor) >= duration;
-const stillHere = (t: ViewTurn) => t.stillHereAt !== null && t.stillHereAt >= t.quietFrom;
+export const stillHere = (t: ViewTurn) => t.stillHereAt !== null && t.stillHereAt >= t.quietFrom;
 const endTurn = (turnId: number, reason: TurnEndReason): MachineAction => ({ type: "end_turn", turnId, reason });
 
 /** The booking of the current booked turn. */
@@ -132,6 +133,30 @@ export function phaseOf(v: MachineView): Phase {
   if (reservedBooking(v)) return "reserved";
   if (offeredEntry(v)) return "offered";
   return "free";
+}
+
+/**
+ * PA-45: when the current hold is expected to end, and whether that time can move. A booking can be extended (S-06) and
+ * the S-08 limit pauses with outages (S-22); a booking or block start, the grace and a block's end do not move.
+ */
+export function expectedFreeAt(v: MachineView): { at: number | null; mayMove: boolean } {
+  switch (phaseOf(v)) {
+    case "booked":
+      return { at: currentBooking(v)?.endAt ?? null, mayMove: true };
+    case "reserved":
+      return { at: reservedBooking(v)!.endAt, mayMove: true };
+    case "walk_up": {
+      const { limitAt, turnHardEnd } = deadlines(v);
+      const limitFirst = limitAt !== null && (turnHardEnd === null || limitAt < turnHardEnd);
+      return { at: limitFirst ? limitAt : turnHardEnd, mayMove: limitFirst };
+    }
+    case "handover":
+      return { at: v.handover!.graceUntil, mayMove: false };
+    case "maintenance":
+      return { at: maintenanceEnd(v), mayMove: false };
+    default:
+      return { at: null, mayMove: false };
+  }
 }
 
 /** The first due transition in the PA-30 priority order, or null. */

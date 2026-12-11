@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { machineBusyBody } from "../../src/scheduler/refusal";
+import { buildStatus } from "../../src/scheduler/status";
 import type { Turn } from "../../src/scheduler/types";
 import { createSharingTestContext, type SharingTestContext } from "../support/sharing-harness";
 
@@ -51,8 +53,8 @@ test("S-13: no request is accepted during handover, from anyone", () => {
   const turn = admitTurn(t, a);
   t.startReply(turn.id);
   t.engine.release(a.user.id);
-  expect(t.engine.admit(a.user.id)).toMatchObject({ ok: false, reason: "handover", freeAt: null, queuePosition: null });
-  expect(t.engine.admit(b.user.id)).toMatchObject({ ok: false, reason: "handover", freeAt: null, queuePosition: null });
+  expect(t.engine.admit(a.user.id)).toMatchObject({ ok: false, reason: "handover", freeAt: t.clock.now() + 60_000, queuePosition: null });
+  expect(t.engine.admit(b.user.id)).toMatchObject({ ok: false, reason: "handover", freeAt: t.clock.now() + 60_000, queuePosition: null });
   expect(t.engine.current()).toBeNull();
 });
 
@@ -74,6 +76,19 @@ test("a refusal during handover gives the caller's place in line", () => {
   t.engine.release(a.user.id);
   expect(t.engine.admit(b.user.id)).toMatchObject({ ok: false, reason: "handover", queuePosition: 1 });
   expect(t.engine.admit(a.user.id)).toMatchObject({ ok: false, reason: "handover", queuePosition: null });
+});
+
+test("a refusal during handover gives free_at equal to the status's handover_until (owner decision)", () => {
+  const a = t.user("Person A");
+  const b = t.user("Person B");
+  t.startReply(admitTurn(t, a).id);
+  t.engine.release(a.user.id);
+  const handoverUntil = buildStatus(t.ctx, b.user.id).machine.handover_until;
+  expect(handoverUntil).toBe(new Date(t.clock.now() + 60_000).toISOString());
+  const refused = t.engine.admit(b.user.id);
+  if (refused.ok) throw new Error("admitted during handover");
+  expect(refused).toMatchObject({ reason: "handover", freeAt: t.clock.now() + 60_000 });
+  expect(machineBusyBody(t.ctx, refused).details).toMatchObject({ reason: "handover", free_at: handoverUntil, free_at_may_move: false });
 });
 
 test("a throwing subscriber stops neither the release nor the grace abort", () => {

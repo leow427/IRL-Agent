@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+/** A card the client shows: the still-there card (S-10) or a warning before a booking or block (S-12). */
+export const Card = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("still_there"), release_at: z.iso.datetime().nullable() }),
+  z.object({ type: z.literal("booking_warning"), starts_at: z.iso.datetime(), minutes_before: z.number().int() }),
+]);
+export type Card = z.infer<typeof Card>;
+
 /** POST /api/client/queue (S-18). `offered` is true when a free machine was offered to the caller at once (PA-37). */
 export const QueueJoinResponse = z.object({ position: z.number().int(), offered: z.boolean() });
 export type QueueJoinResponse = z.infer<typeof QueueJoinResponse>;

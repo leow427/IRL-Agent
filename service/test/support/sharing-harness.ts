@@ -1,4 +1,4 @@
-import type { NotifyEvent } from "@irl/shared";
+import { StreamEvent, type NotifyEvent } from "@irl/shared";
 import type { Hono } from "hono";
 import type { ServiceConfig } from "../../src/config";
 import type { ServiceContext } from "../../src/context";
@@ -11,7 +11,7 @@ import type { TurnEngine } from "../../src/scheduler/turns";
 import { sharingOf } from "../../src/context";
 import type { SettingKey } from "../../src/settings";
 import { FakeClock } from "./fake-clock";
-import { createTestContext, seedDevice, seedUser, type FakeProbe } from "./harness";
+import { call, createTestContext, seedDevice, seedUser, type FakeProbe } from "./harness";
 import { openTestDb, reopenTestDb } from "./test-db";
 
 export interface SharingTestContext {
@@ -105,4 +105,51 @@ export function seedBooking(t: SharingTestContext, ownerId: number, startAt: num
   )!;
   t.sharing.scheduler.reconcile({ changed: true });
   return row;
+}
+
+/**
+ * Opens GET /api/client/events through the app in memory. `next` returns the next event, of the given type if one is
+ * named, skipping others, and rejects once the server has closed the stream. `ping` reads up to the next ping comment.
+ */
+export async function openStream(
+  t: SharingTestContext,
+  key: string,
+): Promise<{ next(type?: StreamEvent["type"]): Promise<StreamEvent>; ping(): Promise<void>; close(): void }> {
+  const res = await call(t.app, "GET", "/api/client/events", { key });
+  if (res.status !== 200) throw new Error(`events answered ${res.status}`);
+  if (res.headers.get("content-type") !== "text/event-stream") throw new Error("not an event stream");
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  // Each frame is the text before a blank line: a ping comment, or `event:` and `data:` lines.
+  const frame = async (): Promise<string> => {
+    for (;;) {
+      const end = buffer.indexOf("\n\n");
+      if (end !== -1) {
+        const f = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        return f;
+      }
+      const r = await reader.read();
+      if (r.done) throw new Error("stream closed");
+      buffer += decoder.decode(r.value, { stream: true });
+    }
+  };
+  return {
+    async next(type) {
+      for (;;) {
+        const f = await frame();
+        if (f === ": ping") continue;
+        const lines = f.split("\n");
+        const name = lines[0]!.replace(/^event: /, "");
+        const event = StreamEvent.parse(JSON.parse(lines.slice(1).map((l) => l.replace(/^data: /, "")).join("\n")));
+        if (event.type !== name) throw new Error(`event line ${name} carries ${event.type}`);
+        if (!type || event.type === type) return event;
+      }
+    },
+    async ping() {
+      while ((await frame()) !== ": ping");
+    },
+    close: () => void reader.cancel().catch(() => {}),
+  };
 }

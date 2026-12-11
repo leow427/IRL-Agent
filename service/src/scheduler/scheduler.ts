@@ -5,7 +5,7 @@ import { ApiError } from "../errors";
 import { appendAudit, type AuditActor } from "../records/audit";
 import { finishBooking, getBooking, markBookingStarted, type BookingCanceller, type BookingRow } from "./bookings";
 import { getMaintenanceMode, insertBlock, listBlocks, removeBlock as removeBlockRow, setMaintenanceModeRow, type BlockRow } from "./maintenance";
-import { deadlines, nextAction, nextWake, phaseOf, reservedBooking, type Deadlines, type MachineAction, type MachineView, type Phase, type ViewHandover } from "./machine";
+import { deadlines, nextAction, nextWake, phaseOf, reservedBooking, stillHere as isStillHere, type Deadlines, type MachineAction, type MachineView, type Phase, type ViewHandover } from "./machine";
 import type { PauseLedger } from "./pause";
 import { deleteQueueEntry, insertQueueEntry, listQueue, setOffer, touchQueueEntry } from "./queue";
 import { createSharingRules } from "./rules";
@@ -43,6 +43,8 @@ export interface Scheduler {
   /** 1-based, or null when not queued. */
   queuePosition(userId: number): number | null;
   streamingUsers(): number[];
+  /** S-10: whether the current booked turn's still-there card shows, which an outage does not hide (S-22). */
+  cardShowing(): boolean;
   /** S-14, PA-35: starts the caller's reserved booking or claims their offer. Throws invalid_state `not_reserved` or `handover`. */
   imHere(userId: number): Turn;
   /** S-09: holds the booked turn to the longer quiet release while the card shows; idempotent once set. Throws `no_card`. */
@@ -84,6 +86,9 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
   let handover: Omit<ViewHandover, "inflight"> | null = null;
   const listeners = new Set<(e: SchedulerEvent) => void>();
   let timer: TimerId | null = null;
+  // The deadline the wake timer is armed for. Any pass at or after it crosses a deadline, and so changes the status (a
+  // phase, a card, a warning) even when no action applies; the timer itself may fire late, after another pass.
+  let armedAt: number | null = null;
   let stopped = false;
   let running = false;
   let again = false;
@@ -300,12 +305,21 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     for (const [k, scope] of sent) if (!live.has(scope)) sent.delete(k);
   };
 
+  // From active time rather than cardAt, which is null while the timers pause although the card still shows (S-22), or
+  // from the card already sent: an outage backdated to the first failed probe (PA-23) can lower the active time.
+  const cardShowing = (v: MachineView) => {
+    const t = v.turn;
+    if (t?.kind !== "booked" || isStillHere(t)) return false;
+    return sent.has(`turn:${t.id}/card:${t.quietFrom}`) || (t.inflight === 0 && v.elapsed(t.quietFrom) >= v.d.quietReleaseMs - v.d.stillThereLeadMs);
+  };
+
   const scheduleWake = (wake: number | null) => {
     if (timer !== null) clock.clearTimeout(timer);
     timer = null;
-    if (stopped || wake === null) return;
+    armedAt = stopped ? null : wake;
+    if (armedAt === null) return;
     // Clamped, and a timer that fires early only recomputes.
-    timer = clock.setTimeout(safeReconcile, Math.min(Math.max(wake - clock.now(), 0), MAX_TIMER_MS));
+    timer = clock.setTimeout(safeReconcile, Math.min(Math.max(armedAt - clock.now(), 0), MAX_TIMER_MS));
   };
 
   const reconcile = (opts?: { changed?: boolean }) => {
@@ -334,6 +348,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
           pending = true;
         }
         const v = view();
+        // Against the view the pass acts on: the clock can reach the armed deadline during the pass.
+        if (armedAt !== null && v.now >= armedAt) pending = true;
         emitDueNotifications(v);
         scheduleWake(nextWake(v));
       } while (again);
@@ -434,8 +450,11 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     },
     touch: (userId) => touchQueueEntry(db, userId, clock.now()),
     setStreaming(userId, open) {
-      if (open) streaming.add(userId);
-      else {
+      if (open) {
+        // A contact timeout already due applies first: opening a stream does not renew it (S-18, A-4).
+        reconcile();
+        streaming.add(userId);
+      } else {
         streaming.delete(userId);
         touchQueueEntry(db, userId, clock.now());
       }
@@ -447,6 +466,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       return i === -1 ? null : i + 1;
     },
     streamingUsers: () => [...streaming],
+    cardShowing: () => cardShowing(view()),
     imHere(userId) {
       reconcile();
       const v = view();
@@ -467,11 +487,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       const t = v.turn;
       const noCard = () => new ApiError("invalid_state", "There is no card to answer.", { reason: "no_card" });
       if (t?.kind !== "booked" || t.holderUserId !== userId) throw noCard();
-      if (t.stillHereAt === null || t.stillHereAt < t.quietFrom) {
-        // From active time rather than cardAt, which is null while the timers pause although the card still shows (S-22),
-        // or from the card already sent: an outage backdated to the first failed probe (PA-23) can lower the active time.
-        const shown = sent.has(`turn:${t.id}/card:${t.quietFrom}`);
-        if (!shown && (t.inflight > 0 || v.elapsed(t.quietFrom) < v.d.quietReleaseMs - v.d.stillThereLeadMs)) throw noCard();
+      if (!isStillHere(t)) {
+        if (!cardShowing(v)) throw noCard();
         db.run("UPDATE turns SET still_here_at = ? WHERE id = ?", clock.now(), t.id);
         reconcile({ changed: true });
       }

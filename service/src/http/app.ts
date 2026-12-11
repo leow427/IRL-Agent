@@ -11,6 +11,7 @@ import { registerAdmin } from "./routes/admin";
 import { registerAdminSharingRoutes } from "./routes/admin-sharing";
 import { registerClient } from "./routes/client";
 import { registerDevice } from "./routes/device";
+import { registerEvents } from "./routes/events";
 import { registerHealth } from "./routes/health";
 import { registerSharingRoutes } from "./routes/sharing";
 import { checkClientVersion } from "./version";
@@ -58,6 +59,7 @@ export function createApp(ctx: ServiceContext): Hono<AppEnv> {
   registerHealth(app, ctx);
   registerDevice(app, ctx);
   registerClient(app, ctx);
+  registerEvents(app, ctx);
   registerSharingRoutes(app, ctx);
   registerAdmin(app, ctx);
   registerAdminSharingRoutes(app, ctx);

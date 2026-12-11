@@ -5,6 +5,7 @@ import { createPauseLedger, type PauseLedger } from "./pause";
 import { deleteQueueEntry } from "./queue";
 import { createScheduler, type Scheduler } from "./scheduler";
 import { withSettingConstraints } from "./setting-constraints";
+import { createStreamHub, type StreamHub } from "./stream-hub";
 import { createTurnEngine } from "./turns";
 import { singleHolderWalkUp } from "./walk-up";
 
@@ -13,6 +14,7 @@ export interface Sharing {
   ledger: PauseLedger;
   heartbeat: Heartbeat;
   model: ModelMonitor;
+  hub: StreamHub;
   start(): void;
   stop(opts?: { graceful?: boolean }): void;
 }
@@ -53,21 +55,29 @@ export function installSharing(ctx: ServiceContext, opts: { probe: Probe; backgr
   });
   const heartbeat = createHeartbeat(ctx.db, ctx.clock);
   const model = createModelMonitor({ clock: ctx.clock, ledger, probe: opts.probe, log: ctx.log, onChange: reconcileChanged });
+  const hub = createStreamHub(ctx, scheduler);
   const sharing: Sharing = {
     scheduler,
     ledger,
     heartbeat,
     model,
+    hub,
     start() {
       recordRestartGap(ctx.db, ctx.clock, ledger);
       scheduler.reconcile();
       if (opts.background) {
         // Every heartbeat also reconciles, so a pass that failed is retried: its wake timer is not re-armed.
-        heartbeat.start(() => reconcile());
+        heartbeat.start(() => {
+          // The hub logs its own errors, so the reconcile below always runs.
+          hub.tick();
+          reconcile();
+        });
         model.start();
       }
     },
     stop(stopOpts) {
+      // First, so closing streams writes no contact and runs no reconcile.
+      hub.closeAll();
       scheduler.stop();
       model.stop();
       heartbeat.stop({ graceful: stopOpts?.graceful ?? false });
