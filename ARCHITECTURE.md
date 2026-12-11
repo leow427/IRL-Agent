@@ -2,7 +2,7 @@
 
 - **Status:** Design, partly built. Phase 0 and the phase 1 control service core are built. Phase 1's acceptance run on the workstation, done by the owner, is still to do. Phases 2 to 5 are not built.
 - **Last updated:** 2026-12-11
-- **Name:** "IRL Agent" is a working name. Branding is undecided (Q-06).
+- **Name:** The client is called "IRL Agent", and its command is `irl` (D-56, Proposed).
 
 IRL Agent is a self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University. One workstation with an RTX 5090 runs a language model. Staff run the agent in a terminal on their own laptops and take turns on that one model.
 
@@ -752,7 +752,7 @@ Test V-17 lists everything the client contacts on the network, so that nothing l
 Proposed (D-26). The installer and signed releases belong to staff rollout (section 19, phase 5).
 
 - An install script for each operating system installs the pinned OpenCode release from its official source, checked against a checksum recorded in this repository, with the plugin, the configuration, the launcher and the VS Code extension copy.
-- The launcher is the command staff run. Its name follows Q-06. It starts the pinned OpenCode with the client's own configuration, data folders and service settings, so a personal OpenCode installation is untouched, and it turns off outside contacts the person did not choose.
+- The launcher is the command staff run. It is `irl` (D-56, Proposed). It starts the pinned OpenCode with the client's own configuration, data folders and service settings, so a personal OpenCode installation is untouched, and it turns off outside contacts the person did not choose.
 - The project's own parts are built from tagged commits and signed. The signing keys are kept off shared machines.
 - The installer trusts two signing keys, so one can be replaced without breaking old installers. Who holds them is open (Q-17).
 - The client's version is the IRL release version, which the plugin sends with each request. The service publishes a recommended and a minimum client version. A client below the minimum receives `client_too_old`.
@@ -795,7 +795,7 @@ Confirmed by the owner (D-44, D-45).
 
 **Other models.** The client keeps upstream OpenCode's providers. The IRL model is the default.
 
-**Personal subscriptions.** A person with a Claude Code or ChatGPT subscription of their own can connect it in the same client, through OpenCode's built-in sign-ins. The Claude sign-in runs Claude Code under the person's own `claude` login, and OpenCode never sees the token. The ChatGPT sign-in talks to OpenAI directly. The installer provides the `claude` command-line tool (Q-21).
+**Personal subscriptions.** A person with a Claude Code or ChatGPT subscription of their own can connect it in the same client, through OpenCode's built-in sign-ins. The Claude sign-in runs Claude Code under the person's own `claude` login, and OpenCode never sees the token. The ChatGPT sign-in talks to OpenAI directly. The installer offers to install the `claude` command-line tool from Anthropic's official installer when it is missing (D-57).
 
 When another model is in use, three things differ.
 
@@ -1394,6 +1394,8 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-53 | The agent remembers each person's coding style, conversation style and current projects. It saves short notes as it works, inside the person's own turn, shows each save as it happens, and keeps the notes in a file on the person's laptop that admins cannot see. `/memory` shows and edits them. | Confirmed | 9.2, 10.1, 11.1 |
 | D-54 | Memory details, in the memory design, section 6: the IRL model only, kept apart from the profile file, a budget for style notes and one for each project, no saves by subagents or automations, on by default with an off switch, and a check on the real model (V-26). | Proposed | 9.2, 9.7 |
 | D-55 | The model engine is Basalt, a fork of Strata built for NVIDIA Blackwell GPUs. It replaces Strata. The results of the workstation session under Strata stay as a record, and its engine tests are repeated on Basalt. | Confirmed | 2, 7, 13, 16 |
+| D-56 | The client is called "IRL Agent", and the launcher's command is `irl`: short to type, and clear of OpenCode's own `opencode` command. The name appears in words only, with no logo. | Proposed | 9.4 |
+| D-57 | The installer does not include the `claude` command-line tool. It offers to install it from Anthropic's official installer when it is missing, so Anthropic's own updater keeps it current and the project redistributes nothing it does not own. | Proposed | 9.8 |
 
 ## 18. Open questions
 
@@ -1406,7 +1408,6 @@ The last column states when each answer is needed (D-42). No open question holds
 | Q-01 | Does the direct method work today? | It decides whether staff can be given access before the workstation moves. | Test V-01 | Before rollout |
 | Q-04 | Which domain name and DNS provider are used? | The lab's existing website uses a university hostname, and who can edit its DNS is not known. The provider must support DNS challenges, with a narrow token or a delegated challenge name (section 6.4). | The owner | Before rollout |
 | Q-05 | Do supervisors need the admin screens from the office network, or only on makerspace Wi-Fi? | It may add one firewall rule and a second DNS answer. | The owner | Before rollout |
-| Q-06 | What is the client called, and how is it branded? | It sets the launcher's command name (section 9.4). OpenCode's logo and window title stay as they are (D-08). | The owner | Before phase 3 |
 | Q-08 | Where are backups stored, and who holds the key? | A backup on the same disk does not survive a disk failure. | The owner | Before rollout |
 | Q-10 | How do admins learn that something has failed? | There is no mail system, and no one watches the admin screens all day. Alerts about repeated enrollment failures need the same channel (section 5.6). | The owner | Before rollout |
 | Q-11 | Which license does this repository use? | It affects reuse by other labs. | The owner | Before the repository is public |
@@ -1415,13 +1416,14 @@ The last column states when each answer is needed (D-42). No open question holds
 | Q-17 | Which accounts own the domain, the DNS zone, the repositories and the signing keys after the author leaves? | Every client is configured with the hostname, and every installer trusts the signing keys. | The owner | Before rollout |
 | Q-18 | Who writes the usage rules that the client shows at first sign-in? | Staff rollout cannot start without the text. | The owner and supervisors | Before rollout |
 | Q-20 | Should staff be able to book from a phone or from off campus? | It adds a public component. | The owner, once the core is in use. The direction chosen for it is recorded in section 15. | Later |
-| Q-21 | How does the installer provide the `claude` command-line tool that the Claude Code sign-in needs? | It adds size and upkeep to the installer. | The owner, with test V-22 | Before phase 3 |
 | Q-24 | Which Basalt pack of Qwen3.8-Flash-Next replaces IQ3_S? | Basalt has no IQ3_S pack. The nearest is `UD-IQ3_XXS`, and Basalt's default is `NVFP4-DQ6_K`. The choice sets the model's quality, speed and memory use, and the latency baseline. | The owner | At the Basalt session |
 
 ### 18.2 Resolved
 
 | ID | Question | Resolution | Recorded in |
 |---|---|---|---|
+| Q-06 | What is the client called, and how is it branded? | "IRL Agent", with the command `irl`. There is no logo. The name appears in words only, in the sign-in prompt, the greeting and the status line. OpenCode's logo and window title stay (D-08). Decided under the owner's delegation on 2026-12-11, for the owner to review. | D-56 |
+| Q-21 | How does the installer provide the `claude` command-line tool that the Claude Code sign-in needs? | The installer never includes it. When `claude` is not already installed, the installer offers to install it with Anthropic's official installer, and otherwise leaves it alone. The launcher uses the person's own `claude`. Decided under the owner's delegation on 2026-12-11, for the owner to review. V-22 still checks the providers' terms for use through this client. | D-57 |
 | Q-02 | How much system memory does the workstation have, does anyone else use it, and is Strata installed as the desktop app or the terminal install? | 64 GB of system memory. The owner is believed to be the only user, and setup lists the local accounts to confirm it. Strata is installed as the desktop application, and the service used the terminal installation alongside it. Basalt has since replaced Strata (D-51). | Sections 2, 7.1 and 7.3 |
 | Q-03 | Which model is used? | Qwen3.8-Flash-Next at IQ3_S quantization, chosen by the owner from direct experience. The exact file and its limits are recorded at the workstation session. Basalt offers no IQ3_S pack, so the pack is chosen again (Q-24). | D-49 and section 7.3 |
 | Q-07 | Should a waiting queue limit how far a booking can be extended? | No. Only another booking limits an extension. | D-34 and S-06 |
@@ -1441,7 +1443,7 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | 0 | The project scaffold and the test toolkit: a fake model server, stream measurement, a Strata client with its probes, and the disk scanner for the privacy report. None of it needs the workstation. | The toolkit exists, and building continues straight into phase 1. |
 | 1 | The control service core on the workstation: accounts, student ID enrollment and device keys, the gateway, walk-up turns, records, and the setup command that creates the first admin account. The owner alone uses it, from the workstation itself or over the owner's existing administrative access. | The owner can enroll a device and use the model through the service. The workstation session is done before this phase's acceptance (section 16). The privacy report is written, first for the engine alone (Strata, then Basalt) and then with the service in the path. |
 | 2 | The full sharing rules: bookings, the queue, timers. | Section 4 works end to end, with a test for every rule. |
-| 3 | The plugin and the launcher: sign-in and the greeting, the status line, the cards, the calendar and booking screens, the profile, memory, the notice, and the VS Code extension copy. Q-06 and Q-21 are settled before it starts. The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. The agent red team follows (V-23), then signed requests (D-48). V-26 checks memory on the real model. |
+| 3 | The plugin and the launcher: sign-in and the greeting, the status line, the cards, the calendar and booking screens, the profile, memory, the notice, and the VS Code extension copy. Q-06 and Q-21 are settled (D-56, D-57). The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. The agent red team follows (V-23), then signed requests (D-48). V-26 checks memory on the real model. |
 | 4 | The admin screens: accounts, usage, hardware, settings, the audit log. | The service is run from the admin screens. |
 | 5 | Staff rollout: the network path (V-01), the hostname and certificate (Q-04, V-09), the installer and signed releases, backups and a restore drill, alerts, runbooks, the usage rules, and a pilot with two or three staff. The penetration test runs during the pilot (V-24). The deferred questions are answered at the start of this phase. | Ready for all staff, with the three security reports published. |
 | Later | If staff ask for it: booking from a phone or from off campus (section 15.9, Q-20). | Decided when staff ask. |
