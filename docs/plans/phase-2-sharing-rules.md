@@ -83,7 +83,7 @@ These are additions at points the Phase 1 code leaves open or that only add fiel
 The first draft of this plan raised two rule collisions. The owner answered both, and ARCHITECTURE.md now states the answers. No step is blocked.
 
 - **OQ-1. A lapsed queue offer.** S-18 against section 4.3: a person who stays listed after an offer lapses would make offers cycle forever. Answer (S-18): a person who does not start within the 2-minute claim window is removed from the queue and can rejoin. Task 5 implements it.
-- **OQ-2. Maintenance mode against bookings.** Answer (section 4.3, the maintenance row of 4.7): a booking that the switch interrupts, a booking that would start while the switch is on, and any booking inside a maintenance block is cancelled. Its owner is notified in the client, the time is credited back (S-15), and it is not counted as a no-show. Tasks 3 and 8 implement it.
+- **OQ-2. Maintenance mode against bookings.** Answer (section 4.3, the maintenance row of 4.7): a booking that the switch interrupts, a booking that would start while the switch is on, and any booking inside a maintenance block is cancelled. Its owner is notified in the client, the unused time is credited back (S-15), and it is not counted as a no-show. A booked turn the switch interrupts is charged from its start to the switch time; a booking that would start while the switch is on is charged nothing (owner decision, 2026-12-11). Tasks 3 and 8 implement it.
 
 ## Phase 1 Prerequisites
 
@@ -325,7 +325,7 @@ Settings use the Phase 1 routes `GET /api/admin/settings` and `PUT /api/admin/se
 | Code | HTTP status | `details` |
 |---|---|---|
 | `booking_refused` | 409 | `{ reason: "step" \| "lead_time" \| "horizon" \| "conflict" \| "maintenance" \| "cap" \| "not_extendable" \| "invalid_range", day?, charged_ms?, requested_ms?, cap_ms?, conflict_with?: { start_at, end_at } }` |
-| `invalid_state` | 409 | `{ reason: "holder" \| "not_reserved" \| "no_card" \| "turn_not_current" \| "handover" \| "maintenance" \| "not_cancellable" }`. `not_cancellable`: a cancel of a booking that has already finished or been cancelled (owner decision, 2026-12-11). Task 7 makes reserved and active bookings cancellable |
+| `invalid_state` | 409 | `{ reason: "holder" \| "not_reserved" \| "no_card" \| "turn_not_current" \| "handover" \| "maintenance" \| "not_cancellable" }`. `maintenance`: "I'm here" or "I'm still here" while the phase is maintenance (owner decision, 2026-12-11). `not_cancellable`: a cancel of a booking that has already finished or been cancelled (owner decision, 2026-12-11). Task 7 makes reserved and active bookings cancellable |
 
 `machine_busy` details become `{ free_at: string | null, queue_position: number | null, reason: RefusalReason, free_at_may_move: boolean }` (PA-45).
 
