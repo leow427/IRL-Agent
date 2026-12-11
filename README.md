@@ -65,7 +65,7 @@ Admins can see who used the machine, when, for how long, and for which project. 
 | Your student ID, as a keyed hash | Passwords, because none exist |
 | Your profile file, which admins can read | The network address of your laptop |
 
-The profile file tells the agent who it is working with. You can view and edit it with `/profile`.
+The profile file tells the agent who it is working with. You can view and edit it with `/profile`. The agent also keeps notes on how you work. They stay on your laptop, admins can't see them, and you can edit them with `/memory`.
 
 You can see exactly what the service holds about you with `/usage`. See [section 11](ARCHITECTURE.md#11-data-and-privacy).
 
@@ -92,6 +92,7 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 - Sign-in uses the student ID, with an optional one-time code for new devices.
 - Records only. No conversation content is stored.
 - The client is stock OpenCode with the IRL plugin, with no fork.
+- The agent remembers how each person works, in private notes on their laptop.
 - The server side is one custom service on Windows.
 - The client keeps other models, and staff can connect their own Codex or Claude Code subscription.
 - The design is tested as an attacker would test it, and the results are published: a privacy verification, an agent red team, and a penetration test.
@@ -107,7 +108,7 @@ The details behind those decisions, such as timers, enrollment details, the prof
 
 **Open**
 
-Fifteen questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
+Fourteen questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
 
 ## Roadmap
 
@@ -116,7 +117,7 @@ Building follows the owner's approval of the design. The core is built first and
 - [x] Phase 0: the project scaffold and the test toolkit, with nothing that needs the workstation
 - [ ] Phase 1: control service core on the workstation (accounts, student ID enrollment, device keys, the gateway, walk-up turns). Built and tested offline. The owner's acceptance run on the workstation is pending.
 - [ ] Phase 2: the full sharing rules (bookings, queue, timers)
-- [ ] Phase 3: the plugin and launcher (sign-in and greeting, status line, cards, calendar and booking screens, profile, notice), with the VS Code extension copy, then the agent red team and signed requests
+- [ ] Phase 3: the plugin and launcher (sign-in and greeting, status line, cards, calendar and booking screens, profile, memory, notice), with the VS Code extension copy, then the agent red team and signed requests
 - [ ] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log)
 - [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test)
 - [ ] Later, if staff ask: booking from a phone or from off campus

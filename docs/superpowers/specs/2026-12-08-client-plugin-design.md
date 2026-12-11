@@ -75,7 +75,7 @@ The mechanisms below are as found in v2.4.6.
 | Headers on IRL requests only | `ctx.session.hook("model.request", ..., { providerID: "irl" })` adds the device key, the declared project and `X-IRL-Client-Version`. The same hook removes the `x-opencode-session-id`, `x-opencode-project` and `x-opencode-client` headers that OpenCode adds to every request, because the gateway has no use for them and they could identify the person's project. | V-15, V-17 |
 | `machine_busy` and `turn_ended` | An `http.response` hook holds the reply, waits for the turn through the status connection, sends the request again, and passes on the new reply. OpenCode's own retry retries 429, 408, 409 and 5xx up to 10 times, honours `Retry-After` up to 15 minutes, and does not retry other 4xx replies. V-05 picks the gateway's status code so that OpenCode's retry does not run alongside the hold. `settings.headerTimeout` on the provider is raised so a long hold does not time out. | V-05 |
 | Telling an instruction from an automatic request (S-25, S-27) | The `prompt` hook fires for prompts and commands a person sends, and also for automations, which carry `metadata.automation` and count as automatic (D-33, S-27). Each request carries a `kind` (`primary`, `compaction`, `title` or `generate`). The agent's own follow-up steps carry no label and are inferred, for example a `primary` request whose last message is a tool result. | V-19 |
-| The profile file at the start of a session | The `context` hook, limited to the `irl` provider, adds the profile to the agent's system instructions. Other models do not receive it, so the profile never leaves the laptop except to the lab's workstation. This is revisited with memory (Q-23). The acceptance of a changed profile (architecture section 9.7) is a TUI dialog. | V-20 |
+| The profile file at the start of a session | The `context` hook, limited to the `irl` provider, adds the profile to the agent's system instructions. Other models do not receive it, so the profile never leaves the laptop except to the lab's workstation. Memory notes follow the same rule (the memory design). The acceptance of a changed profile (architecture section 9.7) is a TUI dialog. | V-20 |
 | Model limits | `ctx.model.transform` in the plugin's setup applies the limits the service publishes, and `ctx.model.reload()` applies a change. | V-06 |
 | Status line, cards and screens | TUI slots such as `prompt.footer.status` and `home.footer.status`, `ui.dialog` for cards, `ui.toast` for warnings, slash commands through `keymap.layer`, and full screens through `ui.router.register`. OpenCode builds its own stats screen and sidebar this way. | V-06, V-21 |
 | Live status | The server part's setup keeps the connection to the service open and passes updates to the TUI part through `ctx.rpc`. The configuration sets `experimental.location_idle_timeout` to `false`, because by default the server part unloads after 60 idle minutes. | V-06 |
@@ -147,7 +147,7 @@ These were not decided by the owner. Each is Proposed.
 - A setting turns the typing effect off.
 - The plugin lives in this repository's `plugin/` folder, and the extension copy is kept in this repository.
 - OpenCode's session, project and client headers are removed from IRL requests.
-- The profile file goes to the IRL model only, until memory (Q-23) is designed.
+- The profile file goes to the IRL model only, as memory notes do (the memory design).
 
 ## 7. Changes to `ARCHITECTURE.md` and the README
 
