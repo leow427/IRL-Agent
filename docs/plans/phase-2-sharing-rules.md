@@ -325,7 +325,7 @@ Settings use the Phase 1 routes `GET /api/admin/settings` and `PUT /api/admin/se
 | Code | HTTP status | `details` |
 |---|---|---|
 | `booking_refused` | 409 | `{ reason: "step" \| "lead_time" \| "horizon" \| "conflict" \| "maintenance" \| "cap" \| "not_extendable" \| "invalid_range", day?, charged_ms?, requested_ms?, cap_ms?, conflict_with?: { start_at, end_at } }` |
-| `invalid_state` | 409 | `{ reason: "holder" \| "not_reserved" \| "no_card" \| "turn_not_current" \| "handover" \| "maintenance" }` |
+| `invalid_state` | 409 | `{ reason: "holder" \| "not_reserved" \| "no_card" \| "turn_not_current" \| "handover" \| "maintenance" \| "not_cancellable" }`. `not_cancellable`: a cancel of a booking that is no longer `scheduled` (owner decision, 2026-12-11) |
 
 `machine_busy` details become `{ free_at: string | null, queue_position: number | null, reason: RefusalReason, free_at_may_move: boolean }` (PA-45).
 
