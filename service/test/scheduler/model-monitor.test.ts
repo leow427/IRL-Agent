@@ -3,10 +3,13 @@ import type { Db } from "../../src/db/sqlite";
 import { createLogger } from "../../src/log";
 import {
   createEngineProbe,
+  createEngineWake,
   createModelMonitor,
   MODEL_DOWN_AFTER_FAILURES,
   MODEL_PROBE_INTERVAL_MS,
   MODEL_PROBE_TIMEOUT_MS,
+  MODEL_WAKE_MIN_INTERVAL_MS,
+  MODEL_WAKE_TIMEOUT_MS,
   type ModelMonitor,
 } from "../../src/scheduler/model-monitor";
 import { createPauseLedger, type PauseLedger } from "../../src/scheduler/pause";
@@ -290,4 +293,137 @@ test("a failed outage insert is retried at the next failure", async () => {
   expect(monitor.available()).toBe(false);
   expect(openModelOutage(db)!.started_at).toBe(firstFailure);
   expect(changes).toEqual([false]);
+});
+
+// F-1 (Phase 2 acceptance): Basalt reloads a stopped engine only when a request arrives, so the monitor sends one.
+function wakeMonitor(canWake: () => boolean = () => true) {
+  const wakes: { signal: AbortSignal; settle: () => void }[] = [];
+  const m = createModelMonitor({
+    clock,
+    ledger,
+    probe: probe.probe,
+    log: createLogger((l) => logLines.push(l), clock),
+    onChange: () => {},
+    wake: (s) => new Promise<void>((resolve) => wakes.push({ signal: s, settle: resolve })),
+    canWake,
+  });
+  return { m, wakes };
+}
+
+test("F-1 wake constants", () => {
+  expect([MODEL_WAKE_MIN_INTERVAL_MS, MODEL_WAKE_TIMEOUT_MS]).toEqual([30_000, 600_000]);
+});
+
+test("F-1: the monitor wakes the engine once the model is down, one wake at a time", async () => {
+  const { m, wakes } = wakeMonitor();
+  probe.setUp(false);
+  m.start();
+  await tick();
+  expect(wakes).toHaveLength(0);
+  await tick();
+  expect(m.available()).toBe(false);
+  expect(wakes).toHaveLength(1);
+  expect(logLines.filter((l) => l.includes('"model.wake_sent"'))).toHaveLength(1);
+  // Still loading: the first wake is in flight, so no second one however long it takes.
+  for (let i = 0; i < 12; i++) await tick();
+  expect(wakes).toHaveLength(1);
+  wakes[0]!.settle();
+  await flush();
+  await tick();
+  expect(wakes).toHaveLength(2);
+  m.stop();
+});
+
+test("F-1: wakes are at least MODEL_WAKE_MIN_INTERVAL_MS apart", async () => {
+  const { m, wakes } = wakeMonitor();
+  probe.setUp(false);
+  m.start();
+  await tick();
+  await tick();
+  expect(wakes).toHaveLength(1);
+  wakes[0]!.settle();
+  await flush();
+  const ticksInInterval = MODEL_WAKE_MIN_INTERVAL_MS / MODEL_PROBE_INTERVAL_MS - 1;
+  for (let i = 0; i < ticksInInterval; i++) await tick();
+  expect(wakes).toHaveLength(1);
+  await tick();
+  expect(wakes).toHaveLength(2);
+  m.stop();
+});
+
+test("F-1: no wake while the model is up or while canWake is false", async () => {
+  let allowed = false;
+  const { m, wakes } = wakeMonitor(() => allowed);
+  m.start();
+  for (let i = 0; i < 3; i++) await tick();
+  expect(wakes).toHaveLength(0);
+  probe.setUp(false);
+  for (let i = 0; i < 4; i++) await tick();
+  expect(m.available()).toBe(false);
+  expect(wakes).toHaveLength(0);
+  allowed = true;
+  await tick();
+  expect(wakes).toHaveLength(1);
+  m.stop();
+});
+
+test("F-1: a wake is aborted after MODEL_WAKE_TIMEOUT_MS and by stop", async () => {
+  const { m, wakes } = wakeMonitor();
+  probe.setUp(false);
+  m.start();
+  await tick();
+  await tick();
+  expect(wakes[0]!.signal.aborted).toBe(false);
+  clock.advance(MODEL_WAKE_TIMEOUT_MS);
+  await flush();
+  expect(wakes[0]!.signal.aborted).toBe(true);
+  await tick();
+  expect(wakes).toHaveLength(2);
+  m.stop();
+  expect(wakes[1]!.signal.aborted).toBe(true);
+});
+
+test("F-1: a wake that throws is ignored and retried later", async () => {
+  let calls = 0;
+  const m = createModelMonitor({
+    clock,
+    ledger,
+    probe: probe.probe,
+    log: createLogger((l) => logLines.push(l), clock),
+    onChange: () => {},
+    wake: () => {
+      calls++;
+      return Promise.reject(new TypeError("connection refused"));
+    },
+  });
+  probe.setUp(false);
+  m.start();
+  await tick();
+  await tick();
+  expect(calls).toBe(1);
+  for (let i = 0; i < MODEL_WAKE_MIN_INTERVAL_MS / MODEL_PROBE_INTERVAL_MS; i++) await tick();
+  expect(calls).toBe(2);
+  expect(logLines.some((l) => l.includes('"model.monitor_failed"'))).toBe(false);
+  m.stop();
+});
+
+test("createEngineWake sends a one-token chat request with only the engine key and never throws", async () => {
+  const f = fakeFetch(() => Response.json({ choices: [{ finish_reason: "length" }] }));
+  const s = signal();
+  await createEngineWake({ baseUrl: BASE, apiKey: KEY, model: MODEL, fetchImpl: f.fetchImpl })(s);
+  expect(f.calls).toHaveLength(1);
+  const { url, init } = f.calls[0]!;
+  expect(url).toBe(`${BASE}/v1/chat/completions`);
+  expect(init?.method).toBe("POST");
+  expect(init?.signal).toBe(s);
+  expect(init?.redirect).toBe("error");
+  const headers = new Headers(init?.headers);
+  expect([...headers.keys()].sort()).toEqual(["authorization", "content-type"]);
+  expect(headers.get("authorization")).toBe(`Bearer ${KEY}`);
+  const body = JSON.parse(String(init?.body));
+  expect(body.model).toBe(MODEL);
+  expect(body.max_tokens).toBe(1);
+  expect(body.stream).toBe(false);
+  const failing = fakeFetch(() => Promise.reject(new TypeError("Unable to connect.")));
+  await createEngineWake({ baseUrl: BASE, apiKey: KEY, model: MODEL, fetchImpl: failing.fetchImpl })(signal());
 });

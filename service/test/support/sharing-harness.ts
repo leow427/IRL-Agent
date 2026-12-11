@@ -7,6 +7,7 @@ import type { DeviceRow } from "../../src/identity/devices";
 import type { BookingRow, BookingState } from "../../src/scheduler/bookings";
 import type { UserRow } from "../../src/identity/users";
 import type { Sharing } from "../../src/scheduler/index";
+import type { Wake } from "../../src/scheduler/model-monitor";
 import type { TurnEngine } from "../../src/scheduler/turns";
 import { sharingOf } from "../../src/context";
 import type { SettingKey } from "../../src/settings";
@@ -41,6 +42,7 @@ type Opts = {
   settings?: Partial<Record<SettingKey, unknown>>;
   background?: boolean;
   start?: number;
+  wake?: Wake;
 };
 
 /** createTestContext with the sharing helpers. Clock start 2026-12-01T15:00:00Z, lab time zone America/Chicago. */
@@ -53,7 +55,7 @@ export function createSharingTestContext(opts: Opts = {}): SharingTestContext {
 
 /** `shared` is common to a context and its restarts: the student ID counter, and the cleanup of the newest context. */
 function build(opts: Opts, testDb: ReturnType<typeof openTestDb>, clock: FakeClock, shared: { n: number; cleanup(): void }): SharingTestContext {
-  const base = createTestContext(opts.config, { testDb, clock, background: opts.background ?? false });
+  const base = createTestContext(opts.config, { testDb, clock, background: opts.background ?? false, wake: opts.wake });
   shared.cleanup = base.cleanup;
   const { ctx } = base;
   const sharing = sharingOf(ctx);

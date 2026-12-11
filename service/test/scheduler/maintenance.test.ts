@@ -384,3 +384,28 @@ test("during maintenance I'm here and I'm still here are refused with the mainte
   expect(() => s().imHere(a.user.id)).toThrow(refused);
   expect(() => s().stillHere(a.user.id)).toThrow(refused);
 });
+
+test("F-1: the model monitor does not wake the engine during maintenance mode or a maintenance block", async () => {
+  let wakes = 0;
+  const w = createSharingTestContext({ wake: () => (wakes++, Promise.resolve()) });
+  try {
+    const actor: AuditActor = { kind: "user", userId: w.user("Person C").user.id, deviceId: null };
+    const failTwice = async () => {
+      for (let i = 0; i < 2; i++) await w.sharing.model.probeOnce();
+    };
+    w.probe.setUp(false);
+    w.sharing.scheduler.setMaintenanceMode(true, actor);
+    await failTwice();
+    expect(w.sharing.model.available()).toBe(false);
+    expect(wakes).toBe(0);
+    w.sharing.scheduler.setMaintenanceMode(false, actor);
+    w.sharing.scheduler.addBlock({ startAt: w.clock.now(), endAt: w.clock.now() + 60 * MIN }, actor);
+    await failTwice();
+    expect(wakes).toBe(0);
+    w.clock.advance(60 * MIN);
+    await w.sharing.model.probeOnce();
+    expect(wakes).toBe(1);
+  } finally {
+    w.cleanup();
+  }
+});

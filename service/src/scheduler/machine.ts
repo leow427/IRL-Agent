@@ -90,7 +90,7 @@ export interface Deadlines {
 }
 
 const covers = (w: { startAt: number; endAt: number }, now: number) => w.startAt <= now && now < w.endAt;
-const blockNow = (v: MachineView) => v.blocks.some((b) => covers(b, v.now));
+export const blockNow = (v: MachineView) => v.blocks.some((b) => covers(b, v.now));
 const offeredEntry = (v: MachineView) => v.queue.find((e) => e.offeredAt !== null);
 /** Inclusive (PA-29), and never while paused (S-22). */
 const due = (v: MachineView, anchor: number, duration: number) => !v.paused && v.elapsed(anchor) >= duration;
