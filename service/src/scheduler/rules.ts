@@ -1,4 +1,4 @@
-import { deadlines, phaseOf, type MachineView } from "./machine";
+import { currentBooking, deadlines, phaseOf, reservedBooking, type MachineView } from "./machine";
 import type { Scheduler } from "./scheduler";
 import type { AdmissionRule } from "./types";
 
@@ -19,8 +19,14 @@ export function createSharingRules(s: Scheduler): AdmissionRule[] {
 
   const heldRule: AdmissionRule = ({ userId }) => {
     const v = s.view();
-    if (phaseOf(v) !== "walk_up") return null;
+    const phase = phaseOf(v);
+    if (phase !== "walk_up" && phase !== "booked") return null;
     if (v.turn!.holderUserId === userId) return { action: "admit" };
+    // S-03: a booked turn holds until its booking ends, which an extension can move (S-06).
+    if (phase === "booked") {
+      const freeAt = currentBooking(v)?.endAt ?? null;
+      return { action: "refuse", code: "machine_busy", reason: "held", freeAt, freeAtMayMove: true, queuePosition: queuePosition(v, userId) };
+    }
     const { limitAt, turnHardEnd } = deadlines(v);
     // The S-08 limit pauses with outages (S-22), so it may move; a booking or block start does not.
     const limitFirst = limitAt !== null && (turnHardEnd === null || limitAt < turnHardEnd);
@@ -42,5 +48,14 @@ export function createSharingRules(s: Scheduler): AdmissionRule[] {
     return { action: "refuse", code: "machine_busy", reason: "offered", freeAt: null, queuePosition: queuePosition(v, userId) };
   };
 
-  return [handoverRule, heldRule, offeredRule];
+  // S-04, S-14: the reserved window waits for the booking's owner, whose request starts the booked turn.
+  const reservedRule: AdmissionRule = ({ userId }) => {
+    const v = s.view();
+    if (phaseOf(v) !== "reserved") return null;
+    const r = reservedBooking(v)!;
+    if (r.ownerUserId === userId) return { action: "start", kind: "booked" };
+    return { action: "refuse", code: "machine_busy", reason: "reserved", freeAt: r.endAt, freeAtMayMove: true, queuePosition: queuePosition(v, userId) };
+  };
+
+  return [handoverRule, heldRule, offeredRule, reservedRule];
 }

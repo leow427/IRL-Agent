@@ -5,14 +5,16 @@ import {
   type BookingInfo,
   type BookingResponse,
   type CalendarResponse,
+  type HereResponse,
   type OwnBookingsResponse,
   type QueueJoinResponse,
   type QueueLeaveResponse,
+  type StillHereResponse,
 } from "@irl/shared";
 import type { Hono } from "hono";
 import { sharingOf, type ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
-import { cancelScheduledBooking, chargedForOwner, createBooking, extendBooking, listCalendar, listOwnBookings, type BookingRow } from "../../scheduler/bookings";
+import { chargedForOwner, createBooking, extendBooking, listCalendar, listOwnBookings, type BookingRow } from "../../scheduler/bookings";
 import { localDaySpans } from "../../scheduler/lab-time";
 import { readDurations } from "../../scheduler/setting-constraints";
 import type { AppEnv } from "../app";
@@ -33,7 +35,7 @@ export const toBookingInfo = (b: BookingRow, ownerName: string, viewerId: number
   end_reason: b.end_reason,
 });
 
-/** The client sharing routes. requireDevice runs group-wide (app.ts). Task 7 adds turn routes. */
+/** The client sharing routes. requireDevice runs group-wide (app.ts). */
 export function registerSharingRoutes(app: Hono<AppEnv>, ctx: ServiceContext): void {
   // Every call is queue contact (PA-39), made before the change.
   app.post("/api/client/queue", (c) => {
@@ -95,9 +97,21 @@ export function registerSharingRoutes(app: Hono<AppEnv>, ctx: ServiceContext): v
     return c.json({ booking: toBookingInfo(b, user.display_name, user.id) } satisfies BookingResponse);
   });
 
-  // Task 6: a scheduled booking before its start. Task 7 adds reserved and started bookings.
+  // Scheduled, reserved or running; cancelling a running booking releases it early (S-05, PA-55).
   app.delete("/api/client/bookings/:id", (c) => {
-    cancelScheduledBooking(ctx, parseId(c.req.param("id"), "Booking"), { kind: "owner", userId: c.var.user.id });
+    sharingOf(ctx).scheduler.cancelBooking(parseId(c.req.param("id"), "Booking"), { kind: "owner", userId: c.var.user.id });
     return c.body(null, 204);
+  });
+
+  // S-14 and PA-35: "I'm here" starts the reserved booking or claims an offer without a model request.
+  app.post("/api/client/here", (c) => {
+    const turn = sharingOf(ctx).scheduler.imHere(c.var.user.id);
+    return c.json({ turn: { kind: turn.kind, started_at: iso(turn.startedAt) } } satisfies HereResponse);
+  });
+
+  // S-09: the card's "I'm still here".
+  app.post("/api/client/still-here", (c) => {
+    const { quietReleaseAt } = sharingOf(ctx).scheduler.stillHere(c.var.user.id);
+    return c.json({ quiet_release_at: isoOrNull(quietReleaseAt) } satisfies StillHereResponse);
   });
 }

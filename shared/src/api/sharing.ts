@@ -53,3 +53,11 @@ export const CalendarResponse = z.object({
   time_zone: z.string(),
 });
 export type CalendarResponse = z.infer<typeof CalendarResponse>;
+
+/** POST /api/client/here: "I'm here" starts the reserved booking (S-14) or claims an offer (PA-35). */
+export const HereResponse = z.object({ turn: z.object({ kind: z.enum(["walk_up", "booked"]), started_at: z.iso.datetime() }) });
+export type HereResponse = z.infer<typeof HereResponse>;
+
+/** POST /api/client/still-here: the card's "I'm still here" (S-09). Null while the timers are paused (S-22). */
+export const StillHereResponse = z.object({ quiet_release_at: z.iso.datetime().nullable() });
+export type StillHereResponse = z.infer<typeof StillHereResponse>;

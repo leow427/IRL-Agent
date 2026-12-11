@@ -180,14 +180,16 @@ export function extendBooking(ctx: ServiceContext, ownerId: number, bookingId: n
   return row;
 }
 
-/** Before its start only, with nothing charged. Another person's booking reads as missing to an owner. */
+/**
+ * Before its start only, with nothing charged. Another person's booking reads as missing to an owner. The scheduler's
+ * cancelBooking handles reserved and started bookings.
+ */
 export function cancelScheduledBooking(ctx: ServiceContext, bookingId: number, by: BookingCanceller): BookingRow {
   const { scheduler } = sharingOf(ctx);
   scheduler.reconcile();
   const b = getBooking(ctx.db, bookingId);
   if (!b || (by.kind === "owner" && b.owner_user_id !== by.userId)) throw new ApiError("not_found", "Booking not found.");
   const now = ctx.clock.now();
-  // shortcut: a reserved or started booking is refused here too; Task 7 handles those through cancelBooking.
   if (b.state !== "scheduled" || now >= b.start_at) {
     throw new ApiError("invalid_state", "This booking can no longer be cancelled.", { reason: "not_cancellable" satisfies InvalidStateReason });
   }
