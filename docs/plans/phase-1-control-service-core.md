@@ -11,7 +11,7 @@
 
 **Tech Stack:** TypeScript (strict), Bun runtime and `bun test`, Bun workspaces, Hono, Zod, SQLite through `bun:sqlite` behind a small adapter.
 
-**Spec:** `ARCHITECTURE.md` (sections 4, 5, 7.2, 8, 11, 12, 19), `WORKFLOW.md`, `README.md`. The Phase 2 plan, `docs/plans/phase-2-sharing-rules.md`, section "Required Changes to the Phase 1 Plan", defines amendments A-1 to A-4. They are applied in Tasks 9 and 10 below, so Phase 2 builds on Phase 1 code without changing it.
+**Spec:** `ARCHITECTURE.md` (sections 4, 5, 7.2, 8, 11, 12, 19), `WORKFLOW.md`, `README.md`. The Phase 2 plan, `docs/plans/phase-2-sharing-rules.md`, section "Phase 1 Changes Made for Phase 2", defines amendments A-1 to A-4. They are applied in Tasks 9 and 10 below, so Phase 2 builds on Phase 1 code without changing it.
 
 ## Global Constraints
 

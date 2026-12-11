@@ -2,8 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
-- **Status:** Proposed. Draft for the owner's review. No task starts until the owner approves this plan and the Phase 1 amendments it requests.
-- **Last updated:** 2026-11-29
+- **Status:** Proposed. Draft for the owner's review. No task starts until the owner approves this plan and the Phase 1 acceptance run passes.
+- **Last updated:** 2026-12-11. Brought into line with the Phase 1 code as built (commit `6421964`), the Phase 1 owner decisions OQ-4 to OQ-20, and the client plugin design of 2026-12-08.
 
 **Goal:** Implement every sharing rule in ARCHITECTURE.md section 4 on the server (bookings, the queue, turn timers, outages, maintenance and the live status stream) so that section 4 works end to end with a named test for every rule.
 
@@ -11,21 +11,22 @@
 
 **Tech Stack:** TypeScript (strict), Bun runtime and `bun test`, Bun workspaces, Hono (including `hono/streaming`), Zod, SQLite through the Phase 1 `Db` adapter.
 
-**Spec:** `ARCHITECTURE.md` (sections 4, 7.2, 8.2 to 8.4, 11.2, 13.3, 16 V-14, 19, and D-46), `WORKFLOW.md`, and the Phase 1 plan `docs/plans/phase-1-control-service-core.md`, whose names, paths and types this plan uses unchanged unless the section "Required Changes to the Phase 1 Plan" says otherwise.
+**Spec:** `ARCHITECTURE.md` (sections 4, 7.2, 8.2 to 8.4, 11.2, 13.1, 13.3, 16 V-14, 19, and D-46), `WORKFLOW.md`, the Phase 1 plan `docs/plans/phase-1-control-service-core.md` and its progress record `docs/plans/phase-1-progress.md`, and the client plugin design `docs/superpowers/specs/2026-12-08-client-plugin-design.md` (section 5.2, for the Phase 3 contract). Names, paths and types are those of the Phase 1 code as built. Where the Phase 1 plan and the code differ, the code is the reference.
 
 ## Global Constraints
 
 - Every Phase 1 global constraint applies unchanged: records only (D-07), keyed student ID hash, loopback only, no rate limit keyed on an address, Zod on every body, audit for every admin action, UTC epoch milliseconds in storage and ISO 8601 with `Z` in the API (S-23).
 - Allowed runtime dependencies remain exactly `hono` and `zod`. No task adds a dependency (WORKFLOW.md). `hono/streaming` is part of `hono`.
 - Time is read only through the injected `Clock` (`ctx.clock`). No file under `service/src/scheduler/` or `service/src/http/routes/events.ts` calls `Date.now()`, `new Date()` without an argument, the global `setTimeout`, `setInterval` or `performance.now()`. Task 4 adds a test that enforces this.
-- Tests never sleep and never read the real clock. Timers advance only through `FakeClock.advance`. Promise settling uses the harness helper `flush()`, which yields to the event loop with `setImmediate` and reads no clock.
+- Tests never read the real clock, and no test sleeps to let a timer fire. Timers advance only through `FakeClock.advance` and `FakeClock.jump` (Task 4). Promise settling uses `flush()` from `service/test/support/wait.ts` (Task 2), which yields to the event loop with `setImmediate` and reads no clock. A test that waits on real loopback I/O, such as a reply from the fake Strata, uses `until(cond)` from the same file (Task 4), the polling helper the Phase 1 gateway tests already use.
 - Every value in section 4.4 comes from a setting (D-30) with the spec's default. The only duration literals in scheduler code are the constants this plan names: `HEARTBEAT_INTERVAL_MS`, `MODEL_PROBE_INTERVAL_MS`, `MODEL_PROBE_TIMEOUT_MS`, `MODEL_DOWN_AFTER_FAILURES`, `STREAM_PING_MS`, `MAX_TIMER_MS`.
 - Admission stays synchronous from the `beforeAdmit` hook through the database insert, with no `await`, so two requests in the same instant cannot both start a turn (S-01).
+- `machine_busy` and `turn_ended` keep the status `MACHINE_BUSY_STATUS` (`shared/src/errors.ts`), which V-05 settles, and carry no `retry_after_seconds`, so no `Retry-After` header is sent (PA-59). Tests compare against the constant, never a literal `409`.
 - The server never adds a person to the queue as a side effect of a refused request (section 4.5). Only `POST /api/client/queue` adds a person.
 - Booking, queue and maintenance rows hold no free text. The only text a Phase 2 row stores is an enumerated state or reason.
 - Repository text contains no personal names, emails, home directory paths, real hostnames or internal addresses. Example student IDs are `0000000` and `0000001` only. Test people are named "Person A", "Person B" and "Person C", and the harness derives their student IDs from a counter.
 - No attribution lines in commits, files or pull requests.
-- Plan assumptions continue the Phase 1 numbering: PA-22 onward. The two owner decisions this plan asked for are recorded as OQ-1 and OQ-2.
+- Plan assumptions use PA-22 to PA-55, and new ones continue at PA-59 after the Phase 1 plan's PA-56 to PA-58. The two owner decisions this plan asked for are recorded as OQ-1 and OQ-2. The Phase 1 plan records OQ-3, and the Phase 1 build recorded OQ-4 to OQ-20.
 
 ## Review Focus
 
@@ -35,32 +36,46 @@
 4. **The clock moving backwards.** The Windows Time service can step the clock back. A heartbeat later than "now" must record no outage, and elapsed time must never be negative. Test added to Task 2.
 5. **A removed device or disabled account with an open status stream.** The stream would keep showing names and keep a queue place alive. The hub closes such streams within one heartbeat. Test added to Task 9.
 
-## Required Changes to the Phase 1 Plan
+## Phase 1 Changes Made for Phase 2
 
-Phase 2 cannot be built on the Phase 1 plan as written. The four changes below are small and should be made to the Phase 1 plan before Phase 1 is built. Task 1 Step 1 checks that they are present and stops otherwise.
+The first draft of this plan asked for four changes to the Phase 1 plan. The Phase 1 build includes all four, with the names below. Task 1 Step 1 checks them again before any Phase 2 code is written.
 
-| ID | Phase 1 task | Change | Why |
+| ID | Where in the code | What it provides | Why Phase 2 needs it |
 |---|---|---|---|
-| A-1 | Task 9 | `TurnEngine` gains `inflight(turnId: number): number` and `abortInflight(turnId: number): number` (calls and removes every abort tracked for that turn, returns how many). `TurnEvent` gains `{ type: "inflight_drained"; turnId: number; at: number }`, emitted when the tracked count for a turn drops to zero. | S-13: a handover must end when the last reply finishes, and replies must be cut 60 seconds after a turn that has already ended. Phase 1 can abort only at the moment `endTurn` runs and cannot report when replies finish. PA-24 also needs the drain time. |
-| A-2 | Tasks 9 and 10 | Add `type RefusalReason = "held" \| "handover" \| "reserved" \| "offered" \| "maintenance"`. The refuse variant of `AdmissionDecision` gains `reason: RefusalReason`. The refused `Admission` gains `reason` and changes `holderUserId: number` to `holderUserId: number \| null`. `singleHolderWalkUp` passes `"held"`. The Task 10 handler builds the `machine_busy` message and details through `machineBusyBody(ctx: ServiceContext, a: Extract<Admission, { ok: false }>): { message: string; details: Record<string, unknown> }` in a new file `service/src/scheduler/refusal.ts`, whose Phase 1 body returns the existing message and `{ free_at, queue_position }`. The Phase 1 test "S-01: another person is refused..." adds `reason: "held"` to its expected object. | In the reserved, offered, handover and maintenance states the machine is refused to everyone while nobody holds it. Phase 1's message "The machine is in use by {display name}" needs a holder. |
-| A-3 | Task 10, Step 3 | After acquiring the upstream slot, the handler checks that the caller holds the open turn (`ctx.turns.current()?.holderUserId === user.id`) instead of `ctx.turns.isCurrent(turn.id)`, and tracks and records the request under the current turn's id. Otherwise it returns `turn_ended` as before. | S-16 and PA-32 end one turn row and start another while the same person keeps the machine. A parallel request from that person (4.7, row 4) waiting for the slot at that instant must be served, not refused. The Phase 1 test "a waiting request whose turn ended receives turn_ended" is unchanged. |
-| A-4 | Task 9 | `createTurnEngine` deps gain `beforeAdmit?: () => void`. `admit()` calls it first, before reading any state and outside its transaction. `admit()` must tolerate a nested `admit()` made from inside the hook. | Transitions that fall due at the instant a request arrives (a booking start, a quiet lapse) must apply before the admission decision. Real timers fire a few milliseconds late, and a request can arrive in that gap. Phase 2 passes the scheduler's `reconcile`. |
+| A-1 | `service/src/scheduler/turns.ts`, `service/src/scheduler/types.ts` | `TurnEngine.inflight(turnId: number): number` and `abortInflight(turnId: number): number` (calls and removes every abort tracked for that turn, returns how many). `TurnEvent` includes `{ type: "inflight_drained"; turnId: number; at: number }`, emitted when the tracked count for a turn drops to zero, including through an abort. `endTurn(turnId, reason, opts?: { abortInflight?: boolean })` aborts only when asked. | S-13: a handover must end when the last reply finishes, and replies must be cut 60 seconds after a turn that has already ended. PA-24 also needs the drain time. |
+| A-2 | `service/src/scheduler/types.ts`, `service/src/scheduler/walk-up.ts`, `service/src/scheduler/refusal.ts` | `type RefusalReason = "held" \| "handover" \| "reserved" \| "offered" \| "maintenance"`. The refuse variant of `AdmissionDecision` and the refused `Admission` carry `reason`, and the refused `Admission` has `holderUserId: number \| null`. `singleHolderWalkUp` passes `"held"`. The gateway builds the `machine_busy` message and details through `machineBusyBody(ctx: ServiceContext, a: Extract<Admission, { ok: false }>): { message: string; details: Record<string, unknown> }`, whose Phase 1 body returns `{ free_at, queue_position }`, a message naming the holder, and "The machine is not available right now." when nobody holds it. | In the reserved, offered, handover and maintenance states the machine is refused to everyone while nobody holds it. |
+| A-3 | `service/src/gateway/chat.ts` | After acquiring the upstream slot, the handler checks `ctx.turns.current()?.holderUserId === userId` and tracks and records the request under the current turn's id. Otherwise it returns `turn_ended`. | S-16 and PA-32 end one turn row and start another while the same person keeps the machine. A parallel request from that person (4.7, row 4) waiting for the slot at that instant must be served, not refused. |
+| A-4 | `service/src/scheduler/turns.ts` | `createTurnEngine(deps: { db; clock; rules; beforeAdmit?: () => void })`. `admit()` calls the hook first, before reading any state and outside its transaction. A nested `admit()` made from inside the hook skips it. | Transitions that fall due at the instant a request arrives (a booking start, a quiet lapse) must apply before the admission decision. Real timers fire a few milliseconds late, and a request can arrive in that gap. Phase 2 passes the scheduler's `reconcile`. |
 
-Phase 1 must also hold the upstream slot and the in-flight registration until a streamed reply ends, not until the handler returns. The Phase 1 plan implies this (S-01 one request at a time), and Task 1 Step 1 checks it.
+The gateway also holds the upstream slot, the in-flight registration and the stall timer until a streamed reply ends (`service/src/gateway/chat.ts`), as S-01 requires.
 
-### Phase 1 surfaces Phase 2 extends without an amendment
+### Phase 1 behavior that constrains Phase 2
 
-These are additions at points the Phase 1 plan leaves open or that only add fields. They change no Phase 1 behavior.
+- **Turn end on disable.** `installTurns` registers `endTurnOnDisable` as the first `userDisabled` hook. Inside `disableUser`'s transaction it ends the holder's turn with `account_disabled` and aborts its replies at once. The engine's in-memory state and its events update only through `db.afterCommit`. A later hook in the same transaction therefore still sees the old turn as current, and an `endTurn` call from it returns `null`. Phase 2's hook defers its work with `db.afterCommit` (Task 7).
+- **Group middleware.** `checkClientVersion` and `requireDevice` are mounted on the whole `/api/client/*` group, and `requireAdmin` on `/api/admin/*` (`service/src/http/app.ts`). New routes add neither again. The whole body is read, behind a 64 KiB limit, before the key is checked (OQ-10).
+- **Admin devices.** `requireAdmin` accepts only a device enrolled with a one-time code (OQ-7). Admin tests use such a device.
+- **Promotion.** Promoting an account to admin deletes its devices (OQ-8). The stream hub treats them as removed devices (Task 9).
+- **Gateway timers.** The gateway always streams from Strata (OQ-18). `gateway.stall_timeout_seconds` (default 60) bounds silence once Strata has sent its first byte, and `gateway.first_byte_timeout_seconds` (default 180) bounds the wait for the first byte. Both run on `ctx.clock`. A reply the service cuts off for an active account is answered `turn_ended` and recorded as `cancelled` (OQ-17). A reply cut by the stall timer is recorded as an error instead. The default stall timeout equals the default handover grace, so an S-13 test uses a reply that has not yet sent its first byte, or one that keeps sending, and never a reply that went silent after its first byte.
+- **Retention.** `runRetention` ends with `db.checkpoint()`. Phase 2's deletions run before it (Task 6).
+- **Setup.** The setup command builds its own `ServiceContext` in `service/src/cli/setup.ts` (`openContext`) and never disables an account. It must not install sharing. A scheduler started from the command line would record a false service outage and change scheduler state outside the running service. `ServiceContext.sharing` is therefore optional (Task 4).
+- **Detailed health check.** Only `GET /healthz` exists, which checks the process and the database. The detailed loopback check of section 8.2, the watchdog and the reload after an engine crash are deferred to Phase 5 (OQ-19). Phase 2 does not build them.
 
-- `ERROR_CODES` and `ERROR_HTTP_STATUS` gain `booking_refused` (409) and `invalid_state` (409) (PA-44).
+### Phase 1 surfaces Phase 2 extends
+
+These are additions at points the Phase 1 code leaves open or that only add fields. They change no Phase 1 behavior, apart from the Phase 1 tests listed in the last item.
+
+- `ERROR_CODES` and `ERROR_HTTP_STATUS` gain `booking_refused` (409) and `invalid_state` (409) (PA-44). `RefusalReason` moves to `shared/src/errors.ts`, because it is part of the Phase 3 contract, and `service/src/scheduler/types.ts` re-exports it (Task 1).
 - `AuditAction` gains five actions, and `TurnEndReason` gains twelve reasons (Task 1). Phase 1 anticipates both.
 - `SETTINGS` gains the sharing keys (Task 1).
-- `ServiceContext` gains `sharing: Sharing` (Task 4).
+- `ServiceContext` gains `sharing?: Sharing`, and routes read it through `sharingOf(ctx)`, which throws when it is missing (Task 4).
 - `StatusResponse` gains fields. Its Phase 1 fields keep their meaning (Task 9).
 - `UsageResponse` gains `bookings` (Task 6). `RetentionReport` gains `bookings`, `outages` and `maintenanceBlocks`, and `runRetention` deletes those rows (Task 6).
 - `startService(configPath)` becomes `startService(configPath, opts?: { clock?: Clock; probe?: Probe })` (Task 4).
-- `createTestContext(overrides?)` gains a second parameter `opts?: { testDb?: ReturnType<typeof openTestDb>; clock?: FakeClock }` so a restart test can reopen the same database (Task 4).
+- `createTestContext(overrides?)` gains a second parameter `opts?: { testDb?: ReturnType<typeof openTestDb>; clock?: FakeClock; background?: boolean }`, so a restart test can reopen the same database file, and installs and starts sharing (`background` false by default), so every Phase 1 test runs on the production wiring (Task 4). `test-db.ts` gains `reopenTestDb`.
+- `FakeClock` gains `jump(ms: number): void`, which moves time without firing timers, to stand for a timer that fires late. The next `advance` fires overdue timers at the current time. It also gains `timerDelays(): number[]`, the delay each pending timer was set with (Task 4).
+- The fake Strata gains `finishHeld(): void`, which ends every stream held by `{ kind: "sse", hold: true }` normally (Task 4).
 - Migration `0002` adds tables and nullable columns. Migration `0001` is unchanged.
+- Phase 1 tests that compare a changed shape exactly are updated: `service/test/scheduler/refusal.test.ts` and the `machineBusyBody` test in `service/test/gateway/chat.test.ts` (Task 4), and `service/test/http/status.test.ts` (Task 9). `service/test/main.test.ts` and `service/test/e2e/phase1.test.ts` pass a fake probe to `startService`, so no test reaches the real Strata on the workstation (Task 4). A Phase 1 test that assumed a walk-up turn with no timer is updated to the Phase 2 rules, and the reviewer is told of each such change.
 
 ## Owner Decisions Recorded
 
@@ -73,14 +88,14 @@ The first draft of this plan raised two rule collisions. The owner answered both
 
 | Item | Expected |
 |---|---|
-| Phase 1 | All 13 tasks committed, the full suite passes, and the owner's acceptance runbook passed. |
-| Amendments | A-1 to A-4 are present in the Phase 1 code and tests. |
-| Streaming | The upstream slot and the in-flight registration last until a streamed reply ends or is aborted. |
-| `FakeClock` | `advance(ms)` fires due timers in time order, including timers scheduled by fired timers. |
+| Phase 1 | All 13 tasks committed, the full suite passes, and the owner's acceptance runbook passed. On 2026-12-11 the first two hold and the acceptance run is pending. |
+| Amendments | A-1 to A-4 are present in the Phase 1 code and tests, as the table above states. Checked on 2026-12-11. |
+| Streaming | The upstream slot and the in-flight registration last until a streamed reply ends or is aborted. Checked on 2026-12-11. |
+| `FakeClock` | `advance(ms)` fires due timers in time order, including timers scheduled by fired timers. Checked on 2026-12-11. |
 
 ## Scope
 
-In scope, on the server: bookings (S-02 to S-06, S-09, S-10, S-12, S-14 to S-17, S-26), the queue and turn timers (S-08, S-11, S-18, and the server half of S-25 and S-27), the handover grace (S-13), outages with the heartbeat and the model probe (S-22), admin controls and maintenance (S-20, section 4.3), the capacity setting (S-21), the timer and cap settings (D-30), the state machine (section 4.3), the edge cases (section 4.7), the live status stream (section 8.3), booking retention (section 11.2), and the Phase 2 part of V-14 (a workstation restart during a booking) in the acceptance runbook. The Phase 1 part of V-14 (a kill during a reply) belongs to the Phase 1 acceptance.
+In scope, on the server: bookings (S-02 to S-06, S-09, S-10, S-12, S-14 to S-17, S-26), the queue and turn timers (S-08, S-11, S-18, and the server half of S-25 and S-27), the handover grace (S-13), outages with the heartbeat and the model probe (S-22), admin controls and maintenance (S-20, section 4.3), the capacity setting (S-21), the timer and cap settings (D-30), the state machine (section 4.3), the edge cases (section 4.7), the live status stream (section 8.3), booking retention (section 11.2), and the Phase 2 part of V-14 (a workstation restart during a booking) in the acceptance runbook. Which runbook carries the Phase 1 part of V-14 (killing the service during a reply) is open (Gaps, item 7).
 
 Out of scope: the plugin and launcher, the status line, the cards and the Rejoin flow as screens, and the client half of S-25 and S-27 (Phase 3). Admin screens and hardware views (Phase 4). TLS, the network path, the installer, backups and alerts (Phase 5). Booking from a phone or off campus (deferred, D-43). Projects on bookings arrive with the projects table in Phase 3.
 
@@ -315,7 +330,7 @@ Settings use the Phase 1 routes `GET /api/admin/settings` and `PUT /api/admin/se
 
 ### Phase 3 contract
 
-Phase 3 builds the client half of S-18, S-25 and S-27 (holding requests, the Rejoin card, the cards and the status line) on these server surfaces only. Their schemas live in `shared/` and are the contract.
+Phase 3 builds the client half of S-18, S-25 and S-27 (holding requests, the Rejoin card, the cards and the status line) on these server surfaces only. The client is stock OpenCode with the IRL plugin (D-08). The plugin's server part holds the event stream open and passes events to its TUI part, holds a refused request through an `http.response` hook, and tells an instruction from an automatic request through the `prompt` hook (client plugin design, section 5.2). Nothing on the server depends on how the client does this. The schemas live in `shared/` and are the contract.
 
 | Surface | Phase 3 use |
 |---|---|
@@ -327,14 +342,14 @@ Phase 3 builds the client half of S-18, S-25 and S-27 (holding requests, the Rej
 | `POST /api/client/still-here` | The card's "I'm still here" (S-09). |
 | `POST /api/client/release` | `/release` and the card's "Release it now" (S-05). |
 | Booking routes | `/book`, `/calendar` and `/extend` (S-02, S-06, S-17, S-19, S-26). |
-| `POST /v1/chat/completions` errors | `machine_busy` with `reason`, `free_at`, `free_at_may_move` and `queue_position`. `turn_ended`. `model_unavailable`. A refused request leaves the queue untouched. |
+| `POST /v1/chat/completions` errors | `machine_busy` with `reason`, `free_at`, `free_at_may_move` and `queue_position`. `turn_ended`. Both at `MACHINE_BUSY_STATUS` with no `Retry-After` header (PA-59). OpenCode's own retry repeats a 409, so V-05 chooses a status that keeps that retry from running alongside the plugin's hold, and the constant takes its result. `model_unavailable`. A refused request leaves the queue untouched. |
 
 ---
 
 ### Task 1: Schema, sharing settings and lab time
 
 **Files:**
-- Modify: `service/src/db/migrations.ts`, `service/src/settings.ts`, `shared/src/errors.ts`, `service/src/records/audit.ts`, `service/src/scheduler/types.ts`
+- Modify: `service/src/db/migrations.ts`, `service/src/settings.ts`, `shared/src/errors.ts`, `service/src/records/audit.ts`, `service/src/scheduler/types.ts` (re-export `RefusalReason`)
 - Create: `service/src/scheduler/setting-constraints.ts`, `service/src/scheduler/lab-time.ts`
 - Test: `service/test/db/migration-0002.test.ts`, `service/test/scheduler/setting-constraints.test.ts`, `service/test/scheduler/lab-time.test.ts`
 
@@ -342,13 +357,13 @@ Phase 3 builds the client half of S-18, S-25 and S-27 (holding requests, the Rej
 - Consumes: Phase 1 `Db`, `migrate`, `SETTINGS`, `Settings`, `ApiError`, `localDay` from `service/src/records/requests.ts`.
 - Produces:
   - Migration `0002` as in the Data model section.
-  - `shared/src/errors.ts`: codes `booking_refused` and `invalid_state` (409), `type BookingRefusalReason`, `type InvalidStateReason` (the unions in the Error codes table).
+  - `shared/src/errors.ts`: codes `booking_refused` and `invalid_state` (409), `type BookingRefusalReason`, `type InvalidStateReason` (the unions in the Error codes table), and `type RefusalReason`, moved from `service/src/scheduler/types.ts` unchanged.
   - `service/src/records/audit.ts`: `AuditAction` adds `"booking.cancelled" | "turn.ended" | "maintenance.mode_changed" | "maintenance.block_created" | "maintenance.block_removed"`.
   - `service/src/scheduler/types.ts`: `TurnEndReason` adds `"queue_turn_over" | "walk_up_quiet" | "booking_starting" | "booking_ended" | "booking_ended_continued" | "booking_chained" | "booking_started_own" | "booked_quiet" | "booked_quiet_final" | "admin_ended" | "booking_cancelled" | "maintenance"`. `NO_HANDOVER_REASONS: ReadonlySet<TurnEndReason>` = `booking_ended_continued`, `booking_chained`, `booking_started_own`, `account_disabled`.
   - `service/src/scheduler/setting-constraints.ts`: `interface SharingDurations { dailyCapMs: number; horizonMs: number; noShowMs: number; quietReleaseMs: number; quietHoldMs: number; stillThereLeadMs: number; stepMinutes: number; leadMs: number; queueTurnMs: number; walkUpQuietMs: number; bookingWarningsMs: number[]; handoverGraceMs: number; claimMs: number; contactTimeoutMs: number }`, `readDurations(settings: Settings): SharingDurations`, `SHARING_CONSTRAINTS: ReadonlyArray<{ id: string; check(all: Record<SettingKey, unknown>): boolean }>`, `withSettingConstraints(inner: Settings, onChange: (key: SettingKey) => void): Settings`.
   - `service/src/scheduler/lab-time.ts`: `interface DaySpan { day: string; start: number; end: number }`, `localDayOf(ms: number, tz: string): string` (re-exports Phase 1 `localDay`), `localMidnight(day: string, tz: string): number`, `nextDay(day: string): string`, `localDaySpans(fromMs: number, toMs: number, tz: string): DaySpan[]`, `localMinuteOfDay(ms: number, tz: string): number`, `isOnStep(ms: number, tz: string, stepMinutes: number): boolean`, `formatLocalTime(ms: number, tz: string): string`.
 
-- [ ] **Step 1: Verify the Phase 1 prerequisites.** Check every row of the Phase 1 Prerequisites table, including A-1 to A-4 in code and tests. Run `bun test`. Expected: PASS. Stop and ask the owner on any mismatch.
+- [ ] **Step 1: Verify the Phase 1 prerequisites.** Check every row of the Phase 1 Prerequisites table, and every item of "Phase 1 Changes Made for Phase 2" against the code. Run `bun test`. Expected: PASS. Stop and ask the owner on any mismatch.
 
 - [ ] **Step 2: Write the failing tests.**
 
@@ -412,7 +427,7 @@ test("formatLocalTime renders the lab's 12-hour clock", () => {
 ### Task 2: Pause ledger, heartbeat and model monitor
 
 **Files:**
-- Create: `service/src/scheduler/pause.ts`, `service/src/scheduler/heartbeat.ts`, `service/src/scheduler/model-monitor.ts`
+- Create: `service/src/scheduler/pause.ts`, `service/src/scheduler/heartbeat.ts`, `service/src/scheduler/model-monitor.ts`, `service/test/support/wait.ts`
 - Test: `service/test/scheduler/pause.test.ts`, `service/test/scheduler/heartbeat.test.ts`, `service/test/scheduler/model-monitor.test.ts`
 
 **Interfaces:**
@@ -420,7 +435,9 @@ test("formatLocalTime renders the lab's 12-hour clock", () => {
 - Produces:
   - `service/src/scheduler/pause.ts`: `type OutageKind = "service" | "model"`, `interface Outage { id: number; kind: OutageKind; startedAt: number; endedAt: number | null }`, `interface PauseLedger { isPaused(): boolean; open(kind: OutageKind, at: number): void; close(kind: OutageKind, at: number): void; activeElapsed(fromWall: number, toWall: number): number; overlap(fromWall: number, toWall: number): number; dueAt(anchorWall: number, durationMs: number): number | null; outages(fromWall: number, toWall: number): Outage[] }`, `createPauseLedger(db: Db, clock: Clock): PauseLedger`. `open` is idempotent per kind. `activeElapsed` and `overlap` return 0 for an empty or reversed span. `dueAt` returns `clock.now()` when already elapsed, `null` while paused, else `now + (duration - activeElapsed(anchor, now))`.
   - `service/src/scheduler/heartbeat.ts`: `HEARTBEAT_INTERVAL_MS = 5_000` (PA-22), `interface Heartbeat { beat(): void; start(onTick?: () => void): void; stop(opts: { graceful: boolean }): void }`, `createHeartbeat(db: Db, clock: Clock): Heartbeat`, `recordRestartGap(db: Db, clock: Clock, ledger: PauseLedger): { downMs: number }`.
-  - `service/src/scheduler/model-monitor.ts`: `MODEL_PROBE_INTERVAL_MS = 5_000`, `MODEL_PROBE_TIMEOUT_MS = 3_000`, `MODEL_DOWN_AFTER_FAILURES = 2` (PA-23), `type Probe = (signal: AbortSignal) => Promise<boolean>`, `interface ModelMonitor { available(): boolean; start(): void; stop(): void; probeOnce(): Promise<void> }`, `createModelMonitor(deps: { clock: Clock; ledger: PauseLedger; probe: Probe; log: Logger; onChange: (available: boolean) => void }): ModelMonitor`, `createStrataProbe(opts: { baseUrl: string; apiKey: string; fetchImpl?: typeof fetch }): Probe`.
+  - `service/src/scheduler/model-monitor.ts`: `MODEL_PROBE_INTERVAL_MS = 5_000`, `MODEL_PROBE_TIMEOUT_MS = 3_000`, `MODEL_DOWN_AFTER_FAILURES = 2` (PA-23), `type Probe = (signal: AbortSignal) => Promise<boolean>`, `interface ModelMonitor { available(): boolean; start(): void; stop(): void; probeOnce(): Promise<void> }`, `createModelMonitor(deps: { clock: Clock; ledger: PauseLedger; probe: Probe; log: Logger; onChange: (available: boolean) => void }): ModelMonitor`, `createStrataProbe(opts: { baseUrl: string; apiKey: string; model: string; fetchImpl?: typeof fetch }): Probe` (`model` is `strata.upstream_model`).
+  - `service/test/support/wait.ts`: `flush(): Promise<void>`, which awaits `setImmediate` a few times and reads no clock.
+  - `service/test/support/harness.ts`: `interface FakeProbe { probe: Probe; setUp(up: boolean): void; calls(): number }` and `createFakeProbe(): FakeProbe`, up by default. Task 4 uses it in `createTestContext`.
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -467,11 +484,15 @@ test("onChange fires once per transition", async () => { /* ... */ });
 test("createStrataProbe sends only the Strata key to GET /v1/models", async () => {
   // fake fetch records url, method, headers: url === `${baseUrl}/v1/models`, Authorization `Bearer ${key}`, no other auth header
 });
+test("the probe counts Strata as up when it lists the configured model or no model", async () => {
+  // 200 with the configured id => true; 200 with an empty list (engine stopped, it loads on the next chat request) => true;
+  // 200 listing another model only => false; 503 => false; a refused connection => false; a body that is not JSON => false
+});
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/scheduler/pause.test.ts service/test/scheduler/heartbeat.test.ts service/test/scheduler/model-monitor.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** The ledger caches outages in memory and writes through to the table. Union overlap merges sorted intervals, treating an open outage as ending at `clock.now()`. `recordRestartGap` reads `heartbeat_at`. When it is not null and less than `now`, it closes any open outage at `heartbeat_at` and inserts a closed `service` outage `[heartbeat_at, now]` in one transaction (PA-22). Heartbeats are recurring `clock.setTimeout` calls. The monitor runs `probeOnce` every interval. `probeOnce` aborts its probe through a `clock.setTimeout` of `MODEL_PROBE_TIMEOUT_MS`, treats a throw or `false` as a failure, opens the outage at the first failure time once `MODEL_DOWN_AFTER_FAILURES` consecutive failures occur, and closes it at the first success. The real probe sends `GET <baseUrl>/v1/models` with exactly `Authorization: Bearer <apiKey>` and returns `res.ok`.
+- [ ] **Step 3: Implement.** The ledger caches outages in memory and writes through to the table. Union overlap merges sorted intervals, treating an open outage as ending at `clock.now()`. `recordRestartGap` reads `heartbeat_at`. When it is not null and less than `now`, it closes any open outage at `heartbeat_at` and inserts a closed `service` outage `[heartbeat_at, now]` in one transaction (PA-22). Heartbeats are recurring `clock.setTimeout` calls. The monitor runs `probeOnce` every interval. `probeOnce` aborts its probe through a `clock.setTimeout` of `MODEL_PROBE_TIMEOUT_MS`, treats a throw or `false` as a failure, opens the outage at the first failure time once `MODEL_DOWN_AFTER_FAILURES` consecutive failures occur, and closes it at the first success. The real probe sends `GET <baseUrl>/v1/models` with exactly `Authorization: Bearer <apiKey>`. It returns true when the reply is 2xx and its `data` list either is empty or holds an entry whose `id` is the configured model (PA-23). An empty list means Strata's engine has stopped and loads again on the next chat request (section 13.1). That is not an outage, because the holder's next request starts the load. A list that names only other models is a failure.
 
 - [ ] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
 
@@ -565,7 +586,7 @@ test("nextWake is the earliest pending deadline and null when nothing is pending
 
 **Files:**
 - Create: `service/src/scheduler/scheduler.ts`, `service/src/scheduler/rules.ts`, `service/src/scheduler/index.ts`, `shared/src/api/events.ts`, `service/test/support/sharing-harness.ts`
-- Modify: `service/src/scheduler/refusal.ts`, `service/src/context.ts`, `service/src/main.ts`, `service/test/support/harness.ts` (second parameter), `shared/src/index.ts`
+- Modify: `service/src/scheduler/refusal.ts`, `service/src/context.ts`, `service/src/main.ts`, `service/test/support/harness.ts` (second parameter, sharing installed), `service/test/support/test-db.ts` (`reopenTestDb`), `service/test/support/fake-clock.ts` (`jump`, `timerDelays`), `service/test/support/fake-strata.ts` (`finishHeld`), `service/test/support/wait.ts` (`until`, moved from the two Phase 1 gateway test files, which then import it), `shared/src/index.ts`, `service/test/scheduler/refusal.test.ts` and `service/test/gateway/chat.test.ts` (the new `machineBusyBody` details and messages), `service/test/main.test.ts` and `service/test/e2e/phase1.test.ts` (each `startService` call passes a fake probe)
 - Test: `service/test/scheduler/walk-up.test.ts`, `service/test/scheduler/handover.test.ts`, `service/test/scheduler/no-real-clock.test.ts`, `service/test/gateway/sharing-gateway.test.ts`
 
 **Interfaces:**
@@ -576,9 +597,14 @@ test("nextWake is the earliest pending deadline and null when nothing is pending
   - `service/src/scheduler/rules.ts`: `createSharingRules(s: Scheduler): AdmissionRule[]`. This task: `handoverRule` (refuse `handover`, `freeAt` null) and `heldRule` (in `walk_up`: holder admitted, others refused with `held`, `freeAt` = earlier of `limitAt` and `turnHardEnd`, or null, and `queuePosition`). Tasks 5, 7 and 8 add rules.
   - `service/src/scheduler/refusal.ts`: `machineBusyBody` (A-2) returns `details: { free_at, queue_position, reason, free_at_may_move }` and the PA-45 messages.
   - `service/src/scheduler/index.ts`: `interface Sharing { scheduler: Scheduler; ledger: PauseLedger; heartbeat: Heartbeat; model: ModelMonitor; start(): void; stop(opts?: { graceful?: boolean }): void }`, `installSharing(ctx: ServiceContext, opts: { probe: Probe; background: boolean }): Sharing`.
-  - `service/src/context.ts`: `sharing: Sharing`.
+  - `service/src/context.ts`: `sharing?: Sharing`, and `sharingOf(ctx: ServiceContext): Sharing`, which throws when sharing is not installed. Every Phase 2 route and the status handler use `sharingOf`. The setup command's `openContext` is unchanged and installs no sharing (see "Phase 1 behavior that constrains Phase 2").
   - `service/src/main.ts`: `startService(configPath: string, opts?: { clock?: Clock; probe?: Probe })` calls `installSharing(ctx, { probe: opts?.probe ?? createStrataProbe(...), background: true })`, then `sharing.start()`, and `stop()` calls `sharing.stop({ graceful: true })`.
-  - `service/test/support/sharing-harness.ts`: `interface FakeProbe { probe: Probe; setUp(up: boolean): void; calls(): number }`, `createSharingTestContext(opts?: { config?: Partial<ServiceConfig>; settings?: Partial<Record<SettingKey, unknown>>; background?: boolean; start?: number }): SharingTestContext`, with `SharingTestContext { ctx; clock: FakeClock; app; sharing: Sharing; engine: TurnEngine; probe: FakeProbe; logLines: string[]; user(name: string): { user: UserRow; key: string; device: DeviceRow }; secondDevice(userId: number): { key: string; device: DeviceRow }; startReply(turnId: number): () => void; abortedReplies(): number; events(userId: number): NotifyEvent[]; flush(): Promise<void>; restart(opts?: { downMs?: number; graceful?: boolean }): SharingTestContext; cleanup(): void }`. Defaults: `lab_time_zone` `America/Chicago`, clock start 2026-12-01T15:00:00Z, `background` false. `restart` stops the old runtime (writing a final heartbeat only when `graceful`), advances the clock by `downMs`, reopens the same database through `createTestContext(config, { testDb, clock })`, and calls `installSharing` and `start`.
+  - `service/test/support/sharing-harness.ts`: `createSharingTestContext(opts?: { config?: Partial<ServiceConfig>; settings?: Partial<Record<SettingKey, unknown>>; background?: boolean; start?: number }): SharingTestContext`, with `SharingTestContext { ctx; clock: FakeClock; app; sharing: Sharing; engine: TurnEngine; probe: FakeProbe; logLines: string[]; user(name: string): { user: UserRow; key: string; device: DeviceRow }; secondDevice(userId: number): { key: string; device: DeviceRow }; startReply(turnId: number): () => void; abortedReplies(): number; events(userId: number): NotifyEvent[]; restart(opts?: { downMs?: number; graceful?: boolean }): SharingTestContext; cleanup(): void }`, built on `createTestContext`. Defaults: `lab_time_zone` `America/Chicago`, clock start 2026-12-01T15:00:00Z (the `FakeClock` default), `background` false. `restart` stops the old runtime (writing a final heartbeat only when `graceful`), advances the clock by `downMs`, calls `reopenTestDb` on the old test database, and builds the new context with `createTestContext(config, { testDb, clock, background })`, which starts sharing once. `openTestDb` always makes a new directory, so the restart cannot call it.
+  - `service/test/support/test-db.ts`: `reopenTestDb(old: ReturnType<typeof openTestDb>): ReturnType<typeof openTestDb>` closes the old handle, removes the old cleanup from the set `cleanupTestDbs` uses, opens the same file, and returns a cleanup that closes the new handle before it deletes the directory.
+  - `service/test/support/harness.ts`: `createTestContext` creates a `FakeProbe` (Task 2), calls `installSharing(ctx, { probe: fake.probe, background: opts?.background ?? false })` and `start()`, and returns the fake as `probe`, so every test, including the Phase 1 suite, runs on the wiring `startService` uses.
+  - `service/test/support/fake-clock.ts`: `jump(ms: number): void` moves `now` forward without firing any timer. `advance` then fires an overdue timer at the current time, so time never moves backwards (`this.t = Math.max(this.t, due)`). `timerDelays(): number[]` lists, for each pending timer, the delay it was set with.
+  - `service/test/support/fake-strata.ts`: `finishHeld(): void` sends `data: [DONE]` on every stream held open by `{ kind: "sse", hold: true }` and ends it.
+  - `service/test/support/wait.ts`: `until(cond: () => boolean): Promise<void>`, moved unchanged from the Phase 1 gateway tests.
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -607,15 +633,15 @@ test("two people sending in the same instant: exactly one turn starts", async ()
   expect([r1.status, r2.status].sort()).toEqual([200, MACHINE_BUSY_STATUS].sort());
 });
 test("A-4: transitions due at a request's arrival instant apply before admission", () => {
-  // A holds; the wake timer is cleared by a test hook so it cannot fire; clock.advance(10 * MIN) without firing; B admits => started (A lapsed first)
+  // A holds; clock.jump(10 * MIN), so the wake timer has not fired; B admits => started (A lapsed first)
 });
 test("reconcile is not re-entered when it starts a turn", () => {
   // spy on nextAction calls during a continuation-style action (engine.admit inside apply): no recursion, pass completes, one changed event
 });
 test("wake timer delays are clamped below 2^31 milliseconds", () => {
-  // settings horizon 60 days; a booking-like wake 40 days out => ctx.clock timer delay <= MAX_TIMER_MS; firing early recomputes, no transition
+  // settings horizon 60 days; a booking-like wake 40 days out => every clock.timerDelays() entry <= MAX_TIMER_MS; firing early recomputes, no transition
 });
-test("a disabled holder's turn ends at once with no handover", () => { /* disableUser; abortedReplies() === 1; phase free */ });
+test("a disabled holder's turn ends at once with no handover", () => { /* disableUser; abortedReplies() === 1; phase free after the commit */ });
 test("a setting change applies to the running quiet timer", () => {
   // admit at 0; at 4 min set walk_up.quiet_minutes 5 => ends at 5 min (PA-43)
 });
@@ -641,12 +667,12 @@ test("scheduler and stream code read time only through the injected clock", () =
 
 // service/test/gateway/sharing-gateway.test.ts
 test("S-13: a hung upstream reply is cut 60 seconds after the turn ends", async () => {
-  // fake Strata "hang"; A's request in flight; POST /api/client/release; clock.advance(60_000); await flush();
-  // fake.aborted() === 1; the request row has outcome "cancelled"
+  // fake Strata "hang" (no first byte, so the 180-second first-byte timeout cannot fire first); A's request in flight;
+  // POST /api/client/release; clock.advance(60_000); await until(() => fake.aborted() === 1); the request row has outcome "cancelled"
 });
 test("4.7: the holder's parallel requests are served one at a time and a waiting one survives a turn handoff to the same person", async () => {
-  // A holds walk-up with request 1 streaming (manual hang) and request 2 waiting for the slot;
-  // engine.endTurn(turn, "booking_started_own") then engine.admit(A) (simulated PA-32 conversion); finish request 1;
+  // fake Strata { kind: "sse", events: [one chunk], hold: true }; A holds walk-up with request 1 streaming and request 2 waiting for the slot;
+  // engine.endTurn(turn, "booking_started_own") then engine.admit(A) (simulated PA-32 conversion); fake.finishHeld() ends request 1;
   // request 2 reaches Strata (A-3) and is recorded under the new turn id
 });
 test("machine_busy details carry reason, free_at, free_at_may_move and queue_position", async () => {
@@ -676,11 +702,11 @@ if again: again = false; reconcile()
 if changed: emit({ type: "changed" })
 ```
 
-This task applies `end_turn` (`engine.endTurn(id, reason)` without aborting) and `finish_handover` (`engine.abortInflight(id)`, then clear the handover). Tasks 5, 7 and 8 apply the other actions. Engine listeners: on `turn_ended`, if the reason is not in `NO_HANDOVER_REASONS` and `engine.inflight(turn.id) > 0`, record the handover with `graceUntil = now + handoverGraceMs`, notify `turn_ended` to the holder, and queue a microtask that reconciles. On `turn_started`, notify `turn_started`. On `inflight_drained` for the current turn, write `turns.last_reply_end_at`. For a handover turn, reconcile. `installSharing` wraps `ctx.settings` with `withSettingConstraints(settings, () => scheduler.reconcile())`, builds the engine with `rules: [...scheduler.rules(), singleHolderWalkUp]` and `beforeAdmit: () => scheduler.reconcile()`, attaches it, assigns `ctx.turns` and `ctx.sharing`, and keeps Phase 1's `userDisabled` hook. `start()` runs `recordRestartGap` and then `reconcile`, and starts the heartbeat and the model monitor (whose `onChange` reconciles) only when `background` is true.
+This task applies `end_turn` (`engine.endTurn(id, reason)` without aborting) and `finish_handover` (`engine.abortInflight(id)`, then clear the handover). Tasks 5, 7 and 8 apply the other actions. Engine listeners: on `turn_ended`, if the reason is not in `NO_HANDOVER_REASONS` and `engine.inflight(turn.id) > 0`, record the handover with `graceUntil = now + handoverGraceMs`, notify `turn_ended` to the holder, and queue a microtask that reconciles. On `turn_started`, notify `turn_started`. On `inflight_drained` for the current turn, write `turns.last_reply_end_at`. For a handover turn, reconcile. `installSharing` wraps `ctx.settings` with `withSettingConstraints(settings, () => scheduler.reconcile())`, builds the engine with `rules: [...scheduler.rules(), singleHolderWalkUp]` and `beforeAdmit: () => scheduler.reconcile()`, attaches it, assigns `ctx.turns` and `ctx.sharing`, and keeps Phase 1's `endTurnOnDisable` hook first in `ctx.hooks.userDisabled`. That hook follows a replaced `ctx.turns`. In this task a disable reaches the scheduler only after its transaction commits, through the engine's `turn_ended` event. Task 7 adds a hook for bookings and the queue. `start()` runs `recordRestartGap` and then `reconcile`, and starts the heartbeat and the model monitor (whose `onChange` reconciles) only when `background` is true.
 
 `machineBusyBody` messages (PA-45): `held` "The machine is in use by {name}[ until {time}]." `reserved` "The machine is reserved for a booking[ until {time}]." `offered` "The machine has been offered to the next person in line." `handover` "The machine is changing hands." `maintenance` "The machine is in maintenance[ until {time}]." Each adds " You are {ordinal} in line." when the caller is queued. `{time}` is `formatLocalTime` in the lab time zone.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then the Phase 1 suite (`bun test service/test`) to confirm nothing regressed, then typecheck. Expected: PASS.
+- [ ] **Step 4: Run the tests to verify they pass.** Same command, then the Phase 1 suite (`bun test service/test`), then typecheck. Expected: PASS. The Phase 1 tests change only as "Phase 1 surfaces Phase 2 extends" lists: the exact `machineBusyBody` expectations, the moved `until`, and any test that assumed a walk-up turn with no timer. The worker names each changed Phase 1 test for the reviewer.
 
 - [ ] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
 
@@ -775,7 +801,7 @@ test("restart: the queue order, an outstanding offer and its claim window surviv
 
 - [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/scheduler/queue.test.ts service/test/http/queue.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement the queue store, the commands and the actions.** `remove_queue_entry` deletes the entry and notifies `queue_removed` with `contact_timeout`. `make_offer` sets `offered_at = now` and notifies `offer` with `expires_at = deadlines().offerExpiresAt`. `withdraw_offer` clears `offered_at` and keeps the entry's place (PA-34). `offer_lapsed` deletes the entry and notifies `queue_removed` with `offer_lapsed` (S-18, OQ-1), and the next reconcile step offers the machine to the new head or leaves it free. The `turn_started` listener deletes the holder's entry and writes `turns.queued_at` from its `joined_at`. `joinQueue` inserts the entry with `last_contact_at = now`, then reconciles, so a free machine is offered at once. The Phase 1 status handler calls `ctx.sharing.scheduler.touch(user.id)` before it answers.
+- [ ] **Step 3: Implement the queue store, the commands and the actions.** `remove_queue_entry` deletes the entry and notifies `queue_removed` with `contact_timeout`. `make_offer` sets `offered_at = now` and notifies `offer` with `expires_at = deadlines().offerExpiresAt`. `withdraw_offer` clears `offered_at` and keeps the entry's place (PA-34). `offer_lapsed` deletes the entry and notifies `queue_removed` with `offer_lapsed` (S-18, OQ-1), and the next reconcile step offers the machine to the new head or leaves it free. The `turn_started` listener deletes the holder's entry and writes `turns.queued_at` from its `joined_at`. `joinQueue` inserts the entry with `last_contact_at = now`, then reconciles, so a free machine is offered at once. The Phase 1 status handler calls `sharingOf(ctx).scheduler.touch(user.id)` before it answers.
 
 - [ ] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
 
@@ -883,7 +909,7 @@ test("retention never deletes a scheduled or active booking", () => { /* ... */ 
 
 - [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/scheduler/bookings.test.ts service/test/scheduler/booking-cap.test.ts service/test/http/bookings.test.ts service/test/records/retention-sharing.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** the store, the validations in the order above, the routes and the retention additions. The `booking_refused` messages are: `step` "Bookings start and end on {step}-minute steps of the lab's clock.", `lead_time` "A booking must start at least {lead} minutes from now.", `horizon` "A booking must end within {days} days.", `conflict` "That time overlaps another booking.", `maintenance` "That time overlaps maintenance.", `cap` "That would exceed {cap} booked hours on {day}.", `not_extendable` "This booking can no longer be extended.", `invalid_range` "The end must be after the start." Each create, extend and cancel calls `scheduler.reconcile()`.
+- [ ] **Step 3: Implement** the store, the validations in the order above, the routes and the retention additions. The retention deletions run before `runRetention`'s closing `db.checkpoint()`. The `booking_refused` messages are: `step` "Bookings start and end on {step}-minute steps of the lab's clock.", `lead_time` "A booking must start at least {lead} minutes from now.", `horizon` "A booking must end within {days} days.", `conflict` "That time overlaps another booking.", `maintenance` "That time overlaps maintenance.", `cap` "That would exceed {cap} booked hours on {day}.", `not_extendable` "This booking can no longer be extended.", `invalid_range` "The end must be after the start." Each create, extend and cancel calls `scheduler.reconcile()`.
 
 - [ ] **Step 4: Run the tests to verify they pass.** Same command, then typecheck. Expected: PASS.
 
@@ -911,9 +937,10 @@ Action and listener semantics:
 - `close_unstarted_booking`: `finishBooking(id, "no_show", min(now, end_at), "no_show")`.
 - `turn_started` with kind `booked`: `markBookingStarted` on the derived booking.
 - `turn_ended` for a booked turn: `booking_ended`, `booking_ended_continued` and `booking_chained` give `completed` at `end_at`. `released` gives `released` with reason `early_end` (S-05). `booked_quiet` and `booked_quiet_final` give `released` with that reason (S-09). `admin_ended` gives `released` with reason `admin_ended` (PA-42). `booking_cancelled` leaves the state `cancelBooking` set. `maintenance` is mapped in Task 8 (`cancelled`, OQ-2).
-- `cancelBooking`: before `start_at`, `cancelScheduledBooking`. In the reserved window, `cancelled` at `now`. Active, by the owner: `engine.release(owner)`, which is S-05. Active, by an admin or for a disabled account: `cancelled` at `now`, then `end_turn` with `booking_cancelled` and the S-13 grace (PA-42). Admin and maintenance cancellations notify the owner with `booking_cancelled`.
+- `turn_ended` for a booked turn with `account_disabled` leaves the booking as the `userDisabled` hook set it. Phase 1's `endTurnOnDisable` has already ended the turn and aborted its replies, with no grace (section 5.7, PA-31).
+- `cancelBooking`: before `start_at`, `cancelScheduledBooking`. In the reserved window, `cancelled` at `now`. Active, by the owner: `engine.release(owner)`, which is S-05. Active, by an admin: `cancelled` at `now`, then `end_turn` with `booking_cancelled` and the S-13 grace (PA-42). Admin and maintenance cancellations notify the owner with `booking_cancelled`.
 - Notifications sent once each: `booking_ready` to the owner when the reserved window opens (with `no_show_at`), `card` `still_there` at `cardAt`, and `card` `booking_warning` to a walk-up holder at each `warningsAt` time (S-12, including a warning already due when the turn starts).
-- The `userDisabled` hook cancels the account's scheduled, reserved and active bookings (`account_disabled`) and deletes its queue entry (section 5.7).
+- The Phase 2 `userDisabled` hook runs after `endTurnOnDisable` inside `disableUser`'s transaction. It changes rows only, with no engine call: it cancels the account's scheduled, reserved and active bookings at `now` with reason `account_disabled` (`BookingCanceller` `account_disabled`) and deletes its queue entry. A failing hook therefore leaves the account as it was, as Phase 1's hooks do. It registers only the reconcile with `db.afterCommit`, because the engine's state changes only after the commit (section 5.7).
 
 - [ ] **Step 1: Write the failing tests.** `B1` is a booking of Person A from 16:00 to 18:00 UTC on 2026-12-01, created with `seedBooking`.
 
@@ -972,7 +999,11 @@ test("an extension during a booked turn moves the turn's end", () => { /* extend
 test("restart: reserved, booked and still-here states survive a restart", () => {
   // three runs: restart in reserved (no-show extended by downtime), booked with still-here set (60-minute hold kept), booked end unchanged
 });
-test("5.7: disabling an account cancels its bookings and removes it from the queue", () => { /* ... */ });
+test("5.7: disabling an account cancels its bookings and removes it from the queue", () => {
+  // A holds a booked turn with a reply in flight, has a later scheduled booking, and B is queued; disable A:
+  // the reply is aborted at once (no grace), both bookings cancelled with account_disabled, phase moves on to B's offer
+});
+test("5.7: disabling a queued person removes their entry after the commit", () => { /* ... */ });
 
 // service/test/http/booked-turns.test.ts
 test("S-14: I'm here starts the booking without a prompt", async () => {
@@ -1013,7 +1044,7 @@ A block must end after it starts, start no earlier than the current minute, and 
 
 The maintenance switch follows section 4.3 (OQ-2). Turning it on ends the current turn with reason `maintenance` and the S-13 grace. If that turn is booked, the `turn_ended` listener cancels its booking (`cancelled`, reason `maintenance`, `BookingCanceller` `{ kind: "maintenance", blockId: null }`). Turning it on also cancels a booking in its reserved window, and the `cancel_for_maintenance` action cancels each booking whose start arrives while the switch is on, at its start. Every such cancellation notifies the owner with `booking_cancelled` (`by: "maintenance"`), is credited under PA-25 (held time to the cancellation is charged, the rest is returned), and is never recorded as a no-show. Turning the switch off restores nothing.
 
-- [ ] **Step 1: Write the failing tests.**
+- [ ] **Step 1: Write the failing tests.** Admin calls use a device enrolled with a one-time code (OQ-7).
 
 ```ts
 // service/test/http/admin-sharing.test.ts
@@ -1069,7 +1100,7 @@ test("turning the maintenance switch off restores no cancelled booking", () => {
 
 **Files:**
 - Create: `service/src/scheduler/status.ts`, `service/src/scheduler/stream-hub.ts`, `service/src/http/routes/events.ts`
-- Modify: `shared/src/api/client.ts` (`StatusResponse`), `shared/src/api/events.ts` (`status`, `device_notice`, `StreamEvent`), `service/src/http/routes/client.ts` (status handler), `service/src/scheduler/index.ts` (`hub`, heartbeat tick), `service/src/http/app.ts`, `service/test/support/sharing-harness.ts` (`openStream`)
+- Modify: `shared/src/api/client.ts` (`StatusResponse`), `shared/src/api/events.ts` (`status`, `device_notice`, `StreamEvent`), `service/src/http/routes/client.ts` (status handler), `service/src/scheduler/index.ts` (`hub`, heartbeat tick), `service/src/http/app.ts`, `service/test/support/sharing-harness.ts` (`openStream`), `service/test/http/status.test.ts` (its exact expectations gain the new fields)
 - Test: `service/test/scheduler/status.test.ts`, `service/test/http/events.test.ts`
 
 **Interfaces:**
@@ -1083,7 +1114,7 @@ test("turning the maintenance switch off restores no cancelled booking", () => {
   - `shared/src/api/events.ts`: `StreamEvent = { type: "status"; status: StatusResponse } | NotifyEvent | { type: "device_notice"; device: DeviceInfo }`. Wire format: `event: <type>` and `data: <JSON of the whole event>`, then a blank line.
   - `service/src/scheduler/status.ts`: `buildStatus(ctx: ServiceContext, userId: number): StatusResponse`.
   - `service/src/scheduler/stream-hub.ts`: `STREAM_PING_MS = 15_000`, `MAX_STREAMS_PER_DEVICE = 3` (PA-40), `interface StreamHub { open(userId: number, deviceId: number, send: (e: StreamEvent | { ping: true }) => void, close: () => void): () => void; tick(): void; count(): number }`, `createStreamHub(ctx: ServiceContext): StreamHub`. `Sharing` gains `hub: StreamHub`.
-  - Route `GET /api/client/events` (`checkClientVersion`, `requireDevice`, then `streamSSE` from `hono/streaming`).
+  - Route `GET /api/client/events`, answered with `streamSSE` from `hono/streaming`. The `/api/client/*` group already runs `checkClientVersion` and `requireDevice`, so the route adds neither.
   - `sharing-harness.ts`: `openStream(t, key): Promise<{ next(type?: string): Promise<StreamEvent>; close(): void }>`.
 
 Hub behavior: `open` sends a `status` snapshot, calls `scheduler.setStreaming(userId, true)`, closes the device's oldest stream beyond `MAX_STREAMS_PER_DEVICE`, and starts a ping timer on `ctx.clock`. On `changed` the hub sends each open stream a fresh `status`, at most once per reconcile pass. A `notify` event goes to every stream of that person. Closing (client abort or server close) calls `setStreaming(userId, false)` when it was the person's last stream. `tick()` runs on each heartbeat: it persists `last_contact_at = now` for streaming people in the queue (PA-39), sends `device_notice` for notices this connection has not yet sent, and closes streams whose device no longer exists or whose account is disabled. Before the heartbeat runs (tests with `background` false), tests call `hub.tick()` directly.
@@ -1126,7 +1157,7 @@ test("GET /api/client/status touches queue contact", async () => { /* ... */ });
 
 - [ ] **Step 3: Implement** `buildStatus` from `scheduler.view()` and `scheduler.deadlines()`, the hub, the route, and the status handler (`touch`, then `buildStatus`). `free_at` follows PA-45: the current hold's expected end (`turnHardEnd` or `limitAt` for walk-up, the booking's end for booked and reserved, `handoverUntil` for handover, the block's end for maintenance), else null.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then the Phase 1 status tests and typecheck. Expected: PASS.
+- [ ] **Step 4: Run the tests to verify they pass.** Same command, then the Phase 1 status tests and typecheck. Expected: PASS. The Phase 1 status tests keep their checks of the Phase 1 fields, and their exact comparisons include the new fields.
 
 - [ ] **Step 5: Review.** WORKFLOW.md worker steps 3 and 4.
 
@@ -1181,7 +1212,10 @@ test("4.7: the service is down for 20 minutes of a booking: it ends on time and 
   // the booking ends at 18:00 exactly; chargedForOwner(A, "2026-12-01") === 100 minutes
 });
 test("S-22: an outage across local midnight credits each day with its own share", () => { /* ... */ });
-test("PA-46: a request during a model outage starts the turn and the reply fails with model_unavailable", async () => { /* ... */ });
+test("PA-46: a request during a model outage starts the turn and is forwarded to Strata", async () => {
+  // probe down twice => outage open; A's chat is admitted (turn started) and reaches the fake Strata;
+  // a fake Strata answering 503 => model_unavailable; the timers stay paused until the probe succeeds
+});
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/scheduler/recovery.test.ts service/test/scheduler/restart-matrix.test.ts service/test/scheduler/outage-matrix.test.ts`. Expected: FAIL (recovery missing, and any timer that does not yet pause).
@@ -1212,7 +1246,7 @@ test("PA-46: a request during a model outage starts the turn and the reply fails
 
 - [ ] **Step 4: Run it to verify it passes.** Same command, then the full suite and typecheck. Expected: PASS.
 
-- [ ] **Step 5: Write `docs/runbooks/phase-2-acceptance.md`.** Formal register, placeholders only (`<data-dir>`, `<config-path>`, `<device-key>`). Sections, each with its expected result: prerequisites (Phase 1 acceptance passed, Strata running from its terminal installation); the model probe (`GET /v1/models` on Strata with the Strata key answers 2xx while a model is loaded, and the result while a model is loading is recorded. If Strata does not serve `/v1/models`, stop and report, since PA-23 depends on it); a second test account with student ID `0000001` on a second client; walk-up, queue, offer and the 15-minute limit with the turn length setting lowered to 2 minutes for the check and restored after; a booking with "I'm here", the card (quiet release lowered for the check) and early release; maintenance mode on and off; the event stream read with `curl -N`; a model outage (stop Strata: status shows `model.available` false and `timers_paused` true, then restart it and confirm the timers resume, extended. The detailed loopback health check of section 8.2 reports Strata down at the same time); maintenance mode during a booking (the booking is cancelled, the owner's client is notified, and the time returns to the cap); V-14, Phase 2 part (restart the workstation mid-booking: after startup the booking is restored with its end unchanged, the paused timers are extended by the downtime, and the cap is credited with it). The Phase 1 part of V-14, a kill during a reply, is in the Phase 1 acceptance runbook and is not repeated. Every setting changed for a check is restored at the end.
+- [ ] **Step 5: Write `docs/runbooks/phase-2-acceptance.md`.** Formal register, placeholders only (`<data-dir>`, `<config-path>`, `<device-key>`). Sections, each with its expected result: prerequisites (Phase 1 acceptance passed, Strata running from its terminal installation); the model probe (`GET /v1/models` on Strata with the Strata key answers 2xx and lists the configured model while it is loaded. The reply while a model is loading, and after the engine is stopped, which section 13.1 expects to be an empty list, is recorded. If Strata does not serve `/v1/models`, stop and report, since PA-23 depends on it); a second test account with student ID `0000001` on a second client; walk-up, queue, offer and the 15-minute limit with the turn length setting lowered to 2 minutes for the check and restored after; a booking with "I'm here", the card (quiet release lowered for the check) and early release; maintenance mode on and off; the event stream read with `curl -N`; a model outage (stop Strata: status shows `model.available` false and `timers_paused` true, then restart it and confirm the timers resume, extended. The detailed health check of section 8.2 is deferred to Phase 5 and is not checked); maintenance mode during a booking (the booking is cancelled, the owner's client is notified, and the time returns to the cap); V-14, Phase 2 part (restart the workstation mid-booking: after startup the booking is restored with its end unchanged, the paused timers are extended by the downtime, and the cap is credited with it). The Phase 1 part of V-14, a kill during a reply, is included here only if the owner places it in this runbook (Gaps, item 7). Every setting changed for a check is restored at the end.
 
 - [ ] **Step 6: Review.** WORKFLOW.md worker steps 3 and 4.
 
@@ -1222,12 +1256,12 @@ test("PA-46: a request during a model outage starts the turn and the reply fails
 
 ## Plan Assumptions
 
-Each item is a value or behavior this plan chose where the spec gives none. Under D-46 the owner has accepted them as Proposed defaults: the build follows them, and each may change with test results. PA-01 to PA-21 and PA-56 to PA-58 are in the Phase 1 plan.
+Each item is a value or behavior this plan chose where the spec gives none. Under D-46 the owner has accepted PA-22 to PA-55 as Proposed defaults: the build follows them, and each may change with test results. PA-59 was added on 2026-12-11 and awaits the owner's review with this update. PA-01 to PA-21 and PA-56 to PA-58 are in the Phase 1 plan.
 
 | ID | Assumption |
 |---|---|
 | PA-22 | The heartbeat is written every 5 seconds. A restart records a service outage from the last heartbeat to startup, including after a clean stop. A heartbeat later than the current time (the clock moved back) records no outage. |
-| PA-23 | Model availability comes from probing Strata's `GET /v1/models` with the Strata key every 5 seconds, with a 3-second timeout. The model is down after 2 consecutive failures, from the time of the first, and up after 1 success. The endpoint is unverified on Strata and is checked in the acceptance runbook. |
+| PA-23 | Model availability comes from probing Strata's `GET /v1/models` with the Strata key every 5 seconds, with a 3-second timeout. A probe succeeds when the reply is 2xx and the list is empty or names the configured model. An empty list follows an engine stop and means the model loads on the next chat request (section 13.1), so it does not pause the timers. The model is down after 2 consecutive failures, from the time of the first, and up after 1 success. The endpoint's behavior is checked in the acceptance runbook. |
 | PA-24 | Quiet time (S-09, S-11) does not run while a reply is in flight. The quiet clock restarts when the last reply ends. Without this, a reply longer than 10 minutes would end its own walk-up turn. |
 | PA-25 | A booking is charged for the time it held the machine, minus outage overlap: start to end when it runs out, start to release for an early end, a quiet release or an admin end, start to release (the no-show window) for a no-show, and nothing for a cancellation before its start. |
 | PA-26 | The 5-hour cap counts real elapsed time inside each lab-local calendar day. A day is 23 or 25 hours long at a DST change. |
@@ -1250,7 +1284,7 @@ Each item is a value or behavior this plan chose where the spec gives none. Unde
 | PA-43 | A setting change applies at once to running timers, because anchors are stored and durations are read on every pass. Changes to booking rules (cap, step, lead time, horizon) apply to new bookings and extensions only. |
 | PA-44 | Two new error codes: `booking_refused` and `invalid_state`, both 409, with a typed `details.reason`. |
 | PA-45 | `machine_busy` gains `details.reason` and `details.free_at_may_move`. `free_at` is the current hold's expected end, not the time the caller will get the machine. The messages are those in Task 4. |
-| PA-46 | A request admitted during a model outage starts or keeps the turn, and its reply fails with `model_unavailable`. The timers are paused meanwhile. |
+| PA-46 | A request admitted during a model outage starts or keeps the turn and is forwarded to Strata as usual. The reply fails with `model_unavailable` when Strata cannot answer. The timers stay paused until the probe succeeds. A request after an engine stop, which is not an outage (PA-23), makes Strata load the model, and the gateway's first-byte timeout covers the load (section 13.1). |
 | PA-47 | A no-show window never extends past the booking's end. A booking whose whole window passed unstarted (for example during an outage) is closed as a no-show at its end. |
 | PA-48 | The calendar shows current and upcoming bookings to everyone, with names. A person sees their own history through `GET /api/client/bookings`, and admins see all history through `GET /api/admin/bookings`. A calendar query spans at most 14 days. |
 | PA-49 | Bookings, outages and removed maintenance blocks are kept one year after they end, under the setting `retention.bookings_days` (default 365), following section 11.2's one year for bookings and turns. |
@@ -1260,22 +1294,24 @@ Each item is a value or behavior this plan chose where the spec gives none. Unde
 | PA-53 | The S-08 limit runs only while someone waits, from the later of the turn's start and the earliest current queue member's join time. If the queue empties, the limit is lifted, and a new joiner starts a fresh 15 minutes. |
 | PA-54 | S-03 binds staff, not the admin actions of S-20 or maintenance. Section 4.7's maintenance row ends any turn, and S-20 allows an admin to end a turn. See Gaps, item 1. |
 | PA-55 | An owner cancelling their own running booking is an early release (S-05). Cancelling it in the reserved window charges the reserved time up to the cancellation. |
+| PA-59 | `machine_busy` and `turn_ended` carry no `retry_after_seconds` and so no `Retry-After` header. OpenCode's own retry repeats 408, 409, 429 and 5xx replies up to 10 times and honours `Retry-After` up to 15 minutes (client plugin design, section 5.2). A header would only lengthen those retries. Keeping that retry from running alongside the plugin's hold depends on the status code, which V-05 chooses and `MACHINE_BUSY_STATUS` takes. `free_at` carries the expected time instead. |
 
 ## Gaps and Contradictions in the Architecture
 
-OQ-1 and OQ-2 are answered (see Owner Decisions Recorded). The earlier gaps on section 8.4's missing tables, on the form of the card setting (S-10), and on V-14's timing are closed by the current ARCHITECTURE.md. None of the items below blocks a step.
+OQ-1 and OQ-2 are answered (see Owner Decisions Recorded). The earlier gaps on section 8.4's missing tables and on the form of the card setting (S-10) are closed by the current ARCHITECTURE.md. Item 7 waits on the owner and blocks no step before Task 11. None of the other items blocks a step.
 
 1. **S-03 against S-20 and section 4.7.** S-03 says "No one can interrupt a booked turn". S-20 lets admins end a turn and cancel a booking, and 4.7 lets maintenance end the current turn. PA-54 reads S-20 and 4.7 as the exceptions.
 2. **Missing transitions in section 4.3.** The diagram has no edge for a walk-up holder's own booking starting, for back-to-back bookings of one owner, for a booking start during an offer, or into and out of maintenance. PA-32, PA-34 and Task 3 supply them.
 3. **The 15-minute timer after an offer.** Section 4.3 says "The 15-minute turn timer starts when they start". S-07 says a walk-up turn has no limit while no one is waiting. PA-53 applies the limit only while someone waits.
-4. **The model probe and the detailed health check.** Section 13.3 says timers pause when Strata crashes or hangs, but the spec does not say how the service detects it. PA-23 probes `GET /v1/models`, which the Strata documentation read for Phase 1 does not confirm. The acceptance runbook checks it. Section 8.2 now adds a detailed loopback check that reports whether Strata answers, for the watchdog. The spec does not say which phase builds that check, or whether it reports the model monitor's state or probes Strata separately. One source would keep the watchdog and the paused timers in agreement. This plan reads the check as existing and does not build it.
+4. **The model probe and the detailed health check.** Section 13.3 says timers pause when Strata crashes or hangs, but the spec does not say how the service detects it. PA-23 probes `GET /v1/models`. It treats an empty list as the engine loading on demand, as the workstation session observed (`docs/results/workstation-session.md`, forced kill), so a stopped engine does not pause the timers and the holder's next request starts the load. If the timers paused instead, an absent walk-up holder would keep the machine until they returned, because only the holder's request reaches Strata. When Phase 5 adds the automatic reload, this rule can be revisited. The acceptance runbook checks the endpoint's behavior. The detailed loopback check of section 8.2, the watchdog and the reload after an engine crash are deferred to Phase 5 (Phase 1 OQ-19), and this plan does not build them. When Phase 5 builds the check, it should report the model monitor's state rather than probe Strata separately, so the watchdog and the paused timers agree.
 5. **How much an interrupted booking is credited.** Section 4.3 and the 4.7 maintenance row say the time of a booking cancelled for maintenance "is credited back", without saying whether that is the whole booking or only the part not yet held. This plan applies PA-25 (the time held before the cancellation stays charged, the rest is returned), as for an early end. If "credited back" means the whole booking, only `heldWindow` for `cancelled` bookings with reason `maintenance` changes.
 6. **The handover grace inside the next booking.** At a booking boundary the previous holder's reply may run up to 60 seconds into the next booking, and those seconds count toward the next owner's 5-minute no-show window. Section 4.7 accepts this ("The booking's owner then has the machine"). A constraint keeps the grace shorter than the no-show window.
+7. **V-14, part 1. Open.** Section 16 schedules part 1 of V-14 (killing the service during a reply) for the end of Phase 1. Neither the Phase 1 plan's Task 13 nor the Phase 1 acceptance runbook includes it, and the first draft of this plan assumed the Phase 1 runbook did. As the documents stand it runs in neither phase. The owner decides which runbook carries it before Task 11 is written.
 
 ## Self-Review
 
 1. **Spec coverage.** S-01 to S-27 and the 4.7 rows each map to a named test in the coverage tables. Section 4.3: each transition has a Task 3 test, and Tasks 4, 5, 7 and 8 exercise them at runtime. Section 4.4: every value is a setting with its default (Task 1, D-30 test), and changes are audited and applied (Task 8). Section 4.5: the server is the only enforcer (rules in Tasks 4, 5, 7 and 8), a refused request never queues (Task 5), and turn state and the heartbeat persist (Tasks 1 and 2). Section 4.6: the status fields for each footer line (Task 9). Section 7.2: `machine_busy` details (Task 4). Section 8.3: the stream, the contact signal and new-device notices (Task 9). Section 11.2: booking retention and visibility (Tasks 6 and 9). Section 13.3: the Strata outage and a service crash (Tasks 2 and 10). The Phase 2 part of V-14 is in the runbook (Task 11). Section 5.7: a disabled account's bookings and queue place (Task 7). The OQ-1 answer is in Task 5 (lapse removal, `queue_removed` with `offer_lapsed`, rejoining), and the OQ-2 answer is in Tasks 3 and 8 (`cancel_for_maintenance`, cancellation of an interrupted booking, credit, no no-show). Every S- rule, every 4.7 row (including the two maintenance-switch cases) and S-10's relative card timing has a named test in the coverage tables.
-2. **Step scan.** Each code step names its file and signatures and pins the spec's values. Algorithm text appears only where the signatures leave the behavior open: the transition priority (Task 3), the reconcile loop (Task 4), the booking validation order and the charge rule (Task 6), local midnight (Task 1) and the startup repair (Task 10). No step is blocked.
+2. **Step scan.** Each code step names its file and signatures and pins the spec's values. Algorithm text appears only where the signatures leave the behavior open: the transition priority (Task 3), the reconcile loop (Task 4), the booking validation order and the charge rule (Task 6), local midnight (Task 1) and the startup repair (Task 10). No step is blocked, apart from the V-14 placement in Task 11's runbook, which waits on the owner (Gaps, item 7).
 3. **Type consistency.** `Scheduler` grows in Tasks 5, 7 and 8, `Sharing` in Task 9, and `StatusResponse` in Task 9, each as its Interfaces block states. `MachineView`, `MachineAction`, `Deadlines`, `BookingRow`, `BookingCanceller`, `QueueEntryRow`, `BlockRow`, `NotifyEvent`, `StreamEvent`, `SharingDurations` and `PauseLedger` are each defined once and used by those names. Phase 1 names (`TurnEngine`, `admit`, `endTurn`, `trackInflight`, `AdmissionRule`, `ServiceContext`, `machineBusyBody`) are used as amended by A-1 to A-4.
 4. **Review Focus.** Each of the five items has a test in its owning task: timer clamping (Task 4), setting combinations (Task 1), re-entrant reconciliation (Task 4), the clock moving back (Task 2), and closing removed devices' streams (Task 9).
 5. **Proportion.** The plan carries signatures, schemas, settings, test names and assertions, and leaves function bodies to the implementer, apart from the algorithms listed in item 2.
