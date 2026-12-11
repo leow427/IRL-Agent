@@ -1,0 +1,235 @@
+import type { SharingDurations } from "./setting-constraints";
+import type { TurnEndReason, TurnKind } from "./types";
+
+/** The section 4.3 states plus maintenance. Pure: no I/O and no clock; time comes from the view. */
+export type Phase = "free" | "walk_up" | "booked" | "offered" | "reserved" | "handover" | "maintenance";
+
+/** `quietFrom` is `max(last_request_at, last_reply_end_at)`. */
+export interface ViewTurn {
+  id: number;
+  holderUserId: number;
+  kind: TurnKind;
+  startedAt: number;
+  quietFrom: number;
+  stillHereAt: number | null;
+  inflight: number;
+  bookingId: number | null;
+}
+
+export interface ViewHandover {
+  endedTurnId: number;
+  holderUserId: number;
+  endedAt: number;
+  graceUntil: number;
+  inflight: number;
+}
+
+export interface ViewBooking {
+  id: number;
+  ownerUserId: number;
+  startAt: number;
+  endAt: number;
+  state: "scheduled" | "active";
+  startedAt: number | null;
+}
+
+export interface ViewQueueEntry {
+  id: number;
+  userId: number;
+  joinedAt: number;
+  lastContactAt: number;
+  offeredAt: number | null;
+  streaming: boolean;
+}
+
+export interface ViewBlock {
+  id: number;
+  startAt: number;
+  endAt: number;
+}
+
+/** `queue` in order, `bookings` sorted by `startAt`. */
+export interface MachineView {
+  now: number;
+  paused: boolean;
+  elapsed(fromWall: number): number;
+  dueAt(anchorWall: number, durationMs: number): number | null;
+  d: SharingDurations;
+  maintenanceMode: boolean;
+  blocks: ViewBlock[];
+  turn: ViewTurn | null;
+  handover: ViewHandover | null;
+  bookings: ViewBooking[];
+  queue: ViewQueueEntry[];
+}
+
+export type MachineAction =
+  | { type: "remove_queue_entry"; entryId: number }
+  | { type: "finish_handover"; turnId: number }
+  | { type: "end_turn"; turnId: number; reason: TurnEndReason }
+  | { type: "continue_as_walk_up"; turnId: number; bookingId: number }
+  | { type: "start_own_booking"; turnId: number; bookingId: number }
+  | { type: "close_unstarted_booking"; bookingId: number }
+  | { type: "cancel_for_maintenance"; bookingId: number }
+  | { type: "withdraw_offer"; entryId: number }
+  | { type: "offer_lapsed"; entryId: number }
+  | { type: "make_offer"; entryId: number };
+
+export interface Deadlines {
+  phase: Phase;
+  turnHardEnd: number | null;
+  limitAt: number | null;
+  quietReleaseAt: number | null;
+  cardAt: number | null;
+  offerExpiresAt: number | null;
+  noShowAt: number | null;
+  handoverUntil: number | null;
+  nextStartAt: number | null;
+  warningsAt: number[];
+}
+
+const covers = (w: { startAt: number; endAt: number }, now: number) => w.startAt <= now && now < w.endAt;
+const blockNow = (v: MachineView) => v.blocks.some((b) => covers(b, v.now));
+const offeredEntry = (v: MachineView) => v.queue.find((e) => e.offeredAt !== null);
+/** Inclusive (PA-29), and never while paused (S-22). */
+const due = (v: MachineView, anchor: number, duration: number) => !v.paused && v.elapsed(anchor) >= duration;
+const stillHere = (t: ViewTurn) => t.stillHereAt !== null && t.stillHereAt >= t.quietFrom;
+const endTurn = (turnId: number, reason: TurnEndReason): MachineAction => ({ type: "end_turn", turnId, reason });
+
+/** The booking of the current booked turn. */
+export function currentBooking(v: MachineView): ViewBooking | null {
+  const t = v.turn;
+  return t?.kind === "booked" ? (v.bookings.find((b) => b.id === t.bookingId) ?? null) : null;
+}
+
+/** The earliest unstarted booking whose window covers now, while no turn is open (S-04). */
+export function reservedBooking(v: MachineView): ViewBooking | null {
+  if (v.turn) return null;
+  return v.bookings.find((b) => b.state === "scheduled" && covers(b, v.now)) ?? null;
+}
+
+/** PA-53: the later of the walk-up turn's start and the earliest join, only while someone waits. */
+export function limitAnchor(v: MachineView): number | null {
+  if (v.turn?.kind !== "walk_up" || v.queue.length === 0) return null;
+  return Math.max(v.turn.startedAt, Math.min(...v.queue.map((e) => e.joinedAt)));
+}
+
+export function phaseOf(v: MachineView): Phase {
+  if (v.handover) return "handover";
+  if (v.turn) return v.turn.kind;
+  if (v.maintenanceMode || blockNow(v)) return "maintenance";
+  if (reservedBooking(v)) return "reserved";
+  if (offeredEntry(v)) return "offered";
+  return "free";
+}
+
+/** The first due transition in the PA-30 priority order, or null. */
+export function nextAction(v: MachineView): MachineAction | null {
+  const { d, turn, now } = v;
+
+  const lost = v.queue.find((e) => !e.streaming && due(v, e.lastContactAt, d.contactTimeoutMs));
+  if (lost) return { type: "remove_queue_entry", entryId: lost.id };
+
+  if (v.handover) {
+    const h = v.handover;
+    return h.inflight === 0 || now >= h.graceUntil ? { type: "finish_handover", turnId: h.endedTurnId } : null;
+  }
+
+  if (turn?.kind === "walk_up") {
+    if (v.maintenanceMode || blockNow(v)) return endTurn(turn.id, "maintenance");
+    const starting = v.bookings.find((b) => b.state === "scheduled" && covers(b, now));
+    if (starting) {
+      return starting.ownerUserId === turn.holderUserId
+        ? { type: "start_own_booking", turnId: turn.id, bookingId: starting.id }
+        : endTurn(turn.id, "booking_starting");
+    }
+    const anchor = limitAnchor(v);
+    if (anchor !== null && due(v, anchor, d.queueTurnMs)) return endTurn(turn.id, "queue_turn_over");
+    if (turn.inflight === 0 && due(v, turn.quietFrom, d.walkUpQuietMs)) return endTurn(turn.id, "walk_up_quiet");
+    return null;
+  }
+
+  if (turn) {
+    if (v.maintenanceMode) return endTurn(turn.id, "maintenance");
+    const b = currentBooking(v);
+    if (b && now >= b.endAt) {
+      const next = v.bookings.find((n) => n.state === "scheduled" && n.startAt === b.endAt);
+      if (next) {
+        return next.ownerUserId === turn.holderUserId
+          ? { type: "start_own_booking", turnId: turn.id, bookingId: next.id }
+          : endTurn(turn.id, "booking_ended");
+      }
+      return v.queue.length > 0 || blockNow(v)
+        ? endTurn(turn.id, "booking_ended")
+        : { type: "continue_as_walk_up", turnId: turn.id, bookingId: b.id };
+    }
+    const hold = stillHere(turn);
+    if (turn.inflight === 0 && due(v, turn.quietFrom, hold ? d.quietHoldMs : d.quietReleaseMs)) {
+      return endTurn(turn.id, hold ? "booked_quiet_final" : "booked_quiet");
+    }
+    return null;
+  }
+
+  // No turn. OQ-2: while the switch is on, an unstarted booking is cancelled, never closed as a no-show.
+  const unstarted = v.maintenanceMode
+    ? v.bookings.find((b) => b.state === "scheduled" && b.startAt <= now)
+    : v.bookings.find((b) => b.state === "scheduled" && b.endAt <= now);
+  if (unstarted) {
+    return { type: v.maintenanceMode ? "cancel_for_maintenance" : "close_unstarted_booking", bookingId: unstarted.id };
+  }
+  const offer = offeredEntry(v);
+  const withdraw: MachineAction | null = offer ? { type: "withdraw_offer", entryId: offer.id } : null;
+  if (v.maintenanceMode || blockNow(v)) return withdraw;
+  const r = reservedBooking(v);
+  if (r) return due(v, r.startAt, d.noShowMs) ? { type: "close_unstarted_booking", bookingId: r.id } : withdraw;
+  if (offer) return due(v, offer.offeredAt!, d.claimMs) ? { type: "offer_lapsed", entryId: offer.id } : null;
+  const head = v.queue[0];
+  return head ? { type: "make_offer", entryId: head.id } : null;
+}
+
+/** Pausable deadlines come from `v.dueAt`, so each is null while paused (S-22). */
+export function deadlines(v: MachineView): Deadlines {
+  const { d, turn, now } = v;
+  const walkUp = turn?.kind === "walk_up" ? turn : null;
+  const starts = [
+    ...v.blocks.map((b) => b.startAt),
+    ...v.bookings.filter((b) => b.ownerUserId !== walkUp?.holderUserId).map((b) => b.startAt),
+  ].filter((t) => t > now);
+  const nextStartAt = starts.length > 0 ? Math.min(...starts) : null;
+
+  const quietMs = !turn || turn.inflight > 0 ? null
+    : turn.kind === "walk_up" ? d.walkUpQuietMs
+    : stillHere(turn) ? d.quietHoldMs : d.quietReleaseMs;
+  const anchor = limitAnchor(v);
+  const offer = offeredEntry(v);
+  const r = reservedBooking(v);
+  const noShow = r ? v.dueAt(r.startAt, d.noShowMs) : null;
+  const card = turn?.kind === "booked" && turn.inflight === 0 && !stillHere(turn);
+
+  return {
+    phase: phaseOf(v),
+    turnHardEnd: walkUp ? nextStartAt : (currentBooking(v)?.endAt ?? null),
+    limitAt: anchor === null ? null : v.dueAt(anchor, d.queueTurnMs),
+    quietReleaseAt: turn && quietMs !== null ? v.dueAt(turn.quietFrom, quietMs) : null,
+    cardAt: card ? v.dueAt(turn.quietFrom, d.quietReleaseMs - d.stillThereLeadMs) : null,
+    offerExpiresAt: offer ? v.dueAt(offer.offeredAt!, d.claimMs) : null,
+    noShowAt: r && noShow !== null ? Math.min(noShow, r.endAt) : null,
+    handoverUntil: v.handover?.graceUntil ?? null,
+    nextStartAt,
+    // Past warnings stay listed (owner decision), so a turn that starts inside a warning window still gets them.
+    warningsAt: walkUp && nextStartAt !== null ? d.bookingWarningsMs.map((w) => nextStartAt - w) : [],
+  };
+}
+
+/** The earliest deadline strictly after now; one already due is acted on by `nextAction`, not waited for. */
+export function nextWake(v: MachineView): number | null {
+  const dl = deadlines(v);
+  const times = [
+    dl.turnHardEnd, dl.limitAt, dl.quietReleaseAt, dl.cardAt, dl.offerExpiresAt, dl.noShowAt, dl.handoverUntil, dl.nextStartAt,
+    ...dl.warningsAt,
+    ...v.queue.filter((e) => !e.streaming).map((e) => v.dueAt(e.lastContactAt, v.d.contactTimeoutMs)),
+    ...v.bookings.flatMap((b) => [b.startAt, b.endAt]),
+    ...v.blocks.flatMap((b) => [b.startAt, b.endAt]),
+  ].filter((t): t is number => t !== null && t > v.now);
+  return times.length > 0 ? Math.min(...times) : null;
+}
