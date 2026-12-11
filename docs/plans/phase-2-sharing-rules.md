@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
-- **Status:** Proposed. Draft for the owner's review. No task starts until the owner approves this plan and the Phase 1 acceptance run passes.
+- **Status:** Approved by the owner on 2026-12-11. Tasks 1 to 3 may start before the Phase 1 acceptance run passes, because they touch no Phase 1 code that the run exercises. Task 4 onward starts only after it passes.
 - **Last updated:** 2026-12-11. Brought into line with the Phase 1 code as built (commit `6421964`), the Phase 1 owner decisions OQ-4 to OQ-20, and the client plugin design of 2026-12-08.
 
 **Goal:** Implement every sharing rule in ARCHITECTURE.md section 4 on the server (bookings, the queue, turn timers, outages, maintenance and the live status stream) so that section 4 works end to end with a named test for every rule.
@@ -88,7 +88,7 @@ The first draft of this plan raised two rule collisions. The owner answered both
 
 | Item | Expected |
 |---|---|
-| Phase 1 | All 13 tasks committed, the full suite passes, and the owner's acceptance runbook passed. On 2026-12-11 the first two hold and the acceptance run is pending. |
+| Phase 1 | All 13 tasks committed, the full suite passes, and the owner's acceptance runbook passed. On 2026-12-11 the first two hold and the acceptance run is in progress. Tasks 1 to 3 do not wait for it (see Status). |
 | Amendments | A-1 to A-4 are present in the Phase 1 code and tests, as the table above states. Checked on 2026-12-11. |
 | Streaming | The upstream slot and the in-flight registration last until a streamed reply ends or is aborted. Checked on 2026-12-11. |
 | `FakeClock` | `advance(ms)` fires due timers in time order, including timers scheduled by fired timers. Checked on 2026-12-11. |
