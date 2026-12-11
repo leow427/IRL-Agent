@@ -1,4 +1,4 @@
-import { currentBooking, deadlines, phaseOf, reservedBooking, type MachineView } from "./machine";
+import { currentBooking, deadlines, maintenanceEnd, phaseOf, reservedBooking, type MachineView } from "./machine";
 import type { Scheduler } from "./scheduler";
 import type { AdmissionRule } from "./types";
 
@@ -8,7 +8,7 @@ const queuePosition = (v: MachineView, userId: number) => {
   return i === -1 ? null : i + 1;
 };
 
-/** The Phase 2 admission rules, ahead of Phase 1's singleHolderWalkUp. Tasks 5, 7 and 8 add rules. */
+/** The Phase 2 admission rules, ahead of Phase 1's singleHolderWalkUp. */
 export function createSharingRules(s: Scheduler): AdmissionRule[] {
   // S-13: nobody is admitted while replies of an ended turn finish.
   const handoverRule: AdmissionRule = ({ userId }) => {
@@ -57,5 +57,12 @@ export function createSharingRules(s: Scheduler): AdmissionRule[] {
     return { action: "refuse", code: "machine_busy", reason: "reserved", freeAt: r.endAt, freeAtMayMove: true, queuePosition: queuePosition(v, userId) };
   };
 
-  return [handoverRule, heldRule, offeredRule, reservedRule];
+  // Section 4.3: nobody starts a turn while the switch is on or a block covers now.
+  const maintenanceRule: AdmissionRule = ({ userId }) => {
+    const v = s.view();
+    if (phaseOf(v) !== "maintenance") return null;
+    return { action: "refuse", code: "machine_busy", reason: "maintenance", freeAt: maintenanceEnd(v), queuePosition: queuePosition(v, userId) };
+  };
+
+  return [handoverRule, heldRule, maintenanceRule, offeredRule, reservedRule];
 }

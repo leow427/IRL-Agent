@@ -48,7 +48,7 @@ export interface ViewBlock {
   endAt: number;
 }
 
-/** `queue` in order, `bookings` sorted by `startAt`. */
+/** `queue` in order, `bookings` and `blocks` sorted by `startAt`. */
 export interface MachineView {
   now: number;
   paused: boolean;
@@ -112,6 +112,17 @@ export function reservedBooking(v: MachineView): ViewBooking | null {
 export function limitAnchor(v: MachineView): number | null {
   if (v.turn?.kind !== "walk_up" || v.queue.length === 0) return null;
   return Math.max(v.turn.startedAt, Math.min(...v.queue.map((e) => e.joinedAt)));
+}
+
+/**
+ * When maintenance is expected to end: null while the switch is on or no block covers now, else the end of the covering
+ * block extended through back-to-back blocks. One pass suffices because blocks are sorted by start.
+ */
+export function maintenanceEnd(v: MachineView): number | null {
+  if (v.maintenanceMode) return null;
+  let end = v.now;
+  for (const b of v.blocks) if (b.startAt <= end && b.endAt > end) end = b.endAt;
+  return end > v.now ? end : null;
 }
 
 export function phaseOf(v: MachineView): Phase {

@@ -8,6 +8,7 @@ import type { UserRow } from "../identity/users";
 import { requireAdmin, requireDevice } from "./auth";
 import { errorResponse, installErrorHandling } from "./errors";
 import { registerAdmin } from "./routes/admin";
+import { registerAdminSharingRoutes } from "./routes/admin-sharing";
 import { registerClient } from "./routes/client";
 import { registerDevice } from "./routes/device";
 import { registerHealth } from "./routes/health";
@@ -59,6 +60,7 @@ export function createApp(ctx: ServiceContext): Hono<AppEnv> {
   registerClient(app, ctx);
   registerSharingRoutes(app, ctx);
   registerAdmin(app, ctx);
+  registerAdminSharingRoutes(app, ctx);
   registerModelsRoute(app, ctx);
   registerChatRoute(app, ctx);
   installErrorHandling(app, ctx.log);

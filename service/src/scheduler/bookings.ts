@@ -113,6 +113,16 @@ function checkFree(db: Db, from: number, to: number) {
   if (other) throw refuse("conflict", "That time overlaps another booking.", { conflict_with: { start_at: iso(other.start_at), end_at: iso(other.end_at) } });
 }
 
+/** OQ-2, PA-41: an unremoved maintenance block holds its time; a booking may meet it exactly. */
+function checkBlocks(db: Db, from: number, to: number) {
+  const block = db.get<{ start_at: number; end_at: number }>(
+    "SELECT start_at, end_at FROM maintenance_blocks WHERE removed_at IS NULL AND start_at < ? AND end_at > ? ORDER BY start_at LIMIT 1",
+    to,
+    from,
+  );
+  if (block) throw refuse("maintenance", "That time overlaps maintenance.", { conflict_with: { start_at: iso(block.start_at), end_at: iso(block.end_at) } });
+}
+
 /** Each local day the added time [from, to) touches must stay within the cap. */
 function checkCap(ctx: ServiceContext, d: SharingDurations, ownerId: number, from: number, to: number) {
   const spans = localDaySpans(from, to, ctx.config.lab_time_zone);
@@ -145,7 +155,7 @@ export function createBooking(ctx: ServiceContext, ownerId: number, input: { sta
     if (startAt < now + d.leadMs) throw refuse("lead_time", `A booking must start at least ${d.leadMs / MIN} minutes from now.`);
     checkHorizon(d, now, endAt);
     checkFree(ctx.db, startAt, endAt);
-    // Task 8 adds the maintenance block check here.
+    checkBlocks(ctx.db, startAt, endAt);
     checkCap(ctx, d, ownerId, startAt, endAt);
     return ctx.db.get<BookingRow>(
       "INSERT INTO bookings (owner_user_id, start_at, end_at, state, created_at) VALUES (?, ?, ?, 'scheduled', ?) RETURNING *",
@@ -173,6 +183,7 @@ export function extendBooking(ctx: ServiceContext, ownerId: number, bookingId: n
     checkStep(ctx, d, newEndAt);
     checkHorizon(d, now, newEndAt);
     checkFree(ctx.db, b.end_at, newEndAt);
+    checkBlocks(ctx.db, b.end_at, newEndAt);
     checkCap(ctx, d, ownerId, b.end_at, newEndAt);
     return ctx.db.get<BookingRow>("UPDATE bookings SET end_at = ? WHERE id = ? RETURNING *", newEndAt, bookingId)!;
   });

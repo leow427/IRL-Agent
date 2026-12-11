@@ -2,7 +2,9 @@ import type { NotifyEvent } from "@irl/shared";
 import type { TimerId } from "../clock";
 import type { ServiceContext } from "../context";
 import { ApiError } from "../errors";
-import { cancelScheduledBooking, finishBooking, getBooking, markBookingStarted, type BookingCanceller, type BookingRow } from "./bookings";
+import { appendAudit, type AuditActor } from "../records/audit";
+import { finishBooking, getBooking, markBookingStarted, type BookingCanceller, type BookingRow } from "./bookings";
+import { getMaintenanceMode, insertBlock, listBlocks, removeBlock as removeBlockRow, setMaintenanceModeRow, type BlockRow } from "./maintenance";
 import { deadlines, nextAction, nextWake, phaseOf, reservedBooking, type Deadlines, type MachineAction, type MachineView, type Phase, type ViewHandover } from "./machine";
 import type { PauseLedger } from "./pause";
 import { deleteQueueEntry, insertQueueEntry, listQueue, setOffer, touchQueueEntry } from "./queue";
@@ -45,8 +47,19 @@ export interface Scheduler {
   imHere(userId: number): Turn;
   /** S-09: holds the booked turn to the longer quiet release while the card shows; idempotent once set. Throws `no_card`. */
   stillHere(userId: number): { quietReleaseAt: number | null };
-  /** Scheduled, reserved or active; an owner's cancel of a running booking is an early release (S-05, PA-55). */
-  cancelBooking(bookingId: number, by: BookingCanceller): BookingRow;
+  /**
+   * Scheduled, reserved or active; an owner's cancel of a running booking is an early release (S-05, PA-55). With an
+   * actor (S-20), `booking.cancelled` is appended in the cancellation's transaction.
+   */
+  cancelBooking(bookingId: number, by: BookingCanceller, actor?: AuditActor): BookingRow;
+  /** Section 4.3, OQ-2: on ends the current turn with the grace; off restores nothing. Audited only when it changes. */
+  setMaintenanceMode(on: boolean, actor: AuditActor): void;
+  /** PA-41: cancels every scheduled or active booking that overlaps the block, whole. Throws invalid_request for bad times. */
+  addBlock(input: { startAt: number; endAt: number }, actor: AuditActor): { block: BlockRow; cancelledBookingIds: number[] };
+  /** Restores no cancelled booking. Throws not_found for a missing or removed block. */
+  removeBlock(id: number, actor: AuditActor): BlockRow;
+  /** S-20, PA-42: ends the current turn with the grace. Throws invalid_state `turn_not_current`. */
+  adminEndTurn(turnId: number, actor: AuditActor): Turn;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -129,8 +142,12 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       finishBooking(db, id, "released", t.endedAt!, "early_end");
     } else if (reason === "booked_quiet" || reason === "booked_quiet_final" || reason === "admin_ended") {
       finishBooking(db, id, "released", t.endedAt!, reason);
+    } else if (reason === "maintenance") {
+      // OQ-2: the switch cancels the interrupted booking; the time held stays charged (PA-25) and it is no no-show.
+      finishBooking(db, id, "cancelled", t.endedAt!, "maintenance");
+      notify(t.holderUserId, { type: "booking_cancelled", booking_id: id, by: "maintenance" });
     }
-    // booking_cancelled and account_disabled: the canceller already set the state. maintenance: Task 8.
+    // booking_cancelled and account_disabled: the canceller already set the state.
   };
 
   const view = (): MachineView => {
@@ -157,11 +174,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       elapsed: (from) => ledger.activeElapsed(from, now),
       dueAt: (anchor, duration) => ledger.dueAt(anchor, duration),
       d: readDurations(ctx.settings),
-      maintenanceMode: db.get<{ m: number }>("SELECT maintenance_mode AS m FROM scheduler_state WHERE id = 1")?.m === 1,
-      blocks: db.all<{ id: number; startAt: number; endAt: number }>(
-        "SELECT id, start_at AS startAt, end_at AS endAt FROM maintenance_blocks WHERE end_at > ? AND removed_at IS NULL ORDER BY start_at, id",
-        now,
-      ),
+      maintenanceMode: getMaintenanceMode(db),
+      blocks: listBlocks(db, { from: now }).map((b) => ({ id: b.id, startAt: b.start_at, endAt: b.end_at })),
       turn,
       handover: handover && { ...handover, inflight: repliesOf(e, handover.endedTurnId, handover.holderUserId) },
       bookings: db.all<MachineView["bookings"][number]>(
@@ -237,9 +251,14 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         finishBooking(db, b.id, "no_show", Math.min(clock.now(), b.end_at), "no_show");
         return;
       }
-      default:
-        // Task 8 applies cancel_for_maintenance.
-        throw new Error(`scheduler action ${action.type} is not implemented`);
+      // OQ-2: cancelled at its start, or when the switch went on during its reserved window (PA-25).
+      case "cancel_for_maintenance": {
+        const b = getBooking(db, action.bookingId)!;
+        const switchedAt = db.get<{ at: number | null }>("SELECT maintenance_changed_at AS at FROM scheduler_state WHERE id = 1")?.at ?? clock.now();
+        finishBooking(db, b.id, "cancelled", Math.min(clock.now(), Math.max(b.start_at, switchedAt)), "maintenance");
+        notify(b.owner_user_id, { type: "booking_cancelled", booking_id: b.id, by: "maintenance" });
+        return;
+      }
     }
   };
 
@@ -337,6 +356,11 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     }
   }
 
+  // Owner decision: refused for maintenance before any other reason.
+  const throwIfMaintenance = (phase: Phase) => {
+    if (phase === "maintenance") throw new ApiError("invalid_state", "The machine is in maintenance.", { reason: "maintenance" });
+  };
+
   const scheduler: Scheduler = {
     attach(next) {
       unsubscribe();
@@ -427,6 +451,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       reconcile();
       const v = view();
       const phase = phaseOf(v);
+      throwIfMaintenance(phase);
       const mine =
         (phase === "reserved" && reservedBooking(v)!.ownerUserId === userId) ||
         (phase === "offered" && v.queue.find((q) => q.offeredAt !== null)!.userId === userId);
@@ -438,6 +463,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     stillHere(userId) {
       reconcile();
       const v = view();
+      throwIfMaintenance(phaseOf(v));
       const t = v.turn;
       const noCard = () => new ApiError("invalid_state", "There is no card to answer.", { reason: "no_card" });
       if (t?.kind !== "booked" || t.holderUserId !== userId) throw noCard();
@@ -451,18 +477,11 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       }
       return { quietReleaseAt: scheduler.deadlines().quietReleaseAt };
     },
-    cancelBooking(bookingId, by) {
+    cancelBooking(bookingId, by, actor) {
       reconcile();
+      // Read after the reconcile, so the audited state includes transitions already due.
       const b = getBooking(db, bookingId);
       if (!b || (by.kind === "owner" && b.owner_user_id !== by.userId)) throw new ApiError("not_found", "Booking not found.");
-      const notifyOwner = () => {
-        if (by.kind === "admin" || by.kind === "maintenance") notify(b.owner_user_id, { type: "booking_cancelled", booking_id: b.id, by: by.kind });
-      };
-      if (b.state === "scheduled" && clock.now() < b.start_at) {
-        const row = cancelScheduledBooking(ctx, bookingId, by);
-        notifyOwner();
-        return row;
-      }
       if (b.state !== "scheduled" && b.state !== "active") {
         throw new ApiError("invalid_state", "This booking can no longer be cancelled.", { reason: "not_cancellable" });
       }
@@ -473,14 +492,100 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         e.release(by.userId);
       } else {
         db.transaction(() => {
+          // Before its start nothing is charged (PA-25): ended_at precedes start_at.
           finishBooking(db, b.id, "cancelled", clock.now(), by.kind, by.kind === "owner" || by.kind === "admin" ? by.userId : null);
           // PA-42: with the S-13 grace, from the turn_ended listener.
           if (running) e.endTurn(running.id, "booking_cancelled");
+          if (actor) {
+            appendAudit(db, clock, {
+              actor,
+              action: "booking.cancelled",
+              targetKind: "booking",
+              targetId: String(b.id),
+              details: { owner_user_id: b.owner_user_id, state_before: b.state },
+            });
+          }
         });
-        notifyOwner();
+        if (by.kind === "admin" || by.kind === "maintenance") notify(b.owner_user_id, { type: "booking_cancelled", booking_id: b.id, by: by.kind });
       }
       reconcile({ changed: true });
       return getBooking(db, bookingId)!;
+    },
+    setMaintenanceMode(on, actor) {
+      reconcile();
+      if (getMaintenanceMode(db) === on) return;
+      db.transaction(() => {
+        setMaintenanceModeRow(db, on, clock.now());
+        appendAudit(db, clock, { actor, action: "maintenance.mode_changed", details: { on } });
+      });
+      reconcile({ changed: true });
+    },
+    addBlock(input, actor) {
+      if (actor.kind !== "user") throw new Error("a maintenance block is created by an admin");
+      reconcile();
+      const { startAt, endAt } = input;
+      const now = clock.now();
+      if (startAt % MIN_MS !== 0 || endAt % MIN_MS !== 0 || endAt <= startAt || startAt < now - (now % MIN_MS)) {
+        throw new ApiError("invalid_request", "A block uses whole minutes, ends after it starts and starts no earlier than the current minute.");
+      }
+      const e = attached();
+      const runningBookingId = view().turn?.bookingId ?? null;
+      // One transaction: the block, every cancellation and the audit, or nothing. Turn events wait for the commit.
+      const { block, cancelled } = db.transaction(() => {
+        const block = insertBlock(db, clock, input, actor.userId);
+        const cancelled = db.all<{ id: number; owner_user_id: number }>(
+          "SELECT id, owner_user_id FROM bookings WHERE state IN ('scheduled', 'active') AND start_at < ? AND end_at > ? ORDER BY start_at, id",
+          endAt,
+          startAt,
+        );
+        for (const c of cancelled) {
+          // PA-25: the time held so far stays charged, the rest is credited.
+          finishBooking(db, c.id, "cancelled", now, "maintenance");
+          // A booked turn whose booking is gone has no end: it ends with the S-13 grace.
+          if (c.id === runningBookingId) e.endTurn(e.current()!.id, "booking_cancelled");
+        }
+        appendAudit(db, clock, {
+          actor,
+          action: "maintenance.block_created",
+          targetKind: "maintenance_block",
+          targetId: String(block.id),
+          details: { start_at: iso(startAt), end_at: iso(endAt), cancelled_count: cancelled.length },
+        });
+        return { block, cancelled };
+      });
+      for (const c of cancelled) notify(c.owner_user_id, { type: "booking_cancelled", booking_id: c.id, by: "maintenance" });
+      reconcile({ changed: true });
+      return { block, cancelledBookingIds: cancelled.map((c) => c.id) };
+    },
+    removeBlock(id, actor) {
+      reconcile();
+      const row = db.transaction(() => {
+        const removed = removeBlockRow(db, clock, id);
+        if (removed) appendAudit(db, clock, { actor, action: "maintenance.block_removed", targetKind: "maintenance_block", targetId: String(id) });
+        return removed;
+      });
+      if (!row) throw new ApiError("not_found", "Maintenance block not found.");
+      reconcile({ changed: true });
+      return row;
+    },
+    adminEndTurn(turnId, actor) {
+      reconcile();
+      const e = attached();
+      if (!e.isCurrent(turnId)) throw new ApiError("invalid_state", "That turn is no longer current.", { reason: "turn_not_current" });
+      const ended = db.transaction(() => {
+        // The turn_ended listener starts the S-13 grace and releases a booked turn's booking (PA-42).
+        const turn = e.endTurn(turnId, "admin_ended")!;
+        appendAudit(db, clock, {
+          actor,
+          action: "turn.ended",
+          targetKind: "turn",
+          targetId: String(turnId),
+          details: { holder_user_id: turn.holderUserId, kind: turn.kind },
+        });
+        return turn;
+      });
+      reconcile({ changed: true });
+      return ended;
     },
   };
   return scheduler;

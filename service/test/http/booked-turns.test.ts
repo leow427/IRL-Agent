@@ -85,3 +85,14 @@ test("the card's release button is POST /api/client/release", async () => {
   expect(getBooking(t.ctx.db, b1.id)).toMatchObject({ state: "released", ended_at: at(16, 25), end_reason: "early_end" });
   expect(t.sharing.scheduler.phase()).toBe("free");
 });
+
+test("during maintenance I'm here and I'm still here return invalid_state with the maintenance reason", async () => {
+  goTo(at(15, 30));
+  t.sharing.scheduler.setMaintenanceMode(true, { kind: "system" });
+  goTo(at(16, 1));
+  for (const path of ["/api/client/here", "/api/client/still-here"]) {
+    const res = await post(pa.key, path);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatchObject({ code: "invalid_state", details: { reason: "maintenance" } });
+  }
+});
