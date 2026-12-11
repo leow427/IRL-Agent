@@ -1299,6 +1299,7 @@ Each item is a value or behavior this plan chose where the spec gives none. Unde
 | PA-54 | S-03 binds staff, not the admin actions of S-20 or maintenance. Section 4.7's maintenance row ends any turn, and S-20 allows an admin to end a turn. See Gaps, item 1. |
 | PA-55 | An owner cancelling their own running booking is an early release (S-05). Cancelling it in the reserved window charges the reserved time up to the cancellation. |
 | PA-59 | `machine_busy` and `turn_ended` carry no `retry_after_seconds` and so no `Retry-After` header. OpenCode's own retry repeats 408, 409, 429 and 5xx replies up to 10 times and honours `Retry-After` up to 15 minutes (client plugin design, section 5.2). A header would only lengthen those retries. Keeping that retry from running alongside the plugin's hold depends on the status code, which V-05 chooses and `MACHINE_BUSY_STATUS` takes. `free_at` carries the expected time instead. |
+| PA-60 | The record of which notifications were sent is kept in memory only. After a restart, a `booking_ready` notice, a still-there card that is already due and an S-12 warning whose time has passed are sent once more. The service sends each at most once per run. |
 
 ## Gaps and Contradictions in the Architecture
 
