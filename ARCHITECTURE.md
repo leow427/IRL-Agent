@@ -20,7 +20,7 @@ Every design statement carries one of three labels.
 
 Decisions have IDs such as `D-07`. Sharing rules have IDs such as `S-04`. Open questions have IDs such as `Q-03`, and the tests in section 16 have IDs such as `V-02`. Section 17 lists every decision in one table. An answered question moves to the resolved table in section 18 and keeps its ID. A decision, question or test that the owner changes is rewritten under its own ID, and a question that this makes moot is deleted. Older replaced decisions keep their rows, marked Superseded. A test that no longer applies keeps its row and is marked Withdrawn. No ID is reused or renumbered.
 
-Facts about Strata and OpenCode were checked against their public documentation on 2026-11-28 (Strata v0.2.23, OpenCode v2.4.2). The hosting facts in section 15.9 were checked on 2026-11-29. The client facts in section 9 were checked against OpenCode's source at v2.4.6 on 2026-12-08. Both projects ship several releases a week, so any detail should be checked again before it is built on.
+Facts about Strata and OpenCode were checked against their public documentation on 2026-11-28 (Strata v0.2.23, OpenCode v2.4.2). The hosting facts in section 15.9 were checked on 2026-11-29. The client facts in section 9 were checked against OpenCode's source at v2.4.6 on 2026-12-08, and the memory facts against its master branch on 2026-12-11. Both projects ship several releases a week, so any detail should be checked again before it is built on.
 
 ## Contents
 
@@ -710,7 +710,7 @@ The rules that keep it inexpensive to maintain (D-17, Proposed):
 
 **Profile files (D-41, Proposed).** The client fetches the person's profile file from the service at the start of a session and adds it to the agent's instructions (section 5.1). Only the IRL model receives it, as with memory notes. The profile then reaches the model with each request, as any other instruction does. The gateway still stores no request content (D-07). Test V-20 checks whether the plugin can add the profile at the start of a session.
 
-**Memory (D-53, Confirmed; D-54, Proposed).** The agent saves short notes about the person's coding style, conversation style and current projects as it works, inside the person's own turn, so memory takes no GPU time of its own. Each save shows in the conversation as it happens. The notes are kept in a file on the person's laptop, never on the workstation, and admins cannot see them. At the start of a session the plugin adds them to the IRL model's instructions after the profile. Other models do not receive them. `/memory` shows, edits and turns off the notes. The details are in the memory design.
+**Memory (D-53, Confirmed; D-54, Proposed).** The agent saves short notes about the person's coding style, conversation style and current projects as it works, inside the person's own turn, so memory takes no GPU time of its own. Each save shows in the conversation as it happens. The notes are kept in a file on the person's laptop, never on the workstation, and admins cannot see them. At the start of a session the plugin adds them to the IRL model's instructions after the profile. Other models do not receive them. `/memory` shows, edits and turns off the notes. The details are in the memory design (`docs/superpowers/specs/2026-12-11-memory-design.md`).
 
 Tests V-05, V-06, V-19 and V-20 confirm what works before the plugin is designed in detail. A need the plugin cannot meet goes back to the owner (D-08).
 
@@ -866,7 +866,7 @@ Proposed.
 
 ### 11.1 The principle
 
-The workstation keeps records of use. It never keeps the content of anyone's work (D-07, Confirmed). This covers the IRL service. Work that a person sends to another model is outside it (section 9.8). One stored item is text that a person writes about themselves, the profile file. The notice says who can read it (section 11.4). The agent's memory notes stay on the person's laptop, and the workstation never holds them (section 9.2).
+The workstation keeps records of use. It never keeps the content of anyone's work (D-07, Confirmed). This covers the IRL service. Work that a person sends to another model is outside it (section 9.8). One stored item is text that a person writes about themselves, the profile file. The notice says who can read it (section 11.4). The agent's memory notes stay on the person's laptop. They reach the workstation only as request content, which is never recorded (section 9.2).
 
 ### 11.2 Stored data
 
@@ -1288,7 +1288,7 @@ Each test is small. Together they remove the largest unknowns before the work th
 
 - **The workstation session.** One sitting at the workstation, at the owner's convenience and before phase 1's acceptance: V-02, V-03, V-04 and V-15. The model's exact file and limits are recorded in the same sitting, and a latency baseline is taken (section 7.3). No coding waits for it (D-49).
 - **Tests that need the service.** V-13 runs in the background for a week once phase 1 is complete. V-14 runs in two parts: the kill during a reply at the end of phase 1, and the restart during a booking at the end of phase 2. V-15 is repeated on the real service at the end of phase 1, and again in phase 5 with the reverse proxy in front. V-18 runs after phase 2, with real turns.
-- **Tests for the client.** They run before the plugin is designed in detail in phase 3: V-05, V-06, V-12, V-16, V-17, V-19, V-20 and V-22. V-11 runs on the owner's platform at the same point. V-21 runs once the VS Code extension copy exists. V-26 runs on the workstation after phase 3.
+- **Tests for the client.** They run before the plugin is designed in detail in phase 3: V-05, V-06, V-12, V-16, V-17, V-19, V-20 and V-22. V-11 runs on the owner's platform at the same point. V-21 runs once the VS Code extension copy exists. V-26 runs on the real model after phase 3.
 - **Tests that belong to rollout.** The network path (V-01), the hostname and certificate (V-09), and the installer test on every platform that staff use (V-11).
 
 - **Tests for the security track (section 12.6).** V-15 feeds the privacy report. V-23 and V-25 run once the client exists, after phase 3. V-24 runs during the phase 5 pilot.
@@ -1382,7 +1382,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-50 | The gateway caps a reply at 32,768 output tokens, reasoning included. The cap is a configuration value, reviewed against the output counts that phase 1 records. | Confirmed | 7.2, 7.3 |
 | D-51 | When the IRL model is selected on a laptop with no device key, the client asks "Enter student ID for IRL Agent", with an optional one-time code line under it every time. It then greets the person as "Hello again, " and their name, typed out as if someone were typing into the terminal. | Confirmed | 5.2, 9.2 |
 | D-52 | The greeting's details, in the client plugin design, section 5.6: "Hello, " on a person's first device, once per client start, never blocking, skipped by any key, and a setting that turns the effect off. | Proposed | 9.2 |
-| D-53 | The agent remembers each person's coding style, conversation style and current projects. It saves short notes as it works, inside the person's own turn, shows each save as it happens, and keeps the notes in a file on the person's laptop that admins cannot see. `/memory` shows and edits them. | Confirmed | 9.2, 11.1 |
+| D-53 | The agent remembers each person's coding style, conversation style and current projects. It saves short notes as it works, inside the person's own turn, shows each save as it happens, and keeps the notes in a file on the person's laptop that admins cannot see. `/memory` shows and edits them. | Confirmed | 9.2, 10.1, 11.1 |
 | D-54 | Memory details, in the memory design, section 6: the IRL model only, kept apart from the profile file, a budget for style notes and one for each project, no saves by subagents or automations, on by default with an off switch, and a check on the real model (V-26). | Proposed | 9.2, 9.7 |
 
 ## 18. Open questions
