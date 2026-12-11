@@ -1,6 +1,6 @@
 import { AckNoticesRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type ReleaseResponse, type RequireCodeResponse, type StatusResponse, type UsageResponse } from "@irl/shared";
 import type { Context, Hono } from "hono";
-import type { ServiceContext } from "../../context";
+import { sharingOf, type ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
 import { issueCode } from "../../identity/codes";
 import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevice } from "../../identity/devices";
@@ -51,6 +51,8 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
 
   // S-19: who holds the machine.
   app.get("/api/client/status", (c) => {
+    // A status poll is queue contact (S-18, PA-39).
+    sharingOf(ctx).scheduler.touch(c.var.user.id);
     const turn = ctx.turns.current();
     return c.json({
       machine: {

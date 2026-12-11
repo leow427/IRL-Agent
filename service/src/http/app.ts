@@ -11,6 +11,7 @@ import { registerAdmin } from "./routes/admin";
 import { registerClient } from "./routes/client";
 import { registerDevice } from "./routes/device";
 import { registerHealth } from "./routes/health";
+import { registerSharingRoutes } from "./routes/sharing";
 import { checkClientVersion } from "./version";
 
 /** user and device are set by requireDevice, clientVersion by checkClientVersion; read them only behind those. */
@@ -56,6 +57,7 @@ export function createApp(ctx: ServiceContext): Hono<AppEnv> {
   registerHealth(app, ctx);
   registerDevice(app, ctx);
   registerClient(app, ctx);
+  registerSharingRoutes(app, ctx);
   registerAdmin(app, ctx);
   registerModelsRoute(app, ctx);
   registerChatRoute(app, ctx);

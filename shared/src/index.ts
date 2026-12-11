@@ -5,3 +5,4 @@ export * from "./api/device";
 export * from "./api/client";
 export * from "./api/admin";
 export * from "./api/events";
+export * from "./api/sharing";

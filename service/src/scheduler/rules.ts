@@ -34,5 +34,13 @@ export function createSharingRules(s: Scheduler): AdmissionRule[] {
     };
   };
 
-  return [handoverRule, heldRule];
+  // S-18: only the offered person may start, and starts a walk-up turn.
+  const offeredRule: AdmissionRule = ({ userId }) => {
+    const v = s.view();
+    if (phaseOf(v) !== "offered") return null;
+    if (v.queue.find((e) => e.offeredAt !== null)!.userId === userId) return { action: "start", kind: "walk_up" };
+    return { action: "refuse", code: "machine_busy", reason: "offered", freeAt: null, queuePosition: queuePosition(v, userId) };
+  };
+
+  return [handoverRule, heldRule, offeredRule];
 }
