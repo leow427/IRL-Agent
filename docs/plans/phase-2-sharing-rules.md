@@ -267,7 +267,7 @@ Section 8.4 names every table below: `bookings`, `queue_entries`, `maintenance_b
 | `scheduler_state` | `id INTEGER PRIMARY KEY CHECK (id = 1)`, `heartbeat_at INTEGER`, `maintenance_mode INTEGER NOT NULL DEFAULT 0`, `maintenance_changed_at INTEGER`. The migration inserts the one row. |
 | `turns` (added columns) | `last_reply_end_at INTEGER` (A-1 drain time, PA-24), `still_here_at INTEGER` (S-09), `queued_at INTEGER` (when the holder joined the queue, for queue-wait statistics, PA-38) |
 
-A booked turn's booking is derived, not stored: it is the holder's booking with `start_at <= turn.started_at < end_at`. A person's bookings never overlap, so the match is unique.
+A booked turn's booking is derived, not stored: it is the holder's `scheduled` or `active` booking with `start_at <= turn.started_at < end_at`. A person's scheduled and active bookings never overlap, so the match is unique. A rebooking can overlap one of the person's released, no-show or cancelled bookings, which the match ignores.
 
 ### Settings (D-30)
 
@@ -686,7 +686,7 @@ test("machine_busy details carry reason, free_at, free_at_may_move and queue_pos
 
 - [ ] **Step 3: Implement the runtime.**
 
-`view()` reads, on every call: `engine.current()` plus its `last_request_at`, `last_reply_end_at` and `still_here_at` columns; `engine.inflight(turn.id)`; the in-memory handover; scheduled and active bookings with `end_at > now - 1 day`; the queue with in-memory streaming flags; blocks with `end_at > now` and `removed_at IS NULL`; `maintenance_mode`; `ledger.isPaused()`; and `readDurations(ctx.settings)`.
+`view()` reads, on every call: `engine.current()` plus its `last_request_at`, `last_reply_end_at` and `still_here_at` columns; `engine.inflight(turn.id)`; the in-memory handover; scheduled and active bookings with `end_at > now - 1 day` (a scheduled booking that ended more than a day earlier, which only a longer service downtime leaves behind, is closed as a no-show by the startup repair in Task 10); the queue with in-memory streaming flags; blocks with `end_at > now` and `removed_at IS NULL`; `maintenance_mode`; `ledger.isPaused()`; and `readDurations(ctx.settings)`.
 
 `reconcile()`:
 
