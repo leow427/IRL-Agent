@@ -10,6 +10,7 @@ import { insertDevice, type DeviceRow } from "../../src/identity/devices";
 import { createEnrollmentLimiter } from "../../src/identity/enrollment";
 import { createUser, setRequireCode, type Role, type UserRow } from "../../src/identity/users";
 import { createLogger } from "../../src/log";
+import type { Probe } from "../../src/scheduler/model-monitor";
 import { installTurns } from "../../src/scheduler/turns";
 import { createSettings } from "../../src/settings";
 import { FakeClock } from "./fake-clock";
@@ -122,4 +123,24 @@ export function createSetupFixture() {
 export function cleanupSetupFixtures(): void {
   for (const dir of setupDirs) rmSync(dir, { recursive: true, force: true });
   setupDirs.clear();
+}
+
+/** A model probe the test flips between up and down; up by default. */
+export interface FakeProbe {
+  probe: Probe;
+  setUp(up: boolean): void;
+  calls(): number;
+}
+
+export function createFakeProbe(): FakeProbe {
+  let up = true;
+  let calls = 0;
+  return {
+    probe: async () => {
+      calls++;
+      return up;
+    },
+    setUp: (value) => void (up = value),
+    calls: () => calls,
+  };
 }
