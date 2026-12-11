@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AccountInfo, DeviceInfo } from "./device";
+import { BookingInfo } from "./sharing";
 
 export const MeResponse = z.object({ user: AccountInfo, device: DeviceInfo });
 export type MeResponse = z.infer<typeof MeResponse>;
@@ -71,5 +72,7 @@ export const UsageResponse = z.object({
       client_version: z.string().nullable(),
     }),
   ),
+  /** Every retained booking of the caller's (PA-50). */
+  bookings: z.array(BookingInfo),
 });
 export type UsageResponse = z.infer<typeof UsageResponse>;

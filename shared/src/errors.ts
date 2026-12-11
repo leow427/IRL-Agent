@@ -52,7 +52,7 @@ export type RefusalReason = "held" | "handover" | "reserved" | "offered" | "main
 export type BookingRefusalReason = "step" | "lead_time" | "horizon" | "conflict" | "maintenance" | "cap" | "not_extendable" | "invalid_range";
 
 /** `details.reason` of invalid_state (PA-44). */
-export type InvalidStateReason = "holder" | "not_reserved" | "no_card" | "turn_not_current" | "handover" | "maintenance";
+export type InvalidStateReason = "holder" | "not_reserved" | "no_card" | "turn_not_current" | "handover" | "maintenance" | "not_cancellable";
 
 /** The error envelope of ARCHITECTURE.md section 7.2. */
 export const ErrorBody = z.object({

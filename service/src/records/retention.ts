@@ -21,6 +21,9 @@ export interface RetentionReport {
   expiredDevices: number;
   codes: number;
   namesRemoved: number;
+  bookings: number;
+  outages: number;
+  maintenanceBlocks: number;
 }
 
 /**
@@ -49,6 +52,12 @@ export function runRetention(ctx: ServiceContext): RetentionReport {
         now,
         before("retention.disabled_name_days"),
       ).changes,
+      // PA-49. A finished booking's held time never passes end_at; a scheduled or active one is never deleted.
+      bookings: db.run("DELETE FROM bookings WHERE state NOT IN ('scheduled', 'active') AND end_at < ?", before("retention.bookings_days")).changes,
+      // The pause ledger keeps its in-memory copy; outages a year old no longer touch any running timer.
+      outages: db.run("DELETE FROM outages WHERE ended_at IS NOT NULL AND ended_at < ?", before("retention.bookings_days")).changes,
+      // A block ends at its end or at its removal, whichever comes first.
+      maintenanceBlocks: db.run("DELETE FROM maintenance_blocks WHERE MIN(end_at, COALESCE(removed_at, end_at)) < ?", before("retention.bookings_days")).changes,
     }),
   );
   try {

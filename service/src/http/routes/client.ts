@@ -6,10 +6,12 @@ import { issueCode } from "../../identity/codes";
 import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevice } from "../../identity/devices";
 import { getUser, hasStudentIdHash, setRequireCode } from "../../identity/users";
 import { usageForUser } from "../../records/requests";
+import { listOwnBookings } from "../../scheduler/bookings";
 import type { AuditActor } from "../../records/audit";
 import type { AppEnv } from "../app";
 import { requireFullRights } from "../auth";
 import { iso, parseBody, parseId, toAccountInfo, toDeviceInfo } from "./device";
+import { toBookingInfo } from "./sharing";
 
 const actor = (c: Context<AppEnv>): AuditActor => ({ kind: "user", userId: c.var.user.id, deviceId: c.var.device.id });
 
@@ -75,6 +77,8 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
       daily,
       turns: turns.map((x) => ({ kind: x.kind, started_at: iso(x.startedAt), ended_at: x.endedAt === null ? null : iso(x.endedAt), end_reason: x.endReason })),
       requests: requests.map((r) => ({ ...r, started_at: iso(r.started_at) })),
+      // PA-50: every retained booking; -1 is SQLite's no limit.
+      bookings: listOwnBookings(ctx.db, user.id, -1).map((b) => toBookingInfo(b, user.display_name, user.id)),
     } satisfies UsageResponse);
   });
 

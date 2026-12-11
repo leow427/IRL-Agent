@@ -4,6 +4,7 @@ import type { ServiceConfig } from "../../src/config";
 import type { ServiceContext } from "../../src/context";
 import type { AppEnv } from "../../src/http/app";
 import type { DeviceRow } from "../../src/identity/devices";
+import type { BookingRow, BookingState } from "../../src/scheduler/bookings";
 import type { UserRow } from "../../src/identity/users";
 import type { Sharing } from "../../src/scheduler/index";
 import type { TurnEngine } from "../../src/scheduler/turns";
@@ -84,4 +85,24 @@ function build(opts: Opts, testDb: ReturnType<typeof openTestDb>, clock: FakeClo
     // Any context of the chain cleans up the newest, whose database is the one still open.
     cleanup: () => shared.cleanup(),
   };
+}
+
+/**
+ * A booking inserted directly, skipping the lead time, horizon, overlap and cap checks, for timer tests. An active or
+ * completed booking started at its start; then the scheduler reconciles, so its wake timer covers the booking.
+ */
+export function seedBooking(t: SharingTestContext, ownerId: number, startAt: number, endAt: number, state: BookingState = "scheduled"): BookingRow {
+  const started = state === "active" || state === "completed" ? startAt : null;
+  const row = t.ctx.db.get<BookingRow>(
+    "INSERT INTO bookings (owner_user_id, start_at, end_at, state, created_at, started_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *",
+    ownerId,
+    startAt,
+    endAt,
+    state,
+    t.clock.now(),
+    started,
+    state === "completed" ? endAt : null,
+  )!;
+  t.sharing.scheduler.reconcile({ changed: true });
+  return row;
 }
