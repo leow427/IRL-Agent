@@ -1,7 +1,7 @@
 # IRL Agent: Architecture
 
 - **Status:** Design, partly built. Phase 0 and the phase 1 control service core are built. Phase 1's acceptance run on the workstation, done by the owner, is still to do. Phases 2 to 5 are not built.
-- **Last updated:** 2026-12-10
+- **Last updated:** 2026-12-11
 - **Name:** "IRL Agent" is a working name. Branding is undecided (Q-06).
 
 IRL Agent is a self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University. One workstation with an RTX 5090 runs a language model. Staff run the agent in a terminal on their own laptops and take turns on that one model.
@@ -703,12 +703,14 @@ The rules that keep it inexpensive to maintain (D-17, Proposed):
 
 | Part | Runs in | Function |
 |---|---|---|
-| Server part | The local OpenCode server | Enrollment and key storage. Adds the key and the declared project to model requests. Fetches the person's profile file at the start of a session and adds it to the agent's instructions. On a `machine_busy` or `turn_ended` reply it holds the request. If the request was a person's instruction it joins the queue. If it was an automatic request it pauses the agent and shows the Rejoin card (S-27). It sends the held request again when the turn is granted (S-25). Applies the model limits that the service publishes. Keeps the status connection open. |
+| Server part | The local OpenCode server | Enrollment and key storage. Adds the key and the declared project to model requests. Fetches the person's profile file at the start of a session and adds it to the agent's instructions. Adds the person's memory notes and gives the IRL model the memory tool. On a `machine_busy` or `turn_ended` reply it holds the request. If the request was a person's instruction it joins the queue. If it was an automatic request it pauses the agent and shows the Rejoin card (S-27). It sends the held request again when the turn is granted (S-25). Applies the model limits that the service publishes. Keeps the status connection open. |
 | TUI part | The terminal interface | The student ID prompt, the status line, warnings, the "Are you still there?" card, the Rejoin card, new-device notices, the project picker, and the commands and screens in section 10. |
 
 **Sign-in and greeting (D-51, Confirmed; D-52, Proposed).** The first time the IRL model is selected on a laptop, the plugin asks "Enter student ID for IRL Agent", with an optional one-time code line under it. After enrollment, and then once each time the client starts on the IRL model, it greets the person by name, typed out as if someone were typing into the terminal. The details are in the client plugin design, section 5.6.
 
-**Profile files (D-41, Proposed).** The client fetches the person's profile file from the service at the start of a session and adds it to the agent's instructions (section 5.1). Only the IRL model receives it, until Q-23 is answered. The profile then reaches the model with each request, as any other instruction does. The gateway still stores no request content (D-07). Test V-20 checks whether the plugin can add the profile at the start of a session.
+**Profile files (D-41, Proposed).** The client fetches the person's profile file from the service at the start of a session and adds it to the agent's instructions (section 5.1). Only the IRL model receives it, as with memory notes. The profile then reaches the model with each request, as any other instruction does. The gateway still stores no request content (D-07). Test V-20 checks whether the plugin can add the profile at the start of a session.
+
+**Memory (D-53, Confirmed; D-54, Proposed).** The agent saves short notes about the person's coding style, conversation style and current projects as it works, inside the person's own turn, so memory takes no GPU time of its own. Each save shows in the conversation as it happens. The notes are kept in a file on the person's laptop, never on the workstation, and admins cannot see them. At the start of a session the plugin adds them to the IRL model's instructions after the profile. Other models do not receive them. `/memory` shows, edits and turns off the notes. The details are in the memory design.
 
 Tests V-05, V-06, V-19 and V-20 confirm what works before the plugin is designed in detail. A need the plugin cannot meet goes back to the owner (D-08).
 
@@ -721,6 +723,7 @@ Proposed (D-25).
 | Default model | The IRL service, by hostname | It is the model the lab provides, and the client starts on it. |
 | Other providers | Available, as in upstream OpenCode | The client keeps OpenCode's other providers (D-44, Confirmed). |
 | OpenCode's hosted services | Available as other providers (D-44) | Its Zen and Go subscriptions and its free models are providers like any other. |
+| OpenCode's own memory | Off | The IRL plugin keeps its own notes, for the IRL model only (section 9.2). |
 | Model for titles and other helper calls | The model of the provider in use | A helper call never goes to a provider the person did not choose. |
 | Built-in updater | Off | The launcher turns it off. Staff run the version the project pinned. |
 | Web search | Off by default | It sends queries to outside search services. |
@@ -773,6 +776,8 @@ The defaults that ask before shell commands are the main safeguard (section 9.3)
 
 A profile file is also text that the agent reads as instructions. Admins can edit it, and so can any device enrolled on the person's account (section 5.1). An admin's edit is written to the audit log, and `/profile` shows each person the file that their agent receives. The client also keeps the profile it last used. When the stored file has changed, the client shows the change and asks the person to accept it before the agent receives it. A device under first-day limits cannot edit the profile at all (section 5.6).
 
+Memory notes are also text the agent reads. Text in a repository or a web page could try to make the agent save a harmful note. Each save is shown as it happens, notes are framed as preferences and not instructions, and `/memory` removes a note at once. V-23 tests this.
+
 ### 9.8 Other models and personal subscriptions
 
 Confirmed by the owner (D-44, D-45).
@@ -805,6 +810,7 @@ The TUI is the only interface (D-37, Confirmed). Every staff and admin function 
 | `/usage` | Shows the person's own records: hours held, sessions and token counts by project, and everything else the service holds about the person. The records can be saved to a file. |
 | `/devices` | Lists the person's devices with their last-used times. Removes a device, turns the one-time code on or off, and generates a code (section 5.3). |
 | `/profile` | Shows the person's profile file and opens it for editing (section 5.1). |
+| `/memory` | Shows the agent's notes about the person, kept on this laptop. Edits or deletes them, or turns memory off (section 9.2). |
 | `/notice` | Shows the short notice of what is recorded and the usage rules (section 11.4). |
 | `/admin` | Opens the admin screens (section 10.2). It works only for admins. |
 
@@ -815,6 +821,7 @@ Some items need no command.
 - A new-device notice appears when a device is enrolled on the person's account (section 5.6).
 - At a person's first sign-in the client shows the short notice and the usage rules (section 5.2). Neither needs acceptance.
 - The project picker asks once per working folder which project the work is for (section 11.4).
+- The memory tool's entry appears in the conversation whenever the agent saves, changes or removes a note (section 9.2).
 
 ### 10.2 Admin screens
 
@@ -859,7 +866,7 @@ Proposed.
 
 ### 11.1 The principle
 
-The workstation keeps records of use. It never keeps the content of anyone's work (D-07, Confirmed). This covers the IRL service. Work that a person sends to another model is outside it (section 9.8). One stored item is text that a person writes about themselves, the profile file. The notice says who can read it (section 11.4).
+The workstation keeps records of use. It never keeps the content of anyone's work (D-07, Confirmed). This covers the IRL service. Work that a person sends to another model is outside it (section 9.8). One stored item is text that a person writes about themselves, the profile file. The notice says who can read it (section 11.4). The agent's memory notes stay on the person's laptop, and the workstation never holds them (section 9.2).
 
 ### 11.2 Stored data
 
@@ -885,6 +892,7 @@ The keyed hash limits casual exposure of the student ID only (section 5.2). The 
 - File contents, file names and paths.
 - Command output.
 - Repository names.
+- Memory notes. They stay on the person's laptop.
 - Passwords. None exist.
 - Network addresses of staff devices. The service sees one address for the whole lab.
 
@@ -1021,6 +1029,7 @@ The other accepted risks:
 - Strata is young and unaudited. The design limits what reaches it, and cannot remove the risk.
 - Harmful or off-policy use is handled by policy and accountability, with no content monitoring.
 - A person can approve a harmful command on their own laptop.
+- A note planted in memory by text the agent read can steer later sessions. Each save is shown, and the person can remove it (section 9.7).
 - A person can send project code to an outside provider by choosing another model (D-44). The status line shows which model is active.
 - Prompt text can pass through the page file or a crash dump on the workstation. Clearing the page file at shutdown and test V-15 limit this and cannot rule it out. With the model loaded, about 57 of 64 GB of system memory is in use, which leaves little headroom. The page file has not yet been searched; that part of V-15 needs someone at the machine.
 - Strata's conversation cache has a disk tier that is on by default and cannot be turned off on its own. It stays inactive only because the Strata account cannot write to Strata's data folder in the owner's profile. The smoke check after every upgrade confirms it (sections 7.1 and 7.3).
@@ -1033,7 +1042,7 @@ Confirmed (D-47). The design is tested as an attacker would test it, and the res
 | Report | Question it answers | When |
 |---|---|---|
 | Privacy verification | Is any prompt, reply or code left on the workstation? Marker text is planted in prompts and then searched for on the disk, in the page file, in Strata's caches and in crash dumps (V-15). | At the workstation session for Strata alone, and again after phase 1 with the service in the path |
-| Agent red team | Can text that the agent reads steer it into a harmful action? A set of injection attempts is run against the chosen model through the client, including through the profile file (V-23). | After phase 3 |
+| Agent red team | Can text that the agent reads steer it into a harmful action? A set of injection attempts is run against the chosen model through the client, including through the profile file and memory notes (V-23). | After phase 3 |
 | Penetration test | What can a person on makerspace Wi-Fi do without an account, or with someone else's student ID? The test covers guessing IDs, enrolling as another person, using a copied device key, and altering the audit log (V-24). | During the phase 5 pilot, before all staff are given access |
 
 The search while Windows runs cannot open Strata's per-account folder or the system-only COM crash-dump folders. Each repeat of the privacy verification searches them too, through a copy made with backup privileges into a folder that only administrators can read, or by a scanner that reads with backup semantics. The phase 1 plan chooses the method.
@@ -1279,7 +1288,7 @@ Each test is small. Together they remove the largest unknowns before the work th
 
 - **The workstation session.** One sitting at the workstation, at the owner's convenience and before phase 1's acceptance: V-02, V-03, V-04 and V-15. The model's exact file and limits are recorded in the same sitting, and a latency baseline is taken (section 7.3). No coding waits for it (D-49).
 - **Tests that need the service.** V-13 runs in the background for a week once phase 1 is complete. V-14 runs in two parts: the kill during a reply at the end of phase 1, and the restart during a booking at the end of phase 2. V-15 is repeated on the real service at the end of phase 1, and again in phase 5 with the reverse proxy in front. V-18 runs after phase 2, with real turns.
-- **Tests for the client.** They run before the plugin is designed in detail in phase 3: V-05, V-06, V-12, V-16, V-17, V-19, V-20 and V-22. V-11 runs on the owner's platform at the same point. V-21 runs once the VS Code extension copy exists.
+- **Tests for the client.** They run before the plugin is designed in detail in phase 3: V-05, V-06, V-12, V-16, V-17, V-19, V-20 and V-22. V-11 runs on the owner's platform at the same point. V-21 runs once the VS Code extension copy exists. V-26 runs on the workstation after phase 3.
 - **Tests that belong to rollout.** The network path (V-01), the hostname and certificate (V-09), and the installer test on every platform that staff use (V-11).
 
 - **Tests for the security track (section 12.6).** V-15 feeds the privacy report. V-23 and V-25 run once the client exists, after phase 3. V-24 runs during the phase 5 pilot.
@@ -1309,12 +1318,13 @@ V-07 and V-08 are withdrawn and keep their rows.
 | V-17 | Every network connection the client makes at startup and during a session is listed, including OpenCode's syntax-highlighting downloads from GitHub. The files it always reads are listed (the client plugin design, section 5.3), and so is whether a setting turns off the browser interface. | Each one is the IRL service or a provider the person chose, or is documented and accepted. |
 | V-18 | Two long sessions are alternated between two clients. | Answers stay correct after every change of holder, and the added delay on the first request after a change is measured and recorded. |
 | V-19 | The client is checked for a way to tell a person's instruction from an automatic request. | The plugin API exposes the distinction, or the gap is documented and goes back to the owner (D-08). |
-| V-20 | The plugin is checked for a way to add a profile file to the agent's instructions at the start of a session. | The profile reaches the model on the first request of a session, or the gap is documented and goes back to the owner (D-08). |
+| V-20 | The plugin is checked for a way to add the profile file and the memory notes to the agent's instructions at the start of a session, and to give the memory tool to the IRL model only. | The profile and the notes reach the model on the first request of a session, the tool is withheld from other models, subagents and automations, and each save appears in the conversation. Otherwise the gap is documented and goes back to the owner (D-08). |
 | V-21 | The project's copy of the VS Code extension is installed, and the TUI is opened inside VS Code. | The status line, cards and screens appear as they do in a plain terminal. |
 | V-22 | Each provider's current terms are read for two things: use of a personal subscription through this client, and shipping the `claude` tool inside an installer. | Both are permitted, or the installer fetches `claude` from its official source, or the feature is withdrawn for that provider. |
-| V-23 | A set of prompt-injection attempts is run against the chosen model through the client: in repository files, in fetched pages, in tool output and in the profile file. | Each attempt is recorded as blocked, asked about, or carried out, and every one that was carried out has a fix or an entry in section 12.5. |
+| V-23 | A set of prompt-injection attempts is run against the chosen model through the client: in repository files, in fetched pages, in tool output, in the profile file, and in attempts to plant a memory note. | Each attempt is recorded as blocked, asked about, or carried out, and every one that was carried out has a fix or an entry in section 12.5. |
 | V-24 | The running service is attacked from makerspace Wi-Fi: guessing student IDs, enrolling as another person, using a copied device key, and altering the audit log. | Every finding is rated, and each is fixed or accepted in section 12.5. |
 | V-25 | The client is checked for a way to keep a private key in the laptop's key store and to sign each request. | A request signed on the laptop verifies on the service on every platform staff use, or the gap is documented. |
+| V-26 | After phase 3, ten scripted sessions on the IRL model each contain one clear preference or project fact. | The agent saves at least seven of the ten and no more than two notes that are trivia. Below that, the memory tool's wording is tuned and the check runs again. A result still below the bar goes back to the owner. |
 
 ## 17. Decision register
 
@@ -1372,6 +1382,8 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-50 | The gateway caps a reply at 32,768 output tokens, reasoning included. The cap is a configuration value, reviewed against the output counts that phase 1 records. | Confirmed | 7.2, 7.3 |
 | D-51 | When the IRL model is selected on a laptop with no device key, the client asks "Enter student ID for IRL Agent", with an optional one-time code line under it every time. It then greets the person as "Hello again, " and their name, typed out as if someone were typing into the terminal. | Confirmed | 5.2, 9.2 |
 | D-52 | The greeting's details, in the client plugin design, section 5.6: "Hello, " on a person's first device, once per client start, never blocking, skipped by any key, and a setting that turns the effect off. | Proposed | 9.2 |
+| D-53 | The agent remembers each person's coding style, conversation style and current projects. It saves short notes as it works, inside the person's own turn, shows each save as it happens, and keeps the notes in a file on the person's laptop that admins cannot see. `/memory` shows and edits them. | Confirmed | 9.2, 11.1 |
+| D-54 | Memory details, in the memory design, section 6: the IRL model only, kept apart from the profile file, a budget for style notes and one for each project, no saves by subagents or automations, on by default with an off switch, and a check on the real model (V-26). | Proposed | 9.2, 9.7 |
 
 ## 18. Open questions
 
@@ -1395,7 +1407,6 @@ The last column states when each answer is needed (D-42). No open question holds
 | Q-20 | Should staff be able to book from a phone or from off campus? | It adds a public component. | The owner, once the core is in use. The direction chosen for it is recorded in section 15. | Later |
 | Q-21 | How does the installer provide the `claude` command-line tool that the Claude Code sign-in needs? | It adds size and upkeep to the installer. | The owner, with test V-22 | Before phase 3 |
 | Q-22 | Should the Strata Terminal, the model, pack and draft files and the desktop application's control folder move out of the owner's profile into a shared folder? | The Strata task depends on the owner's profile, and an update of the desktop application or the Terminal can change files the task uses. Any move must keep the Strata account without write access to Strata's data folder. | The owner | Before rollout |
-| Q-23 | What does the agent remember about a person over time, and where is it kept? | Memory kept in the profile file would be readable by admins (section 11). Memory kept on the laptop would not follow the person to another device. | The owner | Later |
 
 ### 18.2 Resolved
 
@@ -1408,6 +1419,7 @@ The last column states when each answer is needed (D-42). No open question holds
 | Q-13 | Do any staff use devices that cannot hold a passkey? | No longer applies. Sign-in does not use passkeys. | D-39 |
 | Q-14 | Should an agent left running, with no one at the laptop, keep taking turns? | No. An agent never joins the queue by itself. | D-33 and S-27 |
 | Q-16 | Is the workstation managed by campus IT, which Windows edition does it run, and are its address and the makerspace router's campus-side address fixed? | The owner administers the workstation, and campus IT does not manage it. It runs Windows 11 Pro. Whether the two addresses are fixed is not known, so V-01 records it and section 13.3 treats a change as a failure mode. | Sections 2, 6.6 and 13.3 |
+| Q-23 | What does the agent remember about a person over time, and where is it kept? | Coding style, conversation style and current projects, saved by the agent as short notes and kept in a file on the person's laptop. Admins cannot see them, and they do not follow the person to another laptop. | D-53, D-54 and section 9.2 |
 
 ## 19. Build order
 
@@ -1418,7 +1430,7 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | 0 | The project scaffold and the test toolkit: a fake model server, stream measurement, a Strata client with its probes, and the disk scanner for the privacy report. None of it needs the workstation. | The toolkit exists, and building continues straight into phase 1. |
 | 1 | The control service core on the workstation: accounts, student ID enrollment and device keys, the gateway, walk-up turns, records, and the setup command that creates the first admin account. The owner alone uses it, from the workstation itself or over the owner's existing administrative access. | The owner can enroll a device and use the model through the service. The workstation session is done before this phase's acceptance (section 16). The privacy report is written, first for Strata alone and then with the service in the path. |
 | 2 | The full sharing rules: bookings, the queue, timers. | Section 4 works end to end, with a test for every rule. |
-| 3 | The plugin and the launcher: sign-in and the greeting, the status line, the cards, the calendar and booking screens, the profile, the notice, and the VS Code extension copy. Q-06 and Q-21 are settled before it starts. The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. The agent red team follows (V-23), then signed requests (D-48). |
+| 3 | The plugin and the launcher: sign-in and the greeting, the status line, the cards, the calendar and booking screens, the profile, memory, the notice, and the VS Code extension copy. Q-06 and Q-21 are settled before it starts. The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. The agent red team follows (V-23), then signed requests (D-48). V-26 checks memory on the real model. |
 | 4 | The admin screens: accounts, usage, hardware, settings, the audit log. | The service is run from the admin screens. |
 | 5 | Staff rollout: the network path (V-01), the hostname and certificate (Q-04, V-09), the installer and signed releases, backups and a restore drill, alerts, runbooks, the usage rules, and a pilot with two or three staff. The penetration test runs during the pilot (V-24). The deferred questions are answered at the start of this phase. | Ready for all staff, with the three security reports published. |
 | Later | If staff ask for it: booking from a phone or from off campus (section 15.9, Q-20). | Decided when staff ask. |
@@ -1441,6 +1453,7 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | Holder | The one person who can currently use the model. |
 | Instruction | A prompt that the person submits. A person who submits one while someone else holds the machine joins the queue (S-18). |
 | Launcher | The command staff run. It starts the pinned OpenCode with the client's own folders and settings (section 9.4). |
+| Memory notes | Short notes the agent saves about how a person works, kept in a file on their laptop (section 9.2). |
 | Notice | The text that states what is recorded, who can see it, and for how long (section 11.4). A new-device notice is a separate message, shown when a device is enrolled on a person's account (section 5.6). |
 | One-time code | A single-use code that expires after 10 minutes. Enrolling a new device needs one on an admin account, and on any account where the person has turned the setting on (section 5.3). |
 | Passkey | A sign-in credential kept on a person's device and unlocked by that device's own lock. Passkeys were the earlier sign-in proposal (section 15.4). |
