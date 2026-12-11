@@ -17,8 +17,8 @@ export const SETTINGS = {
   // PA-06 (amended): the longest silence once the engine has sent its first byte. Both timeouts are bounded well below
   // the 2^31-1 ms where timers overflow to 1 ms.
   "gateway.stall_timeout_seconds": setting(int(1, 3600), 60),
-  // The longest wait for the engine's first byte after dispatch; covers Strata's model load of about 150 s after an engine crash.
-  "gateway.first_byte_timeout_seconds": setting(int(1, 3600), 180),
+  // The longest wait for the engine's first byte after dispatch; covers Basalt's model reload of about 222 s after an engine crash.
+  "gateway.first_byte_timeout_seconds": setting(int(1, 3600), 300),
   // MAJOR.MINOR.PATCH, which is what the client version check compares.
   "client.min_version": setting(z.string().regex(/^\d{1,9}\.\d{1,9}\.\d{1,9}$/).nullable(), null),
   "retention.requests_days": setting(int(1, 3650), 90),

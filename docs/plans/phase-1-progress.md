@@ -28,7 +28,7 @@ Task 5 has two commits because an owner decision arrived after the first was pus
 
 ## Resuming
 
-Phase 1 is complete. The acceptance run passed on 2026-12-11. Its finding F-1 (the first-byte timeout is shorter than Basalt's model load) and the setup text that still names Strata are Phase 1 follow-up tasks, which an orchestrator runs under WORKFLOW.md. The owner's real setup with the owner's student ID is still to do, because the run used a test account that was removed afterwards.
+Phase 1 is complete. The acceptance run passed on 2026-12-11. Its finding F-1 (the first-byte timeout was shorter than Basalt's model load) and the setup text that still named Strata were fixed the same day: the default first-byte timeout is 300 s, and `setup init` names Basalt. The owner's real setup with the owner's student ID is still to do, because the run used a test account that was removed afterwards.
 
 ## Engine change (2026-12-08)
 
@@ -36,7 +36,7 @@ The owner replaced Strata with Basalt (ARCHITECTURE.md D-55). The service needs 
 
 1. **The Basalt session.** It repeats V-02, V-03, V-04 and V-15 for the engine alone, adds V-27, settles which pack replaces IQ3_S (Q-24), and takes a new latency baseline (ARCHITECTURE.md section 16). Phase 0's Task 8 procedure was written for Strata, so the session needs a Basalt version of it.
 2. **Bench toolkit changes, before that session.** `bench cancel` (V-04) and the plain-aborted markers (V-15) poll Strata's `/v1/telemetry` for `work.active`, which Basalt does not document. `deriveRates` reads llama.cpp timing fields (`prompt_n`, `predicted_n`, `predicted_ms`, `cache_n`), and Basalt documents `prompt_ms` and `decode_ms`, so the prompt and decode rates would be missing. The fake server copies Strata's endpoints and fields, so it changes with them. The marker scanner needs Basalt's locations, above all the engine log in the Basalt account's profile.
-3. **Setup text.** `setup init` tells the owner to copy the key into the file that Strata's start script reads into `STRATA_API_KEY`, and to restart the task "IRL Strata" (decision 11). Basalt reads the key through `--api-key-file`, so that text changes. The configuration section is now `engine` (renamed on 2026-12-08, see below), and `engine.upstream_model` takes Basalt's model name.
+3. **Setup text.** Done on 2026-12-11. `setup init` now tells the owner to copy the key into the file Basalt reads with `--api-key-file` and to restart the task that runs Basalt. The configuration section is `engine` (renamed on 2026-12-08, see below), and `engine.upstream_model` takes Basalt's model name.
 4. **Facts taken from Strata, checked again on Basalt** when V-03 and V-27 run: the in-stream error forms the meter recognizes; `reasoning_content` as the reasoning field, on which the first-token time and the assembled plain reply depend; the dropping of a cut-off tool call in plain replies; the 180-second first-byte timeout against Basalt's load time (PA-06); and Basalt's status 400 for a `max_tokens` above the remaining context, unless `fit-max-tokens` is on. Review Focus 3 holds either way, because the gateway always sets the cap.
 5. **The acceptance runbook.** Its steps for Strata's key file, ready file and scheduled task are revised for Basalt after the Basalt session.
 

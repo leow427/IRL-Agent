@@ -101,12 +101,12 @@ Step 22 took 228 s. Step 24 ended with `markers failed: 5 of 20`, which the runb
 
 ## Findings
 
-**F-1. A request sent while Basalt reloads fails after the first-byte timeout.** Severity: low. Basalt's reload after an engine kill took about 222 s, longer than the gateway's default first-byte timeout of 180 s (`gateway.first_byte_timeout_seconds`), which was chosen to cover Strata's load of about 150 s. A request sent early in the reload therefore fails with `model_unavailable` (HTTP 503) instead of waiting for the model. Sending it again succeeds once the model is loaded. No data is at risk. The fix is to raise the default above Basalt's measured load time, and to correct the statement in ARCHITECTURE.md section 7.2 that 180 s covers a model load.
+**F-1. A request sent while Basalt reloads fails after the first-byte timeout.** Severity: low. Basalt's reload after an engine kill took about 222 s, longer than the gateway's default first-byte timeout of 180 s (`gateway.first_byte_timeout_seconds`), which was chosen to cover Strata's load of about 150 s. A request sent early in the reload therefore fails with `model_unavailable` (HTTP 503) instead of waiting for the model. Sending it again succeeds once the model is loaded. No data is at risk. Fixed on 2026-12-11: the default is now 300 s, and ARCHITECTURE.md section 7.2 states it. The value is a database setting, so a database created earlier keeps any value an admin set.
 
 ## Follow-ups
 
-1. **F-1:** raise the default first-byte timeout and correct section 7.2 (a Phase 1 follow-up task).
-2. **Setup text:** `setup init` still tells the owner to copy the key into the file read into `STRATA_API_KEY` and to restart the task as for Strata (`docs/plans/phase-1-progress.md`, "Engine change", item 3).
+1. **F-1:** fixed on 2026-12-11. The default first-byte timeout is 300 s.
+2. **Setup text:** fixed on 2026-12-11. `setup init` now names Basalt's key file and the task that runs Basalt.
 3. **Runbook revision for Basalt:** Steps 7 to 9a, 25 and 29 are to be rewritten as they were run here.
 4. **The Basalt session:** V-02, V-03, V-04 and V-15 for the engine alone, the rest of V-27, the pack question (Q-24) and a new latency baseline are still to do. This run observed part of V-27 (Step 25).
 5. **The owner's real setup:** Steps 4 to 13 with the owner's student ID, in the folders the owner chooses.
