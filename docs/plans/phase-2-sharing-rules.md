@@ -762,7 +762,7 @@ test("S-07: when the queue empties the walk-up limit is lifted", () => { /* B le
 test("S-18: the first in line is offered the machine and a request from them starts the turn at once", () => {
   // offer to B; B admits => started walk_up; B's entry removed; turns.queued_at === B joined_at (PA-38)
 });
-test("S-18: anyone else is refused while an offer stands", () => { /* C admit => refused reason offered, queuePosition 1 */ });
+test("S-18: anyone else is refused while an offer stands", () => { /* C admit => refused reason offered, queuePosition 2: the offered person B still counts first (owner decision, 2026-12-11) */ });
 test("S-25 server half: a queued person's held request is admitted when the offer arrives", () => {
   // B refused (held), B joins, A's turn ends; at the offer event B's admit succeeds within the same instant
 });
