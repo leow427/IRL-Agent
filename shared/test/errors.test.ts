@@ -21,12 +21,13 @@ test("every code has a status and the spec codes are present", () => {
   for (const c of SPEC_CODES) expect(ERROR_CODES).toContain(c);
   for (const c of ERROR_CODES) expect(ERROR_HTTP_STATUS[c]).toBeGreaterThanOrEqual(400);
 });
-test("lists the 15 codes of the plan's Error codes table with their statuses", () => {
+test("lists the 15 codes of the plan's Error codes table and the 2 of PA-44 with their statuses", () => {
   expect(Object.fromEntries(ERROR_CODES.map((c) => [c, ERROR_HTTP_STATUS[c]]))).toEqual({
     machine_busy: MACHINE_BUSY_STATUS, turn_ended: MACHINE_BUSY_STATUS, model_unavailable: 503,
     account_disabled: 401, client_too_old: 426, invalid_request: 400, request_too_large: 413,
     not_found: 404, forbidden: 403, restricted_device: 403, enrollment_failed: 401,
     enrollment_rate_limited: 429, admin_minimum: 409, student_id_in_use: 409, internal_error: 500,
+    booking_refused: 409, invalid_state: 409,
   });
   expect(MACHINE_BUSY_STATUS).toBe(409);
 });

@@ -1,7 +1,33 @@
+import type { RefusalReason } from "@irl/shared";
+
+export type { RefusalReason };
+
 export type TurnKind = "walk_up" | "booked";
 
-/** Phase 2 adds reasons; `turns.end_reason` has no CHECK constraint. */
-export type TurnEndReason = "released" | "account_disabled";
+/** `turns.end_reason` has no CHECK constraint. */
+export type TurnEndReason =
+  | "released"
+  | "account_disabled"
+  | "queue_turn_over"
+  | "walk_up_quiet"
+  | "booking_starting"
+  | "booking_ended"
+  | "booking_ended_continued"
+  | "booking_chained"
+  | "booking_started_own"
+  | "booked_quiet"
+  | "booked_quiet_final"
+  | "admin_ended"
+  | "booking_cancelled"
+  | "maintenance";
+
+/** End reasons after which the machine passes on with no handover grace. */
+export const NO_HANDOVER_REASONS: ReadonlySet<TurnEndReason> = new Set<TurnEndReason>([
+  "booking_ended_continued",
+  "booking_chained",
+  "booking_started_own",
+  "account_disabled",
+]);
 
 export interface Turn {
   id: number;
@@ -19,9 +45,6 @@ export interface AdmissionContext {
   userId: number;
   current: Turn | null;
 }
-
-/** A-2. Phase 1 uses only "held". */
-export type RefusalReason = "held" | "handover" | "reserved" | "offered" | "maintenance";
 
 export type AdmissionDecision =
   | { action: "admit" }

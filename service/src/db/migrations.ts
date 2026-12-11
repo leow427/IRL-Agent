@@ -105,6 +105,56 @@ CREATE TABLE settings (
   updated_by_user_id INTEGER
 );
 `,
+  // 0002: the sharing rules (Phase 2).
+  `
+CREATE TABLE bookings (
+  id INTEGER PRIMARY KEY,
+  owner_user_id INTEGER NOT NULL REFERENCES users(id),
+  start_at INTEGER NOT NULL,
+  end_at INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('scheduled','active','completed','released','no_show','cancelled')),
+  created_at INTEGER NOT NULL,
+  started_at INTEGER,
+  ended_at INTEGER,
+  end_reason TEXT,
+  cancelled_by_user_id INTEGER,
+  CHECK (end_at > start_at)
+);
+CREATE INDEX bookings_start_at ON bookings (start_at);
+CREATE INDEX bookings_owner_start_at ON bookings (owner_user_id, start_at);
+CREATE TABLE queue_entries (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
+  joined_at INTEGER NOT NULL,
+  last_contact_at INTEGER NOT NULL,
+  offered_at INTEGER
+);
+CREATE TABLE maintenance_blocks (
+  id INTEGER PRIMARY KEY,
+  start_at INTEGER NOT NULL,
+  end_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  created_by_user_id INTEGER NOT NULL,
+  removed_at INTEGER,
+  CHECK (end_at > start_at)
+);
+CREATE TABLE outages (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('service','model')),
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER
+);
+CREATE TABLE scheduler_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  heartbeat_at INTEGER,
+  maintenance_mode INTEGER NOT NULL DEFAULT 0,
+  maintenance_changed_at INTEGER
+);
+INSERT INTO scheduler_state (id) VALUES (1);
+ALTER TABLE turns ADD COLUMN last_reply_end_at INTEGER;
+ALTER TABLE turns ADD COLUMN still_here_at INTEGER;
+ALTER TABLE turns ADD COLUMN queued_at INTEGER;
+`,
 ];
 
 export function migrate(db: Db): void {
