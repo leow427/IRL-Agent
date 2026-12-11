@@ -686,7 +686,7 @@ test("machine_busy details carry reason, free_at, free_at_may_move and queue_pos
 
 - [ ] **Step 3: Implement the runtime.**
 
-`view()` reads, on every call: `engine.current()` plus its `last_request_at`, `last_reply_end_at` and `still_here_at` columns; `engine.inflight(turn.id)`; the in-memory handover; the open turn's own booking, whatever its end time, so a booked turn always has its end after a long outage (S-03); scheduled and active bookings with `end_at > now - 1 day` (a scheduled booking that ended more than a day earlier, which only a longer service downtime leaves behind, is closed by the startup repair in Task 10 (while a reply is in flight the heartbeat writes `last_reply_end_at = now`, so a crash mid-reply is never counted as quiet time after a restart; owner decision, 2026-12-11): as a no-show, or, if the maintenance switch is on, cancelled for maintenance as OQ-2 requires (owner decision, 2026-12-11). A booking ended by `maintenance`, `released` or `booked_quiet` records `ended_at` no later than its `end_at` (owner decision, 2026-12-11)); the queue with in-memory streaming flags; blocks with `end_at > now` and `removed_at IS NULL`; `maintenance_mode`; `ledger.isPaused()`; and `readDurations(ctx.settings)`.
+`view()` reads, on every call: `engine.current()` plus its `last_request_at`, `last_reply_end_at` and `still_here_at` columns; `engine.inflight(turn.id)`; the in-memory handover; the open turn's own booking, whatever its end time, so a booked turn always has its end after a long outage (S-03); scheduled and active bookings with `end_at > now - 1 day` (a scheduled booking that ended more than a day earlier, which only a longer service downtime leaves behind, is closed by the startup repair in Task 10: as a no-show, or, if the maintenance switch is on, cancelled for maintenance as OQ-2 requires (owner decision, 2026-12-11). A booking ended by `maintenance`, `released` or `booked_quiet` records `ended_at` no later than its `end_at` (owner decision, 2026-12-11)); the queue with in-memory streaming flags; blocks with `end_at > now` and `removed_at IS NULL`; `maintenance_mode`; `ledger.isPaused()`; and `readDurations(ctx.settings)`.
 
 `reconcile()`:
 
@@ -1175,6 +1175,8 @@ test("GET /api/client/status touches queue contact", async () => { /* ... */ });
 **Interfaces:**
 - Consumes: everything above.
 - Produces: `service/src/scheduler/recovery.ts`: `interface RecoveryReport { queueEntriesRemoved: number; offersCleared: number; bookingsActivated: number; bookingsClosed: number }`, `recoverAfterRestart(ctx: ServiceContext, engine: TurnEngine): RecoveryReport`. Logs one line, `{ event: "scheduler.recovered", ...RecoveryReport }`.
+
+While a reply is in flight, the heartbeat writes `last_reply_end_at = now`, so time spent streaming a reply that a crash cut off is never counted as quiet time after the restart (owner decision, 2026-12-11).
 
 Several Phase 2 writes follow an engine commit in a second transaction (Tasks 5 and 7 listeners). A crash between the two leaves rows that disagree. The repair is idempotent and runs once at startup: (1) delete the open turn holder's queue entry, (2) clear an offer when a turn is open, (3) mark the derived booking of an open booked turn `active`, (4) close an `active` booking with no open booked turn, using the end reason of the owner's last booked turn inside the booking's window (mapped as in Task 7), or as `completed` at `end_at` when no such turn exists.
 
