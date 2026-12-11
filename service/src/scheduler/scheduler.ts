@@ -3,7 +3,7 @@ import type { TimerId } from "../clock";
 import type { ServiceContext } from "../context";
 import { ApiError } from "../errors";
 import { appendAudit, type AuditActor } from "../records/audit";
-import { finishBooking, getBooking, markBookingStarted, type BookingCanceller, type BookingRow } from "./bookings";
+import { bookedTurnBookingId, cancelUnstartedForMaintenance, finishBooking, finishBookingForTurnEnd, getBooking, markBookingStarted, type BookingCanceller, type BookingRow } from "./bookings";
 import { getMaintenanceMode, insertBlock, listBlocks, removeBlock as removeBlockRow, setMaintenanceModeRow, type BlockRow } from "./maintenance";
 import { deadlines, nextAction, nextWake, phaseOf, reservedBooking, stillHere as isStillHere, type Deadlines, type MachineAction, type MachineView, type Phase, type ViewHandover } from "./machine";
 import type { PauseLedger } from "./pause";
@@ -64,7 +64,8 @@ export interface Scheduler {
   adminEndTurn(turnId: number, actor: AuditActor): Turn;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long after its end the view still reads an unstarted booking; startup repair closes older ones (PA-47). */
+export const BOOKING_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const MIN_MS = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -117,17 +118,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     return engine;
   };
 
-  /** A booked turn's booking is the holder's booking whose window holds the turn's start (plan, data model). */
-  const bookingIdOf = (t: Turn): number | null =>
-    t.kind !== "booked"
-      ? null
-      : // Only a live booking: an ended one (released, no-show, cancelled) can overlap a later booking of the same owner.
-        (db.get<{ id: number }>(
-          "SELECT id FROM bookings WHERE owner_user_id = ? AND start_at <= ? AND end_at > ? AND state IN ('scheduled', 'active')",
-          t.holderUserId,
-          t.startedAt,
-          t.startedAt,
-        )?.id ?? null);
+  const bookingIdOf = (t: Turn) => bookedTurnBookingId(db, t);
 
   /** The turn's replies, plus those its holder's earlier turns carried over. */
   const repliesOf = (e: TurnEngine, turnId: number, holderUserId: number) => {
@@ -136,23 +127,10 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     return n;
   };
 
-  /** S-05, S-09, S-16, PA-32, PA-42: what the end of a booked turn makes of its booking. */
   const finishBookedTurn = (t: Turn) => {
     const id = bookingIdOf(t);
-    if (id === null) return;
-    const reason = t.endReason!;
-    if (reason === "booking_ended" || reason === "booking_ended_continued" || reason === "booking_chained") {
-      finishBooking(db, id, "completed", getBooking(db, id)!.end_at, reason);
-    } else if (reason === "released") {
-      finishBooking(db, id, "released", t.endedAt!, "early_end");
-    } else if (reason === "booked_quiet" || reason === "booked_quiet_final" || reason === "admin_ended") {
-      finishBooking(db, id, "released", t.endedAt!, reason);
-    } else if (reason === "maintenance") {
-      // OQ-2: the switch cancels the interrupted booking; the time held stays charged (PA-25) and it is no no-show.
-      finishBooking(db, id, "cancelled", t.endedAt!, "maintenance");
-      notify(t.holderUserId, { type: "booking_cancelled", booking_id: id, by: "maintenance" });
-    }
-    // booking_cancelled and account_disabled: the canceller already set the state.
+    if (id === null || !finishBookingForTurnEnd(db, getBooking(db, id)!, t.endReason!, t.endedAt!)) return;
+    if (t.endReason === "maintenance") notify(t.holderUserId, { type: "booking_cancelled", booking_id: id, by: "maintenance" });
   };
 
   const view = (): MachineView => {
@@ -186,7 +164,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       bookings: db.all<MachineView["bookings"][number]>(
         `SELECT id, owner_user_id AS ownerUserId, start_at AS startAt, end_at AS endAt, state, started_at AS startedAt
          FROM bookings WHERE state IN ('scheduled', 'active') AND (end_at > ? OR id = ?) ORDER BY start_at, id`,
-        now - DAY_MS,
+        now - BOOKING_LOOKBACK_MS,
         // The open turn's own booking whatever its end, so a restart after a long outage still ends the turn (S-03).
         turn?.bookingId ?? null,
       ),
@@ -259,8 +237,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       // OQ-2: cancelled at its start, or when the switch went on during its reserved window (PA-25).
       case "cancel_for_maintenance": {
         const b = getBooking(db, action.bookingId)!;
-        const switchedAt = db.get<{ at: number | null }>("SELECT maintenance_changed_at AS at FROM scheduler_state WHERE id = 1")?.at ?? clock.now();
-        finishBooking(db, b.id, "cancelled", Math.min(clock.now(), Math.max(b.start_at, switchedAt)), "maintenance");
+        cancelUnstartedForMaintenance(db, b, clock.now());
         notify(b.owner_user_id, { type: "booking_cancelled", booking_id: b.id, by: "maintenance" });
         return;
       }
@@ -510,7 +487,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       } else {
         db.transaction(() => {
           // Before its start nothing is charged (PA-25): ended_at precedes start_at.
-          finishBooking(db, b.id, "cancelled", clock.now(), by.kind, by.kind === "owner" || by.kind === "admin" ? by.userId : null);
+          // Never after its end (owner decision).
+          finishBooking(db, b.id, "cancelled", Math.min(clock.now(), b.end_at), by.kind, by.kind === "owner" || by.kind === "admin" ? by.userId : null);
           // PA-42: with the S-13 grace, from the turn_ended listener.
           if (running) e.endTurn(running.id, "booking_cancelled");
           if (actor) {

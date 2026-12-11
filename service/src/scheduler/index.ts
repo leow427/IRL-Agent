@@ -3,6 +3,7 @@ import { createHeartbeat, recordRestartGap, type Heartbeat } from "./heartbeat";
 import { createModelMonitor, type ModelMonitor, type Probe } from "./model-monitor";
 import { createPauseLedger, type PauseLedger } from "./pause";
 import { deleteQueueEntry } from "./queue";
+import { recoverAfterRestart } from "./recovery";
 import { createScheduler, type Scheduler } from "./scheduler";
 import { withSettingConstraints } from "./setting-constraints";
 import { createStreamHub, type StreamHub } from "./stream-hub";
@@ -15,6 +16,12 @@ export interface Sharing {
   heartbeat: Heartbeat;
   model: ModelMonitor;
   hub: StreamHub;
+  /**
+   * Run on each heartbeat: while the current turn has replies in flight, records now as its last reply end, so a crash
+   * during a reply restarts the quiet clock from the crash, not from the request (PA-24). Changes no running timer:
+   * quiet time does not run while replies are in flight, and the drain writes the real end.
+   */
+  recordRepliesInFlight(): void;
   start(): void;
   stop(opts?: { graceful?: boolean }): void;
 }
@@ -46,7 +53,7 @@ export function installSharing(ctx: ServiceContext, opts: { probe: Probe; backgr
   // aborts its replies with no grace. Rows only: the engine's state changes after the commit, so the reconcile waits too.
   ctx.hooks.userDisabled.push((userId) => {
     ctx.db.run(
-      "UPDATE bookings SET state = 'cancelled', ended_at = ?, end_reason = 'account_disabled', cancelled_by_user_id = NULL WHERE owner_user_id = ? AND state IN ('scheduled', 'active')",
+      "UPDATE bookings SET state = 'cancelled', ended_at = MIN(?, end_at), end_reason = 'account_disabled', cancelled_by_user_id = NULL WHERE owner_user_id = ? AND state IN ('scheduled', 'active')",
       ctx.clock.now(),
       userId,
     );
@@ -62,14 +69,24 @@ export function installSharing(ctx: ServiceContext, opts: { probe: Probe; backgr
     heartbeat,
     model,
     hub,
+    recordRepliesInFlight() {
+      const turn = scheduler.view().turn;
+      if (turn && turn.inflight > 0) ctx.db.run("UPDATE turns SET last_reply_end_at = ? WHERE id = ?", ctx.clock.now(), turn.id);
+    },
     start() {
       recordRestartGap(ctx.db, ctx.clock, ledger);
+      recoverAfterRestart(ctx, engine);
       scheduler.reconcile();
       if (opts.background) {
         // Every heartbeat also reconciles, so a pass that failed is retried: its wake timer is not re-armed.
         heartbeat.start(() => {
           // The hub logs its own errors, so the reconcile below always runs.
           hub.tick();
+          try {
+            sharing.recordRepliesInFlight();
+          } catch (e) {
+            ctx.log.error("scheduler.reply_record_failed", { error_name: e instanceof Error ? e.name : typeof e });
+          }
           reconcile();
         });
         model.start();
@@ -80,7 +97,13 @@ export function installSharing(ctx: ServiceContext, opts: { probe: Probe; backgr
       hub.closeAll();
       scheduler.stop();
       model.stop();
-      heartbeat.stop({ graceful: stopOpts?.graceful ?? false });
+      const graceful = stopOpts?.graceful ?? false;
+      try {
+        // Before the final beat, so a clean restart during a reply loses no reply time.
+        if (graceful) sharing.recordRepliesInFlight();
+      } finally {
+        heartbeat.stop({ graceful });
+      }
     },
   };
   ctx.sharing = sharing;

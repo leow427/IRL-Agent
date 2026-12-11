@@ -5,6 +5,7 @@ import { ApiError } from "../errors";
 import { isOnStep, localDaySpans, localMidnight, nextDay } from "./lab-time";
 import type { PauseLedger } from "./pause";
 import { readDurations, type SharingDurations } from "./setting-constraints";
+import type { Turn, TurnEndReason } from "./types";
 
 export type { BookingState };
 
@@ -56,6 +57,51 @@ export function markBookingStarted(db: Db, id: number, at: number): void {
 
 export function finishBooking(db: Db, id: number, state: Exclude<BookingState, "scheduled" | "active">, at: number, reason: string, byUserId: number | null = null): void {
   db.run("UPDATE bookings SET state = ?, ended_at = ?, end_reason = ?, cancelled_by_user_id = ? WHERE id = ?", state, at, reason, byUserId, id);
+}
+
+/**
+ * A booked turn's booking: the holder's live booking whose window holds the turn's start (plan, data model). An ended
+ * one (released, no-show, cancelled) can overlap a later booking of the same owner, so it is skipped.
+ */
+export const bookedTurnBookingId = (db: Db, t: Pick<Turn, "kind" | "holderUserId" | "startedAt">): number | null =>
+  t.kind !== "booked"
+    ? null
+    : (db.get<{ id: number }>(
+        "SELECT id FROM bookings WHERE owner_user_id = ? AND start_at <= ? AND end_at > ? AND state IN ('scheduled', 'active')",
+        t.holderUserId,
+        t.startedAt,
+        t.startedAt,
+      )?.id ?? null);
+
+/**
+ * S-05, S-09, S-16, PA-32, PA-42, OQ-2: what the end of a booked turn makes of its booking. Returns false for
+ * booking_cancelled and account_disabled, whose canceller sets the state, and for reasons that never end a booked turn.
+ */
+export function finishBookingForTurnEnd(db: Db, b: BookingRow, reason: TurnEndReason, turnEndedAt: number): boolean {
+  // Never after the booking's end, however late the turn ended (a restart after a long outage).
+  const endedAt = Math.min(turnEndedAt, b.end_at);
+  if (reason === "booking_ended" || reason === "booking_ended_continued" || reason === "booking_chained") {
+    finishBooking(db, b.id, "completed", b.end_at, reason);
+  } else if (reason === "released") {
+    finishBooking(db, b.id, "released", endedAt, "early_end");
+  } else if (reason === "booked_quiet" || reason === "booked_quiet_final" || reason === "admin_ended") {
+    finishBooking(db, b.id, "released", endedAt, reason);
+  } else if (reason === "maintenance") {
+    // OQ-2: the switch cancels the interrupted booking; the time held stays charged (PA-25) and it is no no-show.
+    finishBooking(db, b.id, "cancelled", endedAt, "maintenance");
+  } else {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * OQ-2: an unstarted booking cancelled because the switch is on, at its start or when the switch went on during its
+ * reserved window (PA-25), and never after its end.
+ */
+export function cancelUnstartedForMaintenance(db: Db, b: BookingRow, now: number): void {
+  const switchedAt = db.get<{ at: number | null }>("SELECT maintenance_changed_at AS at FROM scheduler_state WHERE id = 1")?.at ?? now;
+  finishBooking(db, b.id, "cancelled", Math.min(now, b.end_at, Math.max(b.start_at, switchedAt)), "maintenance");
 }
 
 /** The time the booking held or holds the machine (PA-25, PA-55); null when it never held it. */

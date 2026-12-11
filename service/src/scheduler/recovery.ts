@@ -1,0 +1,70 @@
+import type { ServiceContext } from "../context";
+import { bookedTurnBookingId, cancelUnstartedForMaintenance, finishBooking, finishBookingForTurnEnd, markBookingStarted, type BookingRow } from "./bookings";
+import { getMaintenanceMode } from "./maintenance";
+import { deleteQueueEntry } from "./queue";
+import { BOOKING_LOOKBACK_MS } from "./scheduler";
+import type { TurnEngine } from "./turns";
+import type { TurnEndReason } from "./types";
+
+export interface RecoveryReport {
+  queueEntriesRemoved: number;
+  offersCleared: number;
+  bookingsActivated: number;
+  bookingsClosed: number;
+}
+
+/**
+ * Startup repair, before the first reconcile. Several writes follow a turn engine commit in a second transaction (the
+ * scheduler's turn listeners), so a crash between the two leaves rows that disagree. Idempotent.
+ */
+export function recoverAfterRestart(ctx: ServiceContext, engine: TurnEngine): RecoveryReport {
+  const { db, clock } = ctx;
+  const now = clock.now();
+  const report = db.transaction((): RecoveryReport => {
+    const turn = engine.current();
+    // (1) PA-38: starting a turn leaves the queue, and the wait is kept on the turn.
+    const entry = turn && deleteQueueEntry(db, turn.holderUserId);
+    if (entry) db.run("UPDATE turns SET queued_at = ? WHERE id = ?", entry.joined_at, turn!.id);
+    const queueEntriesRemoved = entry ? 1 : 0;
+    // (2) An offer stands only while no turn is open.
+    const offersCleared = turn ? db.run("UPDATE queue_entries SET offered_at = NULL WHERE offered_at IS NOT NULL").changes : 0;
+    // (3) S-14: the booked turn started its booking.
+    let bookingsActivated = 0;
+    const openBookingId = turn ? bookedTurnBookingId(db, turn) : null;
+    if (openBookingId !== null && db.get("SELECT 1 FROM bookings WHERE id = ? AND state = 'scheduled'", openBookingId)) {
+      markBookingStarted(db, openBookingId, turn!.startedAt);
+      bookingsActivated = 1;
+    }
+    // (4) An active booking with no open booked turn: closed as the latest booked turn of its owner that started inside
+    // its window ended it.
+    let bookingsClosed = 0;
+    const active = db.all<BookingRow>("SELECT * FROM bookings WHERE state = 'active' AND id IS NOT ?", openBookingId);
+    for (const b of active) {
+      const last = db.get<{ end_reason: TurnEndReason; ended_at: number }>(
+        `SELECT end_reason, ended_at FROM turns WHERE holder_user_id = ? AND kind = 'booked' AND started_at >= ? AND started_at < ?
+         AND ended_at IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT 1`,
+        b.owner_user_id,
+        b.start_at,
+        b.end_at,
+      );
+      if (!last || !finishBookingForTurnEnd(db, b, last.end_reason, last.ended_at)) finishBooking(db, b.id, "completed", b.end_at, "booking_ended");
+      bookingsClosed++;
+    }
+    // (5) Owner decisions, PA-47 and OQ-2: the view reads only bookings that ended within BOOKING_LOOKBACK_MS, so an
+    // unstarted booking that ended before that, during a long downtime, is closed here: cancelled for maintenance while
+    // the switch is on, else a no-show at its end.
+    // shortcut: this and the first pass's view read the clock separately, so a booking ending exactly a day before, in
+    // the few milliseconds between, stays scheduled until the next restart; harmless (its charge is the same), fix by
+    // passing one start time to both if it ever matters.
+    const maintenance = getMaintenanceMode(db);
+    const stale = db.all<BookingRow>("SELECT * FROM bookings WHERE state = 'scheduled' AND end_at <= ?", now - BOOKING_LOOKBACK_MS);
+    for (const b of stale) {
+      if (maintenance) cancelUnstartedForMaintenance(db, b, now);
+      else finishBooking(db, b.id, "no_show", b.end_at, "no_show");
+    }
+    bookingsClosed += stale.length;
+    return { queueEntriesRemoved, offersCleared, bookingsActivated, bookingsClosed };
+  });
+  ctx.log.info("scheduler.recovered", { ...report });
+  return report;
+}

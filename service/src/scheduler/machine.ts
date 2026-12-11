@@ -159,6 +159,12 @@ export function expectedFreeAt(v: MachineView): { at: number | null; mayMove: bo
   }
 }
 
+/** PA-47: while a turn is open, a booking whose whole window passed unstarted (after downtime) closes at once. */
+const closePassed = (v: MachineView): MachineAction | null => {
+  const passed = v.bookings.find((b) => b.state === "scheduled" && b.endAt <= v.now);
+  return passed ? { type: "close_unstarted_booking", bookingId: passed.id } : null;
+};
+
 /** The first due transition in the PA-30 priority order, or null. */
 export function nextAction(v: MachineView): MachineAction | null {
   const { d, turn, now } = v;
@@ -182,14 +188,20 @@ export function nextAction(v: MachineView): MachineAction | null {
     const anchor = limitAnchor(v);
     if (anchor !== null && due(v, anchor, d.queueTurnMs)) return endTurn(turn.id, "queue_turn_over");
     if (turn.inflight === 0 && due(v, turn.quietFrom, d.walkUpQuietMs)) return endTurn(turn.id, "walk_up_quiet");
-    return null;
+    return closePassed(v);
   }
 
   if (turn) {
     if (v.maintenanceMode) return endTurn(turn.id, "maintenance");
     const b = currentBooking(v);
     if (b && now >= b.endAt) {
-      const next = v.bookings.find((n) => n.state === "scheduled" && n.startAt === b.endAt);
+      // PA-33: booked next is a booking that starts at this one's end, or another owner's already running after downtime.
+      // The owner's own one whose whole window passed during an outage is not chained, and closes as a no-show (PA-47).
+      const next = v.bookings.find(
+        (n) =>
+          n.state === "scheduled" &&
+          (n.ownerUserId === turn.holderUserId ? n.startAt === b.endAt && n.endAt > now : n.startAt === b.endAt || covers(n, now)),
+      );
       if (next) {
         return next.ownerUserId === turn.holderUserId
           ? { type: "start_own_booking", turnId: turn.id, bookingId: next.id }
@@ -203,7 +215,7 @@ export function nextAction(v: MachineView): MachineAction | null {
     if (turn.inflight === 0 && due(v, turn.quietFrom, hold ? d.quietHoldMs : d.quietReleaseMs)) {
       return endTurn(turn.id, hold ? "booked_quiet_final" : "booked_quiet");
     }
-    return null;
+    return closePassed(v);
   }
 
   // No turn. OQ-2: while the switch is on, an unstarted booking is cancelled, never closed as a no-show.

@@ -108,6 +108,20 @@ export function seedBooking(t: SharingTestContext, ownerId: number, startAt: num
 }
 
 /**
+ * The service's last heartbeat, then a crash, `downMs` down, and a start on the same database. Open streams write
+ * contact at every heartbeat (PA-39), as do replies in flight, and the clients reconnect after the restart.
+ */
+export function crashAndRestart(t: SharingTestContext, downMs: number): SharingTestContext {
+  const streaming = t.sharing.scheduler.streamingUsers();
+  for (const id of streaming) t.sharing.scheduler.touch(id);
+  t.sharing.recordRepliesInFlight();
+  t.sharing.heartbeat.beat();
+  const t2 = t.restart({ downMs });
+  for (const id of streaming) t2.sharing.scheduler.setStreaming(id, true);
+  return t2;
+}
+
+/**
  * Opens GET /api/client/events through the app in memory. `next` returns the next event, of the given type if one is
  * named, skipping others, and rejects once the server has closed the stream. `ping` reads up to the next ping comment.
  */
