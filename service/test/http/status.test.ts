@@ -14,6 +14,20 @@ function people() {
   return { alice, aliceKey: seedDevice(t.ctx, alice.id).key, bob, bobKey: seedDevice(t.ctx, bob.id).key };
 }
 
+/** The fields Phase 2 adds, as they read with no queue, booking, offer or maintenance (Task 9). */
+const PHASE2_MACHINE = { free_at: null, free_at_may_move: false, handover_until: null, offer: null, reserved: null };
+const phase2 = () => ({
+  timers_paused: false,
+  maintenance: { mode: false, block: null },
+  your_turn: null,
+  cards: [],
+  queue: { entries: [], your_position: null },
+  next_booking: null,
+  your_last_turn: null,
+  time_zone: "America/Chicago",
+  now: new Date(t.clock.now()).toISOString(),
+});
+
 const status = async (key: string) => {
   const res = await call(t.app, "GET", "/api/client/status", { key });
   expect(res.status).toBe(200);
@@ -22,15 +36,25 @@ const status = async (key: string) => {
 
 test("status shows free, then held by you, then held by another person's name", async () => {
   const { alice, aliceKey, bobKey } = people();
-  expect(await status(aliceKey)).toEqual({ machine: { state: "free", held_by_you: false, holder: null, turn: null }, model: { name: "irl" } });
+  expect(await status(aliceKey)).toEqual({
+    machine: { state: "free", held_by_you: false, holder: null, turn: null, ...PHASE2_MACHINE, phase: "free" },
+    model: { name: "irl", available: true },
+    ...phase2(),
+  });
 
   t.ctx.turns.admit(alice.id);
   const turn = { kind: "walk_up" as const, started_at: new Date(t.clock.now()).toISOString() };
   // A later request moves last_request_at, not started_at.
   t.clock.advance(60_000);
   t.ctx.turns.admit(alice.id);
-  expect(await status(aliceKey)).toEqual({ machine: { state: "held", held_by_you: true, holder: { display_name: "Person A" }, turn }, model: { name: "irl" } });
-  expect(await status(bobKey)).toEqual({ machine: { state: "held", held_by_you: false, holder: { display_name: "Person A" }, turn }, model: { name: "irl" } });
+  const held = { state: "held" as const, holder: { display_name: "Person A" }, turn, ...PHASE2_MACHINE, phase: "walk_up" as const };
+  expect(await status(aliceKey)).toEqual({
+    machine: { ...held, held_by_you: true },
+    model: { name: "irl", available: true },
+    ...phase2(),
+    your_turn: { kind: "walk_up", ends_at: null, limit_at: null, quiet_release_at: new Date(t.clock.now() + 600_000).toISOString(), still_here: false },
+  });
+  expect(await status(bobKey)).toEqual({ machine: { ...held, held_by_you: false }, model: { name: "irl", available: true }, ...phase2() });
 });
 
 test("status needs a device key", async () => {

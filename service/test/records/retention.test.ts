@@ -36,7 +36,7 @@ const request = (userId: number, startedAt: number): RequestRecord => ({
   clientVersion: "1.0.0",
 });
 
-const empty = { requests: 0, dailyTotals: 0, turns: 0, securityEvents: 0, audit: 0, expiredDevices: 0, codes: 0, namesRemoved: 0 };
+const empty = { requests: 0, dailyTotals: 0, turns: 0, securityEvents: 0, audit: 0, expiredDevices: 0, codes: 0, namesRemoved: 0, bookings: 0, outages: 0, maintenanceBlocks: 0 };
 
 test("deletes request rows after 90 days and keeps daily totals until one year", () => {
   const { id } = seedUser(t.ctx);
@@ -80,6 +80,8 @@ test("deletes ended turns after one year and never the open turn", () => {
   // The open turn started two years before the job runs.
   const admitted = t.ctx.turns.admit(holder.id);
   if (!admitted.ok) throw new Error("not admitted");
+  // A reply in flight keeps the S-11 quiet lapse (Phase 2) from ending the turn (PA-24).
+  t.ctx.turns.trackInflight(admitted.turn.id, () => {});
   t.clock.advance(730 * DAY);
   const now = t.clock.now();
   const insertEnded = (ended: number) =>

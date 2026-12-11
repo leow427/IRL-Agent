@@ -81,8 +81,8 @@ export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionR
         const now = clock.now();
         const d = decide(userId, now);
         if (d.action === "refuse") {
-          const { code, reason, freeAt, queuePosition } = d;
-          return { ok: false, code, reason, freeAt, queuePosition, holderUserId: current?.holderUserId ?? null };
+          const { code, reason, freeAt, freeAtMayMove, queuePosition } = d;
+          return { ok: false, code, reason, freeAt, freeAtMayMove, queuePosition, holderUserId: current?.holderUserId ?? null };
         }
         if (d.action === "admit") {
           if (!current) throw new Error("admission rule admitted with no open turn");

@@ -1,6 +1,6 @@
 export type FakeBehaviour =
   | { kind: "json"; status?: number; body: unknown }
-  /** hold: after the last event the stream stays open, sending nothing, until the request is aborted. */
+  /** hold: after the last event the stream stays open, sending nothing, until the request is aborted or finishHeld() is called. */
   | { kind: "sse"; events: string[]; delayMs?: number; hold?: boolean }
   | { kind: "hang" }
   | { kind: "status"; status: number; body?: string };
@@ -13,10 +13,13 @@ export async function startFakeEngine(behaviour: FakeBehaviour): Promise<{
   baseUrl: string;
   received: Array<{ headers: Record<string, string>; body: unknown }>;
   aborted(): number;
+  /** Sends `data: [DONE]` on every stream held open by `hold` and ends it. */
+  finishHeld(): void;
   stop(): void;
 }> {
   const received: Array<{ headers: Record<string, string>; body: unknown }> = [];
   let aborted = 0;
+  const held = new Set<() => void>();
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -42,7 +45,18 @@ export async function startFakeEngine(behaviour: FakeBehaviour): Promise<{
                 if (delayMs > 0) await Bun.sleep(delayMs);
                 controller.enqueue(enc.encode(e));
               }
-              if (hold && !request.signal.aborted) await new Promise((resolve) => request.signal.addEventListener("abort", resolve, { once: true }));
+              if (hold && !request.signal.aborted) {
+                let finished = false;
+                await new Promise<void>((resolve) => {
+                  const finish = () => {
+                    finished = true;
+                    resolve();
+                  };
+                  held.add(finish);
+                  request.signal.addEventListener("abort", () => (held.delete(finish), resolve()), { once: true });
+                });
+                if (finished) controller.enqueue(enc.encode("data: [DONE]\n\n"));
+              }
               controller.close();
             },
           });
@@ -51,7 +65,17 @@ export async function startFakeEngine(behaviour: FakeBehaviour): Promise<{
       }
     },
   });
-  return { baseUrl: `http://127.0.0.1:${server.port}`, received, aborted: () => aborted, stop: () => void server.stop(true) };
+  return {
+    baseUrl: `http://127.0.0.1:${server.port}`,
+    received,
+    aborted: () => aborted,
+    finishHeld() {
+      const all = [...held];
+      held.clear();
+      for (const finish of all) finish();
+    },
+    stop: () => void server.stop(true),
+  };
 }
 
 /** How the engine answers a request: every upstream request streams, so a plain reply arrives as these events. */

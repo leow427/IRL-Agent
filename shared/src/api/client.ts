@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AccountInfo, DeviceInfo } from "./device";
+import { BookingInfo, Card } from "./sharing";
 
 export const MeResponse = z.object({ user: AccountInfo, device: DeviceInfo });
 export type MeResponse = z.infer<typeof MeResponse>;
@@ -24,15 +25,52 @@ export type DeviceNoticesResponse = z.infer<typeof DeviceNoticesResponse>;
 export const AckNoticesRequest = z.object({ through: z.iso.datetime() });
 export type AckNoticesRequest = z.infer<typeof AckNoticesRequest>;
 
-/** S-19. Phase 2 adds queue and booking fields. */
+/** The section 4.3 states plus maintenance. */
+export const Phase = z.enum(["free", "walk_up", "booked", "offered", "reserved", "handover", "maintenance"]);
+export type Phase = z.infer<typeof Phase>;
+
+const TurnKind = z.enum(["walk_up", "booked"]);
+const Person = z.object({ display_name: z.string() });
+const time = z.iso.datetime();
+
+/**
+ * S-19 and section 4.6: what every signed-in person sees, plus the caller's own turn, cards and place. Names only: no
+ * other person's identity. Deadlines that pause (S-22) are null while the timers are paused.
+ */
 export const StatusResponse = z.object({
   machine: z.object({
+    /** Whether a turn is open (Phase 1). */
     state: z.enum(["free", "held"]),
     held_by_you: z.boolean(),
-    holder: z.object({ display_name: z.string() }).nullable(),
-    turn: z.object({ kind: z.enum(["walk_up", "booked"]), started_at: z.iso.datetime() }).nullable(),
+    holder: Person.nullable(),
+    turn: z.object({ kind: TurnKind, started_at: time }).nullable(),
+    phase: Phase,
+    /** PA-45: when the current hold is expected to end, not when the caller gets the machine. */
+    free_at: time.nullable(),
+    free_at_may_move: z.boolean(),
+    handover_until: time.nullable(),
+    offer: z.object({ to_you: z.boolean(), display_name: z.string(), expires_at: time.nullable() }).nullable(),
+    reserved: z
+      .object({ booking_id: z.number().int(), owner: Person, yours: z.boolean(), no_show_at: time.nullable(), end_at: time })
+      .nullable(),
   }),
-  model: z.object({ name: z.string() }),
+  model: z.object({ name: z.string(), available: z.boolean() }),
+  timers_paused: z.boolean(),
+  maintenance: z.object({ mode: z.boolean(), block: z.object({ id: z.number().int(), start_at: time, end_at: time }).nullable() }),
+  /** Only when the caller holds the machine. */
+  your_turn: z
+    .object({ kind: TurnKind, ends_at: time.nullable(), limit_at: time.nullable(), quiet_release_at: time.nullable(), still_here: z.boolean() })
+    .nullable(),
+  /** The caller's cards showing now. */
+  cards: z.array(Card),
+  queue: z.object({
+    entries: z.array(z.object({ position: z.number().int(), display_name: z.string(), you: z.boolean(), offered: z.boolean() })),
+    your_position: z.number().int().nullable(),
+  }),
+  next_booking: z.object({ id: z.number().int(), owner: Person, yours: z.boolean(), start_at: time, end_at: time }).nullable(),
+  your_last_turn: z.object({ kind: TurnKind, ended_at: time, reason: z.string() }).nullable(),
+  time_zone: z.string(),
+  now: time,
 });
 export type StatusResponse = z.infer<typeof StatusResponse>;
 
@@ -71,5 +109,7 @@ export const UsageResponse = z.object({
       client_version: z.string().nullable(),
     }),
   ),
+  /** Every retained booking of the caller's (PA-50). */
+  bookings: z.array(BookingInfo),
 });
 export type UsageResponse = z.infer<typeof UsageResponse>;

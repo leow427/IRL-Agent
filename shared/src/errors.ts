@@ -17,6 +17,8 @@ export const ERROR_CODES = [
   "admin_minimum",
   "student_id_in_use",
   "internal_error",
+  "booking_refused",
+  "invalid_state",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -39,7 +41,18 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   admin_minimum: 409,
   student_id_in_use: 409,
   internal_error: 500,
+  booking_refused: 409,
+  invalid_state: 409,
 };
+
+/** Why a model request was refused with machine_busy (A-2, PA-45). Phase 1 uses only "held". */
+export type RefusalReason = "held" | "handover" | "reserved" | "offered" | "maintenance";
+
+/** `details.reason` of booking_refused (PA-44). */
+export type BookingRefusalReason = "step" | "lead_time" | "horizon" | "conflict" | "maintenance" | "cap" | "not_extendable" | "invalid_range";
+
+/** `details.reason` of invalid_state (PA-44). */
+export type InvalidStateReason = "holder" | "not_reserved" | "no_card" | "turn_not_current" | "handover" | "maintenance" | "not_cancellable";
 
 /** The error envelope of ARCHITECTURE.md section 7.2. */
 export const ErrorBody = z.object({

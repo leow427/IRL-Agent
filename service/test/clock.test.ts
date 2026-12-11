@@ -58,3 +58,17 @@ test("systemClock schedules and clears real timers", async () => {
   await new Promise<void>((r) => systemClock.setTimeout(r, 5));
   expect(fired).toBe(false);
 });
+
+test("jump moves time without firing; the next advance fires overdue timers at the current time and now() never decreases", () => {
+  const c = new FakeClock(0);
+  const seen: number[] = [];
+  c.setTimeout(() => seen.push(c.now()), 100);
+  c.setTimeout(() => seen.push(c.now()), 150);
+  c.jump(200);
+  expect(seen).toEqual([]);
+  expect(c.now()).toBe(200);
+  c.advance(10);
+  expect(seen).toEqual([200, 200]);
+  expect(c.now()).toBe(210);
+  expect(c.timerDelays()).toEqual([]);
+});

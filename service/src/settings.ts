@@ -28,6 +28,29 @@ export const SETTINGS = {
   "retention.security_events_days": setting(int(30, 3650), 30),
   "retention.audit_days": setting(int(730, 3650), 730),
   "retention.disabled_name_days": setting(int(1, 3650), 365),
+  // Section 4.4 (D-30). Cross-key rules are in scheduler/setting-constraints.ts.
+  "booking.daily_cap_minutes": setting(int(15, 1440), 300),
+  "booking.horizon_days": setting(int(1, 60), 7),
+  "booking.no_show_minutes": setting(int(1, 60), 5),
+  "booking.quiet_release_minutes": setting(int(1, 1440), 30),
+  "booking.quiet_hold_minutes": setting(int(1, 1440), 60),
+  // S-10: the card appears this long before the quiet release.
+  "booking.still_there_lead_minutes": setting(int(1, 1440), 5),
+  "booking.step_minutes": setting(int(1, 1440), 15),
+  "booking.lead_minutes": setting(int(0, 1440), 30),
+  "walk_up.queue_turn_minutes": setting(int(1, 1440), 15),
+  "walk_up.quiet_minutes": setting(int(1, 1440), 10),
+  "walk_up.booking_warning_minutes": setting(
+    z.array(int(1, 60)).max(3).refine((a) => a.every((m, i) => i === 0 || m < a[i - 1]!), "strictly descending"),
+    [5, 1],
+  ),
+  "turn.handover_grace_seconds": setting(int(1, 3600), 60),
+  "queue.claim_minutes": setting(int(1, 60), 2),
+  "queue.contact_timeout_minutes": setting(int(1, 60), 2),
+  // S-21: fixed at 1.
+  "machine.capacity": setting(z.literal(1), 1),
+  // PA-49.
+  "retention.bookings_days": setting(int(1, 3650), 365),
 };
 
 export type SettingKey = keyof typeof SETTINGS;

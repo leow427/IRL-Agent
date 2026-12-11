@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AccountInfo, DeviceInfo } from "./device";
+import { BookingInfo } from "./sharing";
 
 const Role = z.enum(["staff", "admin"]);
 const DisplayName = z.string().trim().min(1).max(80);
@@ -79,3 +80,51 @@ export type SettingsResponse = z.infer<typeof SettingsResponse>;
 
 export const SetSettingRequest = z.object({ value: z.unknown() });
 export type SetSettingRequest = z.infer<typeof SetSettingRequest>;
+
+/** A booking with its owner and the time it is charged (S-15, PA-25). */
+export const AdminBooking = BookingInfo.extend({ owner_user_id: z.number().int(), charged_ms: z.number() });
+export type AdminBooking = z.infer<typeof AdminBooking>;
+
+/** GET /api/admin/bookings: every booking overlapping [from, to), in every state; the span is at most 31 days. */
+export const AdminBookingListQuery = z.object({ from: z.iso.datetime(), to: z.iso.datetime() });
+export type AdminBookingListQuery = z.infer<typeof AdminBookingListQuery>;
+
+export const AdminBookingListResponse = z.object({ bookings: z.array(AdminBooking) });
+export type AdminBookingListResponse = z.infer<typeof AdminBookingListResponse>;
+
+/** POST /api/admin/bookings/:id/cancel. */
+export const AdminBookingResponse = z.object({ booking: AdminBooking });
+export type AdminBookingResponse = z.infer<typeof AdminBookingResponse>;
+
+/** POST /api/admin/turn/end (S-20). */
+export const AdminEndTurnRequest = z.object({ turn_id: z.number().int() });
+export type AdminEndTurnRequest = z.infer<typeof AdminEndTurnRequest>;
+
+export const AdminEndTurnResponse = z.object({
+  turn: z.object({
+    id: z.number().int(),
+    holder_user_id: z.number().int(),
+    kind: z.enum(["walk_up", "booked"]),
+    started_at: z.iso.datetime(),
+    ended_at: z.iso.datetime(),
+    end_reason: z.string(),
+  }),
+});
+export type AdminEndTurnResponse = z.infer<typeof AdminEndTurnResponse>;
+
+export const MaintenanceBlock = z.object({ id: z.number().int(), start_at: z.iso.datetime(), end_at: z.iso.datetime(), removed_at: z.iso.datetime().nullable() });
+export type MaintenanceBlock = z.infer<typeof MaintenanceBlock>;
+
+/** GET /api/admin/maintenance and PUT /api/admin/maintenance/mode: the switch, and the blocks not yet over, removed ones included. */
+export const MaintenanceResponse = z.object({ mode: z.boolean(), blocks: z.array(MaintenanceBlock) });
+export type MaintenanceResponse = z.infer<typeof MaintenanceResponse>;
+
+export const SetMaintenanceModeRequest = z.object({ on: z.boolean() });
+export type SetMaintenanceModeRequest = z.infer<typeof SetMaintenanceModeRequest>;
+
+/** POST /api/admin/maintenance/blocks: whole minutes, starting no earlier than the current minute (PA-41). */
+export const CreateBlockRequest = z.object({ start_at: z.iso.datetime(), end_at: z.iso.datetime() });
+export type CreateBlockRequest = z.infer<typeof CreateBlockRequest>;
+
+export const CreateBlockResponse = z.object({ block: MaintenanceBlock, cancelled_booking_ids: z.array(z.number().int()) });
+export type CreateBlockResponse = z.infer<typeof CreateBlockResponse>;

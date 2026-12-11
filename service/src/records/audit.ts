@@ -16,7 +16,12 @@ export type AuditAction =
   | "device.removed"
   | "require_code.changed"
   | "setting.changed"
-  | "audit.checkpoint";
+  | "audit.checkpoint"
+  | "booking.cancelled"
+  | "turn.ended"
+  | "maintenance.mode_changed"
+  | "maintenance.block_created"
+  | "maintenance.block_removed";
 
 export type AuditDetails = Record<string, string | number | boolean | null>;
 

@@ -8,9 +8,12 @@ import type { UserRow } from "../identity/users";
 import { requireAdmin, requireDevice } from "./auth";
 import { errorResponse, installErrorHandling } from "./errors";
 import { registerAdmin } from "./routes/admin";
+import { registerAdminSharingRoutes } from "./routes/admin-sharing";
 import { registerClient } from "./routes/client";
 import { registerDevice } from "./routes/device";
+import { registerEvents } from "./routes/events";
 import { registerHealth } from "./routes/health";
+import { registerSharingRoutes } from "./routes/sharing";
 import { checkClientVersion } from "./version";
 
 /** user and device are set by requireDevice, clientVersion by checkClientVersion; read them only behind those. */
@@ -56,7 +59,10 @@ export function createApp(ctx: ServiceContext): Hono<AppEnv> {
   registerHealth(app, ctx);
   registerDevice(app, ctx);
   registerClient(app, ctx);
+  registerEvents(app, ctx);
+  registerSharingRoutes(app, ctx);
   registerAdmin(app, ctx);
+  registerAdminSharingRoutes(app, ctx);
   registerModelsRoute(app, ctx);
   registerChatRoute(app, ctx);
   installErrorHandling(app, ctx.log);

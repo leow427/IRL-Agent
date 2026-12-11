@@ -1,15 +1,18 @@
 import { AckNoticesRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type ReleaseResponse, type RequireCodeResponse, type StatusResponse, type UsageResponse } from "@irl/shared";
 import type { Context, Hono } from "hono";
-import type { ServiceContext } from "../../context";
+import { sharingOf, type ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
 import { issueCode } from "../../identity/codes";
 import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevice } from "../../identity/devices";
-import { getUser, hasStudentIdHash, setRequireCode } from "../../identity/users";
+import { hasStudentIdHash, setRequireCode } from "../../identity/users";
 import { usageForUser } from "../../records/requests";
+import { listOwnBookings } from "../../scheduler/bookings";
+import { buildStatus } from "../../scheduler/status";
 import type { AuditActor } from "../../records/audit";
 import type { AppEnv } from "../app";
 import { requireFullRights } from "../auth";
 import { iso, parseBody, parseId, toAccountInfo, toDeviceInfo } from "./device";
+import { toBookingInfo } from "./sharing";
 
 const actor = (c: Context<AppEnv>): AuditActor => ({ kind: "user", userId: c.var.user.id, deviceId: c.var.device.id });
 
@@ -49,18 +52,14 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
     return c.body(null, 204);
   });
 
-  // S-19: who holds the machine.
+  // S-19 and section 4.6: the machine, the queue and the caller's own turn.
   app.get("/api/client/status", (c) => {
-    const turn = ctx.turns.current();
-    return c.json({
-      machine: {
-        state: turn ? "held" : "free",
-        held_by_you: turn?.holderUserId === c.var.user.id,
-        holder: turn ? { display_name: getUser(ctx.db, turn.holderUserId)!.display_name } : null,
-        turn: turn ? { kind: turn.kind, started_at: iso(turn.startedAt) } : null,
-      },
-      model: { name: ctx.config.model.public_name },
-    } satisfies StatusResponse);
+    const { scheduler } = sharingOf(ctx);
+    // Transitions already due apply first (A-4), so a contact already timed out is not renewed by this poll.
+    scheduler.reconcile();
+    // A status poll is queue contact (S-18, PA-39).
+    scheduler.touch(c.var.user.id);
+    return c.json(buildStatus(ctx, c.var.user.id) satisfies StatusResponse);
   });
 
   // Section 12.3: the caller's own records only. PA-18: the newest 1000 request rows.
@@ -73,6 +72,8 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
       daily,
       turns: turns.map((x) => ({ kind: x.kind, started_at: iso(x.startedAt), ended_at: x.endedAt === null ? null : iso(x.endedAt), end_reason: x.endReason })),
       requests: requests.map((r) => ({ ...r, started_at: iso(r.started_at) })),
+      // PA-50: every retained booking; -1 is SQLite's no limit.
+      bookings: listOwnBookings(ctx.db, user.id, -1).map((b) => toBookingInfo(b, user.display_name, user.id)),
     } satisfies UsageResponse);
   });
 

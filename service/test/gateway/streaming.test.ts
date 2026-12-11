@@ -5,6 +5,7 @@ import { disableUser } from "../../src/identity/users";
 import type { TurnEvent } from "../../src/scheduler/types";
 import { assembledCompletion, sseCompletion, startFakeEngine, type FakeBehaviour } from "../support/fake-engine";
 import { call, createTestContext, seedDevice, seedUser, TEST_ENGINE_KEY } from "../support/harness";
+import { until } from "../support/wait";
 
 let t: ReturnType<typeof createTestContext>;
 let fakes: Array<() => void> = [];
@@ -75,10 +76,6 @@ interface Row {
   client_version: string | null;
 }
 const rows = () => t.ctx.db.all<Row>("SELECT * FROM requests ORDER BY id");
-
-async function until(cond: () => boolean) {
-  while (!cond()) await Bun.sleep(1);
-}
 
 const slotFree = async () => {
   expect(t.ctx.upstreamSlot.waiting()).toBe(0);

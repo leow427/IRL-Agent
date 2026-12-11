@@ -1,0 +1,257 @@
+import type { BookingState, InvalidStateReason } from "@irl/shared";
+import { sharingOf, type ServiceContext } from "../context";
+import type { Db } from "../db/sqlite";
+import { ApiError } from "../errors";
+import { isOnStep, localDaySpans, localMidnight, nextDay } from "./lab-time";
+import type { PauseLedger } from "./pause";
+import { readDurations, type SharingDurations } from "./setting-constraints";
+import type { Turn, TurnEndReason } from "./types";
+
+export type { BookingState };
+
+export interface BookingRow {
+  id: number;
+  owner_user_id: number;
+  start_at: number;
+  end_at: number;
+  state: BookingState;
+  created_at: number;
+  started_at: number | null;
+  ended_at: number | null;
+  end_reason: string | null;
+  cancelled_by_user_id: number | null;
+}
+
+/** `blockId` is null for the maintenance switch. */
+export type BookingCanceller =
+  | { kind: "owner"; userId: number }
+  | { kind: "admin"; userId: number }
+  | { kind: "maintenance"; blockId: number | null }
+  | { kind: "account_disabled" };
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const iso = (ms: number) => new Date(ms).toISOString();
+
+const refuse = (reason: string, message: string, extra: Record<string, unknown> = {}) => new ApiError("booking_refused", message, { reason, ...extra });
+
+export const getBooking = (db: Db, id: number): BookingRow | null => db.get<BookingRow>("SELECT * FROM bookings WHERE id = ?", id) ?? null;
+
+/** Current and upcoming bookings that overlap [from, to), for everyone (S-19, PA-48). */
+export const listCalendar = (db: Db, from: number, to: number): Array<BookingRow & { owner_display_name: string }> =>
+  db.all(
+    `SELECT b.*, u.display_name AS owner_display_name FROM bookings b JOIN users u ON u.id = b.owner_user_id
+     WHERE b.state IN ('scheduled', 'active') AND b.start_at < ? AND b.end_at > ? ORDER BY b.start_at, b.id`,
+    to,
+    from,
+  );
+
+/** Newest first; a negative limit means all. */
+export const listOwnBookings = (db: Db, ownerId: number, limit: number): BookingRow[] =>
+  db.all<BookingRow>("SELECT * FROM bookings WHERE owner_user_id = ? ORDER BY start_at DESC, id DESC LIMIT ?", ownerId, limit);
+
+export function markBookingStarted(db: Db, id: number, at: number): void {
+  db.run("UPDATE bookings SET state = 'active', started_at = ? WHERE id = ?", at, id);
+}
+
+export function finishBooking(db: Db, id: number, state: Exclude<BookingState, "scheduled" | "active">, at: number, reason: string, byUserId: number | null = null): void {
+  db.run("UPDATE bookings SET state = ?, ended_at = ?, end_reason = ?, cancelled_by_user_id = ? WHERE id = ?", state, at, reason, byUserId, id);
+}
+
+/**
+ * A booked turn's booking: the holder's live booking whose window holds the turn's start (plan, data model). An ended
+ * one (released, no-show, cancelled) can overlap a later booking of the same owner, so it is skipped.
+ */
+export const bookedTurnBookingId = (db: Db, t: Pick<Turn, "kind" | "holderUserId" | "startedAt">): number | null =>
+  t.kind !== "booked"
+    ? null
+    : (db.get<{ id: number }>(
+        "SELECT id FROM bookings WHERE owner_user_id = ? AND start_at <= ? AND end_at > ? AND state IN ('scheduled', 'active')",
+        t.holderUserId,
+        t.startedAt,
+        t.startedAt,
+      )?.id ?? null);
+
+/**
+ * S-05, S-09, S-16, PA-32, PA-42, OQ-2: what the end of a booked turn makes of its booking. Returns false for
+ * booking_cancelled and account_disabled, whose canceller sets the state, and for reasons that never end a booked turn.
+ */
+export function finishBookingForTurnEnd(db: Db, b: BookingRow, reason: TurnEndReason, turnEndedAt: number): boolean {
+  // Never after the booking's end, however late the turn ended (a restart after a long outage).
+  const endedAt = Math.min(turnEndedAt, b.end_at);
+  if (reason === "booking_ended" || reason === "booking_ended_continued" || reason === "booking_chained") {
+    finishBooking(db, b.id, "completed", b.end_at, reason);
+  } else if (reason === "released") {
+    finishBooking(db, b.id, "released", endedAt, "early_end");
+  } else if (reason === "booked_quiet" || reason === "booked_quiet_final" || reason === "admin_ended") {
+    finishBooking(db, b.id, "released", endedAt, reason);
+  } else if (reason === "maintenance") {
+    // OQ-2: the switch cancels the interrupted booking; the time held stays charged (PA-25) and it is no no-show.
+    finishBooking(db, b.id, "cancelled", endedAt, "maintenance");
+  } else {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * OQ-2: an unstarted booking cancelled because the switch is on, at its start or when the switch went on during its
+ * reserved window (PA-25), and never after its end.
+ */
+export function cancelUnstartedForMaintenance(db: Db, b: BookingRow, now: number): void {
+  const switchedAt = db.get<{ at: number | null }>("SELECT maintenance_changed_at AS at FROM scheduler_state WHERE id = 1")?.at ?? now;
+  finishBooking(db, b.id, "cancelled", Math.min(now, b.end_at, Math.max(b.start_at, switchedAt)), "maintenance");
+}
+
+/** The time the booking held or holds the machine (PA-25, PA-55); null when it never held it. */
+export function heldWindow(b: BookingRow, _now: number): { start: number; end: number } | null {
+  if (b.state === "scheduled" || b.state === "active" || b.state === "completed") return { start: b.start_at, end: b.end_at };
+  return b.ended_at !== null && b.ended_at > b.start_at ? { start: b.start_at, end: Math.min(b.ended_at, b.end_at) } : null;
+}
+
+/** The held time on each local day, less outages inside it (S-15, S-23). */
+export function chargedByDay(b: BookingRow, ledger: PauseLedger, now: number, tz: string): Map<string, number> {
+  const w = heldWindow(b, now);
+  return new Map(w ? localDaySpans(w.start, w.end, tz).map((s) => [s.day, s.end - s.start - ledger.overlap(s.start, s.end)]) : []);
+}
+
+/** The owner's charged time on each of the given local days (S-02). */
+export function chargedForOwner(ctx: ServiceContext, ownerId: number, days: string[], excludeBookingId?: number): Map<string, number> {
+  const result = new Map(days.map((d) => [d, 0]));
+  if (days.length === 0) return result;
+  const tz = ctx.config.lab_time_zone;
+  const sorted = [...days].sort();
+  const from = localMidnight(sorted[0]!, tz);
+  const to = localMidnight(nextDay(sorted.at(-1)!), tz);
+  const { ledger } = sharingOf(ctx);
+  const now = ctx.clock.now();
+  const rows = ctx.db.all<BookingRow>(
+    "SELECT * FROM bookings WHERE owner_user_id = ? AND start_at < ? AND end_at > ? AND id IS NOT ?",
+    ownerId,
+    to,
+    from,
+    excludeBookingId ?? null,
+  );
+  for (const b of rows) {
+    for (const [day, ms] of chargedByDay(b, ledger, now, tz)) if (result.has(day)) result.set(day, result.get(day)! + ms);
+  }
+  return result;
+}
+
+function checkStep(ctx: ServiceContext, d: SharingDurations, ...times: number[]) {
+  if (times.some((ms) => !isOnStep(ms, ctx.config.lab_time_zone, d.stepMinutes))) {
+    throw refuse("step", `Bookings start and end on ${d.stepMinutes}-minute steps of the lab's clock.`);
+  }
+}
+
+function checkHorizon(d: SharingDurations, now: number, end: number) {
+  if (end > now + d.horizonMs) throw refuse("horizon", `A booking must end within ${d.horizonMs / DAY} days.`);
+}
+
+/** Half-open intervals, so a booking may meet another exactly. Ended bookings no longer hold their time. */
+function checkFree(db: Db, from: number, to: number) {
+  const other = db.get<{ start_at: number; end_at: number }>(
+    "SELECT start_at, end_at FROM bookings WHERE state IN ('scheduled', 'active') AND start_at < ? AND end_at > ? ORDER BY start_at LIMIT 1",
+    to,
+    from,
+  );
+  if (other) throw refuse("conflict", "That time overlaps another booking.", { conflict_with: { start_at: iso(other.start_at), end_at: iso(other.end_at) } });
+}
+
+/** OQ-2, PA-41: an unremoved maintenance block holds its time; a booking may meet it exactly. */
+function checkBlocks(db: Db, from: number, to: number) {
+  const block = db.get<{ start_at: number; end_at: number }>(
+    "SELECT start_at, end_at FROM maintenance_blocks WHERE removed_at IS NULL AND start_at < ? AND end_at > ? ORDER BY start_at LIMIT 1",
+    to,
+    from,
+  );
+  if (block) throw refuse("maintenance", "That time overlaps maintenance.", { conflict_with: { start_at: iso(block.start_at), end_at: iso(block.end_at) } });
+}
+
+/** Each local day the added time [from, to) touches must stay within the cap. */
+function checkCap(ctx: ServiceContext, d: SharingDurations, ownerId: number, from: number, to: number) {
+  const spans = localDaySpans(from, to, ctx.config.lab_time_zone);
+  const charged = chargedForOwner(ctx, ownerId, spans.map((s) => s.day));
+  for (const s of spans) {
+    const used = charged.get(s.day)!;
+    const requested = s.end - s.start;
+    if (used + requested > d.dailyCapMs) {
+      throw refuse("cap", `That would exceed ${d.dailyCapMs / HOUR} booked hours on ${s.day}.`, {
+        day: s.day,
+        charged_ms: used,
+        requested_ms: requested,
+        cap_ms: d.dailyCapMs,
+      });
+    }
+  }
+}
+
+/** Validates in the plan's order and inserts in one transaction, so two calls cannot both pass the overlap check. */
+export function createBooking(ctx: ServiceContext, ownerId: number, input: { startAt: number; endAt: number }): BookingRow {
+  const { scheduler } = sharingOf(ctx);
+  // Transitions already due apply first (A-4).
+  scheduler.reconcile();
+  const { startAt, endAt } = input;
+  const row = ctx.db.transaction(() => {
+    const now = ctx.clock.now();
+    const d = readDurations(ctx.settings);
+    if (endAt <= startAt) throw refuse("invalid_range", "The end must be after the start.");
+    checkStep(ctx, d, startAt, endAt);
+    if (startAt < now + d.leadMs) throw refuse("lead_time", `A booking must start at least ${d.leadMs / MIN} minutes from now.`);
+    checkHorizon(d, now, endAt);
+    checkFree(ctx.db, startAt, endAt);
+    checkBlocks(ctx.db, startAt, endAt);
+    checkCap(ctx, d, ownerId, startAt, endAt);
+    return ctx.db.get<BookingRow>(
+      "INSERT INTO bookings (owner_user_id, start_at, end_at, state, created_at) VALUES (?, ?, ?, 'scheduled', ?) RETURNING *",
+      ownerId,
+      startAt,
+      endAt,
+      now,
+    )!;
+  });
+  scheduler.reconcile({ changed: true });
+  return row;
+}
+
+/** S-06: only the time after the booking is checked; the queue does not limit it (D-34). */
+export function extendBooking(ctx: ServiceContext, ownerId: number, bookingId: number, newEndAt: number): BookingRow {
+  const { scheduler } = sharingOf(ctx);
+  scheduler.reconcile();
+  const row = ctx.db.transaction(() => {
+    const now = ctx.clock.now();
+    const d = readDurations(ctx.settings);
+    const b = getBooking(ctx.db, bookingId);
+    if (!b || b.owner_user_id !== ownerId) throw new ApiError("not_found", "Booking not found.");
+    if (b.state !== "scheduled" && b.state !== "active") throw refuse("not_extendable", "This booking can no longer be extended.");
+    if (newEndAt <= b.end_at) throw refuse("invalid_range", "The end must be after the start.");
+    checkStep(ctx, d, newEndAt);
+    checkHorizon(d, now, newEndAt);
+    checkFree(ctx.db, b.end_at, newEndAt);
+    checkBlocks(ctx.db, b.end_at, newEndAt);
+    checkCap(ctx, d, ownerId, b.end_at, newEndAt);
+    return ctx.db.get<BookingRow>("UPDATE bookings SET end_at = ? WHERE id = ? RETURNING *", newEndAt, bookingId)!;
+  });
+  scheduler.reconcile({ changed: true });
+  return row;
+}
+
+/**
+ * Before its start only, with nothing charged. Another person's booking reads as missing to an owner. The scheduler's
+ * cancelBooking handles reserved and started bookings.
+ */
+export function cancelScheduledBooking(ctx: ServiceContext, bookingId: number, by: BookingCanceller): BookingRow {
+  const { scheduler } = sharingOf(ctx);
+  scheduler.reconcile();
+  const b = getBooking(ctx.db, bookingId);
+  if (!b || (by.kind === "owner" && b.owner_user_id !== by.userId)) throw new ApiError("not_found", "Booking not found.");
+  const now = ctx.clock.now();
+  if (b.state !== "scheduled" || now >= b.start_at) {
+    throw new ApiError("invalid_state", "This booking can no longer be cancelled.", { reason: "not_cancellable" satisfies InvalidStateReason });
+  }
+  const byUserId = by.kind === "owner" || by.kind === "admin" ? by.userId : null;
+  finishBooking(ctx.db, bookingId, "cancelled", now, by.kind, byUserId);
+  scheduler.reconcile({ changed: true });
+  return getBooking(ctx.db, bookingId)!;
+}

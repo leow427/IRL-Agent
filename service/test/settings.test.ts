@@ -25,7 +25,7 @@ test("get returns the default when unset", () => {
   expect(settings.get("client.min_version")).toBeNull();
 });
 
-test("the registry holds the Phase 1 keys and defaults", () => {
+test("the registry holds the Phase 1 and Phase 2 keys and defaults", () => {
   expect(Object.fromEntries(Object.entries(SETTINGS).map(([k, v]) => [k, v.default]))).toEqual({
     "enroll.window_minutes": 15,
     "enroll.id_max_failures": 5,
@@ -41,6 +41,23 @@ test("the registry holds the Phase 1 keys and defaults", () => {
     "retention.security_events_days": 30,
     "retention.audit_days": 730,
     "retention.disabled_name_days": 365,
+    // Phase 2, section 4.4 (D-30) and PA-49.
+    "booking.daily_cap_minutes": 300,
+    "booking.horizon_days": 7,
+    "booking.no_show_minutes": 5,
+    "booking.quiet_release_minutes": 30,
+    "booking.quiet_hold_minutes": 60,
+    "booking.still_there_lead_minutes": 5,
+    "booking.step_minutes": 15,
+    "booking.lead_minutes": 30,
+    "walk_up.queue_turn_minutes": 15,
+    "walk_up.quiet_minutes": 10,
+    "walk_up.booking_warning_minutes": [5, 1],
+    "turn.handover_grace_seconds": 60,
+    "queue.claim_minutes": 2,
+    "queue.contact_timeout_minutes": 2,
+    "machine.capacity": 1,
+    "retention.bookings_days": 365,
   });
   // Every default passes its own schema.
   for (const s of Object.values(SETTINGS)) expect(s.schema.safeParse(s.default).success).toBe(true);
@@ -186,10 +203,27 @@ const RANGES: Array<[SettingKey, number, number]> = [
   ["retention.security_events_days", 30, 3650],
   ["retention.audit_days", 730, 3650],
   ["retention.disabled_name_days", 1, 3650],
+  ["booking.daily_cap_minutes", 15, 1440],
+  ["booking.horizon_days", 1, 60],
+  ["booking.no_show_minutes", 1, 60],
+  ["booking.quiet_release_minutes", 1, 1440],
+  ["booking.quiet_hold_minutes", 1, 1440],
+  ["booking.still_there_lead_minutes", 1, 1440],
+  ["booking.step_minutes", 1, 1440],
+  ["booking.lead_minutes", 0, 1440],
+  ["walk_up.queue_turn_minutes", 1, 1440],
+  ["walk_up.quiet_minutes", 1, 1440],
+  ["turn.handover_grace_seconds", 1, 3600],
+  ["queue.claim_minutes", 1, 60],
+  ["queue.contact_timeout_minutes", 1, 60],
+  ["retention.bookings_days", 1, 3650],
 ];
 
+// Not ranges: an array (setting-constraints.test.ts) and the literal 1 (S-21).
+const NOT_RANGES = ["client.min_version", "walk_up.booking_warning_minutes", "machine.capacity"];
+
 test("every numeric key has a range table entry", () => {
-  expect(RANGES.map(([k]) => k as string).sort()).toEqual(Object.keys(SETTINGS).filter((k) => k !== "client.min_version").sort());
+  expect(RANGES.map(([k]) => k as string).sort()).toEqual(Object.keys(SETTINGS).filter((k) => !NOT_RANGES.includes(k)).sort());
 });
 
 for (const [key, min, max] of RANGES) {

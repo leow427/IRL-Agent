@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { version } from "../package.json" with { type: "json" };
 import { parseArgs } from "node:util";
-import { systemClock } from "./clock";
+import { systemClock, type Clock } from "./clock";
 import { loadConfig } from "./config";
 import type { ServiceContext } from "./context";
 import { openDb } from "./db/sqlite";
@@ -11,6 +11,8 @@ import { errorResponse } from "./http/errors";
 import { createEnrollmentLimiter } from "./identity/enrollment";
 import { createLogger } from "./log";
 import { scheduleRetention } from "./records/retention";
+import { installSharing } from "./scheduler/index";
+import { createEngineProbe, type Probe } from "./scheduler/model-monitor";
 import { installTurns } from "./scheduler/turns";
 import { readEngineApiKey, readStudentIdKey, STUDENT_ID_KEY_FILE } from "./secrets";
 import { createSettings } from "./settings";
@@ -18,18 +20,22 @@ import { createSettings } from "./settings";
 /** The database file inside `data_dir`. */
 export const DB_FILE = "irl.db";
 
-export async function startService(configPath: string): Promise<{ hostname: string; port: number; stop(): void }> {
+export async function startService(
+  configPath: string,
+  opts?: { clock?: Clock; probe?: Probe },
+): Promise<{ hostname: string; port: number; stop(): void }> {
+  const clock = opts?.clock ?? systemClock;
   const config = loadConfig(configPath);
   // Before the database opens, so a missing key (setup init not run) leaves nothing open.
   const studentIdKey = readStudentIdKey(join(config.secrets_dir, STUDENT_ID_KEY_FILE));
   const engineApiKey = readEngineApiKey(config.engine.api_key_file);
   const db = openDb(join(config.data_dir, DB_FILE));
-  const log = createLogger((line) => console.log(line), systemClock);
-  const settings = createSettings(db, systemClock);
+  const log = createLogger((line) => console.log(line), clock);
+  const settings = createSettings(db, clock);
   const ctx: ServiceContext = installTurns({
     config,
     db,
-    clock: systemClock,
+    clock,
     log,
     settings,
     studentIdKey,
@@ -37,6 +43,10 @@ export async function startService(configPath: string): Promise<{ hostname: stri
     hooks: { userDisabled: [] },
     engine: createEngineClient({ baseUrl: config.engine.base_url, apiKey: engineApiKey }),
     upstreamSlot: createUpstreamSlot(),
+  });
+  const sharing = installSharing(ctx, {
+    probe: opts?.probe ?? createEngineProbe({ baseUrl: config.engine.base_url, apiKey: engineApiKey, model: config.engine.upstream_model }),
+    background: true,
   });
   const server = Bun.serve({
     hostname: config.listen.host,
@@ -48,13 +58,20 @@ export async function startService(configPath: string): Promise<{ hostname: stri
     development: false,
     error: () => errorResponse("internal_error", "Internal error."),
   });
+  // After Bun.serve, which can throw, and before the first request, which waits for this synchronous code to finish.
+  sharing.start();
   log.info("service.started", { host: server.hostname ?? config.listen.host, port: server.port ?? 0, version });
   const stopRetention = scheduleRetention(ctx);
+  // A second stop would write the final heartbeat to a closed database.
+  let stopped = false;
   return {
     hostname: server.hostname ?? config.listen.host,
     port: server.port ?? 0,
     stop() {
+      if (stopped) return;
+      stopped = true;
       stopRetention();
+      sharing.stop({ graceful: true });
       server.stop(true);
       db.close();
     },

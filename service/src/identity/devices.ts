@@ -28,7 +28,7 @@ type Stored<T extends DeviceRow> = Omit<T, "enrolled_with_code"> & { enrolled_wi
 
 const toDevice = <T extends DeviceRow>(r: Stored<T>): T => ({ ...r, enrolled_with_code: r.enrolled_with_code !== 0 }) as T;
 
-const getDevice = (db: Db, id: number): DeviceRow | null => {
+export const getDevice = (db: Db, id: number): DeviceRow | null => {
   const r = db.get<Stored<DeviceRow>>(`SELECT ${COLUMNS} FROM devices d WHERE d.id = ?`, id);
   return r ? toDevice(r) : null;
 };

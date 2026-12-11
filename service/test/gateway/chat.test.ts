@@ -6,6 +6,7 @@ import { removeDevice } from "../../src/identity/devices";
 import { disableUser } from "../../src/identity/users";
 import { assembledCompletion, sseCompletion, startFakeEngine, type FakeBehaviour } from "../support/fake-engine";
 import { call, createTestContext, seedDevice, seedUser, TEST_ENGINE_KEY } from "../support/harness";
+import { until } from "../support/wait";
 
 let t: ReturnType<typeof createTestContext>;
 let fakes: Array<() => void> = [];
@@ -37,10 +38,6 @@ const minimalChat = { model: "whatever", messages: [{ role: "user", content: "he
 const REPLY = sseCompletion("hi");
 const chat = (key: string, body: unknown = minimalChat, signal?: AbortSignal) => call(t.app, "POST", "/v1/chat/completions", { key, body, signal });
 const turnRows = () => t.ctx.db.get<{ n: number }>("SELECT count(*) AS n FROM turns")!.n;
-
-async function until(cond: () => boolean) {
-  while (!cond()) await Bun.sleep(1);
-}
 
 test("forwards a non-streamed request as a stream and returns the assembled reply", async () => {
   const fake = await useFake(REPLY);
@@ -101,7 +98,11 @@ test("A-2: the machine_busy body comes from machineBusyBody", async () => {
   const { aliceKey, bobKey } = people();
   await chat(aliceKey);
   expect(await (await chat(bobKey)).json()).toEqual({
-    error: { code: "machine_busy", message: "The machine is in use by Person A.", details: { free_at: null, queue_position: null } },
+    error: {
+      code: "machine_busy",
+      message: "The machine is in use by Person A.",
+      details: { free_at: null, queue_position: null, reason: "held", free_at_may_move: false },
+    },
   });
 });
 
@@ -260,11 +261,11 @@ test("a waiting request whose sender no longer holds the machine gets turn_ended
   const p2 = chat(aliceKey);
   await until(() => t.ctx.upstreamSlot.waiting() === 1);
   t.ctx.turns.release(alice.id);
+  // S-13 (Phase 2): the handover admits nobody, and its end at the grace cuts the reply in flight.
+  t.clock.advance(60_000);
+  await p1;
   const bob = new AbortController();
   const p3 = chat(bobKey, minimalChat, bob.signal).catch(() => null);
-  await until(() => t.ctx.upstreamSlot.waiting() === 2);
-  first.abort();
-  await p1;
   const res = await p2;
   expect(res.status).toBe(MACHINE_BUSY_STATUS);
   expect((await res.json()).error.code).toBe("turn_ended");
@@ -305,7 +306,8 @@ test("A-3: a waiting request is served under the new turn when its sender holds 
   const second = new AbortController();
   const p2 = chat(aliceKey, minimalChat, second.signal).catch(() => null);
   await until(() => t.ctx.upstreamSlot.waiting() === 1);
-  t.ctx.turns.release(alice.id);
+  // The turn row ends with no handover while the same person keeps the machine, as in a PA-32 conversion (Phase 2).
+  t.ctx.turns.endTurn(turn1.id, "booking_started_own");
   const third = new AbortController();
   const p3 = chat(aliceKey, minimalChat, third.signal).catch(() => null);
   await until(() => t.ctx.upstreamSlot.waiting() === 2);
