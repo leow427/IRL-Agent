@@ -1,4 +1,4 @@
-import { EnrollRequest, type AccountInfo, type DeviceInfo } from "@irl/shared";
+import { EnrollRequest, type AccountInfo, type DeviceInfo, type EnrollResponse } from "@irl/shared";
 import type { Context, Hono } from "hono";
 import type { z } from "zod";
 import type { ServiceContext } from "../../context";
@@ -54,7 +54,7 @@ export function registerDevice(app: Hono<AppEnv>, ctx: ServiceContext): void {
     const parsed = EnrollRequest.safeParse(raw);
     // Never the Zod issues: they can quote the submitted student ID.
     if (!parsed.success) throw new ApiError("invalid_request", "Invalid enrollment request.");
-    const { key, device, user } = enroll(ctx, parsed.data);
-    return c.json({ device_key: key, device: toDeviceInfo(device), user: toAccountInfo(user) }, 201);
+    const { key, device, user, firstDevice } = enroll(ctx, parsed.data);
+    return c.json({ device_key: key, device: toDeviceInfo(device), user: toAccountInfo(user), first_device: firstDevice } satisfies EnrollResponse, 201);
   });
 }

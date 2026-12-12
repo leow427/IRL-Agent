@@ -1,11 +1,22 @@
-import type { Card, StatusResponse } from "@irl/shared";
+import type { BookingRules, Card, StatusResponse } from "@irl/shared";
 import { sharingOf, type ServiceContext } from "../context";
+import type { Settings } from "../settings";
 import { getUser } from "../identity/users";
 import { deadlines, expectedFreeAt, reservedBooking, stillHere } from "./machine";
 import type { TurnKind } from "./types";
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const isoOrNull = (ms: number | null) => (ms === null ? null : iso(ms));
+
+/** The rules the client offers its choices within (PA-98); the service still decides. */
+export const bookingRules = (s: Settings): BookingRules => ({
+  step_minutes: s.get("booking.step_minutes"),
+  lead_minutes: s.get("booking.lead_minutes"),
+  horizon_days: s.get("booking.horizon_days"),
+  daily_cap_minutes: s.get("booking.daily_cap_minutes"),
+  quiet_release_minutes: s.get("booking.quiet_release_minutes"),
+  still_there_lead_minutes: s.get("booking.still_there_lead_minutes"),
+});
 
 /**
  * S-19 and section 4.6, read from the scheduler's view as it stands: callers reconcile first (A-4). Names are the only
@@ -80,5 +91,6 @@ export function buildStatus(ctx: ServiceContext, userId: number): StatusResponse
     your_last_turn: last ? { kind: last.kind, ended_at: iso(last.ended_at), reason: last.end_reason } : null,
     time_zone: ctx.config.lab_time_zone,
     now: iso(v.now),
+    rules: bookingRules(ctx.settings),
   };
 }

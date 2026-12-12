@@ -4,8 +4,18 @@ import type { Db } from "./db/sqlite";
 import { ApiError } from "./errors";
 import { appendAudit, type AuditActor } from "./records/audit";
 
-const setting = <S extends z.ZodType>(schema: S, def: z.infer<S>) => ({ schema, default: def });
+/** `auditValue` replaces the JSON text of a value in the audit log, for keys whose value must not be kept there. */
+const setting = <S extends z.ZodType>(schema: S, def: z.infer<S>, auditValue?: (value: z.infer<S>) => string) => ({ schema, default: def, auditValue });
 const int = (min: number, max: number) => z.number().int().min(min).max(max);
+// MAJOR.MINOR.PATCH, which is what the client version check compares.
+const version = z.string().regex(/^\d{1,9}\.\d{1,9}\.\d{1,9}$/).nullable();
+// PA-80: the audit log keeps the length of a notice text, never the text.
+const text = (def: string) => setting(z.string().min(1).max(4000), def, (v) => `${v.length} characters`);
+
+export const NOTICE_DEFAULT =
+  "IRL Agent records when you use the lab's model, for how long, and for which project. Admins can see these records. The service also stores your profile file, which admins can read and edit. The IRL service never stores your prompts, replies or code. Work you send to another model goes to that provider and is handled under its terms. Type /usage to see everything the service holds about you.";
+// A placeholder until the owner and supervisors write the rules (Q-18).
+export const USAGE_RULES_DEFAULT = "Use the lab's model for IRL projects only. Nothing illegal or harmful.";
 
 /** Admin settings kept in the database (section 8.6). Defaults: PA-05, PA-06, PA-07, PA-12, section 11.2. */
 export const SETTINGS = {
@@ -19,8 +29,11 @@ export const SETTINGS = {
   "gateway.stall_timeout_seconds": setting(int(1, 3600), 60),
   // The longest wait for the engine's first byte after dispatch; covers Basalt's model reload of about 222 s after an engine crash.
   "gateway.first_byte_timeout_seconds": setting(int(1, 3600), 300),
-  // MAJOR.MINOR.PATCH, which is what the client version check compares.
-  "client.min_version": setting(z.string().regex(/^\d{1,9}\.\d{1,9}\.\d{1,9}$/).nullable(), null),
+  "client.min_version": setting(version, null),
+  // PA-79.
+  "client.recommended_version": setting(version, null),
+  "notice.recorded_text": text(NOTICE_DEFAULT),
+  "notice.usage_rules_text": text(USAGE_RULES_DEFAULT),
   "retention.requests_days": setting(int(1, 3650), 90),
   "retention.daily_totals_days": setting(int(1, 3650), 365),
   "retention.turns_days": setting(int(1, 3650), 365),
@@ -95,12 +108,13 @@ export function createSettings(db: Db, clock: Clock): Settings {
           actor.kind === "user" ? actor.userId : null,
         );
         // JSON text, so array-valued settings fit the flat audit details.
+        const show = (SETTINGS[key].auditValue as ((v: SettingValue<typeof key>) => string) | undefined) ?? JSON.stringify;
         appendAudit(db, clock, {
           actor,
           action: "setting.changed",
           targetKind: "setting",
           targetId: key,
-          details: { old: JSON.stringify(old), new: JSON.stringify(next) },
+          details: { old: show(old), new: show(next) },
         });
         return next;
       });

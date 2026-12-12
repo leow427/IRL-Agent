@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { Db } from "../src/db/sqlite";
 import { ApiError } from "../src/errors";
 import { listAudit, verifyAuditChain } from "../src/records/audit";
-import { createSettings, SETTINGS, type SettingKey, type Settings } from "../src/settings";
+import { createSettings, NOTICE_DEFAULT, SETTINGS, USAGE_RULES_DEFAULT, type SettingKey, type Settings } from "../src/settings";
 import { FakeClock } from "./support/fake-clock";
 import { createTestContext } from "./support/harness";
 import { cleanupTestDbs, openTestDb } from "./support/test-db";
@@ -25,7 +25,7 @@ test("get returns the default when unset", () => {
   expect(settings.get("client.min_version")).toBeNull();
 });
 
-test("the registry holds the Phase 1 and Phase 2 keys and defaults", () => {
+test("the registry holds the Phase 1 to Phase 3 keys and defaults", () => {
   expect(Object.fromEntries(Object.entries(SETTINGS).map(([k, v]) => [k, v.default]))).toEqual({
     "enroll.window_minutes": 15,
     "enroll.id_max_failures": 5,
@@ -58,6 +58,10 @@ test("the registry holds the Phase 1 and Phase 2 keys and defaults", () => {
     "queue.contact_timeout_minutes": 2,
     "machine.capacity": 1,
     "retention.bookings_days": 365,
+    // Phase 3: PA-79 and PA-80.
+    "client.recommended_version": null,
+    "notice.recorded_text": NOTICE_DEFAULT,
+    "notice.usage_rules_text": USAGE_RULES_DEFAULT,
   });
   // Every default passes its own schema.
   for (const s of Object.values(SETTINGS)) expect(s.schema.safeParse(s.default).success).toBe(true);
@@ -219,8 +223,8 @@ const RANGES: Array<[SettingKey, number, number]> = [
   ["retention.bookings_days", 1, 3650],
 ];
 
-// Not ranges: an array (setting-constraints.test.ts) and the literal 1 (S-21).
-const NOT_RANGES = ["client.min_version", "walk_up.booking_warning_minutes", "machine.capacity"];
+// Not ranges: an array (setting-constraints.test.ts), the literal 1 (S-21), versions (client-versions.test.ts) and texts (notice.test.ts).
+const NOT_RANGES = ["client.min_version", "client.recommended_version", "notice.recorded_text", "notice.usage_rules_text", "walk_up.booking_warning_minutes", "machine.capacity"];
 
 test("every numeric key has a range table entry", () => {
   expect(RANGES.map(([k]) => k as string).sort()).toEqual(Object.keys(SETTINGS).filter((k) => !NOT_RANGES.includes(k)).sort());

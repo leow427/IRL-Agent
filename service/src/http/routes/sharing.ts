@@ -17,6 +17,7 @@ import { ApiError } from "../../errors";
 import { chargedForOwner, createBooking, extendBooking, listCalendar, listOwnBookings, type BookingRow } from "../../scheduler/bookings";
 import { localDaySpans } from "../../scheduler/lab-time";
 import { readDurations } from "../../scheduler/setting-constraints";
+import { bookingRules } from "../../scheduler/status";
 import type { AppEnv } from "../app";
 import { iso, parseBody, parseId, parseQuery } from "./device";
 
@@ -66,6 +67,7 @@ export function registerSharingRoutes(app: Hono<AppEnv>, ctx: ServiceContext): v
       bookings: listCalendar(ctx.db, from, to).map((b) => toBookingInfo(b, b.owner_display_name, c.var.user.id)),
       blocks: blocks.map((b) => ({ id: b.id, start_at: iso(b.start_at), end_at: iso(b.end_at) })),
       time_zone: ctx.config.lab_time_zone,
+      rules: bookingRules(ctx.settings),
     } satisfies CalendarResponse);
   });
 

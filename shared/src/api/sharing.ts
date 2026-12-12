@@ -54,10 +54,22 @@ export type OwnBookingsResponse = z.infer<typeof OwnBookingsResponse>;
 export const CalendarQuery = z.object({ from: z.iso.datetime().optional(), to: z.iso.datetime().optional() });
 export type CalendarQuery = z.infer<typeof CalendarQuery>;
 
+/** The booking and quiet-release settings the client needs to offer only choices the service accepts (PA-98). */
+export const BookingRules = z.object({
+  step_minutes: z.number().int(),
+  lead_minutes: z.number().int(),
+  horizon_days: z.number().int(),
+  daily_cap_minutes: z.number().int(),
+  quiet_release_minutes: z.number().int(),
+  still_there_lead_minutes: z.number().int(),
+});
+export type BookingRules = z.infer<typeof BookingRules>;
+
 export const CalendarResponse = z.object({
   bookings: z.array(BookingInfo),
   blocks: z.array(z.object({ id: z.number().int(), start_at: z.iso.datetime(), end_at: z.iso.datetime() })),
   time_zone: z.string(),
+  rules: BookingRules,
 });
 export type CalendarResponse = z.infer<typeof CalendarResponse>;
 

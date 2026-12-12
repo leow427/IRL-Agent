@@ -22,8 +22,8 @@ export const ERROR_CODES = [
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
-/** Placeholder until test V-05 settles the status for machine_busy (section 7.2). */
-export const MACHINE_BUSY_STATUS = 409;
+/** PA-62. Settled by V-05 on 2026-12-11: OpenCode retries 409 and does not retry 423. */
+export const MACHINE_BUSY_STATUS = 423;
 
 export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   machine_busy: MACHINE_BUSY_STATUS,

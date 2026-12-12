@@ -1,4 +1,4 @@
-import { AckNoticesRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type ReleaseResponse, type RequireCodeResponse, type StatusResponse, type UsageResponse } from "@irl/shared";
+import { AckNoticesRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type NoticeResponse, type ReleaseResponse, type RequireCodeResponse, type StatusResponse, type UsageResponse } from "@irl/shared";
 import type { Context, Hono } from "hono";
 import { sharingOf, type ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
@@ -18,7 +18,18 @@ const actor = (c: Context<AppEnv>): AuditActor => ({ kind: "user", userId: c.var
 
 /** Section 8.2: every query is scoped to the account the device key belongs to. requireDevice runs group-wide (app.ts). */
 export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
-  app.get("/api/client/me", (c) => c.json({ user: toAccountInfo(c.var.user), device: toDeviceInfo(c.var.device) } satisfies MeResponse));
+  app.get("/api/client/me", (c) =>
+    c.json({
+      user: toAccountInfo(c.var.user),
+      device: toDeviceInfo(c.var.device),
+      client: { minimum_version: ctx.settings.get("client.min_version"), recommended_version: ctx.settings.get("client.recommended_version") },
+    } satisfies MeResponse),
+  );
+
+  // PA-80: the notice and the usage rules, from settings.
+  app.get("/api/client/notice", (c) =>
+    c.json({ notice: ctx.settings.get("notice.recorded_text"), usage_rules: ctx.settings.get("notice.usage_rules_text") } satisfies NoticeResponse),
+  );
 
   app.get("/api/client/devices", (c) =>
     c.json({

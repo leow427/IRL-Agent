@@ -29,7 +29,7 @@ test("lists the 15 codes of the plan's Error codes table and the 2 of PA-44 with
     enrollment_rate_limited: 429, admin_minimum: 409, student_id_in_use: 409, internal_error: 500,
     booking_refused: 409, invalid_state: 409,
   });
-  expect(MACHINE_BUSY_STATUS).toBe(409);
+  expect(MACHINE_BUSY_STATUS).toBe(423);
 });
 test("ErrorEnvelope is ErrorBody", () => {
   expect(ErrorEnvelope).toBe(ErrorBody);

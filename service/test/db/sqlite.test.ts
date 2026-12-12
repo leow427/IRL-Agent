@@ -235,7 +235,8 @@ const I = "INTEGER", T = "TEXT";
 type Col = [string, string, number, string | null, number];
 const id: Col = ["id", I, 0, null, 1];
 const SCHEMA: Record<string, Col[]> = {
-  users: [id, ["display_name", T, 1, null, 0], ["student_id_hash", T, 0, null, 0], ["role", T, 1, null, 0], ["status", T, 1, null, 0], ["require_code", I, 1, "0", 0], ["created_at", I, 1, null, 0], ["disabled_at", I, 0, null, 0], ["name_removed_at", I, 0, null, 0]],
+  // The last column is migration 0003's (migration-0003.test.ts).
+  users: [id, ["display_name", T, 1, null, 0], ["student_id_hash", T, 0, null, 0], ["role", T, 1, null, 0], ["status", T, 1, null, 0], ["require_code", I, 1, "0", 0], ["created_at", I, 1, null, 0], ["disabled_at", I, 0, null, 0], ["name_removed_at", I, 0, null, 0], ["first_enrolled_at", I, 0, null, 0]],
   enrollment_codes: [id, ["user_id", I, 1, null, 0], ["code_hash", T, 1, null, 0], ["issued_at", I, 1, null, 0], ["expires_at", I, 1, null, 0], ["used_at", I, 0, null, 0], ["issued_by_kind", T, 1, null, 0], ["issued_by_user_id", I, 0, null, 0]],
   devices: [id, ["user_id", I, 1, null, 0], ["key_hash", T, 1, null, 0], ["name", T, 1, null, 0], ["platform", T, 1, null, 0], ["enrolled_at", I, 1, null, 0], ["last_used_at", I, 1, null, 0], ["enrolled_with_code", I, 1, null, 0], ["limited_until", I, 0, null, 0], ["notices_seen_at", I, 1, null, 0]],
   // The last three columns are migration 0002's (migration-0002.test.ts).

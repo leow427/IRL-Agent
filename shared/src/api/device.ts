@@ -27,5 +27,6 @@ export const AccountInfo = z.object({
 });
 export type AccountInfo = z.infer<typeof AccountInfo>;
 
-export const EnrollResponse = z.object({ device_key: z.string(), device: DeviceInfo, user: AccountInfo });
+/** `first_device`: this is the account's first enrollment ever (PA-78). */
+export const EnrollResponse = z.object({ device_key: z.string(), device: DeviceInfo, user: AccountInfo, first_device: z.boolean() });
 export type EnrollResponse = z.infer<typeof EnrollResponse>;

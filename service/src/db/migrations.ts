@@ -155,6 +155,19 @@ ALTER TABLE turns ADD COLUMN last_reply_end_at INTEGER;
 ALTER TABLE turns ADD COLUMN still_here_at INTEGER;
 ALTER TABLE turns ADD COLUMN queued_at INTEGER;
 `,
+  // 0003: an account's first enrollment (PA-78), backfilled from its devices and its device.enrolled audit rows.
+  `
+ALTER TABLE users ADD COLUMN first_enrolled_at INTEGER;
+UPDATE users SET first_enrolled_at = e.at
+FROM (
+  SELECT user_id, MIN(at) AS at FROM (
+    SELECT user_id, enrolled_at AS at FROM devices
+    UNION ALL
+    SELECT actor_user_id, at FROM audit_log WHERE action = 'device.enrolled' AND actor_user_id IS NOT NULL
+  ) GROUP BY user_id
+) AS e
+WHERE e.user_id = users.id;
+`,
 ];
 
 export function migrate(db: Db): void {

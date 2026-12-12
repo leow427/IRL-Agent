@@ -8,7 +8,7 @@ import type { Scheduler } from "./scheduler";
 import { buildStatus } from "./status";
 
 export const STREAM_PING_MS = 15_000; // PA-40
-export const MAX_STREAMS_PER_DEVICE = 3; // PA-40
+export const MAX_STREAMS_PER_DEVICE = 8; // PA-67, raised from PA-40's 3
 
 export type StreamMessage = StreamEvent | { ping: true };
 

@@ -1,8 +1,13 @@
 import { z } from "zod";
 import { AccountInfo, DeviceInfo } from "./device";
-import { BookingInfo, Card } from "./sharing";
+import { BookingInfo, BookingRules, Card } from "./sharing";
 
-export const MeResponse = z.object({ user: AccountInfo, device: DeviceInfo });
+/** `client`: the version settings, so the client can ask for an update (PA-79). */
+export const MeResponse = z.object({
+  user: AccountInfo,
+  device: DeviceInfo,
+  client: z.object({ minimum_version: z.string().nullable(), recommended_version: z.string().nullable() }),
+});
 export type MeResponse = z.infer<typeof MeResponse>;
 
 export const DeviceListResponse = z.object({ devices: z.array(DeviceInfo.extend({ current: z.boolean() })) });
@@ -71,8 +76,13 @@ export const StatusResponse = z.object({
   your_last_turn: z.object({ kind: TurnKind, ended_at: time, reason: z.string() }).nullable(),
   time_zone: z.string(),
   now: time,
+  rules: BookingRules,
 });
 export type StatusResponse = z.infer<typeof StatusResponse>;
+
+/** GET /api/client/notice: the two texts of section 9.4, from settings (PA-80). */
+export const NoticeResponse = z.object({ notice: z.string(), usage_rules: z.string() });
+export type NoticeResponse = z.infer<typeof NoticeResponse>;
 
 export const ReleaseResponse = z.object({ released: z.boolean() });
 export type ReleaseResponse = z.infer<typeof ReleaseResponse>;
