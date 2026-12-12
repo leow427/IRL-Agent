@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
-- **Status:** Written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-301 to PA-332), decided during the owner's absence on 2026-12-12, for the owner to review. The parts of section 19's phase 5 that need an owner answer are listed under Owner Prerequisites and are not decided here. Review: two rounds by fresh reviewers. Round 1 found 2 Blockers and 16 Should fix findings, and round 2 found 1 Blocker and 18 Should fix findings. All of them are fixed in this version, as are most of round 2's Nits. The round 2 fixes have not been reviewed again.
+- **Status:** Written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-301 to PA-332), decided during the owner's absence on 2026-12-12, for the owner to review. The parts of section 19's phase 5 that need an owner answer are listed under Owner Prerequisites and are not decided here. Review: three rounds by fresh reviewers. Round 1 found 2 Blockers and 16 Should fix findings, round 2 found 1 Blocker and 18 Should fix findings, and round 3, on the round 2 fixes, found 3 Blockers and 14 Should fix findings. All of them are fixed in this version, as are most Nits of rounds 2 and 3. The round 3 fixes have not been reviewed again.
 - **Last updated:** 2026-12-12. Based on main at commit `b747571` (Phases 0 to 2 built and accepted, the Phase 3 and Phase 4 plans merged, the Phase 3 build in progress on another branch). The WinSW and age release facts were read from their GitHub release pages and metadata on 2026-12-12.
 
 **Goal:** Build the engineering half of section 19's phase 5: the control service as a Windows service under its own account, the watchdog, nightly encrypted backups with a tested restore, signed releases with an installer for every platform and a Windows launcher, alerts with a first channel that needs no outside service, and the runbooks to install, upgrade, back up, restore and move between versions.
@@ -18,10 +18,10 @@
 - **Dependencies.** No new npm dependency, runtime or development. Service runtime dependencies stay exactly `hono` and `zod`. Three tools outside npm are used: WinSW and age (section 14), pinned by version and SHA-256 and carried inside the signed release (PA-314), and `ssh-keygen` (PA-312). Every command is run through an injected `Run` function, never through a shell.
 - **Tests stay offline and deterministic (WORKFLOW.md).** No test reaches Basalt, GitHub, Anthropic or the network. Windows commands (`schtasks`, `taskkill`, `netstat`, `sc.exe`, `icacls`, `eventcreate`, `powershell.exe`, WinSW, age) are replaced by a fake `Run` that records its calls and returns set results, so those tests run on every CI system and assert the exact arguments. Files go to temporary folders. Tests that run a real local tool (`ssh-keygen`, `sh`, `powershell.exe`, `cmd.exe`) generate their own keys and files, skip with a named reason when the tool is absent or the platform does not apply, and never touch the network. Both CI systems (ubuntu-latest and windows-latest) have `ssh-keygen`.
 - **Windows behaviour (brief).** Every Windows-only behaviour is tested through an injected seam on any platform, and checked on the workstation in Task 13's acceptance runbook.
-- **Privilege boundaries (Review Focus 1).** A process running as SYSTEM or as an administrator never reads a configuration, state file, script or log that the service account can write, never writes into a folder the service account can write, and never changes permissions inside one after the service account has run. There are two exceptions, each the purpose of its command and each only while the service is stopped and cannot be restarted: `install-release` reads the database to copy it, and `restore` writes the database's own file names. Before either, and before the watchdog deletes anything, the command refuses a path that is, or lies below, a reparse point (a junction or a link), and it acts on regular files only. The service account can write only its data, logs and backup folders, and can read its configuration, secrets, binaries and install folder (PA-301).
+- **Privilege boundaries (Review Focus 1).** A process running as SYSTEM or as an administrator never reads a configuration, state file, script or log that the service account can write, never writes into a folder the service account can write, and never changes permissions inside one after the service account has run. There are three exceptions, each the purpose of its command. `install-release` reads the database to copy it, and `restore` writes the database's own file names, each only while the service is stopped and cannot be restarted. The earlier setup commands, such as `create-admin` and `issue-code`, open the database while the service runs (Gaps item 18). Before any of these, and before the watchdog deletes anything, the command refuses a path that is, or lies below, a reparse point (a junction or a link), and it acts on regular files only. The service account can write only its data, logs and backup folders, and can read its configuration, secrets, binaries and install folder (PA-301).
 - **Privacy (D-07, section 11).** A backup holds the database, which holds personal data. On disk it exists only encrypted, apart from the service's work copy inside the restricted data folder during a run, the admin-only pre-upgrade copies and replaced files of PA-327, which are deleted after 30 days, and decrypted copies brought for a restore, which are deleted after the restore or after a day. No log line, alert text or Event Log entry holds a name, a student ID, a device key, a path inside a person's profile, or any prompt or reply.
 - **Byte-exact releases (Review Focus 2).** A release manifest and an `allowed_signers` file are UTF-8 without a byte order mark and with LF line endings, and every check reads them as bytes. `.gitattributes` keeps LF for shell scripts, templates and the release fixtures, and CRLF for `.cmd` files.
-- **Copy.** Messages a person reads are full sentences in plain English, with no contractions. Times are lab-local, from `lab_time_zone`. Commands that people type use PowerShell's `Stop-Service`, `Start-Service` and `Restart-Service` for the service.
+- **Copy.** Messages a person reads are full sentences in plain English, with no contractions. Times are lab-local, from `lab_time_zone`. Commands that people type use PowerShell's `Stop-Service`, `Start-Service` and `Restart-Service` for the service, and `sc.exe config irl-agent start= auto` or `start= disabled` for its start type.
 - **Repository text** contains no personal names, emails, home directory paths, real hostnames or internal addresses. The example student ID is `0000000` and the test person is "Person A". The service's public address is written `https://<host>`.
 - **No attribution lines** in commits, files or pull requests.
 - **Numbering.** Plan assumptions start at PA-301. Phase 5 adds two migrations, the next free numbers after Phase 4's, expected to be `0007` (Task 9) and `0008` (Task 11).
@@ -29,7 +29,7 @@
 
 ## Review Focus
 
-1. **A privileged process acts on something the service account controls.** The watchdog runs as SYSTEM and `irl-setup` runs elevated. If either reads a configuration or state the service account can write, or follows a junction the service account turned its data folder into, a compromised service could choose which keys an administrator trusts, which task SYSTEM ends or which files an administrator overwrites. A person expects the service account to be the least trusted part of the workstation. Tests added to Tasks 1, 3, 8 and 10 ("the configuration, admin, data, secrets, logs, install and backup folders are distinct and none lies inside another", "the trust file must lie in the configuration file's folder", "the watchdog refuses a configuration file inside a folder the service account can write", "a later run changes no permissions and refuses an existing folder it did not set up", "a junction at data_dir is refused by install-release", "a junction at data_dir is refused by restore").
+1. **A privileged process acts on something the service account controls.** The watchdog runs as SYSTEM and `irl-setup` runs elevated. If either reads a configuration or state the service account can write, or follows a junction the service account turned its data folder into, a compromised service could choose which keys an administrator trusts, which task SYSTEM ends or which files an administrator overwrites. A person expects the service account to be the least trusted part of the workstation. Tests added to Tasks 1, 3, 8 and 10 ("the configuration, admin, data, secrets, logs, install and backup folders are distinct and none lies inside another", "the trust file must lie in the configuration file's folder", "the watchdog refuses a configuration file inside a folder the service account can write", "a later run changes no permissions and refuses an existing folder it did not set up", "a folder this run creates is admin-only before anything is written into it", "a junction at data_dir is refused by install-release", "a junction at data_dir is refused by restore").
 2. **The same release checks differently on another platform.** A manifest written on a Mac must verify byte for byte on Windows, after a download by PowerShell 5.1, which re-encodes text it pipes to a program and splits unquoted arguments at spaces, and after a Git checkout that may convert line endings. Tests added to Tasks 4 and 6 ("a manifest with a CR or a byte order mark is refused", "install.ps1 passes the manifest to ssh-keygen as a file, byte for byte, from a folder whose path has a space").
 3. **An interrupted install, update, backup or restore.** A dropped download, a hash mismatch on the thirtieth file, a full disk during a backup, or a closed window during a restore. The previous installation must still run, no backup file may carry a final name while incomplete, and the old database must still be in place or recoverable. Tests added to Tasks 5, 9 and 10.
 4. **The watchdog fights a load in progress or the service's wake, or never acts.** At boot Basalt loads for about 204 seconds, after an engine crash the service's wake reloads it in about 220 seconds, and an admin may be working on Basalt during maintenance. A restart in any of these would lose the load. A load that fails over and over must still end in a restart. Tests added to Task 3, and end to end in Task 13.
@@ -140,9 +140,9 @@ The control service runs as the Windows virtual account `NT SERVICE\irl-agent`, 
 |---|---|---|---|
 | `C:\Program Files\IRL Agent\releases\<version>\` | The whole signed release, with `service\irl-service.exe`, `irl-setup.exe`, `irl-watchdog.exe`, `age.exe` and `winsw.exe` | Read and execute | Administrators and SYSTEM write, as Program Files grants |
 | `C:\Program Files\IRL Agent\winsw\` | `irl-agent.exe` (WinSW) and `irl-agent.xml` | Read and execute | As above |
-| `C:\ProgramData\irl-agent\` | The folders below except the backup destination | None | Administrators and SYSTEM only, created as the Phase 1 runbook does |
-| `C:\ProgramData\irl-agent\config\` | `service.config.json`, `allowed_signers` | Read | Administrators and SYSTEM only |
-| `admin_dir` | `watchdog\` (state and log), `folders.json`, `pre-upgrade\`, `replaced-<stamp>\`, `restore\` | None | Administrators and SYSTEM only |
+| `C:\ProgramData\irl-agent\` | The folders below except the backup destination | None | Created by the Phase 1 runbook with the permissions of `C:\ProgramData`, which let every local account create folders in it. No rule relies on the permissions of this folder. |
+| `C:\ProgramData\irl-agent\config\` | `service.config.json`, `allowed_signers`, `folders.json` | Read | Administrators and SYSTEM only, created by the workstation runbook with the Phase 1 command that removes inherited permissions |
+| `admin_dir` | `watchdog\` (state, log and task file), `pre-upgrade\`, `replaced-<stamp>\`, `restore\` | None | Administrators and SYSTEM only |
 | `data_dir` | `irl.db` and its WAL, `backup-work\` | Modify | Administrators and SYSTEM only |
 | `secrets_dir` | `student-id-key`, `engine-api-key` | Read | Administrators and SYSTEM only |
 | `logs_dir` | WinSW's daily output files | Modify | Administrators and SYSTEM only |
@@ -151,17 +151,17 @@ The control service runs as the Windows virtual account `NT SERVICE\irl-agent`, 
 
 The service account can modify `data_dir`, so it could empty the folder and turn it into a junction to another folder, and a later elevated command acting on `data_dir` would then act on that folder. Three rules close this:
 
-1. `irl-setup install-release` sets permissions only on the first install, before the service account has ever run, and on a folder it has just created. It records the folders it has set up in `admin_dir\folders.json`. Later runs change no permissions on those folders, and refuse an existing folder that is not in the record, because the service account may have created it.
-2. Before any elevated or SYSTEM action on a managed folder or a name inside it, the command refuses when that path, or any folder above it, is a reparse point.
-3. Elevated and SYSTEM commands move, copy and delete regular files only, and remove a folder only once it is empty.
+1. `irl-setup install-release` changes permissions on an existing folder only before the service account has ever run, and otherwise only on a folder it has just created. It keeps a record, `folders.json` beside the configuration, of the folders it has set up and of whether the service has ever been started. A folder it creates is made admin-only at once, before anything is written into it. On the first install, `data_dir`, `secrets_dir` and the configuration folder already exist, made by the runbooks with restricted permissions, and every other managed folder must not exist yet. A later run refuses an existing managed folder that the record does not list, because another account may have created it.
+2. Before any elevated or SYSTEM action on a managed folder or a name inside it, the command refuses when that path, or any folder above it, is a reparse point. The watchdog lists only folders whose `lstat` is a directory and not a link.
+3. Elevated and SYSTEM commands move, copy and delete regular files with a single link only, create the files they write exclusively, and remove a folder only once it is empty.
 
-Before it acts on a folder, `install-release` also checks that the folder's owner is Administrators, SYSTEM or the person running the command, which refuses a folder the service account created. When it sets permissions, it then sets the owner to Administrators, removes inherited entries, grants Administrators and SYSTEM full control by SID, and adds the service account's entry. The service account's Modify right does not include changing permissions or taking ownership, so the record and these checks hold between runs.
+Before it acts on a folder, `install-release` also checks that the folder's owner is Administrators, SYSTEM or the person running the command, which refuses a folder the service account or another local account created. When it sets permissions, it sets the owner to Administrators, removes inherited entries, grants Administrators and SYSTEM full control by SID, and then adds the service account's entry. The service account cannot change the permissions or the owner of the managed folders. It owns what it creates inside them, so no elevated command changes permissions inside a managed folder after the service account has run.
 
 The configuration moves out of `data_dir`, where Phase 1 put it, because the service account can modify `data_dir` and the watchdog, which runs as SYSTEM, reads the configuration.
 
 ### Service lifecycle (PA-302, PA-304, PA-305)
 
-WinSW starts `irl-service.exe --config <path>` at boot, restarts it 10, 30 and 60 seconds after successive failures, resets the failure count after an hour, and on stop sends Ctrl+C and waits 15 seconds before it kills the process. Between a crash and its restart the service reads as stopped, so `install-release` and `restore` first set the service's start type to disabled, which stops the service manager from starting it again, and set it back to automatic at the end. The service handles SIGINT, SIGTERM and SIGBREAK by running `stop()` once, which writes the graceful final heartbeat, then logging `service.stopped` and exiting 0. The Phase 2 runbook's note that Ctrl+C ends the service at once no longer holds. The next start still records the time from the final heartbeat to the start as a service outage, as Phase 2 does for every restart.
+WinSW starts `irl-service.exe --config <path>` at boot, restarts it 10, 30 and 60 seconds after successive failures, resets the failure count after an hour, and on stop sends Ctrl+C and waits 15 seconds before it kills the process. Between a crash and its restart the service reads as stopped, so `install-release` and `restore` first set the service's start type to disabled, which stops the service manager from starting it again. `install-release` sets it back to automatic when it starts the new release. `restore` leaves it disabled and says how to enable it, so a rollback can install the older release before anything starts. WinSW creates the service with the manual start type, so a first install that stops early never starts at boot. The service handles SIGINT, SIGTERM and SIGBREAK by running `stop()` once, which writes the graceful final heartbeat, then logging `service.stopped` and exiting 0. The Phase 2 runbook's note that Ctrl+C ends the service at once no longer holds. The next start still records the time from the final heartbeat to the start as a service outage, as Phase 2 does for every restart.
 
 WinSW writes the service's output to one file per day, `irl-agent.yyyyMMdd.out.log` and `.err.log`. WinSW deletes nothing by age, so the service deletes files of that pattern older than 14 days in its daily retention run (section 13.2). The watchdog deletes its own log files the same way.
 
@@ -276,7 +276,7 @@ Once `backup.destination_dir` and `backup.recipients` are configured, the servic
 
 The work copy and any `.partial` file are deleted on every way out of a run, failures included.
 
-The workstation holds only public keys, so it cannot read its own backups (section 11.6). The key holders create their keys with age 1.4.0's default, which is post-quantum, and decrypt on their own machines with age 1.3.0 or later. A decrypted copy is brought to the workstation into `admin_dir\restore\`, checked with `irl-setup verify-backup`, and put in place with `irl-setup restore` while the service is stopped. A successful restore deletes the decrypted files it was given from `restore\`, and the watchdog deletes any left there after a day. `irl-setup install-release` also keeps a plain copy of the database in `admin_dir\pre-upgrade\` before an upgrade, which a rollback restores without a key holder.
+The workstation holds only public keys, so it cannot read its own backups (section 11.6). The key holders create their keys with age 1.4.0's default, which is post-quantum, and decrypt on their own machines with age 1.3.0 or later. A decrypted copy is brought to the workstation into `admin_dir\restore\`, checked with `irl-setup verify-backup`, and put in place with `irl-setup restore` while the service is stopped. The restore keeps the copy's schema, and the service migrates it at its next start. A restore on the installed service leaves the service disabled, so a rollback can install the older release before anything starts. A successful restore deletes the decrypted files it was given from `restore\`, and the watchdog deletes any left there after a day. `irl-setup install-release` also keeps a plain copy of the database in `admin_dir\pre-upgrade\` before an upgrade, which a rollback restores without a key holder.
 
 ### Alerts (PA-328 to PA-330)
 
@@ -393,7 +393,7 @@ Configuration, not settings (D-30), because each value is a path or a key that a
 | `backup.recipients` | absent | 1 to 4 age post-quantum public keys: `age1pq1` and lowercase bech32 characters, at most 4,000 characters each. age 1.4.0 warns on the older X25519 keys, so they are refused. A line starting `AGE-SECRET-KEY` is refused with a message that a private key must never be on the workstation. |
 | `backup.age_path` | `age.exe` beside the service's own executable, where the release puts it | Absolute |
 
-`checkFolders(c: ServiceConfig, configPath: string, p: typeof path)` holds the folder rule, with `p` set to `path.win32` on Windows so the rule is tested on every CI system, as `isInside` in `service/src/cli/setup.ts` is. The configuration file's folder and the folders `admin_dir`, `data_dir`, `secrets_dir`, `logs_dir`, `install_dir` and `backup.destination_dir` that are set are all different, none lies inside another, and paths that differ only in case are the same folder on Windows. The `backup` section needs both `destination_dir` and `recipients`, or is left out. The engine port for the watchdog is the port of `engine.base_url`, whose host must be `127.0.0.1` while the `watchdog` section is set, because the watchdog reads only IPv4 listeners.
+`checkFolders(c: ServiceConfig, configPath: string, p: typeof path)` holds the folder rule, with `p` set to `path.win32` on Windows so the rule is tested on every CI system, as `isInside` in `service/src/cli/setup.ts` is. The managed folders `admin_dir`, `data_dir`, `secrets_dir`, `logs_dir`, `install_dir` and `backup.destination_dir` that are set are all different, none lies inside another, and paths that differ only in case are the same folder on Windows. While `admin_dir` is set, which marks the Phase 5 layout, the configuration file's folder also lies inside none of the managed folders. A configuration inside `data_dir`, where Phase 1 put it, is then refused with the sentence `Move the configuration out of the data folder first: Move-Item "<path>" "<config folder>"`, with the paths filled in. Without `admin_dir`, the Phase 1 layout and the existing test fixtures keep working. The `backup` section needs both `destination_dir` and `recipients`, or is left out. The engine port for the watchdog is the port of `engine.base_url`, whose host must be `127.0.0.1` while the `watchdog` section is set, because the watchdog reads only IPv4 listeners.
 
 ### Routes and commands added or changed
 
@@ -409,7 +409,7 @@ Configuration, not settings (D-30), because each value is a path or a key that a
 
 | `irl-setup` command | Elevated | Task |
 |---|---|---|
-| `install-release --config <path> --release-dir <dir> [--install-root <dir>] [--allow-older]` | Yes | 8 |
+| `install-release --config <path> --release-dir <dir> [--allow-older]` | Yes | 8 |
 | `verify-backup --from <file>` | No, it only reads the file it is given | 10 |
 | `restore --config <path> --from <file> [--keys <file>]` | Yes | 10 |
 
@@ -441,7 +441,9 @@ Configuration, not settings (D-30), because each value is a path or a key that a
 // service/test/config.test.ts (extended)
 test("Review Focus 1: the configuration, admin, data, secrets, logs, install and backup folders are distinct and none lies inside another", () => {
   /* with path.win32: admin_dir inside data_dir, data_dir inside admin_dir, logs_dir equal to install_dir,
-     destination inside secrets_dir, the config file inside data_dir: each refused; C:\A and c:\a are the same folder */
+     destination inside secrets_dir: each refused; C:\A and c:\a are the same folder; the config file inside data_dir:
+     refused with the Move-Item sentence while admin_dir is set, accepted without it, as in the Phase 1 layout; the
+     harness fixture, whose config folder contains data_dir, is accepted */
 });
 test("the trust file must lie in the configuration file's folder", () => { /* inside data_dir: refused */ });
 test("the engine host must be 127.0.0.1 while the watchdog section is set", () => { /* localhost and [::1] refused */ });
@@ -554,11 +556,12 @@ test("startService binds the health listener on loopback and returns its port", 
   - `listeningPids(netstat: string, port: number): number[]`: rows whose protocol is TCP, whose local address is `127.0.0.1:<port>` or `0.0.0.0:<port>`, and whose foreign address is `0.0.0.0:0`. The state column is ignored, because Windows translates it.
   - `restartBasalt(run: Run, sleep: (ms: number) => Promise<void>, o: { taskName: string; image: string; port: number }): Promise<{ ok: true } | { ok: false; step: "port_busy" | "start" }>`, in the order of the Design section, polling `netstat` every 2 seconds for up to 30. A `taskkill` or `schtasks /End` that finds nothing to stop does not fail the restart.
   - `readState(path: string): WatchdogState` (missing or malformed reads as `INITIAL_STATE`) and `writeState(path: string, s: WatchdogState): void` (temporary file, then rename).
-  - `adminCopiesToDelete(names: readonly string[], now: number): string[]`: names in `admin_dir/pre-upgrade` of the form `irl-<from>-to-<to>-<UTC stamp>.db`, and folder names `replaced-<UTC stamp>`, whose stamp is more than 30 days before `now`.
-  - `runWatchdog(deps: { configPath: string; fetch: typeof fetch; run: Run; sleep; now: () => number; uptimeMs: () => number; platform: NodeJS.Platform }): Promise<number>`. It refuses with exit code 2, writing nothing, when `watchdog` or `admin_dir` is absent from the configuration, or when the configuration file lies inside `data_dir`, `secrets_dir`, `logs_dir`, `install_dir` or the backup destination. Otherwise it reads `http://127.0.0.1:<health_port>/health/detail` with a 5-second limit and `redirect: "error"`, parses it with `HealthDetail`, decides, acts, writes `admin_dir/watchdog/state.json`, appends one JSON line per event to `admin_dir/watchdog/watchdog.yyyyMMdd.log`, deletes its own log files older than 14 days, the admin copies `adminCopiesToDelete` names and files in `admin_dir/restore` older than one day, and returns 0. It deletes regular files only, checked with `lstat`, and removes a `replaced-<stamp>` folder only once it is empty, never recursively.
+  - `formatStamp(at: number): string` gives the UTC stamp `YYYYMMDDTHHMMSSZ`, and `parseStamp(s: string): number | null` reads it back. Tasks 8 and 10 name their files with it.
+  - `adminCopiesToDelete(names: readonly string[], now: number): string[]`: names in `admin_dir/pre-upgrade` of the form `irl-<from>-to-<to>-<stamp>.db`, where `<from>` is a version or `none` on a first install, and folder names `replaced-<stamp>`, whose stamp is more than 30 days before `now`.
+  - `runWatchdog(deps: { configPath: string; fetch: typeof fetch; run: Run; sleep; now: () => number; uptimeMs: () => number; platform: NodeJS.Platform }): Promise<number>`. It refuses with exit code 2, writing nothing, when `loadConfig` throws, which covers a configuration inside a folder the service account can write, or when `watchdog` or `admin_dir` is absent. Otherwise it reads `http://127.0.0.1:<health_port>/health/detail` with a 5-second limit and `redirect: "error"`, parses it with `HealthDetail`, decides, acts, writes `admin_dir/watchdog/state.json`, appends one JSON line per event to `admin_dir/watchdog/watchdog.yyyyMMdd.log`, and does its housekeeping. It deletes its own log files older than 14 days, the admin copies `adminCopiesToDelete` names, and files in `admin_dir/restore` whose later of creation time and modification time is more than one day old, because a copied file keeps its modification time. It lists only folders whose `lstat` is a directory and not a link, skipping any other, deletes regular files with a single link only, and removes a `replaced-<stamp>` folder only once it is empty, never recursively. It returns 0.
   - `writeEventLog(run: Run, e: { type: "INFORMATION" | "WARNING" | "ERROR"; id: number; text: string }): Promise<boolean>` runs `eventcreate /L APPLICATION /SO "IRL Agent" /T <type> /ID <id> /D <text>`. The watchdog writes ID 300 for a restart, 301 for giving up and 302 for a failed restart.
   - `WATCHDOG_TASK_NAME = "IRL Agent watchdog"`. `renderWatchdogTask(o: { exePath: string; configPath: string }): string`: a Task Scheduler XML document whose principal is SYSTEM (`S-1-5-18`) with the highest run level, with a boot trigger and a time trigger repeating every minute indefinitely, `MultipleInstancesPolicy` `IgnoreNew`, `ExecutionTimeLimit` `PT5M`, start on batteries allowed, and one action running `exePath` with `--config "<configPath>"`. Paths are XML-escaped.
-  - `installWatchdogTask(run: Run, xmlPath: string, xml: string): Promise<boolean>` writes the file as UTF-16 LE with a byte order mark, as Task Scheduler's own exports are, then runs `schtasks /Create /TN "IRL Agent watchdog" /XML <xmlPath> /F`.
+  - `installWatchdogTask(run: Run, xmlPath: string, xml: string): Promise<boolean>` writes the file as UTF-16 LE with a byte order mark, as Task Scheduler's own exports are, then runs `schtasks /Create /TN "IRL Agent watchdog" /XML <xmlPath> /F`. Its caller passes `admin_dir/watchdog/task.xml`, never a folder the service account can write.
   - `service/src/watchdog/main.ts` is the entry point of `irl-watchdog.exe`.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -606,11 +609,15 @@ test("Review Focus 1: the watchdog refuses a configuration file inside a folder 
   /* config inside data_dir, logs_dir, install_dir or the destination: exit 2 and no file written */
 });
 test("only transitions and actions are logged, not every run", async () => { /* 10 healthy runs: empty log */ });
-test("the watchdog deletes its own log files older than 14 days, admin copies older than 30 days and restore files older than a day", async () => { /* ... */ });
+test("the watchdog deletes its own log files older than 14 days, admin copies older than 30 days and restore files older than a day", async () => {
+  /* a restore file modified two days ago but created a minute ago is kept */
+});
 test("Review Focus 1: the watchdog deletes regular files only and never follows a link", async () => {
   /* a replaced-<stamp> folder holding a symbolic link to a file outside: the link is left, its target is untouched,
-     the folder stays (skipped where links need rights) */
+     the folder stays; a replaced-<old stamp> entry that is itself a link to a folder: skipped, its target's files kept
+     (skipped where links need rights; on Windows the second case uses a junction made with mklink /J) */
 });
+test("formatStamp and parseStamp round-trip, and other names are never deleted", () => { /* irl-none-to-0.5.0-<stamp>.db */ });
 test("a failed restart is logged and written to the Event Log", async () => { /* port_busy: watchdog.restart_failed, ID 302 */ });
 test("a restart is written to the Windows Event Log", async () => {
   /* fake run sees eventcreate /L APPLICATION /SO "IRL Agent" /T WARNING /ID 300 /D ... */
@@ -918,50 +925,61 @@ test("the build prints the signing command and does not sign", async () => { /* 
 **Files:**
 - Create: `service/src/ops/winsw.ts`, `service/src/ops/folders.ts`, `service/src/ops/install-release.ts`, `docs/runbooks/workstation-install.md`
 - Modify: `service/src/cli/setup.ts`, `service/src/db/sqlite.ts`
-- Test: `service/test/ops/install-release.test.ts`, `service/test/ops/folders.test.ts`, `service/test/ops/folders-windows.test.ts` (Windows only), `service/test/ops/winsw.test.ts`, `service/test/db/sqlite.test.ts`
+- Test: `service/test/ops/install-release.test.ts`, `service/test/ops/folders.test.ts`, `service/test/ops/folders-windows.test.ts` (Windows only), `service/test/ops/winsw.test.ts`, `service/test/db/sqlite.test.ts`, `service/test/cli/setup.test.ts`
 
 **Interfaces:**
-- Consumes: Task 3's `Run`, `systemTool`, `renderWatchdogTask`, `installWatchdogTask`, `writeEventLog`, Task 1's `checkFolders`, Task 4's checks, Task 6's `publishClient`, `isElevated`, `isInside`.
+- Consumes: Task 3's `Run`, `systemTool`, `formatStamp`, `renderWatchdogTask`, `installWatchdogTask`, `writeEventLog`, Task 1's `checkFolders`, Task 4's checks, Task 6's `publishClient`, `isElevated`, `isInside`.
 - Produces:
-  - `openReadOnly(path: string): Db` in `sqlite.ts`, opened read-only with no migration.
-  - `SERVICE_ID = "irl-agent"`, `SERVICE_ACCOUNT = "NT SERVICE\\irl-agent"`, `INSTALL_ROOT = "C:\\Program Files\\IRL Agent"`, `PRE_UPGRADE_KEPT = 3`, `RELEASES_KEPT = 2`.
-  - `renderWinswXml(o: { serviceExe: string; configPath: string; logsDir: string }): string` with `<id>irl-agent</id>`, `<name>IRL Agent control service</name>`, a description, the executable, `<arguments>--config "<configPath>"</arguments>`, `<startmode>Automatic</startmode>`, `<onfailure action="restart" delay="10 sec"/>`, `30 sec` and `60 sec`, `<resetfailure>1 hour</resetfailure>`, `<stoptimeout>15 sec</stoptimeout>`, `<logpath>`, and `<log mode="roll-by-time"><pattern>yyyyMMdd</pattern></log>`. Values are XML-escaped.
+  - `openReadOnly(path: string): Db` in `sqlite.ts`, opened read-only with no migration and with `PRAGMA trusted_schema = OFF`, because an elevated process reads a file the service account may have rewritten.
+  - `SERVICE_ID = "irl-agent"`, `SERVICE_ACCOUNT = "NT SERVICE\\irl-agent"`, `INSTALL_ROOT = "C:\\Program Files\\IRL Agent"`, `RELEASES_KEPT = 2`.
+  - `renderWinswXml(o: { serviceExe: string; configPath: string; logsDir: string }): string` with `<id>irl-agent</id>`, `<name>IRL Agent control service</name>`, a description, the executable, `<arguments>--config "<configPath>"</arguments>`, `<startmode>Manual</startmode>`, `<onfailure action="restart" delay="10 sec"/>`, `30 sec` and `60 sec`, `<resetfailure>1 hour</resetfailure>`, `<stoptimeout>15 sec</stoptimeout>`, `<logpath>`, and `<log mode="roll-by-time"><pattern>yyyyMMdd</pattern></log>`. Values are XML-escaped. WinSW creates the service as LocalSystem with this start type, so a run that stops before `sc.exe config` leaves a service that does not start at boot.
   - `FolderFacts = { exists: boolean; reparse: boolean; owner: string | null }`. `folderFacts(run: Run, path: string): Promise<FolderFacts>` runs one `powershell.exe -NoProfile -NonInteractive -Command <script>` with the path in the environment variable `IRL_PATH`. The script reports whether the path or any folder above it is a reparse point, from `(Get-Item -Force -LiteralPath $p).Attributes`, and, when none is, the owner's SID from `(Get-Acl -LiteralPath $p).GetOwner([Security.Principal.SecurityIdentifier]).Value`, as JSON.
   - `folderPermissions(c: ServiceConfig, configDir: string): Array<{ path: string; service: "RX" | "M" | null }>`: `M` for `data_dir`, `logs_dir` and a local `backup.destination_dir`, `RX` for `configDir`, `secrets_dir` and `install_dir`, and null for `admin_dir`. A destination starting with `\\` is left to the owner (Gaps item 9).
-  - `applyFolderPermissions(run: Run, path: string, service: "RX" | "M" | null): Promise<boolean>`, never with `/T`: `icacls <path> /setowner *S-1-5-32-544`, then `icacls <path> /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F`, then, when `service` is not null, `icacls <path> /grant "NT SERVICE\irl-agent:(OI)(CI)<service>"`.
-  - `preUpgradeCopy(dataDir: string, adminDir: string, from: string, to: string, now: number): string | null`: with `openReadOnly`, `VACUUM INTO` `adminDir/pre-upgrade/irl-<from>-to-<to>-<UTC stamp>.db`, keeping the 3 newest. Null when there is no database yet.
+  - `applyFolderPermissions(run: Run, path: string): Promise<boolean>` and `grantService(run: Run, path: string, right: "RX" | "M"): Promise<boolean>`, never with `/T` and always with `/L`, so `icacls` never acts on a link's target: `icacls <path> /setowner *S-1-5-32-544 /L`, then `icacls <path> /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F /L`, and for `grantService` `icacls <path> /grant "NT SERVICE\irl-agent:(OI)(CI)<right>" /L`.
+  - `FolderRecord = { folders: string[]; service_started: boolean }`, kept in `folders.json` in the configuration folder, which no configuration edit can move. It is written to a temporary name and renamed.
+  - `preUpgradeCopy(dataDir: string, adminDir: string, from: string, to: string, now: number): string | null`: with `openReadOnly`, `VACUUM INTO` `adminDir/pre-upgrade/irl-<from>-to-<to>-<formatStamp(now)>.db`, with `from` set to `none` on a first install. `VACUUM INTO` refuses a target that exists. Null when there is no database yet.
   - `installRelease(deps: { configPath: string; releaseDir: string; installRoot: string; allowOlder: boolean; run: Run; fetch: typeof fetch; now: () => number; sleep; out: (line: string) => void }): Promise<number>`, in this order, stopping at the first failure with a sentence and exit 1. Every Windows program is run through `systemTool`.
-    1. Loads the configuration with `loadConfig`. When the configuration lies inside `data_dir`, where Phase 1 put it, it prints the `Move-Item` command for its new folder. It refuses a configuration without `admin_dir`, `release.allowed_signers_file`, `logs_dir`, `install_dir`, `public_url` or `watchdog`, one whose `engine.api_key_file` is not inside `secrets_dir`, and an install root that lies inside, or contains, the configuration folder or a managed folder.
-    2. Reads the installed state: the service is installed unless `sc.exe query irl-agent` exits with 1060, and the installed release is the one whose folder `irl-agent.xml` names. On first install there is none.
-    3. Brings the release into `installRoot/releases/<version>/`, the version read from its `release.txt`. When `--release-dir` already lies there, it was verified when it was copied, so only its files are checked against its own manifest, which lets a rollback use a release signed by a key that has since been replaced. Otherwise it removes any leftover `<version>.partial/`, copies the folder there, renames it to `<version>/`, verifies the copy's `release.txt` with the configured trust file, and checks every file under `service/`, `client/` and `trust/`. When `<version>/` already holds the same `release.txt`, it is checked and not copied again.
-    4. When the service is installed, runs `sc.exe config irl-agent start= disabled`, so the service manager cannot restart it, then `sc.exe stop irl-agent` (exit 1062, not started, is fine), and waits up to 30 seconds for `sc.exe query irl-agent` to report state 1 (stopped).
-    5. Checks every folder of `folderPermissions` and the configuration folder with `folderFacts`. It refuses a reparse point, and an owner other than Administrators (`S-1-5-32-544`), SYSTEM (`S-1-5-18`) or the person running the command, read with `whoami /user`, because under UAC a folder created in an elevated session belongs to that person. It also refuses, on a run after the first, an existing folder that `admin_dir/folders.json` does not list.
-    6. Compares versions. An older release is refused without `--allow-older`. With it, the live database's `user_version` must not be above the release's manifest `schema`, or it prints `The database is newer than this release. Restore the pre-upgrade copy first: {path}` and stops.
-    7. Takes the pre-upgrade copy, unless the installed and the new version are the same.
-    8. Writes `irl-agent.xml` for the new release and copies `service/winsw.exe` to `installRoot/winsw/irl-agent.exe` when it differs. When the service is not installed it runs `irl-agent.exe install`. On every run it then runs `sc.exe config irl-agent start= disabled obj= "NT SERVICE\irl-agent"`, so a run that stopped after `install` is finished by the next one.
-    9. On the first install, which is a run without `admin_dir/folders.json`, applies `applyFolderPermissions` to every folder. On a later run it applies them only to the folders this run created. It then writes the list of folders it has set up to `admin_dir/folders.json`.
-    10. When the release is newer than the installed one, or this is the first install, and the release's `trust/allowed_signers` differs from the configured trust file, writes it there and prints `The trusted release keys were updated from this release.` An older release never changes the trust file.
-    11. Registers the Event Log source with `writeEventLog` (type INFORMATION, ID 1, `IRL Agent {version} installed.`).
-    12. Installs the watchdog task for the new release's `irl-watchdog.exe`.
-    13. Checks that `sc.exe qc irl-agent` reports `SERVICE_START_NAME` as `NT SERVICE\irl-agent`, then runs `sc.exe config irl-agent start= auto` and `sc.exe start irl-agent`, and waits up to 60 seconds for `GET /healthz` to answer 200 on `listen`. If it does not, it prints the rollback commands of `docs/runbooks/upgrades.md` with the paths filled in, and exits 1.
-    14. Publishes the client with `publishClient`, unless the release is older than the installed one.
-    15. Removes the folders under `installRoot/releases/` other than this release and the one installed before it.
-  - `irl-setup install-release` calls it, elevated.
-  - `docs/runbooks/workstation-install.md`, in the form of the Phase 1 and 2 runbooks: verify a release folder by hand with `ssh-keygen` before running anything from it, the one-time move from the foreground start (stop window S with Ctrl+C, create `C:\ProgramData\irl-agent\config` with the Phase 1 permissions, move the configuration, add the new keys, create `allowed_signers` from the key holders' public lines, run `install-release`), and the checks after it (`sc.exe qc irl-agent`, `/healthz`, `/health/detail`, `schtasks /Query /TN "IRL Agent watchdog" /V`, the Event Log entry, the daily log file, `icacls` of each folder).
+    1. Loads the configuration with `loadConfig`, whose folder rule gives the `Move-Item` sentence for a configuration still inside `data_dir`. It refuses a configuration without `admin_dir`, `release.allowed_signers_file`, `logs_dir`, `install_dir`, `public_url` or `watchdog`, one whose `engine.api_key_file` is not inside `secrets_dir`, and an install root that lies inside, or contains, the configuration folder or a managed folder.
+    2. Reads the installed state. The service is installed unless `sc.exe query irl-agent` exits with 1060, the installed release is the one whose folder `irl-agent.xml` names, and the record is `folders.json`. On a first install there is no installed release. A service that is installed without a record is refused: `The service irl-agent is installed but folders.json is missing. Restore the record from the configuration folder's backup or remove the service first.`
+    3. Brings the release into `installRoot/releases/<version>/`, the version read from its `release.txt`. When `--release-dir` already lies there, it passed the signature check when it was copied, so only its files are checked against its own manifest, which lets a rollback use a release signed by a key that has since been replaced. When `<version>/` already holds the same `release.txt`, its files are checked and nothing is copied. Otherwise it removes any leftover `<version>.partial/`, copies the folder there, verifies the copy's `release.txt` with the configured trust file, checks every file under `service/`, `client/` and `trust/`, and only then renames the folder to `<version>/`. On any failure it deletes `<version>.partial/`, so a folder under `releases/` has always passed the signature check.
+    4. Compares versions with the installed release, before the service is touched. An older release is refused without `--allow-older`.
+    5. When the service is installed, runs `sc.exe config irl-agent start= disabled`, so the service manager cannot restart it, then `sc.exe stop irl-agent`, and waits up to 30 seconds for `sc.exe query irl-agent` to report state 1 (stopped). Exit 1062 (not started) is fine, and 1061 and 1052 (a stop or a start pending) are waited out and the stop repeated. From here until step 15 starts the service, a failure ends with `The service irl-agent is stopped and disabled. To run the installed release again, run sc.exe config irl-agent start= auto, then Start-Service irl-agent.`
+    6. Refuses while `GET /healthz` on `listen` answers, because another process, such as a foreground service still running in window S, holds the port.
+    7. Sets up the folders of `folderPermissions` and the configuration folder. Each is checked with `folderFacts`: a reparse point is refused, and so is an owner other than Administrators (`S-1-5-32-544`), SYSTEM (`S-1-5-18`) or the person running the command, read with `whoami /user`, because under UAC a folder created in an elevated session belongs to that person. A missing folder is created with a non-recursive `mkdir` that fails when the folder already exists, made admin-only at once with `applyFolderPermissions`, and refused if it is not empty afterwards. An existing folder is set up with `applyFolderPermissions` only while the record says the service has never started, and only when it is `data_dir`, `secrets_dir` or the configuration folder, or the record lists it. Any other existing managed folder that the record does not list is refused, so on a first install `admin_dir`, `logs_dir`, `install_dir` and the destination must not exist yet. The record is then written with every folder set up so far.
+    8. With `--allow-older`, the live database's `user_version`, read with `openReadOnly`, must not be above the release's manifest `schema`, or it prints `The database is newer than this release. Restore the pre-upgrade copy first: {path}` and stops.
+    9. Takes the pre-upgrade copy, unless the installed and the new version are the same.
+    10. Writes `irl-agent.xml` for the new release and copies `service/winsw.exe` to `installRoot/winsw/irl-agent.exe` when it differs. When the service is not installed it runs `irl-agent.exe install`. On every run it then runs `sc.exe config irl-agent start= disabled obj= "NT SERVICE\irl-agent"`, so a run that stopped after `install` is finished by the next one.
+    11. Runs `grantService` on each folder this run gave `applyFolderPermissions` and whose `service` right is not null.
+    12. When the release is newer than the installed one, or this is the first install, and the release's `trust/allowed_signers` differs from the configured trust file, writes it there and prints `The trusted release keys were updated from this release.` An older release never changes the trust file.
+    13. Registers the Event Log source with `writeEventLog` (type INFORMATION, ID 1, `IRL Agent {version} installed.`).
+    14. Installs the watchdog task for the new release's `irl-watchdog.exe`, with its task file in `admin_dir/watchdog/task.xml`.
+    15. Checks that `sc.exe qc irl-agent` reports `SERVICE_START_NAME` as `NT SERVICE\irl-agent`, marks the record as `service_started`, runs `sc.exe config irl-agent start= auto` and `sc.exe start irl-agent`, and waits up to 60 seconds for `GET /health/detail` on the health port to answer with a `started_at` at or after the moment of `sc.exe start`. If it does not, it prints the rollback commands of `docs/runbooks/upgrades.md` with the paths filled in, or on a first install the section "Going back to the foreground service" of `docs/runbooks/workstation-install.md`, and exits 1.
+    16. Publishes the client with `publishClient`, unless the release is older than the installed one.
+    17. Removes the folders under `installRoot/releases/` other than this release and the one installed before it.
+  - `irl-setup install-release` calls it, elevated, with `INSTALL_ROOT`.
+  - `irl-setup`'s commands that open the database (`init`, `create-admin`, `issue-code`, `import-roster` and those Phases 3 and 4 add) first run `folderFacts` on `data_dir` on `win32` and refuse a reparse point, before `openContext` opens anything.
+  - `docs/runbooks/workstation-install.md`, in the form of the Phase 1 and 2 runbooks:
+    - Verify a release folder by hand with `ssh-keygen` before running anything from it.
+    - The one-time move from the foreground start: stop window S with Ctrl+C, create `C:\ProgramData\irl-agent\config` with the Phase 1 command that removes inherited permissions, copy the configuration to `service.config.json.pre-phase-5` in that folder, move the configuration there, add the new keys, create `allowed_signers` from the key holders' public lines, and run `install-release`.
+    - The checks after it: `sc.exe qc irl-agent`, `/healthz`, `/health/detail`, `schtasks /Query /TN "IRL Agent watchdog" /V`, the Event Log entry, the daily log file, and `icacls` of each folder, whose owner is Administrators.
+    - "Going back to the foreground service", the way back from a first install: `sc.exe config irl-agent start= disabled`, `Stop-Service irl-agent`, `schtasks /Change /TN "IRL Agent watchdog" /DISABLE`, `irl-setup restore` with the first pre-upgrade copy, `service.config.json.pre-phase-5` copied back into `data_dir` under its old name, then the Phase 4 service in window S as the Phase 4 runbook starts it.
 
 - [ ] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/ops/winsw.test.ts
 test("13.1: the service is installed under its own account, starts at boot and restarts on failure", () => {
-  /* XML values above; and in install-release.test.ts the sc.exe config call with obj= "NT SERVICE\irl-agent" */
+  /* XML values above, with Manual; and in install-release.test.ts the sc.exe config call with obj= "NT SERVICE\irl-agent",
+     and start= auto only in step 15 */
 });
 
 // service/test/ops/folders.test.ts
 test("Review Focus 1: the service account can modify only the data, logs and backup folders", () => {
   /* folderPermissions: M for data_dir, logs_dir, destination; RX for config, secrets, install; null for admin_dir */
 });
-test("permissions are set on each folder itself, never recursively", async () => { /* exact icacls arguments; no /T anywhere */ });
+test("permissions are set on each folder itself, never recursively, and never through a link", async () => {
+  /* exact icacls arguments, each with /L; no /T anywhere */
+});
 
 // service/test/ops/install-release.test.ts (fake run, temp folders standing for Program Files and ProgramData,
 // a release folder signed with a generated key)
@@ -969,42 +987,63 @@ test("Review Focus 1: permissions are set on the first install only after each o
   /* owners S-1-5-32-544, S-1-5-18 and the person's SID from whoami /user pass; S-1-5-80-... is refused before any change */
 });
 test("Review Focus 1: a later run changes no permissions and refuses an existing folder it did not set up", async () => {
-  /* second run: no icacls call; a new logs_dir that this run creates is set up; one that already exists is refused */
+  /* record says service_started: no applyFolderPermissions on existing folders; a new logs_dir that this run creates is
+     made admin-only, then granted; one that already exists is refused */
+});
+test("Review Focus 1: a folder this run creates is admin-only before anything is written into it", async () => {
+  /* admin_dir: mkdir, then icacls, then the pre-upgrade copy; a folder that is not empty after icacls is refused */
+});
+test("on a first install only data_dir, secrets_dir and the configuration folder may exist already", async () => {
+  /* an existing admin_dir is refused before any change */
 });
 test("Review Focus 1: a reparse point at a managed folder or above it is refused before anything changes", async () => {
-  /* folderFacts reports reparse for data_dir: exit 1; no copy, no sc.exe config, no icacls */
+  /* folderFacts reports reparse for data_dir: exit 1; no copy, no icacls */
 });
 test("Review Focus 1: a config file inside data_dir is refused with the command that moves it", async () => { /* ... */ });
 test("the engine key file must lie in secrets_dir, and the install root apart from every managed folder", async () => { /* ... */ });
-test("a release whose signature or any file fails the check installs nothing", async () => {
-  /* the check reads the copy under installRoot; no sc.exe call follows */
+test("an installed service without folders.json is refused", async () => { /* ... */ });
+test("a release whose signature or any file fails the check installs nothing and leaves no folder under releases", async () => {
+  /* no <version>/ and no <version>.partial/; no sc.exe call follows; a second run copies and checks again */
 });
 test("Review Focus 3: an interrupted release copy is redone, never used", async () => {
-  /* a leftover <version>.partial with half the files: removed, copied again, renamed */
+  /* a leftover <version>.partial with half the files: removed, copied again, checked, renamed */
 });
 test("Review Focus 3: a first install that stopped after the service was created is finished by the next run", async () => {
-  /* run 1: sc.exe config fails after irl-agent.exe install; run 2 runs sc.exe config ... obj= again and checks sc.exe qc
-     before sc.exe start; the service is never started while qc names another account */
+  /* run 1: sc.exe config fails after irl-agent.exe install, whose XML says Manual; run 2 runs sc.exe config ... obj= again
+     and checks sc.exe qc before sc.exe start; the service is never started while qc names another account */
 });
 test("the service manager cannot restart the service during an install", async () => {
   /* start= disabled precedes sc.exe stop; start= auto comes only after the permissions, the trust file and the task */
 });
-test("13.4: the database is copied with the service stopped, before the new release starts, without being migrated", async () => {
-  /* sc.exe stop precedes the copy; the copy lies in admin_dir/pre-upgrade with the old user_version; the live file is
-     unchanged until the new service starts */
+test("an older release given by mistake is refused before the service is touched", async () => { /* no sc.exe call */ });
+test("a failure after the service was stopped says how to start it again", async () => {
+  /* the schema check refuses: the output ends with the sc.exe config ... start= auto sentence */
 });
-test("only the 3 newest pre-upgrade copies are kept", async () => { /* ... */ });
+test("stop and start pending answers are waited out", async () => { /* sc.exe stop exits 1061, then 1052, then 0 */ });
+test("another process answering on the service's port stops the install before the folders change", async () => { /* ... */ });
+test("the new service must answer with a start time after its own start", async () => {
+  /* /health/detail with an earlier started_at is ignored until the timeout */
+});
+test("13.4: the database is copied with the service stopped, before the new release starts, without being migrated", async () => {
+  /* sc.exe stop precedes the copy; the copy lies in admin_dir/pre-upgrade with the old user_version and a formatStamp name,
+     irl-none-to-<version>-... on a first install; the live file is unchanged until the new service starts */
+});
 test("13.4: an older release is refused unless --allow-older, and then refused while the database is newer than its schema", async () => { /* ... */ });
 test("a rollback to a release under the install root, after a key replacement, checks its files and not its signature", async () => { /* ... */ });
 test("a release that replaces a trusted key updates the workstation's trust file", async () => { /* ... */ });
 test("an older release changes neither the trust file nor the published client", async () => { /* ... */ });
-test("the watchdog task and the Event Log source are installed with the release", async () => { /* ... */ });
+test("the watchdog task and the Event Log source are installed with the release", async () => { /* task file in admin_dir/watchdog */ });
 test("the client is published, with bootstraps rendered from public_url, only after the service answers", async () => { /* ... */ });
-test("the command waits for /healthz and prints the rollback commands when the service does not come up", async () => {
-  /* nothing is published */
+test("the command prints the way back when the service does not come up", async () => {
+  /* nothing is published; an upgrade prints the upgrades.md rollback, a first install the foreground section */
 });
 test("running it twice with the same release copies nothing new, takes no second pre-upgrade copy and restarts the service", async () => { /* ... */ });
 test("only the current and the previous release are kept under the install root", async () => { /* ... */ });
+
+// service/test/cli/setup.test.ts (extended)
+test("setup commands that open the database refuse a reparse point at data_dir on win32", async () => {
+  /* fake run: folderFacts reports reparse; create-admin opens nothing */
+});
 
 // service/test/ops/folders-windows.test.ts (Windows only, real PowerShell, temp folders)
 test("Review Focus 1: a junction at data_dir is refused by install-release", async () => {
@@ -1013,10 +1052,12 @@ test("Review Focus 1: a junction at data_dir is refused by install-release", asy
 });
 
 // service/test/db/sqlite.test.ts (extended)
-test("openReadOnly neither migrates nor writes", () => { /* user_version unchanged, a write throws */ });
+test("openReadOnly neither migrates nor writes, and does not trust the schema", () => {
+  /* user_version unchanged, a write throws, PRAGMA trusted_schema reads 0 */
+});
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/ops service/test/db/sqlite.test.ts`. Expected: FAIL.
+- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/ops service/test/db/sqlite.test.ts service/test/cli/setup.test.ts`. Expected: FAIL.
 
 - [ ] **Step 3: Implement** `openReadOnly`, the XML, the permissions, the copy, `installRelease`, the command and the runbook.
 
@@ -1107,30 +1148,30 @@ test("admin_run_backup validates its answer", async () => { /* ... */ });
 
 **Files:**
 - Create: `service/src/backup/restore.ts`, `docs/runbooks/backup-and-restore.md`
-- Modify: `service/src/cli/setup.ts`, the shared `AUDIT_ACTIONS` list
+- Modify: `service/src/cli/setup.ts`, `service/src/db/sqlite.ts` (`openDb` gains `{ migrate: false }`), the shared `AUDIT_ACTIONS` list
 - Test: `service/test/backup/restore.test.ts`, `service/test/ops/folders-windows.test.ts` (extended)
 
 **Interfaces:**
-- Consumes: `openReadOnly`, `openDb`, `verifyAuditChain`, `MIGRATIONS`, the existing audit writer, `STUDENT_ID_KEY_FILE`, `Run`, `systemTool`, `admin_dir` (Task 1), `folderFacts` (Task 8).
+- Consumes: `openReadOnly`, `openDb`, `verifyAuditChain`, `MIGRATIONS`, the existing audit writer, `STUDENT_ID_KEY_FILE`, `readStudentIdKey`, `Run`, `systemTool`, `formatStamp`, `admin_dir` (Task 1), `folderFacts` and `INSTALL_ROOT` (Task 8).
 - Produces:
   - `checkBackupFile(path: string): { ok: true; schema: number; current: number; auditEntries: number; accounts: number; devices: number; newestAuditAt: number | null } | { ok: false; reason: "not_sqlite" | "integrity" | "schema_newer" | "audit_chain" }`, read-only.
-  - `restoreDatabase(o: { configPath: string; config: ServiceConfig; from: string; keys?: string; now: number; fetch: typeof fetch; run: Run; platform: NodeJS.Platform }): Promise<{ ok: true; keptIn: string } | { ok: false; message: string }>`:
-    1. On `win32`, when `configPath` is the configuration named in the installed `irl-agent.xml`, runs `sc.exe config irl-agent start= disabled`, so the service manager cannot restart a crashing service during the restore, and refuses unless `sc.exe query irl-agent` reports state 1 (stopped). A scratch configuration, as the drill uses, skips this step, so the drill runs while the real service runs.
+  - `restoreDatabase(o: { config: ServiceConfig; installRoot: string; from: string; keys?: string; now: number; fetch: typeof fetch; run: Run; platform: NodeJS.Platform }): Promise<{ ok: true; keptIn: string; disabledService: boolean } | { ok: false; message: string }>`:
+    1. On `win32`, when `installRoot/winsw/irl-agent.xml` exists, loads the installed configuration from its `--config` argument, and refuses if it cannot. The restore is on the installed service when the given configuration's `data_dir` equals the installed one's, compared with `path.win32` and ignoring case, so a copy of the configuration at another path counts too. Then it queries the service and refuses one that is not in state 1 (stopped) without changing anything: `The service irl-agent is running. Stop it first with Stop-Service irl-agent.` A stopped service is disabled with `sc.exe config irl-agent start= disabled`, so the service manager cannot restart it during the restore, and queried again. If it is no longer stopped, its start type is set back to automatic and the restore refuses. A scratch configuration with another `data_dir`, as the drill uses, skips this step.
     2. Refuses while `GET /healthz` on `listen` or `GET /health/detail` on the health port of the given configuration answers: `The service is running or restarting. Stop it first with Stop-Service irl-agent.`
-    3. Refuses when `folderFacts` reports a reparse point at `data_dir`, `secrets_dir` or `admin_dir` or above them, and refuses a file `checkBackupFile` refuses, with the reason in words.
-    4. Copies `from` to `data_dir/irl.db.restoring` (and `keys` to `secrets_dir/student-id-key.restoring`).
-    5. Moves `irl.db`, `irl.db-wal` and `irl.db-shm` that exist, and with `keys` the current key file, into `admin_dir/replaced-<UTC stamp>/`. It moves regular files only, checked with `lstat`, and refuses anything else.
+    3. Refuses when `folderFacts` reports a reparse point at `data_dir`, `secrets_dir` or `admin_dir` or above them, a file `checkBackupFile` refuses, with the reason in words, and a `keys` file that `readStudentIdKey` cannot read, such as a still encrypted `irl-keys.age`.
+    4. Deletes any leftover `.restoring` files, then copies `from` to `data_dir/irl.db.restoring` (and `keys` to `secrets_dir/student-id-key.restoring`), each created exclusively (`COPYFILE_EXCL`).
+    5. Moves `irl.db`, `irl.db-wal` and `irl.db-shm` that exist, and with `keys` the current key file, into `admin_dir/replaced-<formatStamp(now)>/`. It moves only regular files with a single link, checked with `lstat`, and refuses anything else before anything moves.
     6. Renames the `.restoring` files into place.
-    7. Opens the database with `openDb`, which applies later migrations, and appends the audit action `database.restored` with `{ schema_from, schema_to }`.
-    8. Deletes `from` and `keys` when they lie in `admin_dir/restore/`, and, after step 1, runs `sc.exe config irl-agent start= auto`. A restore that fails leaves the service disabled and says so: `The service stays disabled until a restore succeeds. Run the restore again.`
+    7. Opens the database with `openDb(path, { migrate: false })` and appends the audit action `database.restored` with `{ schema }`. The audit table has no constraint on its actions, and the service migrates at its next start, so any release's `irl-setup` can restore a copy whose schema is not newer than its own, which a rollback needs.
+    8. Deletes `from` and `keys` when they lie in `admin_dir/restore/`. A service that step 1 disabled stays disabled, so a rollback can install the older release before anything starts.
   - `irl-setup verify-backup --from <file>` prints `Backup check: schema {n} (this release {m}), integrity ok, audit chain ok ({k} entries), {a} accounts, {d} devices, newest audit entry {day} {time}.` or the reason. It needs no configuration and no elevation.
-  - `irl-setup restore --config <path> --from <file> [--keys <file>]` prints `Database restored. The replaced files are in {folder}. Start the service with Start-Service irl-agent.`
+  - `irl-setup restore --config <path> --from <file> [--keys <file>]` calls `restoreDatabase` with `INSTALL_ROOT` and prints `Database restored. The replaced files are in {folder}.` When it disabled the service it adds `The service irl-agent is disabled. To start it, run sc.exe config irl-agent start= auto, then Start-Service irl-agent. For a rollback, run install-release first, as upgrades.md says.` A restore that fails after step 1 disabled the service says `The service irl-agent stays disabled until a restore succeeds. Run the restore again.`
   - `docs/runbooks/backup-and-restore.md`:
     - Key holders: install age 1.3.0 or later on their own machine, create a key pair with `age-keygen -o <key file>` (post-quantum by default), keep the private key off the workstation, and send the public line to the admin who edits `backup.recipients`.
-    - Turning backups on: the two required keys, `Restart-Service irl-agent`, `b` on the System screen, and the line it shows.
+    - Turning backups on: add `backup.destination_dir` and `backup.recipients` without creating the destination folder, run `install-release` again with the installed release's folder under the install root, which creates and sets up the destination and restarts the service, then press `b` on the System screen and read the line it shows.
     - Decrypting: `age -d -i <key file> -o irl.db <backup>.age` on the key holder's machine, copying the result to the workstation into `admin_dir\restore\`, and `irl-setup verify-backup --from` it there.
-    - Restoring on the workstation: `Stop-Service irl-agent`, `irl-setup restore`, `Start-Service irl-agent`, then deleting the decrypted copy on the key holder's machine. The restore deletes the workstation's copy itself.
-    - Restore drill, before launch and once a term: decrypt the newest backup and the keys file, restore into a scratch configuration whose `data_dir`, `secrets_dir`, `logs_dir` and `admin_dir` are new folders and whose `listen.port`, `listen.health_port` and `engine.base_url` use unused loopback ports, start `irl-service.exe` on it in a window, check that `/healthz` answers and that an admin's device key reads `GET /api/client/me`, stop it, delete the scratch folders and the decrypted copies, and record the result in `docs/results/`.
+    - Restoring on the workstation: `Stop-Service irl-agent`, `irl-setup restore`, `sc.exe config irl-agent start= auto`, `Start-Service irl-agent`, then deleting the decrypted copy on the key holder's machine. The restore deletes the workstation's copy itself.
+    - Restore drill, before launch and once a term: decrypt the newest backup and the keys file, and restore into a scratch configuration that leaves out `backup`, `install_dir`, `watchdog` and `public_url`, whose `data_dir`, `secrets_dir`, `logs_dir` and `admin_dir` are new folders created with the Phase 1 command that removes inherited permissions, and whose `listen.port`, `listen.health_port` and `engine.base_url` use unused loopback ports. Start `irl-service.exe` on it in a window, check that `/healthz` answers and that an admin's device key reads `GET /api/client/me`, stop it, delete the scratch folders and the decrypted copies, and record the result in `docs/results/`.
     - Theft or loss of the workstation (section 11.7): restore onto the new machine with `--keys`, then revoke what section 11.7 lists that exists now: every device (from the Devices screen, so every person enrolls again), every one-time code, and the engine's API key (a new one with `irl-setup init`'s key step and Basalt's key file). The DNS token and the TLS key wait for Q-04.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -1141,19 +1182,32 @@ test("13.3: a damaged database is replaced by the backup and kept aside", async 
   /* the live file overwritten with garbage; restore from a good copy; the garbage is in admin_dir/replaced-<stamp>/ */
 });
 test("restore refuses while the service answers", async () => { /* fake fetch answers /healthz */ });
-test("restore on the installed configuration disables the service first and refuses unless it is stopped", async () => {
-  /* fake fetch refuses; fake run: sc.exe config start= disabled precedes sc.exe query, which reports state 2: refused,
-     and the service stays disabled */
+test("a restore on the installed service refuses a running service without changing it", async () => {
+  /* temp installRoot with irl-agent.xml; sc.exe query reports state 4: refused, no sc.exe config call */
 });
-test("restore re-enables the installed service after a success and deletes the decrypted files from admin_dir/restore", async () => {
-  /* sc.exe config start= auto last; --from and --keys under restore/ are gone; a --from outside restore/ is kept */
+test("a restore on the installed service disables it first, and one that starts meanwhile is re-enabled and refused", async () => {
+  /* query state 1, config start= disabled, query state 2, config start= auto: refused */
+});
+test("a copy of the installed configuration at another path is treated as the installed service", async () => {
+  /* same data_dir written as C:\IRL\Data and c:\irl\data */
+});
+test("a restore leaves the installed service disabled and deletes the decrypted files from admin_dir/restore", async () => {
+  /* no start= auto call; --from and --keys under restore/ are gone; a --from outside restore/ is kept */
 });
 test("the drill's scratch configuration restores while the installed service runs", async () => {
-  /* sc.exe query reports state 4 for irl-agent; configPath differs from irl-agent.xml's: no sc.exe call, restore succeeds */
+  /* sc.exe query reports state 4 for irl-agent; the scratch data_dir differs: no sc.exe call, restore succeeds */
 });
-test("restore moves regular files only", async () => { /* irl.db-wal is a folder: refused before anything moves */ });
+test("restore moves regular files with a single link only", async () => {
+  /* irl.db-wal is a folder: refused; irl.db has a second hard link: refused; nothing moved in either case */
+});
+test("a leftover restoring file is replaced, never written through", async () => {
+  /* irl.db.restoring is a hard link to another file: that file is unchanged after the restore */
+});
+test("a keys file that is not a student ID key is refused before anything moves", async () => { /* the encrypted irl-keys.age */ });
 test("restore refuses a file that is not SQLite, fails its integrity check, is newer than this release or has a broken audit chain", async () => { /* ... */ });
-test("an older backup is migrated forward when it is restored", async () => { /* a copy one migration behind */ });
+test("an older backup keeps its schema and the service migrates it at start", async () => {
+  /* a copy one migration behind: user_version unchanged after restore; startService on it migrates */
+});
 test("the student ID key is restored with --keys and the old one kept aside", async () => { /* ... */ });
 test("verify-backup prints the schema, the integrity result, the audit chain and the counts without changing the file", async () => {
   /* file hash unchanged; no elevation check */
@@ -1322,7 +1376,7 @@ test("the watchdog and the service agree: a crash with a wake in flight is never
 - [ ] **Step 2: Run the tests to verify they fail, then fix the wiring.** Run: `bun test release/test/e2e.test.ts`. Expected: FAIL on any gap, then PASS.
 
 - [ ] **Step 3: Write `docs/runbooks/upgrades.md`.** In the form of the Phase 1 and 2 runbooks, for the update window of Q-12:
-  - Control service: verify the release folder, `irl-setup install-release`, the checks, and the rollback: `Stop-Service irl-agent`, `irl-setup restore --from <pre-upgrade copy>`, then `install-release --allow-older --release-dir` the previous folder under `C:\Program Files\IRL Agent\releases\`, both with the previous release's `irl-setup.exe`.
+  - Control service: verify the release folder, `irl-setup install-release`, the checks, and the rollback: `Stop-Service irl-agent`, `irl-setup restore --from <pre-upgrade copy>`, which leaves the service disabled, then at once `install-release --allow-older --release-dir` the previous folder under `C:\Program Files\IRL Agent\releases\`, which starts it, both with the previous release's `irl-setup.exe`. The service must not be started between the two, because the newer release would migrate the restored copy past the older release's schema. A previous release under the install root passed its signature check when it was copied, so the rollback also works after the trusted keys were replaced.
   - Client: publish the release with `install-release`, then set `client.recommended_version`, and once staff have updated, `client.min_version`. A bad client release is answered by `irl-update --previous` on each laptop and then a fixed, newer release, because `irl-update` refuses older releases.
   - OpenCode pin move (D-17): the compatibility checklist, the six new checksums in `client/pin.json` from the release's `SHA256SUMS`, the client tests, a new IRL release.
   - Basalt (section 13.4): by hand, the previous release kept beside the new one, the smoke check, with maintenance mode on so the watchdog and the wake stay out.
@@ -1330,9 +1384,9 @@ test("the watchdog and the service agree: a crash with a wake in flight is never
 
 - [ ] **Step 4: Write `docs/runbooks/phase-5-acceptance.md`.** Steps for the owner on the workstation and on laptops, each with its expected result and where to record it (`docs/results/phase-5-acceptance.md`). Until the network path exists, laptops reach the service through the loopback port forward of the Phase 3 runbook, and `public_url` is that loopback address (PA-86).
   1. In a scratch clone that is never pushed, add a test key to `release/allowed_signers`, record the WinSW pin, set the version to 0.4.90, tag it locally, build and sign. Repeat for 0.4.91. These versions sit below the first real release, 0.5.0. Verify the 0.4.90 folder on the workstation by hand.
-  2. The one-time move of `workstation-install.md` with 0.4.90 and the test key in the workstation's trust file. `sc.exe qc irl-agent` shows `NT SERVICE\irl-agent` and automatic start. Each folder's owner and permissions match the Design table. Running `install-release` with 0.4.90 again changes no permissions.
+  2. The one-time move of `workstation-install.md` with 0.4.90 and the test key in the workstation's trust file. `sc.exe qc irl-agent` shows `NT SERVICE\irl-agent` and automatic start. Each managed folder's owner is Administrators and its permissions match the Design table, and `admin_dir` has no entry for Users. Running `install-release` with 0.4.90 again changes no permissions.
   3. Graceful stop: `Stop-Service irl-agent` writes `service.stopped`. At the next start, the recorded restart gap begins at the final heartbeat written at the stop.
-  4. Crash: `taskkill /F` of `irl-service.exe`. Windows starts it again within about 10 seconds.
+  4. Crash: `taskkill /F` of `irl-service.exe`. Windows starts it again within about 10 seconds. Then `sc.exe config irl-agent start= disabled` and the same `taskkill`: Windows does not start it. Set it back with `sc.exe config irl-agent start= auto` and `Start-Service irl-agent`.
   5. Restart the workstation with no one signed in. The service starts, the model loads, and the watchdog log shows no restart.
   6. Engine crash: stop Basalt's engine only. The service's wake reloads it, and the watchdog does nothing.
   7. Server failure: end the process holding Basalt's port. The watchdog restarts Basalt within about 2 minutes, logs it and writes Event Log ID 300.
@@ -1345,7 +1399,7 @@ test("the watchdog and the service agree: a crash with a wake in flight is never
   14. A rollback of the workstation from 0.4.91 to 0.4.90 following `upgrades.md`. The published client stays 0.4.91.
   15. Section 13.2's list, read without changing anything: sleep off, the update window, the time service, Defender on, `ClearPageFileAtShutdown` set, daily log files.
   16. V-13 continues under the Windows service, and its week is recorded.
-  17. After the run: remove the test key from the workstation's trust file and the test age key from `backup.recipients`, delete `IRL_HOME` on the test laptops, whose trust file holds only the test key, delete the scratch clone, and record that the real keys wait for Q-17 and Q-08.
+  17. After the run: remove the test key from the workstation's trust file and the test age key from `backup.recipients`, remove the 0.4.90 and 0.4.91 folders and the bootstraps from `install_dir`, which the first real release publishes again, delete `IRL_HOME` on the test laptops, whose trust file holds only the test key, delete the scratch clone and the test signing key, and record that the real keys wait for Q-17 and Q-08.
 
 - [ ] **Step 5: Run the whole suite.** Run: `bun test`, then `bun run typecheck`. Expected: PASS.
 
@@ -1361,10 +1415,10 @@ Every assumption below is Proposed, decided during the owner's absence on 2026-1
 
 | ID | Assumption |
 |---|---|
-| PA-301 | The control service runs as the virtual account `NT SERVICE\irl-agent`, with the folders and permissions of the Design table. Permissions are set on each folder itself, never recursively, after its owner is checked, and only on the first install or on a folder the same run created. Elevated and SYSTEM commands refuse reparse points and act on regular files only. The configuration moves to an admin-only folder, because the watchdog runs as SYSTEM and reads it. A new admin-only `admin_dir` holds the watchdog's state and the plain database copies. A virtual account needs no password and no account management, and is the standard low-privilege account for one service. |
-| PA-302 | WinSW 2.12.0, its .NET Framework 4.6.1 build (`WinSW.NET461.exe`), wraps the service as `irl-agent`: automatic start, restarts 10, 30 and 60 seconds after failures, the count reset after an hour, a 15-second stop timeout after Ctrl+C, and one output file per day. 2.12.0 is preferred to the newer 2.14.2 because WinSW's own 2.13.0 release notes call that revived line largely experimental. The .NET Framework build runs on the .NET Framework that Windows includes and updates, whereas that release's x64 build carries an unsupported .NET 6 runtime. `install-release` starts, stops, disables and enables the service with `sc.exe`, so only WinSW's `install` command is used. |
+| PA-301 | The control service runs as the virtual account `NT SERVICE\irl-agent`, with the folders and permissions of the Design table. Permissions are set on each folder itself, never recursively, after its owner is checked, and only before the service account has first run or on a folder the same run created, which is made admin-only before anything is written into it. The record of these folders lies beside the configuration. Elevated and SYSTEM commands refuse reparse points and act on regular files with a single link only. The configuration moves to an admin-only folder, because the watchdog runs as SYSTEM and reads it. A new admin-only `admin_dir` holds the watchdog's state and the plain database copies. A virtual account needs no password and no account management, and is the standard low-privilege account for one service. |
+| PA-302 | WinSW 2.12.0, its .NET Framework 4.6.1 build (`WinSW.NET461.exe`), wraps the service as `irl-agent`: created with manual start, set to automatic start by `install-release` only once the service runs under its own account, restarts 10, 30 and 60 seconds after failures, the count reset after an hour, a 15-second stop timeout after Ctrl+C, and one output file per day. 2.12.0 is preferred to the newer 2.14.2 because WinSW's own 2.13.0 release notes call that revived line largely experimental. The .NET Framework build runs on the .NET Framework that Windows includes and updates, whereas that release's x64 build carries an unsupported .NET 6 runtime. `install-release` starts, stops, disables and enables the service with `sc.exe`, so only WinSW's `install` command is used. |
 | PA-303 | The service, setup and watchdog are compiled with `bun build --compile`, and each release is kept whole in `C:\Program Files\IRL Agent\releases\<version>\`, so the workstation runs no Bun installation of its own for them and the previous release stays for rollback. |
-| PA-304 | The service stops on SIGINT, SIGTERM and SIGBREAK with a graceful final heartbeat. While `install-release` or `restore` works, the service's start type is disabled, so the service manager cannot restart it in the middle. |
+| PA-304 | The service stops on SIGINT, SIGTERM and SIGBREAK with a graceful final heartbeat. While `install-release` or `restore` works, the service's start type is disabled, so the service manager cannot restart it in the middle. `install-release` refuses an older release before it stops the service, and a failure after the stop says how to start the installed release again. `restore` leaves the service disabled. |
 | PA-305 | Service log files older than 14 days are deleted by the service's daily retention run, and the watchdog's by the watchdog. Only files of WinSW's and the watchdog's name patterns are touched. |
 | PA-306 | The detailed health check is `GET /health/detail` on its own loopback port (8788), with the shape of the Design section. `/healthz` is unchanged. |
 | PA-307 | The model probe reports Basalt's state (`loaded`, `loading`, `unloaded`, `unreachable`), and the monitor keeps its meaning: only `loaded` is available. Maintenance in the detailed check is maintenance mode or a block, the condition that also stops the wake. |
@@ -1385,9 +1439,9 @@ Every assumption below is Proposed, decided during the owner's absence on 2026-1
 | PA-322 | A backup is a `VACUUM INTO` copy in `data_dir/backup-work/`, checked, encrypted with `age` to the recipients in the configuration, written under a temporary name and renamed, with the student ID key in `irl-keys.age` beside it. The destination and the recipients are configuration, so no admin screen can redirect backups. Recipients are age post-quantum public keys, as age 1.4.0's `age-keygen` makes them by default, and decryption needs age 1.3.0 or later. The plain work copy exists only during a run, inside the restricted data folder, and is deleted on every way out of a run. |
 | PA-323 | Backups run once per lab day after 3:00 AM, checked at start and every hour, retried hourly after a failure. An admin can run one at once from the System screen. The service never runs two at once, and no elevated command writes a backup. |
 | PA-324 | Rotation keeps the newest copy of each of the 14 newest days, and of the older days the newest of each of the 8 newest ISO weeks, and deletes only files of its own name pattern. |
-| PA-325 | A restore on the installed configuration disables the service until it succeeds and refuses unless the service is stopped. Every restore refuses while its configuration's service answers, checks the file's integrity, schema and audit chain, keeps the replaced files in `admin_dir`, and records itself in the audit log. `verify-backup` reports the same checks without changing anything and needs no elevation. Decrypted copies are checked and restored on the workstation, then deleted by the restore, or by the watchdog after a day. |
+| PA-325 | A restore on the installed service, recognised by its data folder, refuses unless the service is stopped, then disables it and leaves it disabled, so a rollback can install the older release before anything starts. Every restore refuses while its configuration's service answers, checks the file's integrity, schema and audit chain, keeps the replaced files in `admin_dir`, records itself in the audit log, and leaves the copy's schema for the service to migrate at its next start. `verify-backup` reports the same checks without changing anything and needs no elevation. Decrypted copies are checked and restored on the workstation, then deleted by the restore, or by the watchdog after a day. |
 | PA-326 | The restore drill restores into scratch folders and a second service on unused loopback ports, checks an admin's device key, and is recorded in `docs/results/`. Its once-a-term cadence lives in the runbook, with no reminder in the service. |
-| PA-327 | Before an upgrade to another version, with the service stopped, `install-release` keeps a plain copy of the database in `admin_dir/pre-upgrade/`, the 3 newest, for a rollback that needs no key holder. The watchdog deletes these copies and replaced files after 30 days. The current and the previous release are kept under the install root and in `install_dir`, and older ones are removed. |
+| PA-327 | Before an upgrade to another version, with the service stopped, `install-release` keeps a plain copy of the database in `admin_dir/pre-upgrade/`, for a rollback that needs no key holder. The watchdog deletes these copies and replaced files after 30 days. The current and the previous release are kept under the install root and in `install_dir`, and older ones are removed. |
 | PA-328 | Four alert kinds with the thresholds of the Design table: `model_down` after 10 minutes outside maintenance, `backup` on a failure or 36 hours without success, `disk_full` at 80 percent until below 78, and `enroll_failures` while a rate-limited enrollment lies in the last 24 hours. Thresholds are constants, not settings. |
 | PA-329 | The first channels are the log and the Windows Event Log (source `IRL Agent`, IDs 100 to 131), which section 13.2 asks for and which need no outside service. The service writes the alert text, so every channel and screen says the same thing. Further channels wait for Q-10. |
 | PA-330 | Admins see the unread count in the status line when it fits in 78 columns, a banner on the `/admin` menu and the admin screens, and the list on the System screen, where `a` marks the open alerts read. Reading an alert hides it from the count and the banner, not from the list. |
@@ -1413,18 +1467,19 @@ Every assumption below is Proposed, decided during the owner's absence on 2026-1
 15. **OpenSSH versions.** Signature checks need OpenSSH 8.1 or later. Windows 11, current macOS and current Linux systems have it. An older Windows 10 build needs an OpenSSH update first, and the bootstrap says so.
 16. **Hardware-backed signing keys.** Section 9.4 keeps the signing keys off shared machines. A hardware key (`sk-ssh-ed25519`) would also keep them off the holders' own disks, but no test can make one on CI, macOS's own OpenSSH cannot use one, and the OpenSSH of Windows 11 may not read one. This plan allows only `ssh-ed25519` keys with a passphrase. Adding hardware keys needs a signature made once with a hardware key, committed as a fixture and verified on both CI systems and the owner's Mac.
 17. **Installing again with the one-liner.** It trusts the server, so a compromised workstation could replace an installed client that way. The staff guide says to update only with `irl-update` (PA-318). The bootstrap cannot enforce this, because the server serves it.
+18. **Setup commands while the service runs.** `create-admin`, `issue-code` and the other setup commands of Phases 1 to 4 open the database in `data_dir` while the service runs, as those phases intend. Task 8 makes them refuse a reparse point at `data_dir` or above it first, but a compromised service account could still turn `data_dir` into a junction between that check and the open, and the elevated command would then open a database of its choosing. Closing this would mean stopping the service for these commands or moving them into the service's admin routes.
 
 ### Open for the owner
 
-18. **Q-17, Q-08 and Q-10** decide the signing keys and their holders, the backup destination and key holders, and further alert channels. The mechanisms are built and wait for these values.
-19. **The first Phase 5 release version.** PA-313 proposes 0.5.0 for both the service and the client.
-20. **Bun's compile targets.** Task 7 Step 1 checks that Bun 1.4.5 builds all seven targets. A missing one is recorded here.
-21. **Phase 3 and Phase 4 names.** Renames found in Task 1 Step 1 are recorded here.
+19. **Q-17, Q-08 and Q-10** decide the signing keys and their holders, the backup destination and key holders, and further alert channels. The mechanisms are built and wait for these values.
+20. **The first Phase 5 release version.** PA-313 proposes 0.5.0 for both the service and the client.
+21. **Bun's compile targets.** Task 7 Step 1 checks that Bun 1.4.5 builds all seven targets. A missing one is recorded here.
+22. **Phase 3 and Phase 4 names.** Renames found in Task 1 Step 1 are recorded here.
 
 ## Self-Review
 
 1. **Spec coverage.** Section 13.1's processes map to Tasks 2, 3 and 8, section 13.2 to Tasks 1, 3, 8 and 11, section 13.3's rows within scope to Tasks 3, 8, 10 and 11, section 13.4 to Tasks 5, 8 and 13, section 13.5 to Tasks 2, 9, 11 and 12, section 11.6 to Tasks 9 and 10, section 11.7's runbook to Task 10, section 9.4 and D-26 to Tasks 4 to 8, D-57 to Task 5, sections 12.3 and 12.4 to Tasks 4 to 7, and V-11 to Task 13. The coverage table names a test for each. Items that need an owner answer are under Owner Prerequisites, and the departures from the architecture are in Gaps and Contradictions.
 2. **Step scan.** Each test step names its tests and the values they check. Each code step names its signatures, its files and the values the spec or this plan pins. Copy a person reads is given in full. Script bodies are left to the worker, with every behaviour and failure message named.
-3. **Type consistency.** `Run`, `RunResult`, `spawnRun`, `systemTool`, `FolderFacts`, `EngineState`, `HealthDetail`, `WatchdogState`, `ReleaseManifest`, `ClientFileSource`, `BackupError`, `RunBackupResponse`, `AlertKind`, `AlertEvent`, `AlertChannel`, `AdminAlertsResponse` and `AckAlertsRequest` are each defined once and used by those names. Every configuration key is added in Task 1, before any task uses it. Setup commands are kebab case, and RPC operations follow Phase 4's rule.
+3. **Type consistency.** `Run`, `RunResult`, `spawnRun`, `systemTool`, `FolderFacts`, `FolderRecord`, `EngineState`, `HealthDetail`, `WatchdogState`, `ReleaseManifest`, `ClientFileSource`, `BackupError`, `RunBackupResponse`, `AlertKind`, `AlertEvent`, `AlertChannel`, `AdminAlertsResponse` and `AckAlertsRequest` are each defined once and used by those names. Every configuration key is added in Task 1, before any task uses it. Setup commands are kebab case, and RPC operations follow Phase 4's rule.
 4. **Review Focus.** Each of the five lines has a named test in the task that owns the code: Tasks 1, 3, 8 and 10 (1), Tasks 4 and 6 (2), Tasks 5, 9 and 10 (3), Tasks 3 and 13 (4), Tasks 1 and 9 (5).
 5. **Proportion.** The plan gives interfaces, rules, copy and test names, and no function bodies. Its length is close to the Phase 4 plan's for a comparable number of tasks.
