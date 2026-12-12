@@ -18,10 +18,12 @@ test("openDb enables WAL and foreign keys and applies migrations", () => {
 test("migration 0001 creates every Phase 1 table", () => {
   const { db, cleanup } = openTestDb();
   const names = db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map((r) => r.name);
-  // Migration 0002's tables are checked in migration-0002.test.ts.
+  // Migration 0002's tables are checked in migration-0002.test.ts, and 0004's in profiles.test.ts.
   const phase2 = ["bookings", "maintenance_blocks", "outages", "queue_entries", "scheduler_state"];
-  expect(names.filter((n) => !phase2.includes(n))).toEqual(["audit_log", "daily_totals", "devices", "enrollment_codes", "requests", "security_events", "settings", "sqlite_sequence", "turns", "users"]);
+  const phase3 = ["profiles"];
+  expect(names.filter((n) => !phase2.includes(n) && !phase3.includes(n))).toEqual(["audit_log", "daily_totals", "devices", "enrollment_codes", "requests", "security_events", "settings", "sqlite_sequence", "turns", "users"]);
   expect(names.filter((n) => phase2.includes(n))).toEqual(phase2);
+  expect(names.filter((n) => phase3.includes(n))).toEqual(phase3);
   cleanup();
 });
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AccountInfo, DeviceInfo } from "./device";
+import { ProfileResponse } from "./profile";
 import { BookingInfo, BookingRules, Card } from "./sharing";
 
 /** `client`: the version settings, so the client can ask for an update (PA-79). */
@@ -89,7 +90,7 @@ export type ReleaseResponse = z.infer<typeof ReleaseResponse>;
 
 /**
  * GET /api/client/usage: what the service holds about the caller (sections 11.4 and 12.3). The student ID hash itself
- * is returned by no API (OQ-3); `student_id_stored` says only whether one is held. Phase 3 adds the profile file.
+ * is returned by no API (OQ-3); `student_id_stored` says only whether one is held. `profile` is the profile file (PA-81).
  */
 export const UsageResponse = z.object({
   account: AccountInfo.extend({ created_at: z.iso.datetime(), student_id_stored: z.boolean() }),
@@ -121,5 +122,6 @@ export const UsageResponse = z.object({
   ),
   /** Every retained booking of the caller's (PA-50). */
   bookings: z.array(BookingInfo),
+  profile: ProfileResponse,
 });
 export type UsageResponse = z.infer<typeof UsageResponse>;

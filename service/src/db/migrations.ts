@@ -168,6 +168,16 @@ FROM (
 ) AS e
 WHERE e.user_id = users.id;
 `,
+  // 0004: profile files (PA-81). updated_by_device_id is the device of an own edit. Device ids are never reused (AUTOINCREMENT).
+  `
+CREATE TABLE profiles (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  body TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  updated_by_kind TEXT NOT NULL CHECK (updated_by_kind IN ('self','admin')),
+  updated_by_device_id INTEGER
+);
+`,
 ];
 
 export function migrate(db: Db): void {

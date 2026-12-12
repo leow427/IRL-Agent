@@ -1,6 +1,7 @@
 import {
   AuditListQuery,
   CreateUserRequest,
+  PutProfileRequest,
   SecurityEventListQuery,
   SetSettingRequest,
   UpdateUserRequest,
@@ -8,13 +9,15 @@ import {
   type AuditEntry,
   type AuditListResponse,
   type AuditVerifyResponse,
+  type ProfileResponse,
 } from "@irl/shared";
 import type { Context, Hono } from "hono";
 import type { ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
 import { issueCode } from "../../identity/codes";
 import { listAllDevices, listDevicesForUser, removeDevice } from "../../identity/devices";
-import { createUser, disableUser, listUsers, updateUser, type UserRow } from "../../identity/users";
+import { getProfile, putProfile, toProfileResponse } from "../../identity/profiles";
+import { createUser, disableUser, listUsers, requireActiveUser, updateUser, type UserRow } from "../../identity/users";
 import { listAudit, verifyAuditChain, type AuditActor, type AuditRow } from "../../records/audit";
 import { listSecurityEvents } from "../../records/security-events";
 import type { SettingKey } from "../../settings";
@@ -59,6 +62,18 @@ export function registerAdmin(app: Hono<AppEnv>, ctx: ServiceContext): void {
   app.post("/api/admin/users/:id/codes", (c) => {
     const { code, expiresAt } = issueCode(ctx, parseId(c.req.param("id"), "Account"), { kind: "admin", userId: c.var.user.id }, actor(c));
     return c.json({ code, expires_at: iso(expiresAt) });
+  });
+
+  // PA-81: an admin reads and edits any active account's profile.
+  app.get("/api/admin/users/:id/profile", (c) => {
+    const id = requireActiveUser(ctx.db, parseId(c.req.param("id"), "Account")).id;
+    return c.json(toProfileResponse(getProfile(ctx.db, id)) satisfies ProfileResponse);
+  });
+
+  app.put("/api/admin/users/:id/profile", async (c) => {
+    const id = parseId(c.req.param("id"), "Account");
+    const { body, base_digest } = await parseBody(c, PutProfileRequest);
+    return c.json(toProfileResponse(putProfile(ctx, id, body, "admin", actor(c), base_digest)) satisfies ProfileResponse);
   });
 
   app.get("/api/admin/devices", (c) =>

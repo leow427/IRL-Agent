@@ -1,9 +1,10 @@
-import { AckNoticesRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type NoticeResponse, type ReleaseResponse, type RequireCodeResponse, type StatusResponse, type UsageResponse } from "@irl/shared";
+import { AckNoticesRequest, PutProfileRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type NoticeResponse, type ProfileResponse, type ReleaseResponse, type RequireCodeResponse, type StatusResponse, type UsageResponse } from "@irl/shared";
 import type { Context, Hono } from "hono";
 import { sharingOf, type ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
 import { issueCode } from "../../identity/codes";
 import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevice } from "../../identity/devices";
+import { getProfile, putProfile, toProfileResponse } from "../../identity/profiles";
 import { hasStudentIdHash, setRequireCode } from "../../identity/users";
 import { usageForUser } from "../../records/requests";
 import { listOwnBookings } from "../../scheduler/bookings";
@@ -30,6 +31,14 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
   app.get("/api/client/notice", (c) =>
     c.json({ notice: ctx.settings.get("notice.recorded_text"), usage_rules: ctx.settings.get("notice.usage_rules_text") } satisfies NoticeResponse),
   );
+
+  // Section 9.7 and PA-81: the caller's own profile. Editing needs full rights (section 5.6).
+  app.get("/api/client/profile", (c) => c.json(toProfileResponse(getProfile(ctx.db, c.var.user.id)) satisfies ProfileResponse));
+
+  app.put("/api/client/profile", requireFullRights, async (c) => {
+    const { body, base_digest } = await parseBody(c, PutProfileRequest);
+    return c.json(toProfileResponse(putProfile(ctx, c.var.user.id, body, "self", actor(c), base_digest)) satisfies ProfileResponse);
+  });
 
   app.get("/api/client/devices", (c) =>
     c.json({
@@ -85,6 +94,7 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
       requests: requests.map((r) => ({ ...r, started_at: iso(r.started_at) })),
       // PA-50: every retained booking; -1 is SQLite's no limit.
       bookings: listOwnBookings(ctx.db, user.id, -1).map((b) => toBookingInfo(b, user.display_name, user.id)),
+      profile: toProfileResponse(getProfile(ctx.db, user.id)),
     } satisfies UsageResponse);
   });
 
