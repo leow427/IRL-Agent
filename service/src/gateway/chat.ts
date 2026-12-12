@@ -1,4 +1,4 @@
-import { ChatCompletionRequest, ERROR_HTTP_STATUS, hasRemoteImage, type ErrorCode } from "@irl/shared";
+import { ChatCompletionRequest, ERROR_HTTP_STATUS, hasRemoteImage, PROJECT_HEADER, type ErrorCode } from "@irl/shared";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { TimerId } from "../clock";
@@ -8,6 +8,7 @@ import type { AppEnv } from "../http/app";
 import { authenticateRequest, SIGN_IN_AGAIN } from "../http/auth";
 import { errorResponse } from "../http/errors";
 import { getUser } from "../identity/users";
+import { activeProjectId } from "../records/projects";
 import { recordRequest, type RecordErrorCode, type RequestOutcome, type RequestRecord } from "../records/requests";
 import { machineBusyBody } from "../scheduler/refusal";
 import { createCompletionAssembler } from "./assemble";
@@ -46,7 +47,9 @@ export function registerChatRoute(app: Hono<AppEnv>, ctx: ServiceContext): void 
       // removal during a slow body cannot start a turn (owner requirement).
       const auth = authenticateRequest(c);
       if (!auth) throw new ApiError("account_disabled", SIGN_IN_AGAIN);
-      const request = { userId: auth.user.id, startedAt: ctx.clock.now(), stream: parsed.data.stream === true, clientVersion: c.var.clientVersion };
+      // Section 11.4 and PA-83: the declared project is recorded only when it names an active one, and never refuses.
+      const projectId = activeProjectId(ctx.db, c.req.header(PROJECT_HEADER));
+      const request = { userId: auth.user.id, startedAt: ctx.clock.now(), stream: parsed.data.stream === true, clientVersion: c.var.clientVersion, projectId };
       const admission = ctx.turns.admit(auth.user.id);
       if (!admission.ok) {
         const { message, details } = machineBusyBody(ctx, admission);
@@ -79,7 +82,7 @@ function save(ctx: ServiceContext, r: RequestRecord): void {
 /** Why the gateway stopped an upstream request: the client left, abortInflight cut it off, or the engine stalled. */
 type Cause = "client" | "cut" | "stall";
 
-type Pending = Pick<RequestRecord, "userId" | "turnId" | "startedAt" | "stream" | "clientVersion">;
+type Pending = Pick<RequestRecord, "userId" | "turnId" | "startedAt" | "stream" | "clientVersion" | "projectId">;
 
 /**
  * Waits for the upstream slot, checks the turn (A-3), and relays the engine's reply: to a streaming client chunk by chunk

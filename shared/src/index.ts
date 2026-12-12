@@ -7,3 +7,4 @@ export * from "./api/admin";
 export * from "./api/events";
 export * from "./api/sharing";
 export * from "./api/profile";
+export * from "./api/projects";

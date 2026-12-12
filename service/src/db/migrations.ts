@@ -178,6 +178,27 @@ CREATE TABLE profiles (
   updated_by_device_id INTEGER
 );
 `,
+  // 0005: projects (PA-83), the declared project of requests and bookings, and per-project daily totals.
+  `
+CREATE TABLE projects (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+ALTER TABLE requests ADD COLUMN project_id INTEGER;
+ALTER TABLE bookings ADD COLUMN project_id INTEGER;
+CREATE TABLE daily_project_totals (
+  day TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  project_id INTEGER NOT NULL,
+  request_count INTEGER NOT NULL DEFAULT 0,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  busy_ms INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, user_id, project_id)
+);
+`,
 ];
 
 export function migrate(db: Db): void {

@@ -26,6 +26,8 @@ test("migration 0002 creates the sharing tables and turn columns", () => {
     ["ended_at", "INTEGER", 0, null, 0],
     ["end_reason", "TEXT", 0, null, 0],
     ["cancelled_by_user_id", "INTEGER", 0, null, 0],
+    // Migration 0005's (records/projects.test.ts).
+    ["project_id", "INTEGER", 0, null, 0],
   ]);
   expect(columns("queue_entries")).toEqual([
     ["id", "INTEGER", 0, null, 1],

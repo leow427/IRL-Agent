@@ -51,6 +51,7 @@ test("S-19: the calendar shows current and upcoming bookings with names to every
         started_at: null,
         ended_at: null,
         end_reason: null,
+        project: null,
       },
     ],
     blocks: [{ id: block.lastInsertRowid, start_at: iso(at(21)), end_at: iso(at(22)) }],

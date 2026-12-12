@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AccountInfo, DeviceInfo } from "./device";
 import { ProfileResponse } from "./profile";
+import { ProjectInfo } from "./projects";
 import { BookingInfo, BookingRules, Card } from "./sharing";
 
 /** `client`: the version settings, so the client can ask for an update (PA-79). */
@@ -118,10 +119,24 @@ export const UsageResponse = z.object({
       outcome: z.string(),
       error_code: z.string().nullable(),
       client_version: z.string().nullable(),
+      project_id: z.number().int().nullable(),
     }),
   ),
   /** Every retained booking of the caller's (PA-50). */
   bookings: z.array(BookingInfo),
   profile: ProfileResponse,
+  /** Every project the caller's records name, archived ones included, so each record keeps its name (PA-83). */
+  projects: z.array(ProjectInfo),
+  /** Per-project daily totals, kept as long as the daily totals (PA-83). */
+  daily_projects: z.array(
+    z.object({
+      day: z.string(),
+      project_id: z.number().int(),
+      request_count: z.number(),
+      prompt_tokens: z.number(),
+      completion_tokens: z.number(),
+      busy_ms: z.number(),
+    }),
+  ),
 });
 export type UsageResponse = z.infer<typeof UsageResponse>;

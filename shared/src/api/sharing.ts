@@ -18,7 +18,10 @@ export type QueueLeaveResponse = z.infer<typeof QueueLeaveResponse>;
 export const BookingState = z.enum(["scheduled", "active", "completed", "released", "no_show", "cancelled"]);
 export type BookingState = z.infer<typeof BookingState>;
 
-/** A booking as the client sees it (S-19, S-23): times in UTC, ending in `Z`. */
+/**
+ * A booking as the client sees it (S-19, S-23): times in UTC, ending in `Z`. `project` is filled for the caller's own
+ * bookings and in the admin routes only, because section 11.2 shows a record's project to its person and admins only.
+ */
 export const BookingInfo = z.object({
   id: z.number().int(),
   owner: z.object({ display_name: z.string() }),
@@ -29,11 +32,12 @@ export const BookingInfo = z.object({
   started_at: z.iso.datetime().nullable(),
   ended_at: z.iso.datetime().nullable(),
   end_reason: z.string().nullable(),
+  project: z.object({ id: z.number().int(), name: z.string() }).nullable(),
 });
 export type BookingInfo = z.infer<typeof BookingInfo>;
 
-/** POST /api/client/bookings. ISO 8601 in UTC ending in `Z`; another offset is refused (PA-51). */
-export const CreateBookingRequest = z.object({ start_at: z.iso.datetime(), end_at: z.iso.datetime() });
+/** POST /api/client/bookings. ISO 8601 in UTC ending in `Z`; another offset is refused (PA-51). The project must be active. */
+export const CreateBookingRequest = z.object({ start_at: z.iso.datetime(), end_at: z.iso.datetime(), project_id: z.number().int().optional() });
 export type CreateBookingRequest = z.infer<typeof CreateBookingRequest>;
 
 /** POST /api/client/bookings/:id/extend (S-06). */

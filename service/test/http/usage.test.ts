@@ -25,6 +25,7 @@ const request = (userId: number, over: Partial<RequestRecord> = {}): RequestReco
   errorCode: null,
   httpStatus: 200,
   clientVersion: "1.0.0",
+  projectId: null,
   ...over,
 });
 
@@ -86,6 +87,7 @@ test("a person sees only their own records", async () => {
       outcome: "ok",
       error_code: null,
       client_version: "1.0.0",
+      project_id: null,
     },
   ]);
   for (const s of ["Person B", "Laptop B", "999", "9.9.9", "machine_busy"]) expect(raw).not.toContain(s);

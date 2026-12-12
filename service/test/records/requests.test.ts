@@ -22,6 +22,7 @@ const base = (userId: number, over: Partial<RequestRecord> = {}): RequestRecord 
   errorCode: null,
   httpStatus: 200,
   clientVersion: "1.0.0",
+  projectId: null,
   ...over,
 });
 
@@ -57,6 +58,7 @@ test("one row per model request, including refusals, with daily totals in the la
     error_code: null,
     http_status: 200,
     client_version: "1.0.0",
+    project_id: null,
   });
   expect(rows[2]).toMatchObject({ turn_id: null, outcome: "refused", error_code: "machine_busy", prompt_tokens: null });
 

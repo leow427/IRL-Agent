@@ -2,6 +2,7 @@ import type { BookingState, InvalidStateReason } from "@irl/shared";
 import { sharingOf, type ServiceContext } from "../context";
 import type { Db } from "../db/sqlite";
 import { ApiError } from "../errors";
+import { getProject } from "../records/projects";
 import { isOnStep, localDaySpans, localMidnight, nextDay } from "./lab-time";
 import type { PauseLedger } from "./pause";
 import { readDurations, type SharingDurations } from "./setting-constraints";
@@ -20,6 +21,8 @@ export interface BookingRow {
   ended_at: number | null;
   end_reason: string | null;
   cancelled_by_user_id: number | null;
+  /** The declared project (section 11.4), active when the booking was made. */
+  project_id: number | null;
 }
 
 /** `blockId` is null for the maintenance switch. */
@@ -188,12 +191,14 @@ function checkCap(ctx: ServiceContext, d: SharingDurations, ownerId: number, fro
 }
 
 /** Validates in the plan's order and inserts in one transaction, so two calls cannot both pass the overlap check. */
-export function createBooking(ctx: ServiceContext, ownerId: number, input: { startAt: number; endAt: number }): BookingRow {
+export function createBooking(ctx: ServiceContext, ownerId: number, input: { startAt: number; endAt: number; projectId?: number }): BookingRow {
   const { scheduler } = sharingOf(ctx);
   // Transitions already due apply first (A-4).
   scheduler.reconcile();
   const { startAt, endAt } = input;
+  const projectId = input.projectId ?? null;
   const row = ctx.db.transaction(() => {
+    if (projectId !== null && getProject(ctx.db, projectId)?.active !== 1) throw new ApiError("invalid_request", "Unknown project.");
     const now = ctx.clock.now();
     const d = readDurations(ctx.settings);
     if (endAt <= startAt) throw refuse("invalid_range", "The end must be after the start.");
@@ -204,11 +209,12 @@ export function createBooking(ctx: ServiceContext, ownerId: number, input: { sta
     checkBlocks(ctx.db, startAt, endAt);
     checkCap(ctx, d, ownerId, startAt, endAt);
     return ctx.db.get<BookingRow>(
-      "INSERT INTO bookings (owner_user_id, start_at, end_at, state, created_at) VALUES (?, ?, ?, 'scheduled', ?) RETURNING *",
+      "INSERT INTO bookings (owner_user_id, start_at, end_at, state, created_at, project_id) VALUES (?, ?, ?, 'scheduled', ?, ?) RETURNING *",
       ownerId,
       startAt,
       endAt,
       now,
+      projectId,
     )!;
   });
   scheduler.reconcile({ changed: true });

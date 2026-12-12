@@ -22,7 +22,9 @@ export type AuditAction =
   | "maintenance.mode_changed"
   | "maintenance.block_created"
   | "maintenance.block_removed"
-  | "profile.changed";
+  | "profile.changed"
+  | "project.created"
+  | "project.updated";
 
 export type AuditDetails = Record<string, string | number | boolean | null>;
 

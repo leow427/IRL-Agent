@@ -13,7 +13,9 @@ import {
 } from "@irl/shared";
 import type { Hono } from "hono";
 import { sharingOf, type ServiceContext } from "../../context";
+import type { Db } from "../../db/sqlite";
 import { ApiError } from "../../errors";
+import { projectRef } from "../../records/projects";
 import { chargedForOwner, createBooking, extendBooking, listCalendar, listOwnBookings, type BookingRow } from "../../scheduler/bookings";
 import { localDaySpans } from "../../scheduler/lab-time";
 import { readDurations } from "../../scheduler/setting-constraints";
@@ -24,7 +26,8 @@ import { iso, parseBody, parseId, parseQuery } from "./device";
 const MAX_CALENDAR_SPAN_MS = 14 * 24 * 60 * 60 * 1000;
 const isoOrNull = (ms: number | null) => (ms === null ? null : iso(ms));
 
-export const toBookingInfo = (b: BookingRow, ownerName: string, viewerId: number): BookingInfo => ({
+/** `project` only for the viewer's own booking, or for an admin route (`admin`), as section 11.2 shows it. */
+export const toBookingInfo = (db: Db, b: BookingRow, ownerName: string, viewerId: number, admin = false): BookingInfo => ({
   id: b.id,
   owner: { display_name: ownerName },
   yours: b.owner_user_id === viewerId,
@@ -34,6 +37,7 @@ export const toBookingInfo = (b: BookingRow, ownerName: string, viewerId: number
   started_at: isoOrNull(b.started_at),
   ended_at: isoOrNull(b.ended_at),
   end_reason: b.end_reason,
+  project: admin || b.owner_user_id === viewerId ? projectRef(db, b.project_id) : null,
 });
 
 /** The client sharing routes. requireDevice runs group-wide (app.ts). */
@@ -64,7 +68,7 @@ export function registerSharingRoutes(app: Hono<AppEnv>, ctx: ServiceContext): v
       from,
     );
     return c.json({
-      bookings: listCalendar(ctx.db, from, to).map((b) => toBookingInfo(b, b.owner_display_name, c.var.user.id)),
+      bookings: listCalendar(ctx.db, from, to).map((b) => toBookingInfo(ctx.db, b, b.owner_display_name, c.var.user.id)),
       blocks: blocks.map((b) => ({ id: b.id, start_at: iso(b.start_at), end_at: iso(b.end_at) })),
       time_zone: ctx.config.lab_time_zone,
       rules: bookingRules(ctx.settings),
@@ -79,7 +83,7 @@ export function registerSharingRoutes(app: Hono<AppEnv>, ctx: ServiceContext): v
     const days = localDaySpans(now, now + d.horizonMs, ctx.config.lab_time_zone).map((s) => s.day);
     const charged = chargedForOwner(ctx, user.id, days);
     return c.json({
-      bookings: listOwnBookings(ctx.db, user.id, 500).map((b) => toBookingInfo(b, user.display_name, user.id)),
+      bookings: listOwnBookings(ctx.db, user.id, 500).map((b) => toBookingInfo(ctx.db, b, user.display_name, user.id)),
       cap: days.map((day) => ({ day, charged_ms: charged.get(day)!, cap_ms: d.dailyCapMs })),
     } satisfies OwnBookingsResponse);
   });
@@ -87,8 +91,8 @@ export function registerSharingRoutes(app: Hono<AppEnv>, ctx: ServiceContext): v
   app.post("/api/client/bookings", async (c) => {
     const body = await parseBody(c, CreateBookingRequest);
     const user = c.var.user;
-    const b = createBooking(ctx, user.id, { startAt: Date.parse(body.start_at), endAt: Date.parse(body.end_at) });
-    return c.json({ booking: toBookingInfo(b, user.display_name, user.id) } satisfies BookingResponse, 201);
+    const b = createBooking(ctx, user.id, { startAt: Date.parse(body.start_at), endAt: Date.parse(body.end_at), projectId: body.project_id });
+    return c.json({ booking: toBookingInfo(ctx.db, b, user.display_name, user.id) } satisfies BookingResponse, 201);
   });
 
   app.post("/api/client/bookings/:id/extend", async (c) => {
@@ -96,7 +100,7 @@ export function registerSharingRoutes(app: Hono<AppEnv>, ctx: ServiceContext): v
     const body = await parseBody(c, ExtendBookingRequest);
     const user = c.var.user;
     const b = extendBooking(ctx, user.id, id, Date.parse(body.end_at));
-    return c.json({ booking: toBookingInfo(b, user.display_name, user.id) } satisfies BookingResponse);
+    return c.json({ booking: toBookingInfo(ctx.db, b, user.display_name, user.id) } satisfies BookingResponse);
   });
 
   // Scheduled, reserved or running; cancelling a running booking releases it early (S-05, PA-55).
