@@ -1,4 +1,18 @@
+import { hostname } from "node:os";
 import { Plugin } from "@opencode/plugin";
+import { Rpc } from "@opencode/plugin/rpc";
+import { systemClock } from "../core/clock";
+import { IRL_RPC_CONTRACT } from "../rpc";
+import { createServerSetup } from "./setup";
 
-// Placeholder entry for the build (Task 4). Task 5 replaces this file with the real setup and its clock, fetch and environment.
-export default Plugin.define({ id: "irl", setup: () => {} });
+export default Plugin.define({
+  id: "irl",
+  setup: createServerSetup({
+    clock: systemClock,
+    fetch: (req) => fetch(req),
+    env: process.env,
+    hostname: hostname(),
+    platform: process.platform,
+    rpc: Rpc.define(IRL_RPC_CONTRACT),
+  }),
+});

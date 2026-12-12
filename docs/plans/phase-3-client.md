@@ -133,7 +133,7 @@ The server part publishes one state object to the TUI over the RPC event `state`
 ```ts
 interface ClientState {
   account: { userId: number; displayName: string; role: "staff" | "admin"; limitedUntil: string | null } | null;
-  service: "ok" | "unreachable" | "client_too_old" | "signed_out" | "not_started";
+  service: "ok" | "unreachable" | "client_too_old" | "signed_out" | "not_started" | "connecting";
   updateAvailable: string | null;
   status: StatusResponse | null;
   hold: { mode: "waiting" | "paused"; count: number } | null;
@@ -251,6 +251,7 @@ docs/runbooks/phase-3-acceptance.md   (Task 15)
 |---|---|
 | Another model is selected | `IRL · not in use · {model} has its own terms`, with `{model}` cut to 41 characters |
 | `service` is `not_started` (no `IRL_DATA_DIR`, the client was not started by `irl`) | `IRL · not started by the irl command` |
+| `service` is `connecting` (startup, until the first contact) | `IRL · connecting to the lab service` |
 | `service` is `signed_out` | `IRL · not signed in · select the IRL model to sign in` |
 | `service` is `client_too_old` | `IRL · update needed · run the installer again` |
 | `service` is `unreachable` | `IRL · cannot reach the lab service · retrying` |
@@ -1269,6 +1270,7 @@ Each item is a value or behavior this plan chose where the spec gives none, or w
 | PA-101 | The plugin does not install `@opencode/plugin` as a development dependency after all (this changes PA-100 to three development dependencies). Its dependency tree carried 27 advisories (in `tar`, `glob` and `minimatch` under `@npmcli/arborist`) that its own version ranges prevent fixing, and CI's audit stays strict. The plugin instead declares the parts of the API it uses in `plugin/src/types/opencode-plugin.d.ts`, copied from the types of `@opencode/plugin` 2.5.1, and each OpenCode upgrade checks that file again against the new release (D-17). Proposed, decided during the owner's absence on 2026-12-12. |
 | PA-102 | `plugin/src/rpc.ts` exports the RPC contract as a plain object, `IRL_RPC_CONTRACT`, and `Rpc.define` is called only where OpenCode runs the plugin (`server/index.ts` passes the defined RPC to `createServerSetup`, and the TUI part defines its own), so tests never load OpenCode's runtime. Proposed, decided during the owner's absence on 2026-12-12. |
 | PA-103 | A stale lock is taken over through an exclusive break file (`state.lock.break`, created with exclusive mode): the taker removes the lock only if it still holds the stale content it read, and a break file older than 10 seconds is removed. A lock more than 10 seconds away from the clock in either direction, by its recorded time or its file time, is stale. A temporary state file left by a killed write is removed by the next write. Proposed, decided during the owner's absence on 2026-12-12. |
+| PA-104 | At startup, with a device key, the client is `connecting` until its first contact with the service settles the state, and the status line says so. Plugin setup reads the options, the data folder and the key before it registers the RPC, so the TUI never sees a wrong `not_started`. Proposed, decided during the owner's absence on 2026-12-12. |
 
 ## Gaps and Contradictions in the Architecture
 
