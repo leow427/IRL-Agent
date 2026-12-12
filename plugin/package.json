@@ -2,5 +2,23 @@
   "name": "@irl/plugin",
   "version": "0.0.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "exports": {
+    ".": "./dist/server.js",
+    "./tui": "./src/tui/index.tsx",
+    "./rpc": "./src/rpc.ts"
+  },
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@irl/shared": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@opentui/core": "0.9.13",
+    "@opentui/solid": "0.9.13",
+    "solid-js": "1.9.17"
+  }
 }
