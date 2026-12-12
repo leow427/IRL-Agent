@@ -1,0 +1,93 @@
+import type { ClientState } from "../core/store";
+import { formatCountdown, formatLabTime } from "./time";
+import { cutName, fitLine } from "./width";
+
+/** PA-76: no status line is longer than this. */
+export const STATUS_LINE_WIDTH = 78;
+
+const CONNECTING = "IRL · connecting to the lab service";
+
+function ordinal(n: number): string {
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  return `${n}${teen ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+}
+
+/**
+ * The status line (section 4.6, the Status line copy table of PA-76): the first matching row wins. Times are in the
+ * lab's zone from `status.time_zone`, and countdowns run against `now`.
+ */
+export function statusLine(s: ClientState, ui: { modelIsIrl: boolean; modelLabel: string }, now: number): string {
+  return fitLine(line(s, ui, now), STATUS_LINE_WIDTH);
+}
+
+function line(s: ClientState, ui: { modelIsIrl: boolean; modelLabel: string }, now: number): string {
+  if (!ui.modelIsIrl) return `IRL · not in use · ${cutName(ui.modelLabel, 41)} has its own terms`;
+  switch (s.service) {
+    case "not_started":
+      return "IRL · not started by the irl command";
+    case "connecting":
+      return CONNECTING;
+    case "signed_out":
+      return "IRL · not signed in · select the IRL model to sign in";
+    case "client_too_old":
+      return "IRL · update needed · run the installer again";
+    case "unreachable":
+      return "IRL · cannot reach the lab service · retrying";
+  }
+  if (s.hold?.mode === "paused") return "IRL · paused · your turn ended · press Enter to rejoin";
+  // In contact, but the first status has not arrived yet.
+  const st = s.status;
+  if (!st) return CONNECTING;
+  const m = st.machine;
+  const at = (iso: string) => formatLabTime(Date.parse(iso), st.time_zone, now);
+  const left = (iso: string) => formatCountdown(Date.parse(iso) - now);
+
+  if (m.phase === "maintenance") {
+    // PA-108: the service's free_at runs through back-to-back blocks, and is null while the switch is on.
+    return m.free_at ? `IRL · maintenance until ${at(m.free_at)}` : "IRL · maintenance";
+  }
+  if (!st.model.available) return "IRL · model is loading or down · timers paused";
+
+  // Deadlines that pause are null while the timers are paused (S-22): those lines drop the time.
+  const turn = st.your_turn;
+  if (turn?.kind === "booked") return turn.ends_at ? `IRL · yours, booked until ${at(turn.ends_at)}` : "IRL · yours, booked";
+  if (turn) {
+    const n = st.queue.entries.filter((e) => !e.you).length;
+    if (n > 0) {
+      const who = `IRL · yours · ${n} ${n === 1 ? "person" : "people"} waiting`;
+      return m.free_at ? `${who}, ${left(m.free_at)} left` : who;
+    }
+    // A walk-up turn's hard end is the next start of a booking or a maintenance block (PA-108).
+    // The service skips the holder's own bookings there, so an own booking can start before it (PA-108).
+    if (turn.ends_at) {
+      const end = Date.parse(turn.ends_at);
+      const next = st.next_booking === null ? Infinity : Date.parse(st.next_booking.start_at);
+      if (next === end) return `IRL · yours until ${at(turn.ends_at)} · booked next`;
+      if (next > end) return `IRL · yours until ${at(turn.ends_at)} · maintenance next`;
+      return `IRL · yours until ${at(turn.ends_at)}`;
+    }
+    return "IRL · yours · nobody waiting";
+  }
+  if (m.offer?.to_you) return m.offer.expires_at ? `IRL · yours to start · ${left(m.offer.expires_at)} left to claim` : "IRL · yours to start";
+  if (m.reserved?.yours) {
+    return m.reserved.no_show_at ? `IRL · your booking is ready · ${left(m.reserved.no_show_at)} left to start` : "IRL · your booking is ready";
+  }
+  if (m.offer) {
+    const offered = `IRL · offered to ${cutName(m.offer.display_name)}`;
+    const place = st.queue.your_position;
+    return place === null ? offered : `${offered} · you're ${ordinal(place)} in line`;
+  }
+  if (m.phase === "handover") {
+    if (!m.handover_until) return "IRL · changing hands";
+    return `IRL · changing hands · ready in ${Math.max(0, Math.ceil((Date.parse(m.handover_until) - now) / 1000))} s`;
+  }
+  if (m.state === "held") {
+    const until = m.free_at ? ` until ${at(m.free_at)}${m.free_at_may_move ? " or later" : ""}` : "";
+    const place = st.queue.your_position;
+    if (place !== null) return `IRL · in use${until} · you're ${ordinal(place)} in line`;
+    return `IRL · in use by ${cutName(m.holder?.display_name ?? "someone")}${until}`;
+  }
+  if (m.reserved) return `IRL · reserved for ${cutName(m.reserved.owner.display_name)} until ${at(m.reserved.end_at)}`;
+  if (st.next_booking) return `IRL · free · nothing booked until ${at(st.next_booking.start_at)}`;
+  return "IRL · free · nothing booked";
+}

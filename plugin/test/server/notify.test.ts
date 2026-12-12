@@ -1,0 +1,121 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { StreamEvent } from "@irl/shared";
+import { seedBooking } from "../../../service/test/support/sharing-harness";
+import { until } from "../../../service/test/support/wait";
+import { createFileStorage } from "../../src/core/file-storage";
+import { notifyToToast } from "../../src/core/notify";
+import { IRL_RPC_CONTRACT } from "../../src/rpc";
+import { createServerSetup } from "../../src/server/setup";
+import { createFakeHost } from "../support/fake-host";
+import { startTestService, TEST_CLIENT_VERSION } from "../support/service";
+import { state, status } from "../support/status-fixtures";
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c();
+});
+
+const MIN = 60_000;
+const NOW = Date.parse(status().now);
+
+test("booking warnings, removals from the queue and cancelled bookings become toasts", async () => {
+  const t = startTestService();
+  cleanups.push(() => t.cleanup());
+  const b = t.user("Person B");
+  // The clock starts at 9:00 AM lab time: a booking of Person B's at 9:30 AM, and another at 11:00 AM.
+  const next = seedBooking(t, b.user.id, t.clock.now() + 30 * MIN, t.clock.now() + 60 * MIN);
+  const later = seedBooking(t, b.user.id, t.clock.now() + 120 * MIN, t.clock.now() + 180 * MIN);
+  // Another on Thursday: its toast names the day (PA-108).
+  const thursday = seedBooking(t, b.user.id, t.clock.now() + 48 * 60 * MIN, t.clock.now() + 49 * 60 * MIN);
+  t.setKey(b.key);
+  const current = await t.api.status();
+  expect(current.next_booking?.id).toBe(next.id);
+
+  const dataDir = mkdtempSync(join(tmpdir(), "irl-plugin-"));
+  cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
+  await createFileStorage(dataDir, t.clock).set("device", b.key);
+  // The event stream is a fake the test writes to. Every other request reaches the real service.
+  let stream: ReadableStreamDefaultController<Uint8Array> | null = null;
+  const fetch = async (req: Request) => {
+    if (new URL(req.url).pathname !== "/api/client/events") return t.app.fetch(req);
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (stream = c) });
+    return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  };
+  const send = (e: StreamEvent) => stream!.enqueue(new TextEncoder().encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
+  const host = createFakeHost({ options: { service_url: "http://127.0.0.1:8787", client_version: TEST_CLIENT_VERSION } });
+  cleanups.push(
+    await createServerSetup({ clock: t.clock, fetch, env: { IRL_DATA_DIR: dataDir }, hostname: "laptop", platform: "darwin", rpc: IRL_RPC_CONTRACT })(host.ctx),
+  );
+  await until(() => stream !== null);
+  const toasts = () => host.rpcEvents().filter((e) => e.name === "toast").map((e) => e.data);
+
+  send({ type: "status", status: current });
+  // PA-109: the minutes are counted from now, not from the warning's lead.
+  send({ type: "card", card: { type: "booking_warning", starts_at: current.next_booking!.start_at, minutes_before: 10 } });
+  send({ type: "card", card: { type: "still_there", release_at: null } });
+  send({ type: "queue_removed", reason: "contact_timeout" });
+  send({ type: "booking_cancelled", booking_id: later.id, by: "admin" });
+  send({ type: "booking_cancelled", booking_id: 999, by: "maintenance" });
+  send({ type: "booking_cancelled", booking_id: thursday.id, by: "maintenance" });
+  await until(() => toasts().length === 5);
+  expect(toasts().slice(0, 2)).toEqual([
+    { message: "A booking starts at 9:30 AM. Your turn ends in 30 minutes.", variant: "warning" },
+    { message: "You left the queue: no contact for 2 minutes.", variant: "warning" },
+  ]);
+  // The cancelled bookings' toasts wait for the person's bookings, so they may arrive in either order. A booking the
+  // list does not hold is named without its time.
+  expect(toasts().slice(2)).toContainEqual({ message: "Your booking at 11:00 AM was cancelled by an admin. The time is credited back.", variant: "warning" });
+  expect(toasts().slice(2)).toContainEqual({ message: "One of your bookings was cancelled for maintenance. The time is credited back.", variant: "warning" });
+  expect(toasts().slice(2)).toContainEqual({ message: "Your booking at Thu 3, 9:00 AM was cancelled for maintenance. The time is credited back.", variant: "warning" });
+});
+
+test("a still-there card, a turn's events and a toast without the lab's time zone are not toasts", () => {
+  const s = state();
+  expect(notifyToToast({ type: "card", card: { type: "still_there", release_at: null } }, s, () => null, NOW)).toBeNull();
+  expect(notifyToToast({ type: "offer", expires_at: null }, s, () => null, NOW)).toBeNull();
+  expect(notifyToToast({ type: "turn_ended", turn_id: 1, reason: "quiet", grace_until: null }, s, () => null, NOW)).toBeNull();
+  // Without a status the lab's zone is unknown: a warning is dropped, a cancelled booking is named without its time.
+  const offline = state({ status: null });
+  expect(notifyToToast({ type: "card", card: { type: "booking_warning", starts_at: status().now, minutes_before: 5 } }, offline, () => null, NOW)).toBeNull();
+  expect(notifyToToast({ type: "booking_cancelled", booking_id: 1, by: "admin" }, offline, () => status().now, NOW)).toEqual({
+    message: "One of your bookings was cancelled by an admin. The time is credited back.",
+    variant: "warning",
+  });
+});
+
+test("the cards' buttons reach the service: I'm here starts the booking, I'm still here answers the card, Release ends it", async () => {
+  const t = startTestService();
+  cleanups.push(() => t.cleanup());
+  const b = t.user("Person B");
+  // Person B's booking starts now, so it is reserved for B (S-14).
+  seedBooking(t, b.user.id, t.clock.now(), t.clock.now() + 60 * MIN);
+  const dataDir = mkdtempSync(join(tmpdir(), "irl-plugin-"));
+  cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
+  await createFileStorage(dataDir, t.clock).set("device", b.key);
+  const host = createFakeHost({ options: { service_url: "http://127.0.0.1:8787", client_version: TEST_CLIENT_VERSION } });
+  cleanups.push(
+    await createServerSetup({ clock: t.clock, fetch: async (req) => t.app.fetch(req), env: { IRL_DATA_DIR: dataDir }, hostname: "laptop", platform: "darwin", rpc: IRL_RPC_CONTRACT })(
+      host.ctx,
+    ),
+  );
+  const call = (op: string) => host.rpcCall("irl", "call", { op, input: {} }) as Promise<{ ok: boolean; output?: any; code?: string }>;
+  t.setKey(b.key);
+  expect((await t.api.status()).machine.reserved?.yours).toBe(true);
+  // Nothing is showing a still-there card yet.
+  expect(await call("still_here")).toMatchObject({ ok: false });
+
+  expect(await call("here")).toMatchObject({ ok: true, output: { turn: { kind: "booked" } } });
+  // 25 quiet minutes later the still-there card shows (S-09).
+  t.clock.advance(25 * MIN);
+  expect((await t.api.status()).cards.map((c) => c.type)).toContain("still_there");
+  const still = await call("still_here");
+  expect(still.ok).toBe(true);
+  expect(Date.parse(still.output.quiet_release_at)).toBeGreaterThan(t.clock.now());
+  expect((await t.api.status()).cards.map((c) => c.type)).not.toContain("still_there");
+
+  expect(await call("release")).toEqual({ ok: true, output: { released: true } });
+  expect((await t.api.status()).your_turn).toBeNull();
+});

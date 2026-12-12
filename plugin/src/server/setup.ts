@@ -7,6 +7,7 @@ import { createFileStorage } from "../core/file-storage";
 import { rewriteHeaders } from "../core/headers";
 import { ATTEMPT_TIMEOUT_MS, createHoldController, errorReply } from "../core/hold";
 import { createLiveStatus } from "../core/live-status";
+import { notifyToToast } from "../core/notify";
 import { createStore, type ClientState } from "../core/store";
 import { titleFor } from "../core/title";
 import type { IRL_RPC_CONTRACT } from "../rpc";
@@ -88,12 +89,27 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     const hold = createHoldController({ api, clock: deps.clock, store, send: (req) => deps.fetch(req, { timeout: false }), attemptTimeoutMs: ATTEMPT_TIMEOUT_MS });
     ops.rejoin = { input: z.object({}), run: async () => (await hold.rejoin(), {}) };
     ops.cancel_hold = { input: z.object({}), run: async () => (await hold.cancel(), {}) };
+    // The cards' buttons (S-09, S-14, PA-35). The stream's next status shows the result.
+    ops.still_here = { input: z.object({}), run: () => api.stillHere() };
+    ops.release = { input: z.object({}), run: () => api.release() };
+    ops.here = { input: z.object({}), run: () => api.here() };
+
+    /** The toast for an S-12 warning, a removal from the queue or a cancelled booking. */
+    const toast = async (e: Parameters<typeof notifyToToast>[0]) => {
+      // Only a cancelled booking needs the person's bookings, for its start time. Without them it is named without it.
+      const bookings = e.type === "booking_cancelled" ? await api.ownBookings().then((r) => r.bookings, () => []) : [];
+      const t = notifyToToast(e, store.get(), (id) => bookings.find((b) => b.id === id)?.start_at ?? null, deps.clock.now());
+      if (t) await rpc.events.emit("toast", t).catch(() => {});
+    };
 
     let opened = false;
     const live = createLiveStatus({
       api,
       clock: deps.clock,
-      onEvent: (e) => hold.onEvent(e),
+      onEvent: (e) => {
+        hold.onEvent(e);
+        if (e.type !== "device_notice" && e.type !== "status") void toast(e);
+      },
       onStatus: (status, reachable) => {
         store.update({ status, service: reachable ? "ok" : "unreachable" });
         // A snapshot or a poll only has the hold fetch a fresh status of its own.
