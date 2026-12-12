@@ -1,13 +1,18 @@
-import type { BookingRules } from "@irl/shared";
+import type { BookingRules, DeviceInfo } from "@irl/shared";
 import type { ClientState } from "../core/store";
-import { formatCountdown, formatLabTime } from "./time";
+import { formatCountdown, formatDay, formatLabTime, formatLocalTime } from "./time";
+import { cutName } from "./width";
 
-/** A card the TUI shows as a dialog: still there (S-09), Rejoin (S-27), I'm here (S-14) and an offer to start (PA-35). */
+/**
+ * A card the TUI shows as a dialog: still there (S-09), Rejoin (S-27), I'm here (S-14), an offer to start (PA-35) and a
+ * new device on the account (section 5.6).
+ */
 export type DialogCard =
   | { type: "still_there"; release_at: string | null }
   | { type: "rejoin" }
   | { type: "here"; no_show_at: string | null }
-  | { type: "offer"; expires_at: string | null };
+  | { type: "offer"; expires_at: string | null }
+  | { type: "device_notice"; device: DeviceInfo };
 
 /** Every card, including those shown as toasts: the S-12 warning, a cancelled booking and a removal from the queue. */
 export type CardInput =
@@ -63,6 +68,13 @@ export function cardText(card: CardInput, ctx: CardContext): CardText {
       const within = card.expires_at ? `within ${formatCountdown(Date.parse(card.expires_at) - ctx.now)}` : "soon";
       return { title: "The machine is yours to start", lines: [`Start ${within} or it passes to the next person.`], buttons: ["Start now"] };
     }
+    case "device_notice": {
+      const d = card.device;
+      const when = Date.parse(d.enrolled_at);
+      // The platform is cut too, so the line fits 80 columns with the longest name and platform the service allows.
+      const line = `${cutName(d.name, 30)} (${cutName(d.platform, 16)}), ${formatDay(when, ctx.tz)} at ${formatLocalTime(when, ctx.tz)}.`;
+      return { title: "A new device was added to your account", lines: [line, "If it was not you, remove it with /devices."], buttons: ["It was me", "Open /devices"] };
+    }
     case "booking_warning": {
       // S-12 warnings also precede maintenance (PA-41). A warning sent already due keeps its lead, so the minutes are
       // counted from now (PA-109).
@@ -86,8 +98,8 @@ export function cardText(card: CardInput, ctx: CardContext): CardText {
 
 /**
  * The card to show now, if any: the Rejoin card while a hold is paused, the still-there card while the status holds
- * one, and the I'm here or offer card while it is true and no request is held, because a held request is sent at once
- * (S-25).
+ * one, the I'm here or offer card while it is true and no request is held, because a held request is sent at once
+ * (S-25), and last a new device on the account. Every card but Rejoin needs a status, for the lab's time zone.
  */
 export function activeCard(s: ClientState): DialogCard | null {
   if (s.hold?.mode === "paused") return { type: "rejoin" };
@@ -98,5 +110,7 @@ export function activeCard(s: ClientState): DialogCard | null {
   if (s.hold) return null;
   if (st.machine.reserved?.yours) return { type: "here", no_show_at: st.machine.reserved.no_show_at };
   if (st.machine.offer?.to_you) return { type: "offer", expires_at: st.machine.offer.expires_at };
-  return null;
+  // PA-111: the oldest notice first, one card each, so "It was me" acknowledges only the device it names.
+  const device = s.deviceNotices[0];
+  return device ? { type: "device_notice", device } : null;
 }

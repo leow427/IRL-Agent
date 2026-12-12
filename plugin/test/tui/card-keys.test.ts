@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { CARD_BUTTONS, cardKeyLayer, type CardKind } from "../../src/tui/card-keys";
+import { CARD_BUTTONS, cardId, cardKeyLayer, type CardKind, kindOf } from "../../src/tui/card-keys";
 import { cardText } from "../../src/view/cards";
 import { status } from "../support/status-fixtures";
 
@@ -30,7 +30,8 @@ test("the card layer claims the modal mode of an open dialog, and only while a c
 test("the buttons follow the cards' copy, harmless button first", () => {
   const ctx = { now: 0, tz: "UTC", rules: status().rules, nextBookingStart: null };
   for (const kind of Object.keys(CARD_BUTTONS) as CardKind[]) {
-    const card = kind === "still_there" ? { type: kind, release_at: null } : kind === "here" ? { type: kind, no_show_at: null } : kind === "offer" ? { type: kind, expires_at: null } : { type: kind };
+    const device = { id: 2, name: "Second laptop", platform: "macOS", enrolled_at: "2026-12-14T19:00:00Z", last_used_at: "2026-12-14T19:00:00Z", limited_until: null };
+    const card = kind === "still_there" ? { type: kind, release_at: null } : kind === "here" ? { type: kind, no_show_at: null } : kind === "offer" ? { type: kind, expires_at: null } : kind === "device_notice" ? { type: kind, device } : { type: kind };
     expect(CARD_BUTTONS[kind].buttons.length).toBe(cardText(card as never, ctx).buttons.length);
   }
   expect(CARD_BUTTONS.still_there.buttons[0]!.op).toBe("still_here");
@@ -81,4 +82,23 @@ test("Escape closes the I'm here and offer cards, but not the cards that need an
     k.key("escape");
     expect(k.dismissed()).toBe(0);
   }
+});
+
+test("PA-112: the device notice opens on Open /devices, which opens the screen and acknowledges nothing", () => {
+  expect(CARD_BUTTONS.device_notice.initial).toBe(1);
+  expect(CARD_BUTTONS.device_notice.size).toBe("large");
+  expect(CARD_BUTTONS.device_notice.buttons[1]).toEqual({ open: "devices" });
+  expect(CARD_BUTTONS.device_notice.buttons[0]).toEqual({ op: "ack_device_notices" });
+  // Every other card opens on its first, harmless button, in a medium dialog.
+  for (const kind of ["still_there", "rejoin", "here", "offer"] as const) {
+    expect(CARD_BUTTONS[kind].initial ?? 0).toBe(0);
+    expect(CARD_BUTTONS[kind].size ?? "medium").toBe("medium");
+  }
+});
+
+test("PA-111: each device notice is its own card, so a dismissal of one does not hide another", () => {
+  const notice = (id: number) => ({ type: "device_notice" as const, device: { id, name: "Laptop", platform: "macOS", enrolled_at: "2026-12-14T19:00:00Z", last_used_at: "2026-12-14T19:00:00Z", limited_until: null } });
+  expect(cardId(notice(2))).not.toBe(cardId(notice(3)));
+  expect(kindOf(cardId(notice(2)))).toBe("device_notice");
+  expect(cardId({ type: "rejoin" })).toBe("rejoin");
 });

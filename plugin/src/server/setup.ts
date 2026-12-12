@@ -7,10 +7,12 @@ import { createFileStorage } from "../core/file-storage";
 import { rewriteHeaders } from "../core/headers";
 import { ATTEMPT_TIMEOUT_MS, createHoldController, errorReply } from "../core/hold";
 import { createLiveStatus } from "../core/live-status";
+import { createAccount, type Refusal } from "../core/sign-in";
 import { notifyToToast } from "../core/notify";
 import { createStore, type ClientState } from "../core/store";
 import { titleFor } from "../core/title";
 import type { IRL_RPC_CONTRACT } from "../rpc";
+import { UPDATE_DIALOG } from "../view/greeting";
 import { callOp, type Ops } from "./ops";
 import { readOptions } from "./options";
 
@@ -35,6 +37,14 @@ const IRL_MODEL = "irl";
 
 type Limits = NonNullable<ClientState["limits"]>;
 
+const isRefusal = (code: unknown): code is Refusal => code === "account_disabled" || code === "client_too_old";
+
+/** The error code of a reply's error envelope, if it has one. */
+async function errorCode(res: Response): Promise<unknown> {
+  const body = (await res.clone().json().catch(() => null)) as { error?: { code?: unknown } } | null;
+  return body?.error?.code;
+}
+
 /** Settles with the promise's result, or with `undefined` when it has not settled after `ms` on the clock. */
 function within<T>(clock: Clock, promise: Promise<T>, ms: number): Promise<{ value: T } | { error: unknown } | undefined> {
   return new Promise((resolve) => {
@@ -57,8 +67,23 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       const value = await storage?.get("device");
       return typeof value === "string" ? value : null;
     };
-    const hasKey = (await key()) !== null;
     const store = createStore();
+    const api = createIrlApi({ baseUrl: options.serviceUrl, clientVersion: options.clientVersion, fetch: deps.fetch, key, clock: deps.clock });
+    const account = storage
+      ? createAccount({
+          api,
+          storage,
+          store,
+          clock: deps.clock,
+          hostname: deps.hostname,
+          platform: deps.platform,
+          clientVersion: options.clientVersion,
+          greetingTyping: options.greetingTyping,
+          start: () => live.start(),
+          stop: () => live.stop(),
+        })
+      : null;
+    const hasKey = (await account?.load()) ?? false;
     store.update({ service: !dataDir ? "not_started" : hasKey ? "connecting" : "signed_out" });
 
     const ops: Ops = {};
@@ -67,14 +92,14 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       // The contract's JSON Schema types the input as unknown, so its shape is checked here.
       call: async (request) => {
         const { op, input } = (request ?? {}) as { op?: unknown; input?: unknown };
-        return callOp(ops, typeof op === "string" ? op : "", input);
+        const result = await callOp(ops, typeof op === "string" ? op : "", input);
+        if (!result.ok && isRefusal(result.code)) refuse(result.code);
+        return result;
       },
     });
     // An event the TUI part cannot receive is dropped: the next state replaces it.
     store.onChange((state) => void rpc.events.emit("state", state).catch(() => {}));
-    if (!dataDir) return () => rpc.dispose();
-
-    const api = createIrlApi({ baseUrl: options.serviceUrl, clientVersion: options.clientVersion, fetch: deps.fetch, key, clock: deps.clock });
+    if (!account) return () => rpc.dispose();
 
     let limits: Limits | null = null;
     /** Stores new limits and has OpenCode run the model transform again. */
@@ -93,6 +118,23 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     ops.still_here = { input: z.object({}), run: () => api.stillHere() };
     ops.release = { input: z.object({}), run: () => api.release() };
     ops.here = { input: z.object({}), run: () => api.here() };
+    // D-51: the student ID goes from the dialog to the service and nowhere else.
+    ops.sign_in = {
+      input: z.object({ student_id: z.string().trim().min(1).max(32), code: z.string().trim().max(16).optional() }),
+      run: (input) => account.signIn(input),
+    };
+    ops.notice = { input: z.object({}), run: () => api.notice() };
+    ops.ack_device_notices = { input: z.object({}), run: async () => (await account.ackNotices(), {}) };
+
+    /** A refused key signs out, and a refused client version pauses the lab's model, from any reply. */
+    function refuse(code: Refusal): void {
+      void account!.refused(code).catch(() => {});
+      // The hold's own status fetch is refused the same way, which ends every held request with that reply.
+      hold.check();
+    }
+    const refuseFrom = (e: unknown) => {
+      if (e instanceof IrlApiError && isRefusal(e.code)) refuse(e.code);
+    };
 
     /** The toast for an S-12 warning, a removal from the queue or a cancelled booking. */
     const toast = async (e: Parameters<typeof notifyToToast>[0]) => {
@@ -108,22 +150,20 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       clock: deps.clock,
       onEvent: (e) => {
         hold.onEvent(e);
-        if (e.type !== "device_notice" && e.type !== "status") void toast(e);
+        if (e.type === "device_notice") account.addNotices([e.device]);
+        else if (e.type !== "status") void toast(e);
       },
       onStatus: (status, reachable) => {
         store.update({ status, service: reachable ? "ok" : "unreachable" });
         // A snapshot or a poll only has the hold fetch a fresh status of its own.
         if (status) hold.onEvent({ type: "status", status });
       },
-      onRefused: (code) => {
-        store.update({ status: null, service: code === "client_too_old" ? "client_too_old" : "signed_out" });
-        // The hold's own status fetch is refused the same way, which ends every held request with that reply.
-        hold.check();
-      },
-      // Limits loaded by setup need no second request at the first stream.
+      onRefused: refuse,
+      // Limits loaded by setup need no second request at the first stream. The account is read at each opening.
       onOpen: () => {
         if (opened || limits === null) loadLimits().catch(() => {});
         opened = true;
+        account.refresh().catch(refuseFrom);
       },
     });
 
@@ -142,14 +182,13 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         started = true;
       } else {
         const code = result.error instanceof IrlApiError ? result.error.code : null;
-        if (code === "client_too_old") store.update({ service: "client_too_old" });
-        else if (code === "account_disabled") store.update({ service: "signed_out" });
+        if (isRefusal(code)) refuse(code);
         else {
           store.update({ service: "unreachable" });
           started = true;
         }
       }
-    }
+    } else account.watch();
 
     // F-11: the first run finds no IRL model, and the editor is synchronous, so it reads limits loaded beforehand.
     const transform = await ctx.model.transform((editor) => {
@@ -187,6 +226,11 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
           interrupts.set(event.sessionID, inSession.add(interrupt));
           try {
             const kind = classifier.classify(event);
+            account.endGreeting();
+            if (store.get().service === "client_too_old") {
+              event.response = errorReply(400, "client_too_old", UPDATE_DIALOG.message);
+              return;
+            }
             const k = await key();
             if (k === null) {
               void rpc.events.emit("ask", { kind: "sign_in", data: {} }).catch(() => {});
@@ -196,7 +240,13 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
             const headers = new Headers(event.request.headers);
             rewriteHeaders(headers, { key: k, clientVersion: options.clientVersion, projectId: await projectFor(event.sessionID) });
             const signal = AbortSignal.any([event.request.signal, interrupt.signal]);
-            event.response = await hold.send(new Request(event.request, { headers }), kind, signal);
+            const response = await hold.send(new Request(event.request, { headers }), kind, signal);
+            event.response = response;
+            // The service's 401 and 426 replies carry a refusal.
+            if (response.status === 401 || response.status === 426) {
+              const code = await errorCode(response);
+              if (isRefusal(code)) refuse(code);
+            }
           } catch {
             event.response = errorReply(400, "model_unavailable", "The lab service did not answer. Try again.");
           } finally {
@@ -212,6 +262,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
 
     if (started) live.start();
     return async () => {
+      account.dispose();
       live.stop();
       events.abort();
       // Every request in the hooks, held or in flight, answers the 400 cancel, and a held one leaves the queue (S-25).

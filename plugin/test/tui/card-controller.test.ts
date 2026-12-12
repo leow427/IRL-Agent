@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createCardController } from "../../src/tui/card-controller";
-import type { CardKind } from "../../src/tui/card-keys";
+import type { CardId as CardKind } from "../../src/tui/card-keys";
 
 /** A controller over a fake dialog: `hostClose` closes it as the host's own Escape does, and `runLater` runs timers. */
 function setup() {
@@ -94,4 +94,18 @@ test("dispose closes the card and stops a pending reopen", () => {
   p.runLater();
   expect(p.dialog()).toBeNull();
   expect(p.shows).toEqual(["rejoin"]);
+});
+
+test("PA-111: a dismissed device notice stays closed, and a new notice for another device still shows", () => {
+  const s = setup();
+  s.want("device_notice:2");
+  expect(s.dialog()).toBe("device_notice:2");
+  // Escape on a card that needs no answer.
+  s.hostClose();
+  s.runLater();
+  expect(s.dialog()).toBeNull();
+  s.want("device_notice:2");
+  expect(s.dialog()).toBeNull();
+  s.want("device_notice:3");
+  expect(s.dialog()).toBe("device_notice:3");
 });

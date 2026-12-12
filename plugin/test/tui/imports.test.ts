@@ -56,3 +56,27 @@ test("PA-87: the TUI part imports only host modules and its own files at runtime
   // The scan itself sees runtime imports.
   expect(imports(join(SRC, "tui", "index.tsx")).some((i) => !i.typeOnly && i.from === "@opencode/plugin/tui")).toBe(true);
 });
+
+test("PA-110: only .tsx files import solid-js or OpenTUI at runtime, since OpenCode resolves them for .tsx files only", () => {
+  const roots = [
+    ...readdirSync(join(SRC, "tui")).map((f) => join(SRC, "tui", f)),
+    ...readdirSync(join(SRC, "view")).map((f) => join(SRC, "view", f)),
+    join(SRC, "rpc.ts"),
+  ];
+  // Every file the TUI part loads, its own relative imports followed.
+  const seen = new Set<string>();
+  const queue = [...roots];
+  const offending: string[] = [];
+  while (queue.length > 0) {
+    const file = queue.shift()!;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    for (const { from, typeOnly } of imports(file)) {
+      if (typeOnly) continue;
+      if (from.startsWith(".")) queue.push(resolveRelative(file, from));
+      else if (file.endsWith(".ts") && /^(solid-js(\/.*)?|@opentui\/.+)$/.test(from)) offending.push(`${relative(SRC, file)} imports ${from}`);
+    }
+  }
+  expect(offending).toEqual([]);
+  expect(seen.has(join(SRC, "tui", "card-keys.ts"))).toBe(true);
+});

@@ -3,18 +3,28 @@ import type { RpcOps } from "../rpc-ops";
 import type { DialogCard } from "../view/cards";
 
 export type CardKind = DialogCard["type"];
+/** A card's identity on screen: its kind, and for a device notice also the device, so each notice is its own card. */
+export type CardId = CardKind | `device_notice:${number}`;
+export const cardId = (c: DialogCard): CardId => (c.type === "device_notice" ? `device_notice:${c.device.id}` : c.type);
+export const kindOf = (id: CardId): CardKind => id.split(":")[0] as CardKind;
 
 /**
  * Each card's buttons, in the order `cardText` gives them: the operation each presses, and the letter for it. PA-108: a
  * letter presses a harmless button, but only selects an irreversible or costly one (`press` false), which Enter then
- * presses, so a stray letter typed as the card opens cannot release a booking or cancel a request. The first button is
- * the harmless one, selected when the card opens. Escape closes only the cards that need no answer.
+ * presses, so a stray letter typed as the card opens cannot release a booking or cancel a request. The harmless button
+ * is selected when the card opens: the first, or `initial`. Escape closes only the cards that need no answer. A button
+ * with `open` runs that slash command's screen in place of an operation. `size` is the dialog's, medium by default.
  */
-export const CARD_BUTTONS: Record<CardKind, { buttons: Array<{ op: keyof RpcOps; letter?: string; press?: boolean }>; escape: boolean }> = {
+export const CARD_BUTTONS: Record<
+  CardKind,
+  { buttons: Array<{ op?: keyof RpcOps; open?: string; letter?: string; press?: boolean }>; escape: boolean; initial?: number; size?: "large" }
+> = {
   still_there: { buttons: [{ op: "still_here", letter: "s", press: true }, { op: "release", letter: "r" }], escape: false },
   rejoin: { buttons: [{ op: "rejoin" }, { op: "cancel_hold", letter: "c" }], escape: false },
   here: { buttons: [{ op: "here" }], escape: true },
   offer: { buttons: [{ op: "here" }], escape: true },
+  // PA-112: a stray Enter opens /devices and never acknowledges a notice unread. Its line needs a large dialog.
+  device_notice: { buttons: [{ op: "ack_device_notices" }, { open: "devices" }], escape: true, initial: 1, size: "large" },
 };
 
 export interface CardKeyDeps {

@@ -1,12 +1,12 @@
 import type { Plugin } from "@opencode/plugin/tui";
-import { createEffect, createMemo, createSignal, For, on } from "solid-js";
+import { createEffect, createSignal, For, on } from "solid-js";
 import type { ClientState } from "../core/store";
 import { activeCard, cardText, type CardText } from "../view/cards";
 import { createCardController } from "./card-controller";
-import { CARD_BUTTONS, type CardKeyDeps } from "./card-keys";
+import { CARD_BUTTONS, type CardKeyDeps, cardId, kindOf } from "./card-keys";
 import type { IrlClient } from "./client";
 
-function CardView(props: { text: () => CardText | null; selected: () => number }) {
+export function CardView(props: { text: () => CardText | null; selected: () => number }) {
   return (
     <box flexDirection="column" paddingLeft={2} paddingRight={2} paddingBottom={1}>
       <text>{props.text()?.title ?? ""}</text>
@@ -25,20 +25,24 @@ function CardView(props: { text: () => CardText | null; selected: () => number }
  * Shows the cards as custom dialogs with their own buttons and keys (PA-70), while the state calls for one
  * (`activeCard`), with the keys of `cardKeyLayer`.
  * Must run inside a Solid root. Returns the dependencies of `cardKeyLayer`, which the caller registers from the top
- * level of setup (a layer created under a Solid root of the plugin's own has no keymap), and the cleanup, which closes
- * the card on screen.
+ * level of setup (a layer created under a Solid root of the plugin's own has no keymap), `update`, which the caller also
+ * runs on each state so the card follows it where effects do not run, and the cleanup, which closes the card on screen.
  */
 export function showCards(
   ctx: Plugin.Context,
   irl: IrlClient,
   state: () => ClientState | null,
   now: () => number,
-): { keys: CardKeyDeps; dispose: () => void } {
-  const card = createMemo(() => {
+  open: (command: string) => void,
+): { keys: CardKeyDeps; update: () => void; dispose: () => void } {
+  const card = () => {
     const s = state();
     return s ? activeCard(s) : null;
-  });
-  const kind = createMemo(() => card()?.type ?? null);
+  };
+  const id = () => {
+    const c = card();
+    return c ? cardId(c) : null;
+  };
   const [selected, setSelected] = createSignal(0);
   const text = (): CardText | null => {
     const c = card();
@@ -49,27 +53,34 @@ export function showCards(
 
   const cards = createCardController(
     {
-      show: (_k, onClose) => {
-        setSelected(0);
+      show: (k, onClose) => {
+        const c = CARD_BUTTONS[kindOf(k)];
+        setSelected(c.initial ?? 0);
         ctx.ui.dialog.show(() => <CardView text={text} selected={selected} />, onClose);
-        ctx.ui.dialog.set({ size: "medium" });
+        ctx.ui.dialog.set({ size: c.size ?? "medium" });
       },
       clear: () => ctx.ui.dialog.clear(),
       later: (fn) => void setTimeout(fn, 0),
     },
-    kind,
+    id,
   );
-  createEffect(on(kind, (k) => cards.update(k)));
+  createEffect(on(id, (k) => cards.update(k)));
+  const shown = () => {
+    const k = cards.shown();
+    return k === null ? null : kindOf(k);
+  };
 
   const press = async (i: number) => {
     const k = cards.shown();
-    const op = k === null ? undefined : CARD_BUTTONS[k].buttons[i]?.op;
-    if (k === null || op === undefined) return;
+    const button = k === null ? undefined : CARD_BUTTONS[kindOf(k)].buttons[i];
+    if (k === null || button === undefined) return;
     cards.dismiss();
-    const result = await irl.call(op, {});
+    if (button.open !== undefined) return open(button.open);
+    if (button.op === undefined) return;
+    const result = await irl.call(button.op, {});
     if (result.ok) return;
     ctx.ui.toast.show({ message: result.message, variant: "error" });
     cards.restore(k);
   };
-  return { keys: { shown: cards.shown, selected, select: setSelected, press: (i) => void press(i), dismiss: cards.dismiss }, dispose: cards.dispose };
+  return { keys: { shown, selected, select: setSelected, press: (i) => void press(i), dismiss: cards.dismiss }, update: () => cards.update(id()), dispose: cards.dispose };
 }

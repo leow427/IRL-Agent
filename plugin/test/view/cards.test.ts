@@ -160,3 +160,21 @@ test("PA-109: minutes are counted from when the card shows, and 1 minute is sing
   const one = { ...RULES, quiet_release_minutes: 6, still_there_lead_minutes: 5 };
   expect(cardText({ type: "still_there", release_at: at(5 * MIN) }, { ...ctx, rules: one }).lines[0]).toBe("No prompts for 1 minute.");
 });
+
+test("a new device on the account is the last card: the oldest notice, with a status for the lab's time zone", () => {
+  const older = { id: 2, name: "Old laptop", platform: "macOS", enrolled_at: at(-60 * MIN), last_used_at: at(-60 * MIN), limited_until: null };
+  const newer = { ...older, id: 3, name: "New laptop", enrolled_at: at(-MIN) };
+  // PA-111: the oldest first, so each notice gets its own card in order.
+  expect(activeCard(state({ deviceNotices: [older, newer] }))).toEqual({ type: "device_notice", device: older });
+  expect(activeCard(state({ deviceNotices: [newer] }))).toEqual({ type: "device_notice", device: newer });
+  expect(activeCard(state({ deviceNotices: [older], status: null }))).toBeNull();
+  const offered = status({ machine: { phase: "offered", offer: { to_you: true, display_name: "Person B", expires_at: at(2 * MIN) } } });
+  expect(activeCard(state({ deviceNotices: [older], status: offered }))!.type).toBe("offer");
+});
+
+test("the device notice fits its large dialog at 80 columns: 74 columns of text", () => {
+  const device = { id: 2, name: "D".repeat(64), platform: "P".repeat(32), enrolled_at: at(-MIN), last_used_at: at(-MIN), limited_until: null };
+  const t = cardText({ type: "device_notice", device }, ctx);
+  for (const l of [t.title, ...t.lines]) expect(widthOf(l)).toBeLessThanOrEqual(74);
+  expect(widthOf(t.buttons.map((b) => `[ ${b} ]`).join("   "))).toBeLessThanOrEqual(74);
+});
