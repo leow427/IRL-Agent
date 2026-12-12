@@ -9,7 +9,7 @@ export default Plugin.define({
   id: "irl",
   setup: createServerSetup({
     clock: systemClock,
-    fetch: (req) => fetch(req),
+    fetch: (req, init) => fetch(req, init),
     env: process.env,
     hostname: hostname(),
     platform: process.platform,

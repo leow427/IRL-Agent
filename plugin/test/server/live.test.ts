@@ -62,6 +62,20 @@ async function runSetup(opts: {
   return { host, cleanup, snapshot: () => host.rpcCall("irl", "snapshot", {}) as Promise<ClientState> };
 }
 
+/**
+ * Advances the clock 100 ms at a time, letting real I/O such as a state file read finish between steps, until `cond`
+ * holds. Fails after 200 steps (20 seconds on the clock).
+ */
+async function advanceUntil(clock: FakeClock, cond: () => Promise<boolean>): Promise<void> {
+  for (let i = 0; i < 200; i++) {
+    if (await cond()) return;
+    clock.advance(100);
+    await flush();
+    await Bun.sleep(1);
+  }
+  throw new Error("the condition did not hold within 20 seconds on the clock");
+}
+
 /** The real service with Person A signed in on this laptop, and the requests it receives. */
 async function signedIn(config?: Parameters<typeof startTestService>[0]) {
   const t = startTestService(config);
@@ -140,10 +154,8 @@ test("without IRL_DATA_DIR the state is not_started and nothing reaches the serv
 test("snapshot and state events carry ClientState and never the key", async () => {
   const s = await signedIn();
   const { host, snapshot, cleanup } = await runSetup({ clock: s.t.clock, fetch: s.fetch, dataDir: s.dataDir });
-  for (let i = 0; i < 10; i++) {
-    s.t.clock.advance(100);
-    await flush();
-  }
+  // The key is read from the state file, which is real I/O, so the test waits for the first status to arrive.
+  await advanceUntil(s.t.clock, async () => (await snapshot()).status !== null);
   const state = await snapshot();
   expect(state.service).toBe("ok");
   expect(state.status?.machine.phase).toBe("free");
@@ -155,7 +167,7 @@ test("snapshot and state events carry ClientState and never the key", async () =
   // The cleanup closes the stream.
   expect(s.t.sharing.hub.count()).toBe(1);
   await cleanup();
-  await flush();
+  await advanceUntil(s.t.clock, async () => s.t.sharing.hub.count() === 0);
   expect(s.t.sharing.hub.count()).toBe(0);
 });
 
@@ -226,10 +238,7 @@ test("new published limits are applied after the stream reconnects", async () =>
   const others: Array<{ close(): void }> = [];
   for (let i = 0; i < 8; i++) others.push(await openStream(s.t, s.a.key));
   cleanups.push(() => others.forEach((o) => o.close()));
-  for (let i = 0; i < 20; i++) {
-    s.t.clock.advance(100);
-    await flush();
-  }
+  await advanceUntil(s.t.clock, async () => (await snapshot()).limits?.context === 65_536);
   expect((await snapshot()).limits).toEqual({ context: 65_536, output: 4096 });
   expect(host.reloads()).toBe(1);
   host.setModels([IRL_MODEL]);
@@ -243,10 +252,7 @@ test("a device removed during a session reads as signed out and its stream ends"
   expect((await snapshot()).service).toBe("ok");
   removeDevice(s.t.ctx, s.a.device.id, { kind: "setup" });
   s.t.sharing.hub.tick();
-  for (let i = 0; i < 20; i++) {
-    s.t.clock.advance(1000);
-    await flush();
-  }
+  await advanceUntil(s.t.clock, async () => (await snapshot()).service === "signed_out" && s.t.sharing.hub.count() === 0);
   const state = await snapshot();
   expect(state.service).toBe("signed_out");
   expect(state.status).toBeNull();

@@ -6,7 +6,7 @@ type ModelInfo = Plugin.ModelInfo;
 type ListedTool = Plugin.ListedTool;
 
 /** The parts of OpenCode's server context the plugin uses, from the local declarations of the 2.5.1 API (PA-101). */
-export type FakeHostContext = Pick<Ctx, "session" | "tool" | "model" | "shell" | "rpc" | "options" | "location" | "app">;
+export type FakeHostContext = Pick<Ctx, "session" | "tool" | "model" | "shell" | "rpc" | "options" | "location" | "app" | "event">;
 
 type Hook = { domain: "session" | "tool" | "shell"; name: string; callback: (event: any) => Promise<void> | void; providerID?: string };
 
@@ -30,6 +30,7 @@ export function createFakeHost(opts: FakeHostOptions = {}) {
   const rpcEvents: Array<{ id: string; name: string; data: unknown }> = [];
   let models: ModelInfo[] = structuredClone(opts.models ?? []);
   let reloads = 0;
+  const subscribers = new Set<{ types?: readonly string[]; push(e: Plugin.OpenCodeEvent): void }>();
 
   const registration = (remove: () => void): Plugin.Registration => ({ dispose: async () => remove() });
   const addHook = (domain: Hook["domain"], name: string, callback: Hook["callback"], providerID?: string) => {
@@ -63,6 +64,27 @@ export function createFakeHost(opts: FakeHostOptions = {}) {
         return registration(() => void (modelTransforms = modelTransforms.filter((t) => t !== callback)));
       },
       reload: async () => void reloads++,
+    },
+    event: {
+      // Registers when the first event is asked for, as a `for await` loop does at once, and ends when the signal aborts.
+      subscribe: ((options: Plugin.SubscribeOptions = {}) =>
+        (async function* () {
+          const queue: Plugin.OpenCodeEvent[] = [];
+          let wake = () => {};
+          const sub = { types: options.types, push: (e: Plugin.OpenCodeEvent) => (queue.push(e), wake()) };
+          subscribers.add(sub);
+          const onAbort = () => wake();
+          options.signal?.addEventListener("abort", onAbort);
+          try {
+            while (!options.signal?.aborted) {
+              if (queue.length > 0) yield queue.shift()!;
+              else await new Promise<void>((resolve) => (wake = resolve));
+            }
+          } finally {
+            subscribers.delete(sub);
+            options.signal?.removeEventListener("abort", onAbort);
+          }
+        })()) as Ctx["event"]["subscribe"],
     },
     shell: { hook: ((name: string, callback: Hook["callback"]) => addHook("shell", name, callback)) as Ctx["shell"]["hook"] },
     rpc: {
@@ -141,6 +163,11 @@ export function createFakeHost(opts: FakeHostOptions = {}) {
       return handler(input, { signal: new AbortController().signal, error });
     },
     rpcEvents: () => rpcEvents,
+    /** Delivers a server event to every subscription whose types include it. */
+    emitEvent(e: Plugin.OpenCodeEvent) {
+      for (const sub of subscribers) if (!sub.types || sub.types.includes(e.type)) sub.push(e);
+    },
+    subscriptions: () => subscribers.size,
     hookCount: (domain: Hook["domain"], name: string) => hooks.filter((h) => h.domain === domain && h.name === name).length,
   };
 }

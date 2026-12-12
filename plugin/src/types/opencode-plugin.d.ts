@@ -111,10 +111,19 @@ declare module "@opencode/plugin" {
       readonly cache?: unknown;
       readonly metadata?: Readonly<Record<string, unknown>>;
     }
-    /** A model message as hooks see it. Only the role, the parts' types and the stored metadata are declared. */
+    /** `@opencode/ai`'s `TextPart`. Its `cache` and `native` fields are left out. */
+    interface TextPart {
+      readonly type: "text";
+      readonly text: string;
+    }
+    /** The other parts of `@opencode/ai`'s messages, of which only the type is declared. */
+    interface OtherPart {
+      readonly type: "media" | "tool-call" | "tool-result" | "reasoning" | "compaction" | "effort";
+    }
+    /** A model message as hooks see it. Only the role, the parts, a text part's text and the stored metadata are declared. */
     interface SessionRequestMessage {
       readonly role: "system" | "user" | "assistant" | "tool";
-      readonly content: ReadonlyArray<{ readonly type: string }>;
+      readonly content: ReadonlyArray<TextPart | OtherPart>;
       readonly metadata?: Record<string, unknown>;
     }
     interface SessionPrompt {
@@ -256,10 +265,42 @@ declare module "@opencode/plugin" {
       readonly events: { readonly emit: (...args: Rpc.EventInput<D>) => Promise<void> };
     }
 
+    /** `@opencode/client`'s `SessionExecutionInterrupted` event. */
+    interface SessionExecutionInterrupted {
+      id: string;
+      created: number;
+      metadata?: { [x: string]: any };
+      type: "session.execution.interrupted";
+      durable: { aggregateID: string; seq: number; version: 1 };
+      location?: { directory: string; workspaceID?: string };
+      data: { sessionID: string; reason: "user" | "shutdown" | "superseded" | "inactivity" };
+    }
+    /** `@opencode/client`'s `OpenCodeEvent` union, of which only the events the plugin reads are declared. */
+    type OpenCodeEvent = SessionExecutionInterrupted;
+    /** `@opencode/client`'s `SubscribeOptions`. */
+    interface SubscribeOptions<Type extends string = string> {
+      readonly types?: ReadonlyArray<Type>;
+      readonly signal?: AbortSignal;
+      /** Reports transport activity on the shared stream, including keepalive frames that carry no event. */
+      readonly onActivity?: () => void;
+    }
+    /** `@opencode/client`'s `SelectedEvent`: the members of the union whose type is one of `Type`. */
+    type SelectedEvent<A extends { readonly type: string }, Type extends string> = A extends unknown
+      ? [Extract<Type, A["type"]>] extends [never]
+        ? never
+        : A
+      : never;
+    interface EventDomain {
+      readonly subscribe: <Type extends OpenCodeEvent["type"] = OpenCodeEvent["type"]>(
+        options?: SubscribeOptions<Type>,
+      ) => AsyncIterable<SelectedEvent<OpenCodeEvent, Type>>;
+    }
+
     interface Context {
       readonly app: App;
       readonly location: Location;
       readonly options: Readonly<Record<string, any>>;
+      readonly event: EventDomain;
       readonly session: {
         readonly hook: ModelHooks<SessionHooks>;
         readonly get: (input: { readonly sessionID: string }) => Promise<SessionInfo>;

@@ -1,19 +1,25 @@
 import type { Plugin } from "@opencode/plugin";
+import { z } from "zod";
 import { createIrlApi, IrlApiError } from "../core/api";
+import { createClassifier } from "../core/classify";
 import type { Clock } from "../core/clock";
 import { createFileStorage } from "../core/file-storage";
+import { rewriteHeaders } from "../core/headers";
+import { ATTEMPT_TIMEOUT_MS, createHoldController, errorReply } from "../core/hold";
 import { createLiveStatus } from "../core/live-status";
 import { createStore, type ClientState } from "../core/store";
+import { titleFor } from "../core/title";
 import type { IRL_RPC_CONTRACT } from "../rpc";
 import { callOp, type Ops } from "./ops";
 import { readOptions } from "./options";
 
 /** The parts of OpenCode's server context the plugin uses, which the fake host implements. */
-export type HostContext = Pick<Plugin.Context, "session" | "tool" | "model" | "shell" | "rpc" | "options" | "location" | "app">;
+export type HostContext = Pick<Plugin.Context, "session" | "tool" | "model" | "shell" | "rpc" | "options" | "location" | "app" | "event">;
 
 export interface ServerDeps {
   clock: Clock;
-  fetch: (req: Request) => Promise<Response>;
+  /** `init` carries only Bun's `timeout: false`, which other runtimes ignore. */
+  fetch: (req: Request, init?: { timeout?: false }) => Promise<Response>;
   env: Record<string, string | undefined>;
   hostname: string;
   platform: NodeJS.Platform;
@@ -79,13 +85,25 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     };
     const loadLimits = () => api.models().then(({ context, output }) => applyLimits({ context, output }));
 
+    const hold = createHoldController({ api, clock: deps.clock, store, send: (req) => deps.fetch(req, { timeout: false }), attemptTimeoutMs: ATTEMPT_TIMEOUT_MS });
+    ops.rejoin = { input: z.object({}), run: async () => (await hold.rejoin(), {}) };
+    ops.cancel_hold = { input: z.object({}), run: async () => (await hold.cancel(), {}) };
+
     let opened = false;
     const live = createLiveStatus({
       api,
       clock: deps.clock,
-      onEvent: () => {},
-      onStatus: (status, reachable) => store.update({ status, service: reachable ? "ok" : "unreachable" }),
-      onRefused: (code) => store.update({ status: null, service: code === "client_too_old" ? "client_too_old" : "signed_out" }),
+      onEvent: (e) => hold.onEvent(e),
+      onStatus: (status, reachable) => {
+        store.update({ status, service: reachable ? "ok" : "unreachable" });
+        // A snapshot or a poll only has the hold fetch a fresh status of its own.
+        if (status) hold.onEvent({ type: "status", status });
+      },
+      onRefused: (code) => {
+        store.update({ status: null, service: code === "client_too_old" ? "client_too_old" : "signed_out" });
+        // The hold's own status fetch is refused the same way, which ends every held request with that reply.
+        hold.check();
+      },
       // Limits loaded by setup need no second request at the first stream.
       onOpen: () => {
         if (opened || limits === null) loadLimits().catch(() => {});
@@ -127,9 +145,64 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       });
     });
 
+    const classifier = createClassifier(async (sessionID) => (await ctx.session.get({ sessionID })).parentID === undefined);
+    // Task 9 replaces this with the folder's project.
+    const projectFor = async (_sessionID: string): Promise<number | null> => null;
+    // PA-106: at v2.5.1 the hook's request signal never aborts, so an interrupt reaches the hold through this event.
+    const interrupts = new Map<string, Set<AbortController>>();
+    const events = new AbortController();
+    void (async () => {
+      try {
+        for await (const e of ctx.event.subscribe({ types: ["session.execution.interrupted"], signal: events.signal })) {
+          for (const ac of interrupts.get(e.data.sessionID) ?? []) ac.abort();
+        }
+      } catch {
+        // The subscription ends with the plugin.
+      }
+    })();
+    const hooks = await Promise.all([
+      ctx.session.hook("prompt", (e) => classifier.onPrompt(e)),
+      // V-05: the hook never throws, and every reply it makes itself has a status OpenCode does not retry.
+      ctx.session.hook(
+        "http.request",
+        async (event) => {
+          const interrupt = new AbortController();
+          const inSession = interrupts.get(event.sessionID) ?? new Set<AbortController>();
+          interrupts.set(event.sessionID, inSession.add(interrupt));
+          try {
+            const kind = classifier.classify(event);
+            const k = await key();
+            if (k === null) {
+              void rpc.events.emit("ask", { kind: "sign_in", data: {} }).catch(() => {});
+              event.response = errorReply(401, "account_disabled", "Sign in to IRL Agent to use the lab's model.");
+              return;
+            }
+            const headers = new Headers(event.request.headers);
+            rewriteHeaders(headers, { key: k, clientVersion: options.clientVersion, projectId: await projectFor(event.sessionID) });
+            const signal = AbortSignal.any([event.request.signal, interrupt.signal]);
+            event.response = await hold.send(new Request(event.request, { headers }), kind, signal);
+          } catch {
+            event.response = errorReply(400, "model_unavailable", "The lab service did not answer. Try again.");
+          } finally {
+            inSession.delete(interrupt);
+            if (inSession.size === 0) interrupts.delete(event.sessionID);
+          }
+        },
+        { providerID: IRL_PROVIDER },
+      ),
+      // PA-77: no title request reaches the service.
+      ctx.session.hook("title", (event) => void (event.result = titleFor(event.messages)), { providerID: IRL_PROVIDER }),
+    ]);
+
     if (started) live.start();
     return async () => {
       live.stop();
+      events.abort();
+      // Every request in the hooks, held or in flight, answers the 400 cancel, and a held one leaves the queue (S-25).
+      for (const set of interrupts.values()) for (const ac of set) ac.abort();
+      // OpenCode exits right after the cleanup, so the queue leave is awaited, for a bounded time.
+      await within(deps.clock, hold.leaving(), SETUP_WAIT_MS);
+      for (const h of hooks) await h.dispose();
       await transform.dispose();
       await rpc.dispose();
     };
