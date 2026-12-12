@@ -36,7 +36,7 @@ The macOS Apple silicon archive was downloaded from the release, and its SHA-256
 |---|---|---|
 | V-05 | The status code that gives the cleanest result is chosen, and the plugin can intercept it. | Passed. 423 is chosen (PA-62). The plugin intercepts and holds the refused request (F-1, F-2). |
 | V-06 | A status item, a dialog, a command and a custom screen, including a week calendar legible at 80 columns. The model's limits set at startup, and the greeting typed out. | Passed, with three findings on layout and keys (F-6, F-8, F-10). |
-| V-12 | The file that holds the device key and who can read it are documented. | Passed. The key belongs in the plugin's storage, in the client's `opencode.db`, readable by the owner only (F-4). |
+| V-12 | The file that holds the device key and who can read it are documented. | Passed. OpenCode's credential store cannot hold it (F-4). The plugin's own storage lands in the client's `opencode.db`, readable by the owner only. The plan keeps the key in the client's own state file instead, also owner-only, so that two TUI windows always agree (PA-65). |
 | V-16 | The local server is refused from another device and from a web page. | The web page half passed. The second device half was not run (no second device). |
 | V-17 | Each contact is the IRL service, a provider the person chose, or documented and accepted. | Passed. The only outside contact was GitHub, for syntax-highlighting parsers, which is documented and proposed for acceptance (PA-73). |
 | V-19 | The plugin API exposes the distinction between an instruction and an automatic request, or the gap goes back to the owner. | Passed, by a rule that combines three signals (F-5, PA-66). |
@@ -124,6 +124,8 @@ No socket bypassed the proxy. With the models fetch and the updater turned off, 
 
 **What the method could miss.** A connection that ignores the proxy and lasts less than 0.3 seconds between samples. DNS lookups, which the system resolver makes on the process's behalf. Connections made by other programs that the agent starts, such as `claude`, `git`, shell commands, language servers and formatters. Contacts that only features not exercised here would make: the Claude Agent provider, OpenCode Zen, MCP servers, the `webfetch` tool, image generation and pairing. The proxy records the host, not the path.
 
+**Commands the agent runs.** The launcher's `XDG_*` folders reach every shell command the agent runs, so tools that honour those variables would keep their caches in the client's folders. The server plugin documentation of v2.5.1 describes a hook, `ctx.shell.hook("create.before")`, whose event carries the command's `env`, so the plugin can give shell commands the person's own values back (PA-93). The hook was read in the documentation, not run.
+
 **Files OpenCode always reads.** The documentation of v2.5.1 names the system configuration folders (`/Library/Application Support/opencode` on macOS, `/etc/opencode` on Linux, `%ProgramData%\opencode` on Windows) and macOS managed preferences for the `ai.opencode.managed` domain. These outrank the client's own configuration, and only an administrator of the laptop can write them. With `OPENCODE_CONFIG_DIR` set, a personal global configuration in `~/.config/opencode` or `$XDG_CONFIG_HOME/opencode` was not read: a test provider placed in each did not appear in `opencode models`. The TUI settings file `cli.json` is also read from `OPENCODE_CONFIG_DIR`.
 
 **The browser interface.** No setting turns it off at v2.5.1. The server serves the web interface's shell before authentication, and every API call behind it needs the password. Under `--standalone` the server's port and password are new on each start and never shown, so the browser interface is out of reach in practice. It stays unsupported (D-37).
@@ -169,7 +171,7 @@ The terms were read on 2026-12-11.
 
 **F-3. OpenCode adds more identifying headers than the design lists.** Severity: low. Besides `x-opencode-client`, `x-opencode-project`, `x-opencode-session` and `x-opencode-session-id`, every request carried `x-session-id` and `x-session-affinity` (the session ID) and the tracing headers `traceparent` and `b3`. The `http.request` hook can remove all of them, and did for the four `x-opencode-` headers. The plugin removes the whole set from IRL requests (PA-64).
 
-**F-4. A provider defined in configuration has no integration, so OpenCode's credential store is not available to it.** Severity: low. `ctx.integration.connect.key` failed with "Key method not found: irl". The plugin keeps the device key in its own storage, in the same `opencode.db`, and sets the `Authorization` header in the `http.request` hook (PA-65). A provider's own `apiKey` setting overrides an `Authorization` header set in the `model.request` hook, so the IRL provider sets no `apiKey`.
+**F-4. A provider defined in configuration has no integration, so OpenCode's credential store is not available to it.** Severity: low. `ctx.integration.connect.key` failed with "Key method not found: irl". The plugin keeps the device key in a state file of its own in the client's data folder, readable by the owner only, and sets the `Authorization` header in the `http.request` hook (PA-65). A provider's own `apiKey` setting overrides an `Authorization` header set in the `model.request` hook, so the IRL provider sets no `apiKey`.
 
 **F-5. The `prompt` hook also fires for subagents' prompts, and a subagent's result arrives with no `prompt` event.** Severity: low. The design's statement that the `prompt` hook fires for prompts a person sends holds, but the hook fires for more than that. PA-66 states the rule the plugin uses.
 
@@ -195,7 +197,7 @@ The terms were read on 2026-12-11.
 | The run used `opencode run` for most checks and the TUI for the screens. | `run` gives a clean log for each scenario. Both use the same server and plugin. |
 | V-16's second-device half was not run. | No second device was available. |
 | Automations were checked in the source, not run. | They are experimental and need the shared background service, which the run avoided. |
-| Skipping the greeting with a key, and cancelling a held request, were not tested. | They belong to the build. Task 9 and Task 6 of the plan test them. |
+| Skipping the greeting with a key, and cancelling a held request, were not tested. | They belong to the build. Task 8 of the plan builds the greeting and the acceptance runbook checks its key, and Task 6 tests the cancel. |
 
 ## Decisions made during the owner's absence
 
@@ -207,7 +209,7 @@ Each is Proposed, decided during the owner's absence on 2026-12-11, and recorded
 | PA-62 | `machine_busy` and `turn_ended` use HTTP 423. |
 | PA-63 | The plugin holds a refused IRL request inside its `http.request` hook, and the IRL provider's header timeout is off. |
 | PA-64 | The plugin removes OpenCode's session, project, client and tracing headers from IRL requests. |
-| PA-65 | The device key is kept in the plugin's storage in the client's `opencode.db`. |
+| PA-65 | The device key is kept in an owner-only state file in the client's data folder. |
 | PA-66 | The rule for telling an instruction from an automatic request. |
 | PA-67 | The launcher always runs OpenCode with `--standalone`. |
 | PA-68 | The status line is a full-width row in the `app` slot. |
@@ -217,6 +219,7 @@ Each is Proposed, decided during the owner's absence on 2026-12-11, and recorded
 | PA-73 | The syntax-highlighting download from GitHub is accepted for Phase 3 and documented. |
 | PA-75 | The ChatGPT sign-in stays available, as in upstream OpenCode, and is not advertised until the owner decides. |
 | PA-77 | The plugin names IRL sessions itself, so no title request reaches the GPU. |
+| PA-93 | Shell commands the agent runs get the person's own folder variables back, through the documented shell hook. |
 
 ## What goes back to the owner
 
