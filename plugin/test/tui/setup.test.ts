@@ -2,7 +2,8 @@ import { expect, mock, test } from "bun:test";
 import { getOwner } from "solid-js";
 import { noticeText, UPDATE_DIALOG, updateToast } from "../../src/view/greeting";
 import type { ClientState } from "../../src/core/store";
-import { state } from "../support/status-fixtures";
+import { DISCARD_TEXT, dialogTextRows, PROFILE_EDITOR, tooLong } from "../../src/view/profile";
+import { at, MIN, state, status } from "../support/status-fixtures";
 
 // OpenCode's runtime modules are not installed (PA-101): the TUI part's `define` calls return their argument, and JSX
 // builds plain objects, since nothing is drawn here.
@@ -11,6 +12,9 @@ mock.module("@opencode/plugin/rpc", () => ({ Rpc: { define: (d: unknown) => d } 
 const jsx = (type: unknown, props: unknown) => ({ type, props });
 const runtime = () => ({ jsx, jsxs: jsx, jsxDEV: jsx, Fragment: (p: unknown) => p });
 // Bun names the runtime from the nearest configuration, which differs between the root and the plugin folder.
+/** The terminal's size, which OpenTUI's hook reports to a dialog. */
+const terminal = { width: 80, height: 24 };
+mock.module("@opentui/solid", () => ({ useTerminalDimensions: () => () => terminal }));
 for (const source of ["@opentui/solid", "react"]) {
   mock.module(`${source}/jsx-runtime`, runtime);
   mock.module(`${source}/jsx-dev-runtime`, runtime);
@@ -49,34 +53,57 @@ test("every key layer is created with no Solid owner, as OpenCode runs setup, so
 });
 
 /** The TUI part on a fake context whose RPC events the test sends, and what it showed. */
-async function drive(opts: { firstDevice?: boolean } = {}) {
+async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input: any) => unknown } = {}) {
   const { default: plugin } = (await import("../../src/tui/index")) as unknown as { default: { setup(ctx: unknown): Promise<() => void> } };
   const handlers = new Map<string, (e: { data: unknown }) => void>();
-  const shown = { dialogs: 0, alerts: [] as unknown[], toasts: [] as unknown[], cleared: 0, renders: [] as Array<() => any>, calls: [] as string[], sizes: [] as unknown[] };
-  const layers: Array<() => { commands?: Array<{ id?: string; bind?: string | false; run: () => unknown }> }> = [];
+  const shown = {
+    dialogs: 0,
+    alerts: [] as unknown[],
+    toasts: [] as unknown[],
+    cleared: 0,
+    renders: [] as Array<() => any>,
+    calls: [] as string[],
+    sizes: [] as unknown[],
+    selects: [] as Array<{ title: string }>,
+    inputs: [] as Array<{ op: string; input: any }>,
+  };
+  const screens = new Map<string, (o: { data?: unknown }) => any>();
+  const layers: Array<() => { mode?: string; commands?: Array<{ id?: string; bind?: string | false; run: () => unknown }> }> = [];
+  let route: Record<string, unknown> = { type: "home" };
   let model: { providerID: string; modelID: string } | undefined;
   let close: (() => void) | undefined;
+  let pick: ((value: unknown) => void) | undefined;
   const ctx = {
     renderer: { keyInput: { prependListener() {}, off() {} } },
     client: {
       rpc: () => ({
         snapshot: () => new Promise(() => {}),
-        call: async ({ op }: { op: string }) => {
+        call: async ({ op, input }: { op: string; input: any }) => {
           shown.calls.push(op);
+          shown.inputs.push({ op, input });
+          const answer = opts.answer?.(op, input);
+          if (answer !== undefined) return answer;
           if (op === "sign_in") return { ok: true, output: { display_name: "Person A", first_device: opts.firstDevice ?? true } };
           if (op === "notice") return { ok: true, output: { notice: "Recorded.", usage_rules: "Rules." } };
+          if (op === "projects") return { ok: true, output: { projects: [{ id: 1, name: "Robot arm", active: true }] } };
+          if (op === "profile") return { ok: true, output: { accepted: null, current: null } };
           return { ok: true, output: {} };
         },
         events: { on: (name: string, fn: (e: { data: unknown }) => void) => (handlers.set(name, fn), () => {}) },
       }),
     },
-    keymap: { layer: (factory: (typeof layers)[number]) => void layers.push(factory) },
+    keymap: {
+      layer: (factory: (typeof layers)[number]) => void layers.push(factory),
+      // As the host's, "modal" while a dialog is on screen.
+      mode: { current: () => (close === undefined ? "base" : "modal"), push: () => () => {} },
+    },
     ui: {
       slot: () => () => {},
       model: { current: () => model },
       dialog: {
-        // As the host's, clearing a dialog runs its close callback.
+        // As the host's, clearing a dialog runs its close callback, and a new dialog closes the one open.
         show: (render: () => any, onClose?: () => void) => {
+          close?.();
           shown.dialogs++;
           shown.renders.push(render);
           close = onClose;
@@ -88,16 +115,37 @@ async function drive(opts: { firstDevice?: boolean } = {}) {
           close = undefined;
           c?.();
         },
-        alert: async (a: unknown) => void shown.alerts.push(a),
+        alert: (a: unknown) =>
+          new Promise<void>((resolve) => {
+            close?.();
+            shown.alerts.push(a);
+            close = resolve;
+          }),
+        select: (o: { title: string }) =>
+          new Promise((resolve) => {
+            close?.();
+            shown.selects.push(o);
+            close = () => resolve(undefined);
+            pick = (v) => ((close = undefined), resolve(v));
+          }),
       },
       toast: { show: (t: unknown) => void shown.toasts.push(t) },
-      router: { register: () => () => {}, navigate() {}, current: () => ({ type: "home" }) },
+      router: {
+        register: (r: { name: string; render: (o: { data?: unknown }) => any }) => (screens.set(r.name, r.render), () => {}),
+        navigate: (d: Record<string, unknown>) => void (route = d.type === "plugin" ? { id: "irl.tui", ...d } : d),
+        current: () => route,
+      },
     },
+    location: { directory: "/work/project" },
   };
   const cleanup = await plugin.setup(ctx);
   return {
     shown,
     send: (s: ClientState) => handlers.get("state")!({ data: s }),
+    ask: (kind: string, data: unknown) => handlers.get("ask")!({ data: { kind, data } }),
+    layers: () => layers.map((f) => f()),
+    /** Runs a palette or slash command, as OpenCode does. */
+    command: (id: string) => layers.map((f) => f()).flatMap((l) => l.commands ?? []).find((c) => c.id === id)!.run(),
     select: (m: typeof model) => void (model = m),
     /** Runs the command bound to `bind` in the layer that holds the command `id`. */
     key(id: string, bind: string) {
@@ -112,6 +160,11 @@ async function drive(opts: { firstDevice?: boolean } = {}) {
     },
     /** Whether a dialog is open, as the host's dialog stack holds it. */
     open: () => close !== undefined,
+    route: () => route,
+    /** Chooses an option of the open select dialog. */
+    pick: (value: unknown) => pick!(value),
+    /** Draws a registered screen, as the host does for its route. */
+    screen: (name: string) => screens.get(name)!({}),
     cleanup,
   };
 }
@@ -210,5 +263,373 @@ test("a sign-in dialog closed by Escape is not opened again by the same signed-o
   d.send(signedOut());
   d.send(signedOut());
   expect(d.shown.dialogs).toBe(1);
+  d.cleanup();
+});
+
+test("the slash and palette commands are global, so the palette and the slash list show them in any mode", async () => {
+  const d = await drive();
+  const commands = d.layers().find((l) => l.commands?.some((c) => c.id === "irl.profile"))!;
+  expect(commands.mode).toBe("global");
+  expect(commands.commands!.map((c) => c.id)).toEqual(["irl.profile", "irl.project"]);
+  d.cleanup();
+});
+
+const PROFILE = { body: "New.", digest: "d", updated_at: "2026-12-14T19:00:00.000Z", updated_by: "admin", updated_by_device: null };
+
+test("the profile question and the project picker wait for each other, in either order", async () => {
+  const d = await drive();
+  d.ask("profile", { accepted: null, profile: PROFILE });
+  d.ask("project", { directory: "/work/project" });
+  expect(d.shown.dialogs).toBe(1);
+  expect(d.shown.selects).toEqual([]);
+  // "Not now" by Escape: the picker opens next.
+  d.escape();
+  await Bun.sleep(5);
+  expect(d.shown.selects.map((s) => s.title)).toEqual(["Which IRL project is this folder for?"]);
+
+  d.ask("profile", { accepted: null, profile: PROFILE });
+  await Bun.sleep(5);
+  expect(d.shown.dialogs).toBe(1);
+  d.escape();
+  await Bun.sleep(5);
+  expect(d.shown.dialogs).toBe(2);
+  d.cleanup();
+});
+
+test("closing the plugin closes an open project picker and opens no waiting question", async () => {
+  const d = await drive();
+  d.ask("project", { directory: "/work/project" });
+  await Bun.sleep(5);
+  d.ask("profile", { accepted: null, profile: PROFILE });
+  expect(d.shown.selects).toHaveLength(1);
+  expect(d.open()).toBe(true);
+  d.cleanup();
+  expect(d.open()).toBe(false);
+  await Bun.sleep(5);
+  expect(d.shown.dialogs).toBe(0);
+});
+
+test("/profile reads the profile again when another account signs in", async () => {
+  const d = await drive();
+  d.send(state());
+  d.command("irl.profile");
+  await Bun.sleep(1);
+  expect(d.shown.calls).toEqual(["profile"]);
+  d.send(state());
+  expect(d.shown.calls).toEqual(["profile"]);
+  d.send(state({ account: { userId: 99, displayName: "Person C", role: "staff", limitedUntil: null } }));
+  await Bun.sleep(1);
+  expect(d.shown.calls).toEqual(["profile", "profile"]);
+  d.cleanup();
+});
+
+// The screens and dialogs below are read from the elements they build, as the host would draw them.
+type El = { type: unknown; props: Record<string, any> };
+function find(node: any, pred: (e: El) => boolean): El | undefined {
+  if (Array.isArray(node)) return node.map((n) => find(n, pred)).find((e) => e !== undefined);
+  if (!node || typeof node !== "object" || !("props" in node)) return undefined;
+  return pred(node) ? node : (find(node.props.children, pred) ?? find(node.props.fallback, pred));
+}
+type Driven = Awaited<ReturnType<typeof drive>>;
+const REVIEW = "Your profile has changed";
+/** The titles of the choice dialogs shown so far. */
+const titles = (d: Driven) => d.shown.renders.map((r) => r().props.text?.()?.title).filter((t) => t !== undefined);
+/** The lines of `/profile`, or null while the editor is drawn. */
+function screenLines(d: Driven): string[] | null {
+  const view = d.screen("profile");
+  if (view.props.when) return null;
+  return find(view.props.fallback, (e) => Array.isArray(e.props.each))!.props.each;
+}
+/** Draws the editor and gives it a text area holding its initial text, as the host does. */
+function editor(d: Driven) {
+  const view = d.screen("profile");
+  const area = find(view.props.children(() => view.props.when), (e) => e.type === "textarea")!;
+  const t = { isDestroyed: false, plainText: area.props.initialValue as string, blurred: 0, focus() {}, blur: () => void t.blurred++, newLine() {} };
+  area.props.ref(t);
+  return {
+    initial: area.props.initialValue as string,
+    area: t,
+    type(text: string) {
+      t.plainText = text;
+      area.props.onContentChange();
+    },
+  };
+}
+const ACCEPTED = { digest: "d", body: "Same.", updated_at: at(-60 * MIN), updated_by: "self", updated_by_device: "Laptop" };
+const CURRENT = { ...ACCEPTED };
+const NEWER = { ...ACCEPTED, digest: "new", body: "New." };
+/** A driven TUI part whose `profile` operation answers `profile.value`, or waits while `profile.hold` is set. */
+async function withProfile(value: { accepted: unknown; current: unknown }) {
+  const profile = { value, hold: null as Promise<unknown> | null };
+  const d = await drive({
+    answer: (op) => {
+      if (op !== "profile") return undefined;
+      const answer = { ok: true, output: profile.value };
+      return profile.hold ? profile.hold.then(() => answer) : answer;
+    },
+  });
+  d.send(state());
+  return { d, profile };
+}
+const settle = () => Bun.sleep(5);
+const OTHER = { userId: 99, displayName: "Person C", role: "staff" as const, limitedUntil: null };
+
+test("a profile question for an account that has signed out since is not shown, and an open one closes", async () => {
+  const d = await drive();
+  d.send(state({ status: status({ cards: [{ type: "still_there", release_at: at(5 * MIN) }] }) }));
+  expect(d.open()).toBe(true);
+  d.ask("profile", { accepted: null, profile: PROFILE });
+  // Another person signs in, and the card closes: the question waiting for the first person is dropped.
+  d.send(state({ account: OTHER }));
+  await settle();
+  d.send(state({ account: OTHER }));
+  expect(titles(d)).not.toContain(REVIEW);
+
+  d.ask("profile", { accepted: null, profile: PROFILE });
+  expect(titles(d).at(-1)).toBe(REVIEW);
+  expect(d.open()).toBe(true);
+  d.send(state());
+  expect(d.open()).toBe(false);
+  d.cleanup();
+});
+
+test("/profile drops a copy read for an account that has signed out since", async () => {
+  const { d, profile } = await withProfile({ accepted: ACCEPTED, current: CURRENT });
+  let release!: () => void;
+  profile.hold = new Promise<void>((r) => (release = () => r()));
+  d.command("irl.profile");
+  profile.hold = null;
+  profile.value = { accepted: null, current: { ...CURRENT, body: "Person C's profile." } };
+  d.send(state({ account: OTHER }));
+  await settle();
+  expect(screenLines(d)).toContain("Your agent receives no profile.");
+  profile.value = { accepted: ACCEPTED, current: CURRENT };
+  release();
+  await settle();
+  expect(screenLines(d)).toContain("Your agent receives no profile.");
+  expect(screenLines(d)).not.toContain("Same.");
+  d.cleanup();
+});
+
+for (const [name, open] of [
+  ["a device-notice card", (d: Driven) => d.send(state({ deviceNotices: [{ id: 2, name: "Second laptop", platform: "macOS", enrolled_at: at(0), last_used_at: at(0), limited_until: null }] }))],
+  ["a still-there card", (d: Driven) => d.send(state({ status: status({ cards: [{ type: "still_there", release_at: at(5 * MIN) }] }) }))],
+  ["the update alert", (d: Driven) => d.send(state({ service: "client_too_old", status: null }))],
+  [
+    "the sign-in dialog",
+    (d: Driven) => {
+      d.select({ providerID: "irl", modelID: "irl" });
+      d.send(state({ service: "signed_out", account: null, status: null }));
+    },
+  ],
+] as const) {
+  test(`a question waits while ${name} is on screen, and opens once it has closed`, async () => {
+    const d = await drive();
+    open(d);
+    expect(d.open()).toBe(true);
+    const shown = d.shown.dialogs;
+    d.ask("profile", { accepted: null, profile: PROFILE });
+    d.ask("project", { directory: "/work/project" });
+    await settle();
+    expect(d.shown.dialogs).toBe(shown);
+    expect(d.shown.selects).toEqual([]);
+    d.escape();
+    // The next state, or the next second, opens it. The account is the one the question was asked for.
+    d.send(state({ account: name === "the sign-in dialog" ? null : state().account }));
+    expect(titles(d).at(-1)).toBe(REVIEW);
+    d.escape();
+    await settle();
+    expect(d.shown.selects).toHaveLength(1);
+    d.cleanup();
+  });
+}
+
+test("a question waits while the notice dialog is on screen", async () => {
+  const d = await drive();
+  d.select({ providerID: "irl", modelID: "irl" });
+  d.send(state({ service: "signed_out", account: null, status: null }));
+  const form = d.shown.renders[0]!().props.form;
+  form.input(0, "0000000");
+  await form.enter(0);
+  await form.enter(1);
+  await Bun.sleep(10);
+  expect(d.shown.calls).toEqual(["sign_in", "notice"]);
+  d.ask("project", { directory: "/work/project" });
+  await settle();
+  expect(d.shown.selects).toEqual([]);
+  d.escape();
+  d.send(state());
+  await settle();
+  expect(d.shown.selects).toHaveLength(1);
+  d.cleanup();
+});
+
+test("/profile: Escape goes back, a newer profile is reviewed before an edit, and Not now is selected first", async () => {
+  const { d, profile } = await withProfile({ accepted: ACCEPTED, current: NEWER });
+  d.command("irl.profile");
+  await settle();
+  expect(screenLines(d)).toContain("A newer profile is waiting for you to accept it.");
+  // `e` shows the change first, with "Not now" selected. "Not now" stays on the screen, with no edit.
+  d.key("irl.profile.edit", "e");
+  expect(titles(d).at(-1)).toBe(REVIEW);
+  expect(d.shown.renders.at(-1)!().props.selected()).toBe(1);
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(d.shown.calls).not.toContain("accept_profile");
+  expect(screenLines(d)).not.toBeNull();
+  expect(d.route()).toMatchObject({ name: "profile" });
+  // Accepting it opens the editor on the accepted copy.
+  d.key("irl.profile.edit", "e");
+  d.key("irl.choice.left", "left");
+  profile.value = { accepted: NEWER, current: NEWER };
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(d.shown.inputs).toContainEqual({ op: "accept_profile", input: { digest: "new" } });
+  expect(editor(d).initial).toBe("New.");
+  d.cleanup();
+
+  const plain = await withProfile({ accepted: ACCEPTED, current: CURRENT });
+  plain.d.command("irl.profile");
+  await settle();
+  // No newer profile: `a` does nothing, and Escape returns to the view the screen was opened from.
+  expect(plain.d.key("irl.profile.accept", "a")).toBe(false);
+  plain.d.key("irl.profile.back", "escape");
+  expect(plain.d.route()).toEqual({ type: "home" });
+  plain.d.cleanup();
+});
+
+test("/profile editor: keys pass through, the draft survives reopening, Escape asks, and a save sends the digest", async () => {
+  const { d } = await withProfile({ accepted: ACCEPTED, current: CURRENT });
+  d.command("irl.profile");
+  await settle();
+  d.key("irl.profile.edit", "e");
+  const first = editor(d);
+  expect(first.initial).toBe("Same.");
+  // While editing, `a`, `e` and the arrows reach the text area.
+  for (const [id, bind] of [["irl.profile.accept", "a"], ["irl.profile.edit", "e"], ["irl.profile.down", "down"]]) expect(d.key(id!, bind!)).toBe(false);
+  first.type("Changed.");
+  // Opened again from the palette: the edit is kept.
+  d.command("irl.profile");
+  first.area.isDestroyed = true;
+  const again = editor(d);
+  expect(again.initial).toBe("Changed.");
+  // Escape asks, with "Keep editing" selected, and keeps the edit.
+  d.key("irl.profile.back", "escape");
+  expect(titles(d).at(-1)).toBe(DISCARD_TEXT.title);
+  expect(d.shown.renders.at(-1)!().props.selected()).toBe(1);
+  expect(again.area.blurred).toBe(1);
+  d.key("irl.choice.press", "return");
+  expect(screenLines(d)).toBeNull();
+  expect(d.route()).toMatchObject({ name: "profile" });
+  // Ctrl+S saves against the digest the edit started from.
+  d.key("irl.profile.save", "ctrl+s");
+  await settle();
+  expect(d.shown.inputs).toContainEqual({ op: "save_profile", input: { body: "Changed.", base_digest: "d" } });
+  expect(d.shown.toasts).toContainEqual({ message: PROFILE_EDITOR.saved, variant: "success" });
+  expect(screenLines(d)).not.toBeNull();
+  d.cleanup();
+});
+
+test("/profile editor: Escape with changes discards on Discard, with none closes at once, and a long profile is refused", async () => {
+  const { d } = await withProfile({ accepted: ACCEPTED, current: CURRENT });
+  d.command("irl.profile");
+  await settle();
+  d.key("irl.profile.edit", "e");
+  editor(d).type("Changed.");
+  d.key("irl.profile.back", "escape");
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  expect(screenLines(d)).not.toBeNull();
+  // Nothing changed: no question.
+  d.key("irl.profile.edit", "e");
+  expect(editor(d).initial).toBe("Same.");
+  const dialogs = d.shown.dialogs;
+  d.key("irl.profile.back", "escape");
+  expect(d.shown.dialogs).toBe(dialogs);
+  expect(screenLines(d)).not.toBeNull();
+  // PA-81: too long is refused here, with its length.
+  d.key("irl.profile.edit", "e");
+  editor(d).type("x".repeat(8001));
+  d.key("irl.profile.save", "ctrl+s");
+  await settle();
+  expect(d.shown.toasts).toContainEqual({ message: tooLong(8001), variant: "error" });
+  expect(d.shown.calls).not.toContain("save_profile");
+  d.cleanup();
+});
+
+test("/profile: another account signing in drops the edit and closes its dialog", async () => {
+  const { d } = await withProfile({ accepted: ACCEPTED, current: CURRENT });
+  d.command("irl.profile");
+  await settle();
+  d.key("irl.profile.edit", "e");
+  editor(d).type("Changed.");
+  d.key("irl.profile.back", "escape");
+  expect(d.open()).toBe(true);
+  d.send(state({ account: OTHER }));
+  expect(d.open()).toBe(false);
+  await settle();
+  expect(screenLines(d)).not.toBeNull();
+  d.key("irl.profile.edit", "e");
+  expect(editor(d).initial).toBe("Same.");
+  d.cleanup();
+});
+
+test("the project picker: a failed list asks nothing and holds no question back, Escape stores nothing, and the palette stores the TUI's folder", async () => {
+  let fail = true;
+  const d = await drive({ answer: (op) => (op === "projects" && fail ? { ok: false, message: "The lab service cannot be reached." } : undefined) });
+  d.ask("project", { directory: "/work/other" });
+  d.ask("profile", { accepted: null, profile: PROFILE });
+  await settle();
+  expect(d.shown.toasts).toContainEqual({ message: "The lab service cannot be reached.", variant: "error" });
+  expect(titles(d).at(-1)).toBe(REVIEW);
+  d.escape();
+  fail = false;
+  d.ask("project", { directory: "/work/other" });
+  await settle();
+  d.escape();
+  await settle();
+  expect(d.shown.calls).not.toContain("set_project");
+  d.command("irl.project");
+  await settle();
+  d.pick(1);
+  await settle();
+  expect(d.shown.inputs).toContainEqual({ op: "set_project", input: { directory: "/work/project", project_id: 1 } });
+  d.cleanup();
+});
+
+test("the project list is read before the picker is queued, so a dialog that opened meanwhile is not replaced", async () => {
+  let answer!: () => void;
+  const d = await drive({
+    answer: (op) => (op === "projects" ? new Promise((r) => (answer = () => r({ ok: true, output: { projects: [{ id: 1, name: "Robot arm", active: true }] } }))) : undefined),
+  });
+  d.ask("project", { directory: "/work/project" });
+  await settle();
+  // A card opens while the list is on its way.
+  d.send(state({ status: status({ cards: [{ type: "still_there", release_at: at(5 * MIN) }] }) }));
+  const card = d.shown.dialogs;
+  expect(d.open()).toBe(true);
+  answer();
+  await settle();
+  expect(d.shown.selects).toEqual([]);
+  expect(d.shown.dialogs).toBe(card);
+  expect(d.open()).toBe(true);
+  // The card closes: the picker opens at the next state.
+  d.escape();
+  d.send(state());
+  expect(d.shown.selects).toHaveLength(1);
+  d.cleanup();
+});
+
+test("the acceptance dialog fits the terminal's height, and follows a change of it", async () => {
+  const d = await drive();
+  d.send(state());
+  const body = Array.from({ length: 15 }, (_, i) => `Line ${i}: ${"word ".repeat(25).trim()}`).join("\n");
+  d.ask("profile", { accepted: null, profile: { ...PROFILE, body } });
+  const text = d.shown.renders.at(-1)!().props.text;
+  expect(text().lines.length).toBeLessThanOrEqual(dialogTextRows(24));
+  expect(text().lines.at(-1)).toMatch(/^… \d+ more lines$/);
+  terminal.height = 100;
+  expect(text().lines.join("\n")).not.toContain("more lines");
+  terminal.height = 24;
   d.cleanup();
 });

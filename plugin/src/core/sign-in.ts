@@ -84,8 +84,10 @@ export function createAccount(d: AccountDeps) {
 
   /** Uses `k`, stored by this window or another, from now on. */
   function use(k: string): void {
-    // A key this window already uses keeps its stream, which a start leaves alone, so its state stays as it is.
-    if (key !== k) store.update({ service: "connecting" });
+    // A key this window already uses keeps its stream, which a start leaves alone, so its state stays as it is. Another
+    // key may be another person's: nothing of the earlier account is shown, as at a sign-out, until the service names
+    // the key's account and its stream sends its status and notices.
+    if (key !== k) store.update({ service: "connecting", status: null, account: null, greeting: null, deviceNotices: [] });
     key = k;
     stopPolling();
     start();
@@ -113,10 +115,8 @@ export function createAccount(d: AccountDeps) {
           poll = null;
           if (disposed || key !== null) return;
           if (k === null) return watch();
-          const a = await readAccount().catch(() => null);
-          if (disposed || key !== null) return;
+          // The stored account may belong to an earlier key: the account is shown once the service names it.
           begin(k, false);
-          if (a) show(a, null);
         })(),
       SIGNED_OUT_POLL_MS,
     );
@@ -220,6 +220,19 @@ export function createAccount(d: AccountDeps) {
     },
 
     addNotices,
+
+    /**
+     * Whether `stored`, the key just read from the state file, replaces this window's key, as when another window signed
+     * in while this one's stream was down. It is then used from now on, with no account until the service names it, and
+     * the caller reads the account. The live status opens again with it, so no status of the earlier key's account is
+     * shown. A key checked after a refusal is left to that check.
+     */
+    replaced(stored: string | null): boolean {
+      if (disposed || checking !== null || key === null || stored === null || stored === key) return false;
+      d.stop();
+      use(stored);
+      return true;
+    },
 
     /** RPC `ack_device_notices`: "It was me" acknowledges the notice on the card, the oldest (PA-111). */
     async ackNotices(): Promise<void> {

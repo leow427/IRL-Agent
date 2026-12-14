@@ -2,16 +2,21 @@ import type { NoticeResponse } from "@irl/shared";
 import { Plugin } from "@opencode/plugin/tui";
 import { createRoot, createSignal } from "solid-js";
 import { systemClock } from "../core/clock";
+import type { ProfileAsk } from "../core/profile";
 import type { ClientState } from "../core/store";
 import { UPDATE_DIALOG } from "../view/greeting";
 import { statusLine } from "../view/status-line";
 import { showCards } from "./card";
 import { cardKeyLayer } from "./card-keys";
+import { choiceKeyLayer, createChoice } from "./choice";
 import { type AskEvent, createIrlClient } from "./client";
 import { COMMANDS } from "./commands";
 import { claimGreeting } from "./greeting";
 import { createGreetingPlayer } from "./greeting-player";
 import { createNoticeDialog } from "./notice";
+import { createProfileScreen } from "./profile";
+import { pickProject } from "./project-picker";
+import { createQuestions } from "./questions";
 import { createReactions } from "./reactions";
 import { showSignIn } from "./sign-in";
 import { createSignInForm, signInKeyLayer } from "./sign-in-form";
@@ -89,8 +94,12 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   // Run on each state and each second, which also sees a change of the selected model.
   const reactNow = () => {
     react(state(), ctx.ui.model.current());
+    profile.account(userId());
     cards.update();
+    // A question that found another dialog on screen opens once it has closed.
+    questions.retry();
   };
+  const userId = () => state()?.account?.userId ?? null;
 
   const cards = createRoot((disposeRoot) => {
     const shown = showCards(ctx, irl, state, now, (id) => run[id]?.());
@@ -101,6 +110,24 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   ctx.keymap.layer(() => cardKeyLayer(cards.keys));
   ctx.keymap.layer(() => signInKeyLayer(form));
   ctx.keymap.layer(notice.layer);
+  const choice = createChoice({ createSignal, clear: () => ctx.ui.dialog.clear() });
+  ctx.keymap.layer(() => choiceKeyLayer(choice));
+  const profile = createProfileScreen(ctx, irl, choice, state);
+  run.profile = () => profile.open();
+  // One question at a time, and none over another dialog: a dialog the host opens closes the one on screen.
+  const questions = createQuestions(
+    (fn) => void setTimeout(fn, 0),
+    () => ctx.keymap.mode.current() !== "modal",
+  );
+  asks.profile = (data) => {
+    // A question asked for an account that has signed out since is not shown to the next one.
+    const at = userId();
+    questions.ask((done) => (userId() === at ? profile.review(data as ProfileAsk, done) : done()));
+  };
+  // PA-84: the server part asks about the folder of a request, the palette command about the TUI's own folder.
+  const project = (directory: string) => void pickProject(ctx, irl, directory, questions.ask).catch(() => {});
+  asks.project = (data) => project((data as { directory: string }).directory);
+  run.project = () => void (ctx.location && project(ctx.location.directory));
   const unclaimGreeting = claimGreeting(ctx, greeting.line, greetingVisible);
   // PA-68: a full-width row at the bottom of every screen, under OpenCode's own footer (F-6).
   const unslot = ctx.ui.slot({
@@ -111,8 +138,16 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
       </box>
     ),
   });
+  // "global", as OpenCode's own plugin commands: the palette and the slash list show only commands of their own mode.
   ctx.keymap.layer(() => ({
-    commands: COMMANDS.map((c) => ({ id: `irl.${c.id}`, title: c.title, palette: true, slash: { name: c.slash }, run: () => run[c.id]?.() })),
+    mode: "global",
+    commands: COMMANDS.map((c) => ({
+      id: `irl.${c.id}`,
+      title: c.title,
+      palette: true,
+      ...(c.slash === undefined ? {} : { slash: { name: c.slash } }),
+      run: () => run[c.id]?.(),
+    })),
   }));
 
   return () => {
@@ -125,7 +160,9 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     greeting.dispose();
     clearTimeout(noticeTimer);
     notice.dispose();
-    if (form.isOpen()) ctx.ui.dialog.clear();
+    questions.dispose();
+    if (form.isOpen() || choice.spec() !== null || questions.isOpen()) ctx.ui.dialog.clear();
+    profile.unregister();
   };
 }
 

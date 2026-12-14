@@ -163,11 +163,12 @@ declare module "@opencode/plugin" {
       readonly title: SessionTitle;
       readonly "http.request": SessionHttpRequest;
     }
-    /** The session fields the plan reads. */
+    /** The session fields the plan reads. `location` is the session's working folder (`@opencode/schema`'s `Session.Info`). */
     interface SessionInfo {
       id: string;
       parentID?: string;
       title?: string;
+      location: { directory: string; workspaceID?: string };
     }
 
     type ToolValueSchema = Rpc.StandardSchemaV1<any, any> | Rpc.JsonSchema;
@@ -464,7 +465,11 @@ declare module "@opencode/plugin/tui" {
       readonly renderer: CliRenderer;
       readonly client: { readonly rpc: <D extends Rpc.PortableDefinition>(definition: D) => RpcClient<D> };
       readonly theme: ResolvedTheme;
-      readonly keymap: { layer(factory: () => KeymapLayer): void };
+      readonly keymap: {
+        layer(factory: () => KeymapLayer): void;
+        /** OpenCode's input modes. The host pushes "modal" while its dialog stack holds a dialog. */
+        readonly mode: { current(): string; push(mode: string): () => void };
+      };
       readonly ui: {
         readonly dialog: Dialog;
         readonly toast: { show(options: ToastOptions): void };

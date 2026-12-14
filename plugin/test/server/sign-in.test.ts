@@ -56,7 +56,7 @@ function service(opts?: Parameters<typeof startTestService>[0]) {
 
 /** One TUI window's server part on `dataDir`, with its fake host. */
 async function window(s: ReturnType<typeof service>, dataDir: string, options: Record<string, unknown> = OPTIONS, hostname = "laptop") {
-  const host = createFakeHost({ options, sessions: [{ id: "ses_root" }] });
+  const host = createFakeHost({ options, sessions: [{ id: "ses_root", location: { directory: "/work/project" } }] });
   const cleanup = await createServerSetup({ clock: s.t.clock, fetch: s.fetch, env: { IRL_DATA_DIR: dataDir }, hostname, platform: "darwin", rpc: IRL_RPC_CONTRACT })(
     host.ctx,
   );
@@ -287,8 +287,11 @@ test("two windows: a sign-in in one is adopted by the other without a second enr
   const one = await window(s, dir);
   const two = await window(s, dir);
   expect(await one.call("sign_in", { student_id: STUDENT_ID })).toMatchObject({ ok: true });
-  await withinFiveSeconds(s, async () => (await two.snapshot()).service === "ok");
-  expect((await two.snapshot()).account?.displayName).toBe("Person C");
+  // The account arrives from the service after the key is adopted, so both are waited for, within the same 5 seconds.
+  await withinFiveSeconds(s, async () => {
+    const st = await two.snapshot();
+    return st.service === "ok" && st.account?.displayName === "Person C";
+  });
   // PA-111: the window's own dialog, still open, adopts the same key, and the window stays connected.
   expect(await two.call("sign_in", { student_id: STUDENT_ID })).toEqual({ ok: true, output: { display_name: "Person C", first_device: false } });
   expect((await two.snapshot()).service).toBe("ok");
@@ -673,4 +676,87 @@ test("a 401 on a model request signs out and stops the stream, and a key stored 
   // Another window signs in and stores a working key.
   await storage(s, dir).set("device", s.t.secondDevice(a.user.id).key);
   await withinFiveSeconds(s, async () => (await w.snapshot()).service === "ok");
+});
+
+test("an adopted key shows no account until the service names it, so a stored account of an earlier key is never shown", async () => {
+  const s = service();
+  const dir = tempDir();
+  const w = await window(s, dir);
+  // Another window stores Person B's key, while the stored account is still Person C's from before.
+  const b = s.t.user("Person B");
+  await storage(s, dir).set("account", { userId: s.c.id, displayName: "Person C", role: "staff" });
+  await storage(s, dir).set("device", b.key);
+  await advanceUntil(s, async () => (await w.snapshot()).account?.displayName === "Person B");
+  const states = w.host.rpcEvents().filter((e) => e.name === "state").map((e) => e.data as ClientState);
+  expect(states.some((st) => st.account?.userId === s.c.id)).toBe(false);
+});
+
+test("a refusal of the old key while another person's key is being stored shows no account until the new key's is read", async () => {
+  const s = service();
+  const dir = tempDir();
+  const a = s.t.user("Person A");
+  await storage(s, dir).set("device", a.key);
+  const w = await window(s, dir);
+  await advanceUntil(s, async () => (await w.snapshot()).account?.userId === a.user.id && (await w.snapshot()).service === "ok");
+  // Person C, on a device of their own.
+  const b = { user: s.c, ...s.t.secondDevice(s.c.id) };
+  removeDevice(s.t.ctx, a.device.id, { kind: "setup" });
+  // The check of the old key is in flight when another window signs Person B in.
+  let mark = -1;
+  s.net.before = async (req) => {
+    if (mark >= 0 || new URL(req.url).pathname !== "/api/client/me" || req.headers.get("authorization") !== `Bearer ${a.key}`) return;
+    mark = w.host.rpcEvents().length;
+    await storage(s, dir).set("device", b.key);
+  };
+  s.t.sharing.hub.tick();
+  await advanceUntil(s, async () => mark >= 0 && (await w.snapshot()).account?.userId === b.user.id);
+  const after = w.host.rpcEvents().slice(mark).filter((e) => e.name === "state").map((e) => e.data as ClientState);
+  // From the moment the window takes Person B's key, Person A's account is not shown again.
+  const adopted = after.findIndex((st) => st.service === "connecting");
+  expect(adopted).toBeGreaterThanOrEqual(0);
+  expect(after.slice(adopted).some((st) => st.account?.userId === a.user.id)).toBe(false);
+});
+
+test("a key another window stored in place of this window's is adopted at the next request, with its own account, stream and notices", async () => {
+  const s = service();
+  const dir = tempDir();
+  const a = s.t.user("Person A");
+  await storage(s, dir).set("device", a.key);
+  // Person A has a new-device notice pending.
+  s.t.clock.advance(60_000);
+  const notice = s.t.secondDevice(a.user.id);
+  const w = await window(s, dir);
+  await advanceUntil(s, async () => {
+    const st = await w.snapshot();
+    return st.account?.userId === a.user.id && st.service === "ok" && st.status !== null && st.deviceNotices.length === 1;
+  });
+  const b = { user: s.c, ...s.t.secondDevice(s.c.id) };
+  await storage(s, dir).set("device", b.key);
+  const mark = w.host.rpcEvents().length;
+  let sentWith = null as string | null;
+  const streams: Array<string | null> = [];
+  s.net.before = async (req) => {
+    const path = new URL(req.url).pathname;
+    if (path === "/v1/chat/completions") sentWith = req.headers.get("authorization");
+    if (path === "/api/client/events") streams.push(req.headers.get("authorization"));
+  };
+  expect((await w.request()).status).toBe(200);
+  await advanceUntil(s, async () => {
+    const st = await w.snapshot();
+    return st.account?.userId === b.user.id && st.service === "ok" && s.t.sharing.hub.count() === 1 && streams.length > 0;
+  });
+  // The live status opened again with the new key, and the old one's stream closed.
+  expect(streams).toEqual([`Bearer ${b.key}`]);
+  const after = w.host.rpcEvents().slice(mark).filter((e) => e.name === "state").map((e) => e.data as ClientState);
+  // From the moment the window takes Person C's key, Person A's account is not shown again.
+  const adopted = after.findIndex((st) => st.service === "connecting");
+  expect(adopted).toBeGreaterThanOrEqual(0);
+  expect(after.slice(adopted).some((st) => st.account?.userId === a.user.id)).toBe(false);
+  // Nothing else of Person A's stays: the status, the greeting and the notice are cleared with the account.
+  expect(after[adopted]).toMatchObject({ status: null, greeting: null, deviceNotices: [] });
+  expect(after.slice(adopted).some((st) => st.deviceNotices.some((n) => n.id === notice.device.id))).toBe(false);
+  expect(sentWith).toBe(`Bearer ${b.key}`);
+  // So Person A's notice is never acknowledged with Person C's key.
+  expect(await w.call("ack_device_notices", {})).toEqual({ ok: true, output: {} });
+  expect(s.sent.some((r) => r.path === "/api/client/device-notices/ack")).toBe(false);
 });

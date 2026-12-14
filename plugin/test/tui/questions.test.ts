@@ -1,0 +1,57 @@
+import { expect, test } from "bun:test";
+import { createQuestions } from "../../src/tui/questions";
+
+test("questions open one at a time, the next a moment after the open one closes, and none after dispose", () => {
+  const timers: Array<() => void> = [];
+  const q = createQuestions((fn) => void timers.push(fn), () => true);
+  const opened: string[] = [];
+  const done: Record<string, () => void> = {};
+  const question = (name: string) => (d: () => void) => void (opened.push(name), (done[name] = d));
+  q.ask(question("profile"));
+  q.ask(question("project"));
+  expect(opened).toEqual(["profile"]);
+  expect(q.isOpen()).toBe(true);
+  done.profile!();
+  done.profile!();
+  expect(opened).toEqual(["profile"]);
+  expect(timers).toHaveLength(1);
+  timers.shift()!();
+  expect(opened).toEqual(["profile", "project"]);
+  q.ask(question("later"));
+  q.dispose();
+  done.project!();
+  timers.shift()!();
+  expect(opened).toEqual(["profile", "project"]);
+  expect(q.isOpen()).toBe(false);
+});
+
+test("a question waits while another dialog is on screen, and opens at the next retry once it has closed", () => {
+  let dialog = true;
+  const q = createQuestions((fn) => fn(), () => !dialog);
+  const opened: string[] = [];
+  q.ask(() => void opened.push("profile"));
+  q.retry();
+  expect(opened).toEqual([]);
+  expect(q.isOpen()).toBe(false);
+  dialog = false;
+  q.retry();
+  expect(opened).toEqual(["profile"]);
+  q.retry();
+  expect(opened).toEqual(["profile"]);
+});
+
+test("a question that throws or rejects counts as answered, so the next one still opens", async () => {
+  const q = createQuestions((fn) => fn(), () => true);
+  const opened: string[] = [];
+  q.ask(() => {
+    throw new Error("failed");
+  });
+  q.ask(async () => {
+    opened.push("rejects");
+    throw new Error("failed");
+  });
+  q.ask(() => void opened.push("last"));
+  expect(opened).toEqual(["rejects"]);
+  await Bun.sleep(0);
+  expect(opened).toEqual(["rejects", "last"]);
+});

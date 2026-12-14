@@ -3,14 +3,16 @@ import type { JSX } from "@opentui/solid";
 
 /**
  * Registers an IRL screen as a route with its own key layer (PA-71). A plugin route has no Escape key of its own
- * (F-10), so the layer's Escape returns to the view the person came from. `keys` are the screen's other keys. Call it
- * from the top level of setup, with no Solid owner, as OpenCode's keymap needs for a layer.
+ * (F-10), so the layer's Escape returns to the view the person came from, unless `escape` handles it and returns true.
+ * `keys` are the screen's other keys. Call it from the top level of setup, with no Solid owner, as OpenCode's keymap
+ * needs for a layer.
  */
 export function registerScreen(
   ctx: Plugin.Context,
   name: string,
   render: (data?: Record<string, any>) => JSX.Element,
   keys: readonly Plugin.KeymapCommand[] = [],
+  escape: () => boolean = () => false,
 ): { open(data?: Record<string, any>): void; unregister(): void } {
   const router = ctx.ui.router;
   let back: Plugin.Route = { type: "home" };
@@ -21,7 +23,7 @@ export function registerScreen(
   const unregister = router.register({ name, render: ({ data }) => render(data) });
   ctx.keymap.layer(() => ({
     enabled: isOpen,
-    commands: [{ id: `irl.${name}.back`, title: "Back", bind: "escape", run: () => router.navigate(back) }, ...keys],
+    commands: [{ id: `irl.${name}.back`, title: "Back", bind: "escape", run: () => void (escape() || router.navigate(back)) }, ...keys],
   }));
   return {
     open(data) {

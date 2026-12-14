@@ -2,13 +2,16 @@ import type { Plugin } from "@opencode/plugin";
 import { z } from "zod";
 import { createIrlApi, IrlApiError } from "../core/api";
 import { createClassifier } from "../core/classify";
-import type { Clock } from "../core/clock";
+import { buildContext } from "../core/context";
+import { type Clock, within } from "../core/clock";
 import { createFileStorage } from "../core/file-storage";
 import { rewriteHeaders } from "../core/headers";
 import { ATTEMPT_TIMEOUT_MS, createHoldController, errorReply } from "../core/hold";
 import { createLiveStatus } from "../core/live-status";
 import { createAccount, type Refusal } from "../core/sign-in";
 import { notifyToToast } from "../core/notify";
+import { createProfile } from "../core/profile";
+import { createProjectChoice } from "../core/project";
 import { createStore, type ClientState } from "../core/store";
 import { titleFor } from "../core/title";
 import type { IRL_RPC_CONTRACT } from "../rpc";
@@ -45,17 +48,6 @@ async function errorCode(res: Response): Promise<unknown> {
   return body?.error?.code;
 }
 
-/** Settles with the promise's result, or with `undefined` when it has not settled after `ms` on the clock. */
-function within<T>(clock: Clock, promise: Promise<T>, ms: number): Promise<{ value: T } | { error: unknown } | undefined> {
-  return new Promise((resolve) => {
-    const timer = clock.setTimeout(() => resolve(undefined), ms);
-    promise.then(
-      (value) => (clock.clearTimeout(timer), resolve({ value })),
-      (error: unknown) => (clock.clearTimeout(timer), resolve({ error })),
-    );
-  });
-}
-
 /** The OpenCode adapter of the server part. `server/index.ts` passes the real clock, fetch and environment. */
 export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promise<() => Promise<void>> {
   return async (ctx) => {
@@ -65,7 +57,10 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     const storage = dataDir ? createFileStorage(dataDir, deps.clock) : null;
     const key = async () => {
       const value = await storage?.get("device");
-      return typeof value === "string" ? value : null;
+      const k = typeof value === "string" ? value : null;
+      // Another window stored a key in place of this window's: it is adopted before it is sent, and its account read.
+      if (account?.replaced(k)) account.refresh().catch(refuseFrom);
+      return k;
     };
     const store = createStore();
     const api = createIrlApi({ baseUrl: options.serviceUrl, clientVersion: options.clientVersion, fetch: deps.fetch, key, clock: deps.clock });
@@ -99,7 +94,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     });
     // An event the TUI part cannot receive is dropped: the next state replaces it.
     store.onChange((state) => void rpc.events.emit("state", state).catch(() => {}));
-    if (!account) return () => rpc.dispose();
+    if (!account || !storage) return () => rpc.dispose();
 
     let limits: Limits | null = null;
     /** Stores new limits and has OpenCode run the model transform again. */
@@ -124,6 +119,29 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       run: (input) => account.signIn(input),
     };
     ops.notice = { input: z.object({}), run: () => api.notice() };
+
+    const ask = (kind: "profile" | "project", data: Record<string, unknown>) => void rpc.events.emit("ask", { kind, data }).catch(() => {});
+    const profile = createProfile({ api, storage, clock: deps.clock, userId: () => store.get().account?.userId ?? null, ask: (a) => ask("profile", a) });
+    const project = createProjectChoice({ api, storage, ask: (a) => ask("project", a) });
+    // `/profile` shows the accepted copy even when the service cannot be reached.
+    ops.profile = {
+      input: z.object({}),
+      run: async () => ({
+        accepted: await profile.accepted(),
+        current: await profile.current().catch((e: unknown) => (e instanceof IrlApiError && e.code === "network" ? null : Promise.reject(e))),
+      }),
+    };
+    ops.save_profile = {
+      // The TUI part checks the length first, with its own message: the service refuses a body too long as "Invalid request.".
+      input: z.object({ body: z.string(), base_digest: z.string().optional() }),
+      run: (input) => profile.save(input.body, input.base_digest),
+    };
+    ops.accept_profile = { input: z.object({ digest: z.string() }), run: async (input) => (await profile.accept(input.digest), {}) };
+    ops.projects = { input: z.object({}), run: () => api.projects() };
+    ops.set_project = {
+      input: z.object({ directory: z.string().min(1), project_id: z.number().int().positive().nullable() }),
+      run: async (input) => (await project.set(input.directory, input.project_id), {}),
+    };
     ops.ack_device_notices = { input: z.object({}), run: async () => (await account.ackNotices(), {}) };
 
     /** A refused key signs out, and a refused client version pauses the lab's model, from any reply. */
@@ -201,8 +219,14 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     });
 
     const classifier = createClassifier(async (sessionID) => (await ctx.session.get({ sessionID })).parentID === undefined);
-    // Task 9 replaces this with the folder's project.
-    const projectFor = async (_sessionID: string): Promise<number | null> => null;
+    /** Section 11.4: the declared project of the session's folder. A session that cannot be read declares none. */
+    const projectFor = async (sessionID: string): Promise<number | null> => {
+      try {
+        return await project.forDirectory((await ctx.session.get({ sessionID })).location.directory);
+      } catch {
+        return null;
+      }
+    };
     // PA-106: at v2.5.1 the hook's request signal never aborts, so an interrupt reaches the hold through this event.
     const interrupts = new Map<string, Set<AbortController>>();
     const events = new AbortController();
@@ -253,6 +277,16 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
             inSession.delete(interrupt);
             if (inSession.size === 0) interrupts.delete(event.sessionID);
           }
+        },
+        { providerID: IRL_PROVIDER },
+      ),
+      // PA-72: the accepted profile goes to every IRL call of a session, a subagent's included, and to no other model.
+      ctx.session.hook(
+        "context",
+        async (event) => {
+          // The key the request goes with is read first, so a key another window stored is adopted before the profile is.
+          await key();
+          event.system.push(...buildContext({ profile: await profile.forSession(event.sessionID), notes: null }));
         },
         { providerID: IRL_PROVIDER },
       ),

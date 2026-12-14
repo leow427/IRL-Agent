@@ -1,4 +1,5 @@
-import type { HereResponse, NoticeResponse, ReleaseResponse, StillHereResponse } from "@irl/shared";
+import type { AcceptedProfile } from "./view/profile";
+import type { HereResponse, NoticeResponse, ProfileResponse, ProjectListResponse, ReleaseResponse, StillHereResponse } from "@irl/shared";
 
 /**
  * The input and output of every operation of the RPC method `call` (PA-88). The TUI part imports this with `import type`
@@ -21,6 +22,16 @@ export type RpcOps = {
   notice: { input: Record<string, never>; output: NoticeResponse };
   /** "It was me" on the device notice card: acknowledges the device it names, the oldest notice (PA-111). */
   ack_device_notices: { input: Record<string, never>; output: Record<string, never> };
+  /** `/profile`: the accepted copy, which the agent receives, and the service's, null when it cannot be reached. */
+  profile: { input: Record<string, never>; output: { accepted: AcceptedProfile | null; current: ProfileResponse | null } };
+  /** PA-81 and PA-82: saves an edit from the shown copy's digest, and accepts it at once. */
+  save_profile: { input: { body: string; base_digest?: string }; output: ProfileResponse };
+  /** Section 9.7: "Use the new profile" for the profile with this digest. */
+  accept_profile: { input: { digest: string }; output: Record<string, never> };
+  /** The active projects, for the project picker. */
+  projects: { input: Record<string, never>; output: ProjectListResponse };
+  /** Section 11.4: the folder's answer, a project or null for "Not an IRL project". */
+  set_project: { input: { directory: string; project_id: number | null }; output: Record<string, never> };
 };
 
 /** The output of the RPC method `call`. */

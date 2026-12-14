@@ -31,3 +31,15 @@ test("PA-71: Escape on a screen returns to the view it was opened from", () => {
   expect(f.live).toEqual({ type: "session", sessionID: "ses_root" });
   expect(enabled()).toBe(false);
 });
+
+test("a screen that handles Escape itself stays open", () => {
+  const f = fakeRouter({ type: "home" });
+  let editing = true;
+  const screen = registerScreen(f.ctx, "irl-test", () => null as never, [], () => (editing ? ((editing = false), true) : false));
+  screen.open();
+  const escape = f.layer().commands!.find((c) => c.bind === "escape")!;
+  escape.run();
+  expect(f.live).toMatchObject({ type: "plugin", name: "irl-test" });
+  escape.run();
+  expect(f.live).toEqual({ type: "home" });
+});

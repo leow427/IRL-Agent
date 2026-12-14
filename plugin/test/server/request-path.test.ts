@@ -68,7 +68,7 @@ async function setup(opts: { signedIn?: boolean; eventsDown?: boolean } = {}) {
   };
   const host = createFakeHost({
     options: { service_url: BASE, client_version: TEST_CLIENT_VERSION },
-    sessions: [{ id: "ses_root" }, { id: "ses_child", parentID: "ses_root" }],
+    sessions: [{ id: "ses_root", location: { directory: "/work/project" } }, { id: "ses_child", parentID: "ses_root", location: { directory: "/work/project" } }],
   });
   const cleanup = await createServerSetup({ clock: t.clock, fetch, env: { IRL_DATA_DIR: dataDir }, hostname: "laptop", platform: "darwin", rpc: IRL_RPC_CONTRACT })(
     host.ctx,
