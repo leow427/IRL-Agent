@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { link, readdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import type { Clock } from "./clock";
 
 const RETRY_MS = 50;
@@ -39,6 +40,35 @@ async function isStale(lockPath: string, held: string, clock: Clock): Promise<bo
 }
 
 /**
+ * Creates the lock with its content in one step (PA-113): the content is written to a side file of its own, which is
+ * then linked to the lock path. The link fails with EEXIST when the lock is held, and no reader ever sees a lock that
+ * is still empty. A side file left by a killed caller is removed once it is more than 10 seconds older than this one,
+ * by file times alone, so a clock far from the file times never removes a live one.
+ */
+async function createLock(lockPath: string, content: string): Promise<void> {
+  const side = `${lockPath}-${randomUUID()}.new`;
+  await writeFile(side, content, { flag: "wx", mode: 0o600 });
+  try {
+    await link(side, lockPath);
+    // The lock is held from here, so a failed cleanup must not fail the caller and leave the lock with no holder.
+    await removeOldSideFiles(lockPath, side).catch(() => {});
+  } finally {
+    await unlink(side).catch(() => {});
+  }
+}
+
+async function removeOldSideFiles(lockPath: string, side: string): Promise<void> {
+  const prefix = `${basename(lockPath)}-`;
+  const own = (await stat(side)).mtimeMs;
+  for (const name of await readdir(dirname(lockPath))) {
+    if (!name.startsWith(prefix) || !name.endsWith(".new")) continue;
+    const path = join(dirname(lockPath), name);
+    const info = await stat(path).catch(() => null);
+    if (info !== null && own - info.mtimeMs > STALE_MS) await unlink(path).catch(() => {});
+  }
+}
+
+/**
  * Runs fn while holding an exclusive lock file, shared by every process that uses the same path (PA-65, PA-67). The
  * file holds the clock's time when the lock was taken. A held lock is retried every 50 ms for up to 5 seconds, then the
  * call fails with "busy". A stale lock is taken over (PA-103).
@@ -51,7 +81,7 @@ export async function withLock<T>(lockPath: string, clock: Clock, fn: () => Prom
     mine = `${clock.now()}\n${randomUUID()}`;
     let retryAtOnce = false;
     try {
-      await writeFile(lockPath, mine, { flag: "wx", mode: 0o600 });
+      await createLock(lockPath, mine);
       break;
     } catch (e) {
       if (code(e) === "EEXIST") {

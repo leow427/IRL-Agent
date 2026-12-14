@@ -117,7 +117,8 @@ test("limits that arrive after setup stopped waiting are applied with a reload",
   const { host, snapshot } = await runSetup({ clock: s.t.clock, fetch, dataDir: s.dataDir, hangMs: SETUP_WAIT_MS });
   expect((await snapshot()).limits).toBeNull();
   release();
-  await flush();
+  // The limits come from the real service, which is real I/O.
+  await until(() => host.reloads() > 0);
   expect(host.reloads()).toBe(1);
   host.setModels([IRL_MODEL]);
   expect(host.applyModels()[0]!.limit).toEqual({ context: 32_768, output: 4096 });

@@ -72,6 +72,51 @@ test("concurrent writes to different keys are all kept", async () => {
   expect(JSON.parse(readFileSync(join(dir, "state.json"), "utf8"))).toEqual({ x: 1, y: 2, z: 3 });
 });
 
+test("one instance's concurrent writes take turns in memory and never wait for each other on the lock", async () => {
+  const dir = tempDir();
+  const clock = new FakeClock();
+  const s = createFileStorage(dir, clock);
+  // The first write holds the lock until it is let go, as a slow disk would.
+  const inside = deferred();
+  const go = deferred();
+  const realRename = fsp.rename;
+  const spy = spyOn(fsp, "rename").mockImplementationOnce(async (...args: Parameters<typeof realRename>) => {
+    inside.resolve();
+    await go.promise;
+    return realRename(...args);
+  });
+  try {
+    const first = s.set("device", "k1");
+    await inside.promise;
+    const second = s.set("account", "A");
+    // The clock never moves: a second write that met the held lock would wait for a 50 ms retry on it forever.
+    for (let i = 0; i < 20; i++) await Bun.sleep(1);
+    expect(clock.pendingTimers()).toBe(0);
+    go.resolve();
+    await Promise.all([first, second]);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(JSON.parse(readFileSync(join(dir, "state.json"), "utf8"))).toEqual({ device: "k1", account: "A" });
+  expect(existsSync(join(dir, "state.lock"))).toBe(false);
+});
+
+test("a failed write does not stop the next write of the same instance", async () => {
+  const dir = tempDir();
+  const s = createFileStorage(dir, new FakeClock());
+  const spy = spyOn(fsp, "rename").mockImplementationOnce(async () => {
+    throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
+  });
+  try {
+    const failed = s.set("device", "k1").catch((e) => e.code);
+    await s.set("account", "A");
+    expect(await failed).toBe("ENOSPC");
+  } finally {
+    spy.mockRestore();
+  }
+  expect(JSON.parse(readFileSync(join(dir, "state.json"), "utf8"))).toEqual({ account: "A" });
+});
+
 test("a held lock is retried every 50 ms and gives up after 5 seconds", async () => {
   const dir = tempDir();
   const clock = new FakeClock();
@@ -108,6 +153,79 @@ test("a waiting caller takes the lock once it is released", async () => {
   expect(existsSync(lock)).toBe(false);
 });
 
+test("PA-113: a lock being created is never seen empty and taken over, so two callers never hold it together", async () => {
+  const dir = tempDir();
+  // The fake clock is far from the file times, so a lock judged by its file time would read as stale.
+  const clock = new FakeClock(Date.UTC(2020, 0, 1));
+  const lock = join(dir, "state.lock");
+  // The first caller's write creates its file empty and stops there, as a write between its two steps does.
+  const created = deferred();
+  const go = deferred();
+  const realWriteFile = fsp.writeFile;
+  const spy = spyOn(fsp, "writeFile").mockImplementationOnce((async (...args: Parameters<typeof realWriteFile>) => {
+    await realWriteFile(args[0], "", args[2]);
+    created.resolve();
+    await go.promise;
+    await realWriteFile(args[0], args[1]);
+  }) as typeof realWriteFile);
+  let active = 0;
+  let most = 0;
+  const gate = deferred();
+  const run = () =>
+    withLock(lock, clock, async () => {
+      most = Math.max(most, ++active);
+      await gate.promise;
+      active--;
+    });
+  let done = 0;
+  const first = run().then(() => void done++);
+  await created.promise;
+  spy.mockRestore();
+  const second = run().then(() => void done++);
+  // The second caller either holds the lock or waits on the clock. It never takes over a lock being created.
+  await until(() => active === 1 || clock.pendingTimers() === 1);
+  go.resolve();
+  // Each caller now holds the lock or waits on the clock.
+  await until(() => active + clock.pendingTimers() === 2);
+  expect(active).toBe(1);
+  gate.resolve();
+  while (done < 2) {
+    await until(() => done === 2 || clock.pendingTimers() > 0);
+    clock.advance(50);
+  }
+  await Promise.all([first, second]);
+  expect(most).toBe(1);
+  expect(readdirSync(dir)).toEqual([]);
+});
+
+test("PA-113: a side file left by a killed caller is removed, and a recent one is kept", async () => {
+  const dir = tempDir();
+  const lock = join(dir, "state.lock");
+  const old = `${lock}-left.new`;
+  const recent = `${lock}-live.new`;
+  writeFileSync(old, "1\nleft");
+  writeFileSync(recent, "2\nlive");
+  const past = new Date(Date.now() - 11_000);
+  utimesSync(old, past, past);
+  // The clock is far from the file times: only the file times decide.
+  expect(await withLock(lock, new FakeClock(Date.UTC(2020, 0, 1)), async () => "ran")).toBe("ran");
+  expect(readdirSync(dir)).toEqual(["state.lock-live.new"]);
+});
+
+test("PA-113: a failed side file cleanup after the lock is taken still runs fn and leaves no lock behind", async () => {
+  const dir = tempDir();
+  const lock = join(dir, "state.lock");
+  const spy = spyOn(fsp, "readdir").mockImplementationOnce(async () => {
+    throw Object.assign(new Error("too many open files"), { code: "EMFILE" });
+  });
+  try {
+    expect(await withLock(lock, new FakeClock(), async () => "ran")).toBe("ran");
+  } finally {
+    spy.mockRestore();
+  }
+  expect(readdirSync(dir)).toEqual([]);
+});
+
 test("a stale lock is taken over by exactly one of two takers", async () => {
   const dir = tempDir();
   const clock = new FakeClock();
@@ -127,7 +245,8 @@ test("a stale lock is taken over by exactly one of two takers", async () => {
   await until(() => inside.length === 1 && clock.pendingTimers() === 1);
   expect(inside.length).toBe(1);
   gate.resolve();
-  await until(() => inside.length === 2);
+  // The waiter retries once the holder has removed its lock file, which is real I/O after its work ends.
+  await until(() => inside.length === 2 && !existsSync(lock));
   clock.advance(50);
   await both;
   expect(inside).toHaveLength(4);

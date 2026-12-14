@@ -19,6 +19,8 @@ export interface ClientStorage {
  */
 export function createFileStorage(dir: string, clock: Clock): ClientStorage {
   const file = join(dir, "state.json");
+  /** The last write of this instance. Its writes take turns here, so they never wait for each other on the lock file. */
+  let queue: Promise<unknown> = Promise.resolve();
 
   async function read(): Promise<Record<string, unknown>> {
     const text = await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? null : Promise.reject(e)));
@@ -33,7 +35,13 @@ export function createFileStorage(dir: string, clock: Clock): ClientStorage {
     }
   }
 
-  async function update<T>(change: (state: Record<string, unknown>) => { write: boolean; result: T }): Promise<T> {
+  function update<T>(change: (state: Record<string, unknown>) => { write: boolean; result: T }): Promise<T> {
+    const next = queue.then(() => locked(change));
+    queue = next.catch(() => {});
+    return next;
+  }
+
+  async function locked<T>(change: (state: Record<string, unknown>) => { write: boolean; result: T }): Promise<T> {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     // mkdir leaves an existing folder's mode alone.
     await chmod(dir, 0o700);

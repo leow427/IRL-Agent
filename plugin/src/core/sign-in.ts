@@ -84,9 +84,10 @@ export function createAccount(d: AccountDeps) {
 
   /** Uses `k`, stored by this window or another, from now on. */
   function use(k: string): void {
+    // A key this window already uses keeps its stream, which a start leaves alone, so its state stays as it is.
+    if (key !== k) store.update({ service: "connecting" });
     key = k;
     stopPolling();
-    store.update({ service: "connecting" });
     start();
   }
 

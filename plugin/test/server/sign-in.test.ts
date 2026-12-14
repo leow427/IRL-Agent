@@ -91,6 +91,19 @@ async function advanceUntil(s: ReturnType<typeof service>, cond: () => Promise<b
   throw new Error("the condition did not hold within 20 seconds on the clock");
 }
 
+/**
+ * Lets at most 5 seconds pass on the clock in 100 ms steps, then waits with the clock still until `cond` holds, so real
+ * I/O that finishes after the last step, such as a state file read, does not move the clock past 5 seconds.
+ */
+async function withinFiveSeconds(s: ReturnType<typeof service>, cond: () => Promise<boolean>): Promise<void> {
+  for (let i = 0; i < 50 && !(await cond()); i++) {
+    s.t.clock.advance(100);
+    await flush();
+    await Bun.sleep(1);
+  }
+  while (!(await cond())) await Bun.sleep(1);
+}
+
 /** Lets the clock run for one second in small steps, with real I/O finishing between them. */
 async function settle(s: ReturnType<typeof service>): Promise<void> {
   for (let i = 0; i < 10; i++) {
@@ -230,6 +243,9 @@ test("client_too_old shows the update dialog and stops sending", async () => {
   await storage(s, dir).set("device", a.key);
   const w = await window(s, dir);
   await advanceUntil(s, async () => (await w.snapshot()).service === "ok");
+  // Setup reports ok from the models reply. The stream's own requests, which read the key from the file first, are
+  // done once the device notices are asked for at its opening, so none of them reaches the service after the 426.
+  await advanceUntil(s, async () => s.sent.some((r) => r.path === "/api/client/device-notices"));
   s.t.ctx.settings.set("client.min_version", "9.0.0", { kind: "setup" });
   expect((await w.request()).status).toBe(426);
   const state = await w.snapshot();
@@ -271,9 +287,7 @@ test("two windows: a sign-in in one is adopted by the other without a second enr
   const one = await window(s, dir);
   const two = await window(s, dir);
   expect(await one.call("sign_in", { student_id: STUDENT_ID })).toMatchObject({ ok: true });
-  const start = s.t.clock.now();
-  await advanceUntil(s, async () => (await two.snapshot()).service === "ok");
-  expect(s.t.clock.now() - start).toBeLessThanOrEqual(5000);
+  await withinFiveSeconds(s, async () => (await two.snapshot()).service === "ok");
   expect((await two.snapshot()).account?.displayName).toBe("Person C");
   // PA-111: the window's own dialog, still open, adopts the same key, and the window stays connected.
   expect(await two.call("sign_in", { student_id: STUDENT_ID })).toEqual({ ok: true, output: { display_name: "Person C", first_device: false } });
@@ -658,7 +672,5 @@ test("a 401 on a model request signs out and stops the stream, and a key stored 
   expect(await storage(s, dir).get("device")).toBeUndefined();
   // Another window signs in and stores a working key.
   await storage(s, dir).set("device", s.t.secondDevice(a.user.id).key);
-  const start = s.t.clock.now();
-  await advanceUntil(s, async () => (await w.snapshot()).service === "ok");
-  expect(s.t.clock.now() - start).toBeLessThanOrEqual(5000);
+  await withinFiveSeconds(s, async () => (await w.snapshot()).service === "ok");
 });
