@@ -59,6 +59,32 @@ async function errorCode(res: Response): Promise<unknown> {
   return body?.error?.code;
 }
 
+/** The variables the launcher replaces or unsets, whose own values it records in `IRL_ORIGINAL_*` (PA-67). */
+export const LAUNCHER_VARIABLES = [
+  "XDG_DATA_HOME",
+  "XDG_STATE_HOME",
+  "XDG_CACHE_HOME",
+  "OPENCODE_CONFIG_DIR",
+  "OPENCODE_CONFIG",
+  "OPENCODE_CONFIG_CONTENT",
+  "OPENCODE_CLI_CONFIG_CONTENT",
+  "OPENCODE_DB",
+  "OPENCODE_FLAGS",
+  "OPENCODE_MODELS_URL",
+  "OPENCODE_MODELS_PATH",
+];
+
+/** PA-93: a shell command the agent runs gets the person's own folders back, and none of the launcher's variables. */
+function restoreShellEnv(env: Record<string, string | undefined>): void {
+  for (const name of LAUNCHER_VARIABLES) {
+    const own = env[`IRL_ORIGINAL_${name}`];
+    if (own === undefined) continue;
+    if (own === "") delete env[name];
+    else env[name] = own;
+  }
+  for (const name of Object.keys(env)) if (name.startsWith("IRL_") || name.startsWith("OPENCODE_DISABLE_")) delete env[name];
+}
+
 /** The OpenCode adapter of the server part. `server/index.ts` passes the real clock, fetch and environment. */
 export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promise<() => Promise<void>> {
   return async (ctx) => {
@@ -433,6 +459,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       ),
       // PA-77: no title request reaches the service.
       ctx.session.hook("title", (event) => void (event.result = titleFor(event.messages)), { providerID: IRL_PROVIDER }),
+      ctx.shell.hook("create.before", (event) => restoreShellEnv(event.env)),
     ]);
 
     if (started) live.start();

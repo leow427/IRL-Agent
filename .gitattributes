@@ -1,0 +1,2 @@
+# The launcher is a POSIX shell script, so it keeps LF line endings on every checkout.
+client/launcher/irl text eol=lf

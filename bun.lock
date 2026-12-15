@@ -16,6 +16,10 @@
         "@irl/shared": "workspace:*",
       },
     },
+    "client": {
+      "name": "@irl/client",
+      "version": "0.0.0",
+    },
     "plugin": {
       "name": "@irl/plugin",
       "version": "0.0.0",
@@ -104,6 +108,8 @@
     "@babel/types": ["@babel/types@7.29.18", "", { "dependencies": { "@babel/helper-string-parser": "^7.29.17", "@babel/helper-validator-identifier": "^7.29.17" } }, "sha512-mE7CnaDw8d6YZeACu9N6OVAI/XJ0G4QmWGBfQ0jC+1UOvZheAwPeygLhDZ1sCce9lR4q/NuCfa4r6Jqs86Mgcg=="],
 
     "@irl/bench": ["@irl/bench@workspace:bench"],
+
+    "@irl/client": ["@irl/client@workspace:client"],
 
     "@irl/plugin": ["@irl/plugin@workspace:plugin"],
 

@@ -1,0 +1,29 @@
+#!/bin/sh
+# IRL Agent launcher (D-56, PA-67). It starts the pinned OpenCode with the client's own folders, so a personal
+# OpenCode installation is untouched, and replaces itself with OpenCode.
+set -eu
+
+# The setup writes the IRL_HOME it installed into on this line.
+IRL_DEFAULT_HOME="$HOME/.irl-agent"
+IRL_HOME="${IRL_HOME:-$IRL_DEFAULT_HOME}"
+
+# The person's own values, which the plugin gives back to the shell commands the agent runs (PA-93). Each is recorded
+# in IRL_ORIGINAL_<name>, empty when unset, and unset here: the folders, and the OpenCode variables that would bring a
+# personal configuration, database, model catalog or flags into the client.
+for name in XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME OPENCODE_CONFIG_DIR \
+  OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_CLI_CONFIG_CONTENT OPENCODE_DB OPENCODE_FLAGS \
+  OPENCODE_MODELS_URL OPENCODE_MODELS_PATH; do
+  eval "IRL_ORIGINAL_$name=\${$name-}"
+  export "IRL_ORIGINAL_$name"
+  unset "$name"
+done
+
+export OPENCODE_CONFIG_DIR="$IRL_HOME/config"
+export XDG_DATA_HOME="$IRL_HOME/data"
+export XDG_STATE_HOME="$IRL_HOME/state"
+export XDG_CACHE_HOME="$IRL_HOME/cache"
+export IRL_DATA_DIR="$IRL_HOME/data/irl"
+export OPENCODE_DISABLE_AUTOUPDATE=1
+export OPENCODE_DISABLE_MODELS_FETCH=1
+
+exec "$IRL_HOME/opencode/2.5.1/opencode" --standalone "$@"
