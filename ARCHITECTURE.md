@@ -1256,7 +1256,7 @@ More monitoring can be added later if a real problem appears. Collection of cont
 
 ### 15.8 Interface
 
-**Chosen:** the TUI as the only interface (D-37, Confirmed).
+**Chosen:** the TUI as the only interface for staff and admins (D-37, Confirmed), and a read-only web dashboard for the owner's managers, built after phase 5 (D-58, Confirmed).
 
 | Option | Trade-off |
 |---|---|
@@ -1265,6 +1265,8 @@ More monitoring can be added later if a real problem appears. Collection of cont
 | OpenCode's browser interface, opened from a desktop shortcut | The earlier proposal for staff who avoid terminals (D-19, D-24). It needed a second part of the plugin, built on an API that upstream marks experimental. Staff who prefer an editor can run the TUI inside VS Code (section 9.5). |
 
 The owner wants everything controlled from the terminal interface.
+
+On 2026-12-15 the owner stated that a web dashboard for the owner's managers was an original goal of the project, which the move to the TUI alone left out. D-58 restores it as a read-only view, built last. Staff and admins still act only through the TUI. What the dashboard shows, who sees it, where it is reached and how its viewers sign in are open (Q-25).
 
 ### 15.9 Deferred: booking away from the terminal
 
@@ -1375,7 +1377,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-34 | A waiting queue does not limit extensions. Only another booking does. | Confirmed | 4.2 |
 | D-35 | The direct method is the chosen network path, subject to V-01. No equipment is added, so the two-network box is rejected. The dial-out tunnel is the only fallback, and it is not used without campus IT's approval (Q-15). | Confirmed | 6.2 |
 | D-36 | BitLocker stays off on the workstation. Exposure of the database and the stored secrets through theft is an accepted risk. | Confirmed | 11.7, 12.5 |
-| D-37 | The TUI is the only interface. All staff and admin functions are in it. There is no portal and no supported browser interface. | Confirmed | 9, 10 |
+| D-37 | The TUI is the only interface. All staff and admin functions are in it. There is no portal and no supported browser interface. D-58 adds a read-only web dashboard for the owner's managers. | Confirmed | 9, 10 |
 | D-38 | The project releases a copy of OpenCode's VS Code extension that runs the launcher. Other editors are deferred. | Proposed | 9.5 |
 | D-39 | Staff sign in from the TUI with their student ID. A one-time code for new devices is optional for each person and off by default. The exposure this leaves is an accepted risk. | Confirmed | 5.2, 12.5 |
 | D-40 | Enrollment details: each device is remembered through its own key, admin accounts always require a code, a person's other devices are notified of a new enrollment, a device enrolled without a code has limited rights for its first day, and student IDs are stored as a keyed hash. | Proposed | 5 |
@@ -1396,6 +1398,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-55 | The model engine is Basalt, a fork of Strata built for NVIDIA Blackwell GPUs. It replaces Strata. The results of the workstation session under Strata stay as a record, and its engine tests are repeated on Basalt. | Confirmed | 2, 7, 13, 16 |
 | D-56 | The client is called "IRL Agent", and the launcher's command is `irl`: short to type, and clear of OpenCode's own `opencode` command. The name appears in words only, with no logo. | Proposed | 9.4 |
 | D-57 | The installer does not include the `claude` command-line tool. It offers to install it from Anthropic's official installer when it is missing, so Anthropic's own updater keeps it current and the project redistributes nothing it does not own. | Proposed | 9.8 |
+| D-58 | The owner's managers get a read-only web dashboard. It is built at the end, after phase 5. Its contents, viewers, address and sign-in are decided when it is planned (Q-25). | Confirmed | 15.8, 19 |
 
 ## 18. Open questions
 
@@ -1417,6 +1420,7 @@ The last column states when each answer is needed (D-42). No open question holds
 | Q-18 | Who writes the usage rules that the client shows at first sign-in? | Staff rollout cannot start without the text. | The owner and supervisors | Before rollout |
 | Q-20 | Should staff be able to book from a phone or from off campus? | It adds a public component. | The owner, once the core is in use. The direction chosen for it is recorded in section 15. | Later |
 | Q-24 | Which Basalt pack of Qwen3.8-Flash-Next replaces IQ3_S? | Basalt has no IQ3_S pack. The nearest is `UD-IQ3_XXS`, and Basalt's default is `NVFP4-DQ6_K`. The choice sets the model's quality, speed and memory use, and the latency baseline. | The owner | At the Basalt session |
+| Q-25 | What does the managers' web dashboard show, who are its viewers, where is it reached, and how do they sign in? | It adds a second interface, a browser sign-in and the threats a web app brings (section 15.8). It may also reopen the Phase 4 choice of no usage export (PA-225). | The owner | Before the dashboard is planned, after phase 5 |
 
 ### 18.2 Resolved
 
@@ -1446,6 +1450,7 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | 3 | The plugin and the launcher: sign-in and the greeting, the status line, the cards, the calendar and booking screens, the profile, memory, the notice, and the VS Code extension copy. Q-06 and Q-21 are settled (D-56, D-57). The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. The agent red team follows (V-23), then signed requests (D-48). V-26 checks memory on the real model. |
 | 4 | The admin screens: accounts, usage, hardware, settings, the audit log. | The service is run from the admin screens. |
 | 5 | Staff rollout: the network path (V-01), the hostname and certificate (Q-04, V-09), the installer and signed releases, backups and a restore drill, alerts, runbooks, the usage rules, and a pilot with two or three staff. The penetration test runs during the pilot (V-24). The deferred questions are answered at the start of this phase. | Ready for all staff, with the three security reports published. |
+| 6 | A read-only web dashboard for the owner's managers (D-58). Its contents, viewers, address and sign-in are decided first (Q-25). | The owner's managers see the service's use in a browser. |
 | Later | If staff ask for it: booking from a phone or from off campus (section 15.9, Q-20). | Decided when staff ask. |
 
 ## 20. Glossary
