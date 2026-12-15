@@ -15,6 +15,16 @@ test("openDb enables WAL and foreign keys and applies migrations", () => {
   cleanup();
 });
 
+test("openDb sets synchronous FULL, and a test database runs at NORMAL", () => {
+  const { db, path, cleanup } = openTestDb();
+  expect(db.get<{ synchronous: number }>("PRAGMA synchronous")!.synchronous).toBe(1);
+  db.close();
+  const prod = openDb(path);
+  expect(prod.get<{ synchronous: number }>("PRAGMA synchronous")!.synchronous).toBe(2);
+  prod.close();
+  cleanup();
+});
+
 test("migration 0001 creates every Phase 1 table", () => {
   const { db, cleanup } = openTestDb();
   const names = db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map((r) => r.name);

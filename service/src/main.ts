@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { systemClock, type Clock } from "./clock";
 import { loadConfig } from "./config";
 import type { ServiceContext } from "./context";
-import { openDb } from "./db/sqlite";
+import { openDb, type OpenDbTestOptions } from "./db/sqlite";
 import { createEngineClient, createUpstreamSlot } from "./gateway/upstream";
 import { createApp } from "./http/app";
 import { errorResponse } from "./http/errors";
@@ -22,14 +22,14 @@ export const DB_FILE = "irl.db";
 
 export async function startService(
   configPath: string,
-  opts?: { clock?: Clock; probe?: Probe },
+  opts?: { clock?: Clock; probe?: Probe; db?: OpenDbTestOptions },
 ): Promise<{ hostname: string; port: number; stop(): void }> {
   const clock = opts?.clock ?? systemClock;
   const config = loadConfig(configPath);
   // Before the database opens, so a missing key (setup init not run) leaves nothing open.
   const studentIdKey = readStudentIdKey(join(config.secrets_dir, STUDENT_ID_KEY_FILE));
   const engineApiKey = readEngineApiKey(config.engine.api_key_file);
-  const db = openDb(join(config.data_dir, DB_FILE));
+  const db = openDb(join(config.data_dir, DB_FILE), opts?.db);
   const log = createLogger((line) => console.log(line), clock);
   const settings = createSettings(db, clock);
   const ctx: ServiceContext = installTurns({

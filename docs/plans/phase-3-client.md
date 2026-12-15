@@ -41,6 +41,7 @@
 
 - **D-56.** The client is "IRL Agent" and the command is `irl`. Decided under the owner's delegation on 2026-12-11.
 - **D-57.** The installer never includes `claude`, and offers Anthropic's official installer when it is missing. Decided under the owner's delegation on 2026-12-11. The V-22 reading of 2026-12-11 confirms it (the Claude Code licence grants no redistribution right).
+- **SQLite durability.** The service sets `synchronous = FULL` on its database on every platform, so every committed booking, enrollment and audit entry survives a power cut. Test databases run at `NORMAL` through a test-only option of `openDb`, which production never passes. Decided by the owner on 2026-12-15.
 - **Open for the owner:** V-22 for OpenAI. No permission was found for a ChatGPT sign-in through a third-party client. PA-75 keeps the sign-in as upstream offers it, without advertising it, until the owner decides.
 
 ## Phase 2 Prerequisites

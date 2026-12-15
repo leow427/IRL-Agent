@@ -16,7 +16,15 @@ export interface Db {
   close(): void;
 }
 
-export function openDb(path: string): Db {
+/**
+ * Tests only. `synchronous: "NORMAL"` skips the disk flush at each commit (WAL still flushes at checkpoints), in place
+ * of the FULL that production sets. Production never passes it.
+ */
+export interface OpenDbTestOptions {
+  synchronous: "NORMAL";
+}
+
+export function openDb(path: string, testOnly?: OpenDbTestOptions): Db {
   const sqlite = new Database(path, { create: true, strict: true });
   let depth = 0;
   let pending: Array<() => void> = [];
@@ -75,6 +83,11 @@ export function openDb(path: string): Db {
     db.exec("PRAGMA busy_timeout = 5000");
     const mode = db.get<{ journal_mode: string }>("PRAGMA journal_mode = WAL")?.journal_mode;
     if (mode !== "wal") throw new Error(`database could not switch to WAL (journal_mode is ${mode})`);
+    // FULL on every platform, so a committed row survives a power cut. The macOS system SQLite would default WAL to NORMAL.
+    const sync = testOnly?.synchronous ?? "FULL";
+    db.exec(`PRAGMA synchronous = ${sync}`);
+    const level = db.get<{ synchronous: number }>("PRAGMA synchronous")?.synchronous;
+    if (level !== { NORMAL: 1, FULL: 2 }[sync]) throw new Error(`database could not set synchronous = ${sync} (it is ${level})`);
     db.exec("PRAGMA foreign_keys = ON");
     // Overwrite deleted content so it does not linger on disk (SQLite's default is off).
     db.exec("PRAGMA secure_delete = ON");

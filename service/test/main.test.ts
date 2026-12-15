@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configPathFromArgs, startService } from "../src/main";
 import { createEngineKeyFile, createStudentIdKeyFile, STUDENT_ID_KEY_FILE } from "../src/secrets";
-import { openDb } from "../src/db/sqlite";
+import * as sqlite from "../src/db/sqlite";
+import { openDb, type Db } from "../src/db/sqlite";
 import { MODEL_PROBE_INTERVAL_MS } from "../src/scheduler/model-monitor";
 import { FakeClock } from "./support/fake-clock";
 import { createFakeProbe } from "./support/harness";
@@ -63,6 +64,21 @@ test("startService serves /healthz on loopback from the configured data dir", as
     expect(await Bun.file(join(dir, "irl.db")).exists()).toBe(true);
   } finally {
     serve.mockRestore();
+  }
+});
+
+test("startService opens its database with synchronous FULL", async () => {
+  const configPath = writeConfig();
+  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
+  createEngineKeyFile(join(dir, "engine.key"));
+  const opened = spyOn(sqlite, "openDb");
+  try {
+    const svc = await start(configPath);
+    stop = svc.stop;
+    const db = opened.mock.results[0]!.value as Db;
+    expect(db.get<{ synchronous: number }>("PRAGMA synchronous")!.synchronous).toBe(2);
+  } finally {
+    opened.mockRestore();
   }
 });
 
