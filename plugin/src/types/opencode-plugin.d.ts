@@ -194,7 +194,8 @@ declare module "@opencode/plugin" {
       readonly name: string;
       readonly input: Input;
       readonly description: string;
-      readonly options?: { readonly namespace?: string; readonly permission?: string };
+      /** `codemode: false` offers the tool only as a direct tool, never inside Code Mode. Its object form is left out. */
+      readonly options?: { readonly namespace?: string; readonly permission?: string; readonly codemode?: boolean };
       readonly execute: (input: ToolInputValue<Input>, context: ToolContext) => Promise<ToolResult>;
     }
     /** A registered tool as the editor lists it. Its `execute` is left out, because the plugin never runs another tool. */

@@ -8,6 +8,7 @@ import { createFileStorage } from "../core/file-storage";
 import { rewriteHeaders } from "../core/headers";
 import { ATTEMPT_TIMEOUT_MS, createHoldController, errorReply } from "../core/hold";
 import { createLiveStatus } from "../core/live-status";
+import { createMemory, TOOL_NAME } from "../core/memory/tool";
 import { createAccount, type Refusal } from "../core/sign-in";
 import { notifyToToast } from "../core/notify";
 import { createProfile } from "../core/profile";
@@ -144,6 +145,44 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     };
     ops.ack_device_notices = { input: z.object({}), run: async () => (await account.ackNotices(), {}) };
 
+    const memory = createMemory({
+      dataDir: dataDir!,
+      clock: deps.clock,
+      budgets: { style: options.memoryStyleBudget, project: options.memoryProjectBudget },
+      storage,
+      userId: () => store.get().account?.userId ?? null,
+      session: async (sessionID) => {
+        const s = await ctx.session.get({ sessionID });
+        return { root: s.parentID === undefined, directory: s.location.directory };
+      },
+      toast: (message) => void rpc.events.emit("toast", { message, variant: "info" }).catch(() => {}),
+      enabled: (on) => void (store.get().memoryEnabled !== on && store.update({ memoryEnabled: on })),
+    });
+    // A change of account shows that account's switch.
+    let memoryAccount = store.get().account?.userId ?? null;
+    store.onChange((s) => {
+      const userId = s.account?.userId ?? null;
+      if (userId !== memoryAccount) (memoryAccount = userId), void memory.refresh().catch(() => {});
+    });
+    await memory.refresh().catch(() => {});
+    const section = z.enum(["coding", "conversation", "project"]);
+    const userId = z.number().int().positive();
+    // PA-117: each reads the stored key first, as a model call does, so a key another window stored in place of this
+    // window's clears the account before any notes are shown or changed.
+    const keyFirst = <I, O>(run: (input: I) => Promise<O>) => async (input: I) => (await key(), run(input));
+    ops.memory = { input: z.object({}), run: keyFirst(() => memory.show()) };
+    ops.memory_edit = {
+      input: z.object({ user_id: userId, section, folder: z.string().optional(), old: z.string(), note: z.string() }),
+      run: keyFirst((i) => memory.edit(i.user_id, i.section, i.folder, i.old, i.note)),
+    };
+    ops.memory_delete = {
+      input: z.object({ user_id: userId, section, folder: z.string().optional(), note: z.string() }),
+      run: keyFirst((i) => memory.remove(i.user_id, i.section, i.folder, i.note)),
+    };
+    ops.memory_clear_project = { input: z.object({ user_id: userId, folder: z.string().min(1) }), run: keyFirst((i) => memory.clearProject(i.user_id, i.folder)) };
+    ops.memory_forget = { input: z.object({ user_id: userId }), run: keyFirst((i) => memory.forget(i.user_id)) };
+    ops.memory_toggle = { input: z.object({ user_id: userId, enabled: z.boolean() }), run: keyFirst((i) => memory.toggle(i.user_id, i.enabled)) };
+
     /** A refused key signs out, and a refused client version pauses the lab's model, from any reply. */
     function refuse(code: Refusal): void {
       void account!.refused(code).catch(() => {});
@@ -208,6 +247,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       }
     } else account.watch();
 
+    // Memory design 5.3: offered as a direct tool only, never inside Code Mode.
+    const tools = await ctx.tool.transform((editor) => editor.add(memory.tool));
     // F-11: the first run finds no IRL model, and the editor is synchronous, so it reads limits loaded beforehand.
     const transform = await ctx.model.transform((editor) => {
       if (limits === null) return;
@@ -240,7 +281,12 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       }
     })();
     const hooks = await Promise.all([
-      ctx.session.hook("prompt", (e) => classifier.onPrompt(e)),
+      // Memory design 5.7: a tool call names no provider, so each session's is recorded at its every model call.
+      ctx.session.hook("context", (event) => {
+        memory.onModelCall(event.sessionID, event.model.providerID);
+        if (event.model.providerID !== IRL_PROVIDER) delete event.tools[TOOL_NAME];
+      }),
+      ctx.session.hook("prompt", (e) => (memory.onPrompt(e), classifier.onPrompt(e))),
       // V-05: the hook never throws, and every reply it makes itself has a status OpenCode does not retry.
       ctx.session.hook(
         "http.request",
@@ -280,13 +326,17 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         },
         { providerID: IRL_PROVIDER },
       ),
-      // PA-72: the accepted profile goes to every IRL call of a session, a subagent's included, and to no other model.
+      // PA-72: the accepted profile and the notes go to every IRL call of a session, a subagent's included, and to no
+      // other model. The memory tool stays only in a root session whose memory is on.
       ctx.session.hook(
         "context",
         async (event) => {
           // The key the request goes with is read first, so a key another window stored is adopted before the profile is.
           await key();
-          event.system.push(...buildContext({ profile: await profile.forSession(event.sessionID), notes: null }));
+          const profileText = await profile.forSession(event.sessionID);
+          const notes = await memory.context(event.sessionID);
+          if (!notes.tool) delete event.tools[TOOL_NAME];
+          event.system.push(...buildContext({ profile: profileText, notes: notes.notes }));
         },
         { providerID: IRL_PROVIDER },
       ),
@@ -304,6 +354,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       // OpenCode exits right after the cleanup, so the queue leave is awaited, for a bounded time.
       await within(deps.clock, hold.leaving(), SETUP_WAIT_MS);
       for (const h of hooks) await h.dispose();
+      await tools.dispose();
       await transform.dispose();
       await rpc.dispose();
     };

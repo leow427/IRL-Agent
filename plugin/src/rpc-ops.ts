@@ -1,3 +1,5 @@
+import type { Section } from "./core/memory/notes";
+import type { MemoryShown } from "./view/memory";
 import type { AcceptedProfile } from "./view/profile";
 import type { HereResponse, NoticeResponse, ProfileResponse, ProjectListResponse, ReleaseResponse, StillHereResponse } from "@irl/shared";
 
@@ -32,6 +34,16 @@ export type RpcOps = {
   projects: { input: Record<string, never>; output: ProjectListResponse };
   /** Section 11.4: the folder's answer, a project or null for "Not an IRL project". */
   set_project: { input: { directory: string; project_id: number | null }; output: Record<string, never> };
+  /** `/memory`: the signed-in account's notes and switch. Each change below names the account the screen showed. */
+  memory: { input: Record<string, never>; output: MemoryShown };
+  /** Replaces a note. A project note names its folder. */
+  memory_edit: { input: { user_id: number; section: Section; folder?: string; old: string; note: string }; output: Record<string, never> };
+  memory_delete: { input: { user_id: number; section: Section; folder?: string; note: string }; output: Record<string, never> };
+  memory_clear_project: { input: { user_id: number; folder: string }; output: Record<string, never> };
+  /** Removes the account's notes file. */
+  memory_forget: { input: { user_id: number }; output: Record<string, never> };
+  /** Turns memory on or off for the account, in every window (PA-91). */
+  memory_toggle: { input: { user_id: number; enabled: boolean }; output: Record<string, never> };
 };
 
 /** The output of the RPC method `call`. */

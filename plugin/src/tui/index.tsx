@@ -13,6 +13,7 @@ import { type AskEvent, createIrlClient } from "./client";
 import { COMMANDS } from "./commands";
 import { claimGreeting } from "./greeting";
 import { createGreetingPlayer } from "./greeting-player";
+import { createMemoryScreen } from "./memory";
 import { createNoticeDialog } from "./notice";
 import { createProfileScreen } from "./profile";
 import { pickProject } from "./project-picker";
@@ -95,6 +96,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   const reactNow = () => {
     react(state(), ctx.ui.model.current());
     profile.account(userId());
+    memory.account(userId());
     cards.update();
     // A question that found another dialog on screen opens once it has closed.
     questions.retry();
@@ -114,6 +116,8 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   ctx.keymap.layer(() => choiceKeyLayer(choice));
   const profile = createProfileScreen(ctx, irl, choice, state);
   run.profile = () => profile.open();
+  const memory = createMemoryScreen(ctx, irl, choice, () => ctx.location?.directory ?? "");
+  run.memory = () => memory.open();
   // One question at a time, and none over another dialog: a dialog the host opens closes the one on screen.
   const questions = createQuestions(
     (fn) => void setTimeout(fn, 0),
@@ -161,8 +165,9 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     clearTimeout(noticeTimer);
     notice.dispose();
     questions.dispose();
-    if (form.isOpen() || choice.spec() !== null || questions.isOpen()) ctx.ui.dialog.clear();
+    if (form.isOpen() || choice.spec() !== null || questions.isOpen() || memory.isDialogOpen()) ctx.ui.dialog.clear();
     profile.unregister();
+    memory.unregister();
   };
 }
 

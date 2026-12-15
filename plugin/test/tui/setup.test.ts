@@ -65,6 +65,7 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
     calls: [] as string[],
     sizes: [] as unknown[],
     selects: [] as Array<{ title: string }>,
+    prompts: [] as Array<{ title: string; value?: string }>,
     inputs: [] as Array<{ op: string; input: any }>,
   };
   const screens = new Map<string, (o: { data?: unknown }) => any>();
@@ -128,6 +129,13 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
             close = () => resolve(undefined);
             pick = (v) => ((close = undefined), resolve(v));
           }),
+        prompt: (o: { title: string; value?: string }) =>
+          new Promise((resolve) => {
+            close?.();
+            shown.prompts.push(o);
+            close = () => resolve(undefined);
+            pick = (v) => ((close = undefined), resolve(v));
+          }),
       },
       toast: { show: (t: unknown) => void shown.toasts.push(t) },
       router: {
@@ -161,7 +169,7 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
     /** Whether a dialog is open, as the host's dialog stack holds it. */
     open: () => close !== undefined,
     route: () => route,
-    /** Chooses an option of the open select dialog. */
+    /** Chooses an option of the open select dialog, or answers the open prompt dialog. */
     pick: (value: unknown) => pick!(value),
     /** Draws a registered screen, as the host does for its route. */
     screen: (name: string) => screens.get(name)!({}),
@@ -270,7 +278,7 @@ test("the slash and palette commands are global, so the palette and the slash li
   const d = await drive();
   const commands = d.layers().find((l) => l.commands?.some((c) => c.id === "irl.profile"))!;
   expect(commands.mode).toBe("global");
-  expect(commands.commands!.map((c) => c.id)).toEqual(["irl.profile", "irl.project"]);
+  expect(commands.commands!.map((c) => c.id)).toEqual(["irl.profile", "irl.memory", "irl.project"]);
   d.cleanup();
 });
 
@@ -653,4 +661,92 @@ test("the acceptance dialog scrolls the whole change in an area that fits the te
   await settle();
   expect(d.shown.calls).toContain("accept_profile");
   d.cleanup();
+});
+
+const NOTES = { coding: ["Uses tabs."], conversation: [], projects: { "/work/project": ["Left off at the cancel button."] } };
+/** A driven TUI part whose `memory` operation answers `memory.value`. */
+async function withMemory() {
+  const memory = { value: { user_id: 2, enabled: true, notes: NOTES, problem: null, budgets: { style: 2000, project: 2000 } } as Record<string, any> };
+  const d = await drive({ answer: (op) => (op === "memory" ? { ok: true, output: memory.value } : undefined) });
+  d.send(state());
+  d.command("irl.memory");
+  await settle();
+  return { d, memory };
+}
+/** The lines of `/memory`. */
+const memoryLines = (d: Driven): string[] => find(d.screen("memory"), (e) => Array.isArray(e.props.each))!.props.each;
+
+test("/memory: the selection moves, e edits in a prompt, and d, p and f ask first with Keep selected", async () => {
+  const { d } = await withMemory();
+  expect(d.route()).toMatchObject({ name: "memory" });
+  expect(memoryLines(d)).toContain("  > Uses tabs.");
+  // `e` edits the selected note, from its own text.
+  d.key("irl.memory.edit", "e");
+  expect(d.shown.prompts.at(-1)).toMatchObject({ title: "Edit the note", value: "Uses tabs." });
+  d.pick("Uses 2-space indentation.");
+  await settle();
+  expect(d.shown.inputs).toContainEqual({ op: "memory_edit", input: { user_id: 2, section: "coding", old: "Uses tabs.", note: "Uses 2-space indentation." } });
+  // Down selects the project's heading: there is no note to edit or delete, and `p` clears the project.
+  d.key("irl.memory.down", "down");
+  expect(memoryLines(d)).toContain("> /work/project (this folder)                     30 / 2,000");
+  expect(d.key("irl.memory.edit", "e")).toBe(false);
+  expect(d.key("irl.memory.delete", "d")).toBe(false);
+  d.key("irl.memory.clear", "p");
+  expect(titles(d).at(-1)).toBe("Clear this project's notes?");
+  expect(d.shown.renders.at(-1)!().props.selected()).toBe(1);
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(d.shown.calls).not.toContain("memory_clear_project");
+  // `d` on the project's note asks, and Delete deletes it with its folder.
+  d.key("irl.memory.down", "down");
+  d.key("irl.memory.down", "down");
+  d.key("irl.memory.delete", "d");
+  expect(titles(d).at(-1)).toBe("Delete this note?");
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(d.shown.inputs).toContainEqual({ op: "memory_delete", input: { user_id: 2, section: "project", folder: "/work/project", note: "Left off at the cancel button." } });
+  d.key("irl.memory.forget", "f");
+  expect(titles(d).at(-1)).toBe("Forget everything?");
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(d.shown.inputs).toContainEqual({ op: "memory_forget", input: { user_id: 2 } });
+  d.key("irl.memory.back", "escape");
+  expect(d.route()).toEqual({ type: "home" });
+  d.cleanup();
+});
+
+test("/memory: o turns memory off for the account shown, and another account signing in closes the prompt and reads again", async () => {
+  const { d, memory } = await withMemory();
+  d.key("irl.memory.toggle", "o");
+  // The screen reads the switch again after the change.
+  memory.value = { ...memory.value, enabled: false };
+  await settle();
+  expect(d.shown.inputs).toContainEqual({ op: "memory_toggle", input: { user_id: 2, enabled: false } });
+  expect(memoryLines(d).at(-1)).toBe("f forget everything   o turn memory on");
+  d.key("irl.memory.toggle", "o");
+  await settle();
+  expect(d.shown.inputs).toContainEqual({ op: "memory_toggle", input: { user_id: 2, enabled: true } });
+  d.key("irl.memory.edit", "e");
+  expect(d.open()).toBe(true);
+  const reads = d.shown.calls.filter((c) => c === "memory").length;
+  memory.value = { ...memory.value, user_id: 99, notes: { coding: ["Person C's note."], conversation: [], projects: {} } };
+  d.send(state({ account: OTHER }));
+  expect(d.open()).toBe(false);
+  await settle();
+  expect(d.shown.calls).not.toContain("memory_edit");
+  expect(d.shown.calls.filter((c) => c === "memory").length).toBe(reads + 1);
+  expect(memoryLines(d)).toContain("  > Person C's note.");
+  d.cleanup();
+});
+
+test("/memory: closing the plugin closes an open edit prompt, and nothing is saved", async () => {
+  const { d } = await withMemory();
+  d.key("irl.memory.edit", "e");
+  expect(d.open()).toBe(true);
+  d.cleanup();
+  expect(d.open()).toBe(false);
+  await settle();
+  expect(d.shown.calls).not.toContain("memory_edit");
 });

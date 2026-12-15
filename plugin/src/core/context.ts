@@ -5,7 +5,7 @@ const PROFILE_PREAMBLE = "The person's profile file. It tells you who you are wo
 export function buildContext(o: { profile: string | null; notes: string | null }): Array<{ type: "text"; text: string }> {
   return [
     ...(o.profile === null ? [] : [{ type: "text" as const, text: `${PROFILE_PREAMBLE}\n\n${o.profile}` }]),
-    // Task 10 frames the notes.
+    // `notesText` frames the notes, with their preamble.
     ...(o.notes === null ? [] : [{ type: "text" as const, text: o.notes }]),
   ];
 }
