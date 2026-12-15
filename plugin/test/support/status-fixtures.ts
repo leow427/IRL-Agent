@@ -1,4 +1,4 @@
-import type { StatusResponse } from "@irl/shared";
+import type { BookingInfo, StatusResponse } from "@irl/shared";
 import type { ClientState } from "../../src/core/store";
 
 /** 2026-12-14, a Monday, in the lab's zone America/Chicago (UTC-6). */
@@ -55,6 +55,23 @@ export function state(over: Partial<ClientState> = {}): ClientState {
     rules: null,
     deviceNotices: [],
     memoryEnabled: false,
+    ...over,
+  };
+}
+
+/** A booking as the calendar and the own bookings list answer it, with the given fields replaced. */
+export function booking(id: number, name: string, start: string, end: string, over: Partial<BookingInfo> = {}): BookingInfo {
+  return {
+    id,
+    owner: { display_name: name },
+    yours: false,
+    start_at: start,
+    end_at: end,
+    state: "scheduled",
+    started_at: null,
+    ended_at: null,
+    end_reason: null,
+    project: null,
     ...over,
   };
 }

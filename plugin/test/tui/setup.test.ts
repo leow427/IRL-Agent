@@ -1,9 +1,11 @@
-import { expect, mock, test } from "bun:test";
+import { afterEach, expect, mock, setSystemTime, test } from "bun:test";
 import { getOwner } from "solid-js";
 import { noticeText, UPDATE_DIALOG, updateToast } from "../../src/view/greeting";
 import type { ClientState } from "../../src/core/store";
 import { DISCARD_TEXT, dialogTextRows, PROFILE_EDITOR, SCROLL_HINT, tooLong } from "../../src/view/profile";
-import { at, MIN, state, status } from "../support/status-fixtures";
+import type { BookingInfo } from "@irl/shared";
+import { labDay, labInstant } from "../../src/view/time";
+import { at, booking, MIN, NOW, state, status } from "../support/status-fixtures";
 
 // OpenCode's runtime modules are not installed (PA-101): the TUI part's `define` calls return their argument, and JSX
 // builds plain objects, since nothing is drawn here.
@@ -64,7 +66,7 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
     renders: [] as Array<() => any>,
     calls: [] as string[],
     sizes: [] as unknown[],
-    selects: [] as Array<{ title: string }>,
+    selects: [] as Array<{ title: string; options: Array<{ value: any }> }>,
     prompts: [] as Array<{ title: string; value?: string }>,
     inputs: [] as Array<{ op: string; input: any }>,
   };
@@ -122,7 +124,7 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
             shown.alerts.push(a);
             close = resolve;
           }),
-        select: (o: { title: string }) =>
+        select: (o: { title: string; options: Array<{ value: any }> }) =>
           new Promise((resolve) => {
             close?.();
             shown.selects.push(o);
@@ -278,7 +280,7 @@ test("the slash and palette commands are global, so the palette and the slash li
   const d = await drive();
   const commands = d.layers().find((l) => l.commands?.some((c) => c.id === "irl.profile"))!;
   expect(commands.mode).toBe("global");
-  expect(commands.commands!.map((c) => c.id)).toEqual(["irl.profile", "irl.memory", "irl.project"]);
+  expect(commands.commands!.map((c) => c.id)).toEqual(["irl.profile", "irl.memory", "irl.book", "irl.calendar", "irl.queue", "irl.release", "irl.extend", "irl.project"]);
   d.cleanup();
 });
 
@@ -749,4 +751,291 @@ test("/memory: closing the plugin closes an open edit prompt, and nothing is sav
   expect(d.open()).toBe(false);
   await settle();
   expect(d.shown.calls).not.toContain("memory_edit");
+});
+
+/** Waits for a condition the TUI part reaches through its own promises. */
+async function until(cond: () => boolean): Promise<void> {
+  while (!cond()) await Bun.sleep(1);
+}
+const LAB = "America/Chicago";
+const RULES = { step_minutes: 15, lead_minutes: 30, horizon_days: 7, daily_cap_minutes: 300, quiet_release_minutes: 30, still_there_lead_minutes: 5 };
+afterEach(() => void setSystemTime());
+/**
+ * A driven TUI part whose calendar and own bookings answer `data`, signed in as Person B (account 2), on Monday 14 at
+ * 1:45 PM lab time. `hold.calendar`, when set, is awaited before the calendar answers, and `answer` answers first.
+ */
+async function withBookings(own: BookingInfo[] = [], answer: (op: string, input: any) => unknown = () => undefined) {
+  setSystemTime(new Date(NOW));
+  const data = { cal: { bookings: own, blocks: [], time_zone: LAB, rules: RULES }, own: { bookings: own, cap: [] } };
+  const hold: { calendar?: Promise<void> } = {};
+  const d = await drive({
+    answer: (op, input) => {
+      const first = answer(op, input);
+      if (first !== undefined) return first;
+      if (op === "calendar") return (hold.calendar ?? Promise.resolve()).then(() => ({ ok: true, output: data.cal }));
+      if (op === "own_bookings") return { ok: true, output: data.own };
+      if (op === "release") return { ok: true, output: { released: true } };
+      if (op === "book") return { ok: true, output: { booking: booking(9, "Person B", input.start_at, input.end_at, { yours: true }) } };
+      return undefined;
+    },
+  });
+  d.send(state());
+  return { d, data, hold };
+}
+const lines = (d: Driven, name: string): string[] => find(d.screen(name), (e) => Array.isArray(e.props.each))!.props.each;
+const inputs = (d: Driven, op: string) => d.shown.inputs.filter((i) => i.op === op).map((i) => i.input);
+/** Monday 14, 11 PM to midnight on the lab's clock: Person B's own booking, upcoming at the fixed time. */
+const ownToday = () => {
+  const day = labDay(NOW, LAB);
+  return booking(5, "Person B", new Date(labInstant(day, 23 * 60, LAB)).toISOString(), new Date(labInstant(day, 23 * 60 + 60, LAB)).toISOString(), { yours: true });
+};
+
+test("/book: the day, start, end and project are chosen, the confirmation books for the account shown, and c cancels after asking", async () => {
+  const { d } = await withBookings([ownToday()]);
+  d.command("irl.book");
+  await until(() => d.shown.selects.length === 1);
+  const [daySelect] = d.shown.selects as Array<{ title: string; options: Array<{ value: any }> }>;
+  expect(daySelect!.title).toBe("Book which day?");
+  // Tomorrow is free all day at any time of the test, and today's own booking does not touch it.
+  d.pick(daySelect!.options[1]!.value);
+  await until(() => d.shown.selects.length === 2);
+  const starts = (d.shown.selects[1] as unknown as { title: string; options: Array<{ value: number }> });
+  expect(starts.title).toBe("Start at");
+  const start = starts.options[0]!.value;
+  d.pick(start);
+  await until(() => d.shown.selects.length === 3);
+  const ends = d.shown.selects[2] as unknown as { title: string; options: Array<{ value: number; description: string }> };
+  expect(ends.options[1]).toMatchObject({ value: start + 30 * MIN, description: "0:30" });
+  d.pick(start + 30 * MIN);
+  await until(() => d.shown.selects.length === 4);
+  expect(d.shown.selects[3]!.title).toBe("For which project?");
+  d.pick({ id: 1, name: "Robot arm", active: true });
+  await until(() => titles(d).at(-1) === "Book the machine");
+  expect(d.shown.renders.at(-1)!().props.text().lines.join(" ")).toContain("for Robot arm? This uses 0:30 of your 5:00 left that day.");
+  // Book is selected first: the booking can be cancelled.
+  d.key("irl.choice.press", "return");
+  await until(() => inputs(d, "book").length === 1);
+  expect(inputs(d, "book")).toEqual([{ user_id: 2, start_at: new Date(start).toISOString(), end_at: new Date(start + 30 * MIN).toISOString(), project_id: 1 }]);
+  await until(() => d.shown.toasts.length === 1);
+  expect(d.shown.toasts[0]).toMatchObject({ variant: "success" });
+  // The upcoming booking is listed, and c asks with Keep it selected.
+  await until(() => lines(d, "book").some((l) => l.startsWith(">")));
+  d.key("irl.book.cancel", "c");
+  expect(titles(d).at(-1)).toBe("Cancel this booking?");
+  expect(d.shown.renders.at(-1)!().props.selected()).toBe(1);
+  d.key("irl.choice.press", "return");
+  await Promise.resolve();
+  d.key("irl.book.cancel", "c");
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await until(() => inputs(d, "cancel_booking").length === 1);
+  expect(inputs(d, "cancel_booking")).toEqual([{ user_id: 2, id: 5 }]);
+  d.key("irl.book.back", "escape");
+  expect(d.route()).toEqual({ type: "home" });
+  d.cleanup();
+});
+
+test("/book: another account signing in closes the open question, books nothing and reads the list again", async () => {
+  const { d } = await withBookings();
+  d.command("irl.book");
+  await until(() => d.shown.selects.length === 1);
+  const reads = inputs(d, "own_bookings").length;
+  d.send(state({ account: OTHER }));
+  expect(d.open()).toBe(false);
+  await until(() => inputs(d, "own_bookings").length > reads);
+  expect(d.shown.selects.length).toBe(1);
+  expect(inputs(d, "book")).toEqual([]);
+  d.cleanup();
+});
+
+test("/calendar: the cursor moves, ] and [ change the week, Enter shows the hour, b books from it and c cancels one's own", async () => {
+  const { d } = await withBookings([ownToday()]);
+  d.command("irl.calendar");
+  await until(() => lines(d, "calendar").length > 0);
+  expect(lines(d, "calendar")[0]).toContain(`times in the lab's zone, ${LAB}`);
+  const first = inputs(d, "calendar").at(-1);
+  d.key("irl.calendar.next", "]");
+  await until(() => inputs(d, "calendar").at(-1)?.from !== first.from);
+  expect(Date.parse(inputs(d, "calendar").at(-1).from) - Date.parse(first.from)).toBeGreaterThan(6 * 24 * 60 * MIN);
+  d.key("irl.calendar.previous", "[");
+  await until(() => inputs(d, "calendar").at(-1).from === first.from);
+  // The screen opens on 1 PM, the lab's hour. The bottom row of today, 7 PM, then Enter.
+  for (let i = 0; i < 6; i++) d.key("irl.calendar.down", "down");
+  for (let i = 0; i < 6; i++) d.key("irl.calendar.left", "left");
+  await until(() => lines(d, "calendar").some((l) => l.startsWith("7 PM [")));
+  d.key("irl.calendar.details", "return");
+  expect(d.shown.alerts.at(-1)).toMatchObject({ title: expect.stringContaining(", 7 PM"), message: "Nothing is booked in this hour." });
+  d.escape();
+  // c finds no booking of the person's in this hour, so the key goes on.
+  expect(d.key("irl.calendar.cancel", "c")).toBe(false);
+  // b asks for the start at once, with the cursor's day, tomorrow, which has starts at any time of the test.
+  d.key("irl.calendar.right", "right");
+  d.key("irl.calendar.book", "b");
+  await until(() => d.shown.selects.length === 1);
+  expect(d.shown.selects[0]!.title).toBe("Start at");
+  d.escape();
+  await Promise.resolve();
+  expect(inputs(d, "book")).toEqual([]);
+  d.cleanup();
+});
+
+test("/queue joins and leaves for the account shown, /release asks with Keep it selected, and /extend needs a running booking", async () => {
+  const { d } = await withBookings();
+  d.command("irl.queue");
+  expect(lines(d, "queue").at(-1)).toBe("j: join the queue · Escape: back");
+  expect(d.key("irl.queue.leave", "l")).toBe(false);
+  d.key("irl.queue.join", "j");
+  expect(inputs(d, "join_queue")).toEqual([{ user_id: 2 }]);
+  // j does nothing while the person holds the machine.
+  d.send(state({ status: status({ machine: { state: "held", held_by_you: true, holder: { display_name: "Person B" }, phase: "walk_up" } }) }));
+  expect(d.key("irl.queue.join", "j")).toBe(false);
+  d.send(state({ status: status({ queue: { entries: [{ position: 1, display_name: "Person B", you: true, offered: false }], your_position: 1 } }) }));
+  expect(lines(d, "queue")).toContain("  1. Person B (you)");
+  // In line, j does nothing and l leaves.
+  expect(d.key("irl.queue.join", "j")).toBe(false);
+  d.key("irl.queue.leave", "l");
+  expect(inputs(d, "leave_queue")).toEqual([{ user_id: 2 }]);
+  // /release without a turn says so, and with a booked turn asks first.
+  d.command("irl.release");
+  expect(d.shown.toasts.at(-1)).toEqual({ message: "You do not hold the machine.", variant: "info" });
+  d.send(state({ status: status({ your_turn: { kind: "booked", ends_at: at(60 * MIN), limit_at: null, quiet_release_at: null, still_here: false } }) }));
+  d.command("irl.release");
+  expect(titles(d).at(-1)).toBe("End your turn now?");
+  expect(d.shown.renders.at(-1)!().props.text().lines).toEqual(["The rest of your booking is freed."]);
+  expect(d.shown.renders.at(-1)!().props.selected()).toBe(1);
+  d.key("irl.choice.press", "return");
+  await Promise.resolve();
+  expect(d.shown.calls).not.toContain("release");
+  d.command("irl.release");
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await until(() => d.shown.calls.includes("release"));
+  expect(inputs(d, "release")).toEqual([{ user_id: 2 }]);
+  d.command("irl.extend");
+  await until(() => d.shown.toasts.length === 2);
+  expect(d.shown.toasts.at(-1)).toEqual({ message: "You have no booking running to extend.", variant: "info" });
+  d.cleanup();
+});
+
+test("/book and /release open no question over a dialog that opened while they read, and closing the plugin closes a booking select", async () => {
+  const { d, hold } = await withBookings();
+  let release!: () => void;
+  hold.calendar = new Promise((r) => (release = r));
+  d.command("irl.book");
+  // A card opens while the calendar is read.
+  d.send(state({ status: status({ cards: [{ type: "still_there", release_at: at(5 * MIN) }] }) }));
+  expect(d.open()).toBe(true);
+  const dialogs = d.shown.dialogs;
+  release();
+  await until(() => lines(d, "book").length > 0);
+  await settle();
+  expect(d.shown.selects).toEqual([]);
+  expect(d.shown.dialogs).toBe(dialogs);
+  expect(d.open()).toBe(true);
+  // /release with the card on screen asks nothing either.
+  d.send(state({ status: status({ cards: [{ type: "still_there", release_at: at(5 * MIN) }], your_turn: { kind: "booked", ends_at: at(60 * MIN), limit_at: null, quiet_release_at: null, still_here: false } }) }));
+  d.command("irl.release");
+  await settle();
+  expect(d.shown.dialogs).toBe(dialogs);
+  // With no dialog on screen, b asks, and closing the plugin closes the select.
+  d.escape();
+  d.send(state());
+  hold.calendar = undefined;
+  d.key("irl.book.new", "b");
+  await until(() => d.shown.selects.length === 1);
+  d.cleanup();
+  expect(d.open()).toBe(false);
+});
+
+test("/book reads the list again after a refusal, and /extend shows the service's refusal while signed out", async () => {
+  const refused = { ok: false, code: "booking_refused", message: "That time overlaps another booking." };
+  const { d } = await withBookings([], (op) => (op === "book" ? refused : undefined));
+  d.command("irl.book");
+  await until(() => d.shown.selects.length === 1);
+  d.pick(d.shown.selects[0]!.options[1]!.value);
+  await until(() => d.shown.selects.length === 2);
+  const start = d.shown.selects[1]!.options[0]!.value as number;
+  d.pick(start);
+  await until(() => d.shown.selects.length === 3);
+  d.pick(start + 15 * MIN);
+  await until(() => d.shown.selects.length === 4);
+  d.pick(null);
+  await until(() => titles(d).at(-1) === "Book the machine");
+  const reads = inputs(d, "own_bookings").length;
+  d.key("irl.choice.press", "return");
+  await until(() => inputs(d, "own_bookings").length > reads);
+  expect(d.shown.toasts.at(-1)).toEqual({ message: refused.message, variant: "error" });
+  d.cleanup();
+
+  const signedOut = { ok: false, code: "invalid_state", message: "Sign in to IRL Agent to see the lab's bookings and queue." };
+  const { d: e } = await withBookings([], (op) => (op === "calendar" || op === "own_bookings" ? signedOut : undefined));
+  e.send(state({ account: null, service: "signed_out", status: null }));
+  e.command("irl.extend");
+  await until(() => e.shown.toasts.length === 1);
+  expect(e.shown.toasts[0]).toEqual({ message: signedOut.message, variant: "error" });
+  e.cleanup();
+});
+
+test("/calendar opens on the lab's hour at night and moves its rows, so a night booking can be reached", async () => {
+  const { d } = await withBookings([ownToday()]);
+  // 10 PM on Monday 14, lab time.
+  setSystemTime(new Date("2026-12-15T04:00:00Z"));
+  d.command("irl.calendar");
+  await until(() => lines(d, "calendar").some((l) => l.startsWith("10 PM[")));
+  expect(lines(d, "calendar")[3]!.startsWith("11 AM")).toBe(true);
+  d.key("irl.calendar.down", "down");
+  await until(() => lines(d, "calendar").some((l) => l.startsWith("11 PM[you")));
+  d.key("irl.calendar.cancel", "c");
+  expect(titles(d).at(-1)).toBe("Cancel this booking?");
+  d.escape();
+  // Down on the bottom row moves the rows by an hour, up to 12 PM to 11 PM.
+  d.key("irl.calendar.down", "down");
+  await until(() => lines(d, "calendar")[3]!.startsWith("12 PM"));
+  d.key("irl.calendar.down", "down");
+  expect(lines(d, "calendar")[3]!.startsWith("12 PM")).toBe(true);
+  for (let i = 0; i < 24; i++) d.key("irl.calendar.up", "up");
+  await until(() => lines(d, "calendar")[3]!.startsWith("12 AM["));
+  d.cleanup();
+});
+
+test("the booking flow reads 14 days of the calendar, and an account change while it reads shows the new person nothing of the old", async () => {
+  const { d, hold } = await withBookings();
+  d.command("irl.book");
+  await until(() => d.shown.selects.length === 1);
+  const read = inputs(d, "calendar").find((i) => i.from !== undefined)!;
+  expect(Date.parse(read.to) - Date.parse(read.from)).toBe(14 * 24 * 60 * MIN);
+  d.escape();
+  let release!: () => void;
+  hold.calendar = new Promise((r) => (release = r));
+  d.key("irl.book.new", "b");
+  d.send(state({ account: OTHER }));
+  release();
+  await until(() => inputs(d, "own_bookings").length >= 4);
+  await settle();
+  expect(d.shown.selects.length).toBe(1);
+  d.cleanup();
+});
+
+test("a refused cancel and a refused extension read the list again", async () => {
+  const running = booking(7, "Person B", "2026-12-14T19:00:00Z", "2026-12-14T20:00:00Z", { yours: true, state: "active" });
+  const refusal = (op: string) => (op === "cancel_booking" || op === "extend" ? { ok: false, code: "booking_refused", message: "No." } : undefined);
+  const { d } = await withBookings([running], refusal);
+  d.command("irl.book");
+  await until(() => d.shown.selects.length === 1);
+  d.escape();
+  await until(() => lines(d, "book").some((l) => l.startsWith(">")));
+  let reads = inputs(d, "own_bookings").length;
+  d.key("irl.book.cancel", "c");
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await until(() => inputs(d, "own_bookings").length > reads);
+  expect(d.shown.toasts.at(-1)).toEqual({ message: "No.", variant: "error" });
+  reads = inputs(d, "own_bookings").length;
+  d.command("irl.extend");
+  await until(() => d.shown.selects.length === 2);
+  expect(d.shown.selects[1]!.title).toBe("Extend your booking until");
+  d.pick(d.shown.selects[1]!.options[0]!.value);
+  await until(() => inputs(d, "extend").length === 1);
+  await until(() => inputs(d, "own_bookings").length > reads + 1);
+  d.cleanup();
 });

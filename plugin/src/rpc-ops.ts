@@ -1,7 +1,21 @@
 import type { Section } from "./core/memory/notes";
 import type { MemoryShown } from "./view/memory";
 import type { AcceptedProfile } from "./view/profile";
-import type { HereResponse, NoticeResponse, ProfileResponse, ProjectListResponse, ReleaseResponse, StillHereResponse } from "@irl/shared";
+import type {
+  BookingResponse,
+  CalendarQuery,
+  CalendarResponse,
+  CreateBookingRequest,
+  HereResponse,
+  NoticeResponse,
+  OwnBookingsResponse,
+  ProfileResponse,
+  ProjectListResponse,
+  QueueJoinResponse,
+  QueueLeaveResponse,
+  ReleaseResponse,
+  StillHereResponse,
+} from "@irl/shared";
 
 /**
  * The input and output of every operation of the RPC method `call` (PA-88). The TUI part imports this with `import type`
@@ -14,8 +28,8 @@ export type RpcOps = {
   cancel_hold: { input: Record<string, never>; output: Record<string, never> };
   /** S-09: the still-there card's "I'm still here". */
   still_here: { input: Record<string, never>; output: StillHereResponse };
-  /** S-05: the still-there card's "Release it now". */
-  release: { input: Record<string, never>; output: ReleaseResponse };
+  /** S-05: the still-there card's "Release it now", and `/release`, which names the account it asked. */
+  release: { input: { user_id?: number }; output: ReleaseResponse };
   /** S-14 and PA-35: "I'm here" starts the person's booking, or claims the machine offered to them. */
   here: { input: Record<string, never>; output: HereResponse };
   /** D-51: enrolls the laptop, or adopts a key another window stored. The key never crosses the RPC. */
@@ -44,6 +58,17 @@ export type RpcOps = {
   memory_forget: { input: { user_id: number }; output: Record<string, never> };
   /** Turns memory on or off for the account, in every window (PA-91). */
   memory_toggle: { input: { user_id: number; enabled: boolean }; output: Record<string, never> };
+  /** S-19: everyone's bookings and the maintenance blocks, for the signed-in account. Each change below names the account the screen showed. */
+  calendar: { input: CalendarQuery; output: CalendarResponse };
+  /** The signed-in account's bookings and its cap use per day. */
+  own_bookings: { input: Record<string, never>; output: OwnBookingsResponse };
+  book: { input: CreateBookingRequest & { user_id: number }; output: BookingResponse };
+  /** S-06. */
+  extend: { input: { user_id: number; id: number; end_at: string }; output: BookingResponse };
+  cancel_booking: { input: { user_id: number; id: number }; output: Record<string, never> };
+  /** S-18: `/queue`'s join and leave. */
+  join_queue: { input: { user_id: number }; output: QueueJoinResponse };
+  leave_queue: { input: { user_id: number }; output: QueueLeaveResponse };
 };
 
 /** The output of the RPC method `call`. */

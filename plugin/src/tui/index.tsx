@@ -6,6 +6,9 @@ import type { ProfileAsk } from "../core/profile";
 import type { ClientState } from "../core/store";
 import { UPDATE_DIALOG } from "../view/greeting";
 import { statusLine } from "../view/status-line";
+import { createBookScreen } from "./book";
+import { createScope } from "./booking-scope";
+import { createCalendarScreen } from "./calendar";
 import { showCards } from "./card";
 import { cardKeyLayer } from "./card-keys";
 import { choiceKeyLayer, createChoice } from "./choice";
@@ -18,6 +21,7 @@ import { createNoticeDialog } from "./notice";
 import { createProfileScreen } from "./profile";
 import { pickProject } from "./project-picker";
 import { createQuestions } from "./questions";
+import { createQueueScreen } from "./queue";
 import { createReactions } from "./reactions";
 import { showSignIn } from "./sign-in";
 import { createSignInForm, signInKeyLayer } from "./sign-in-form";
@@ -97,6 +101,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     react(state(), ctx.ui.model.current());
     profile.account(userId());
     memory.account(userId());
+    if (bookings.set(userId())) (book.account(), calendar.account());
     cards.update();
     // A question that found another dialog on screen opens once it has closed.
     questions.retry();
@@ -118,6 +123,16 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   run.profile = () => profile.open();
   const memory = createMemoryScreen(ctx, irl, choice, () => ctx.location?.directory ?? "");
   run.memory = () => memory.open();
+  // Section 10.1's booking screens share one account scope, so a change of account closes any dialog of theirs.
+  const bookings = createScope(() => ctx.ui.dialog.clear());
+  const book = createBookScreen(ctx, irl, choice, bookings, () => (book.refresh(), calendar.refresh()));
+  const calendar = createCalendarScreen(ctx, irl, bookings, book);
+  const queue = createQueueScreen(ctx, irl, choice, bookings, state, now);
+  run.book = () => book.open();
+  run.calendar = () => calendar.open();
+  run.queue = () => queue.open();
+  run.release = () => void queue.release();
+  run.extend = () => void book.extend();
   // One question at a time, and none over another dialog: a dialog the host opens closes the one on screen.
   const questions = createQuestions(
     (fn) => void setTimeout(fn, 0),
@@ -165,9 +180,12 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     clearTimeout(noticeTimer);
     notice.dispose();
     questions.dispose();
-    if (form.isOpen() || choice.spec() !== null || questions.isOpen() || memory.isDialogOpen()) ctx.ui.dialog.clear();
+    if (form.isOpen() || choice.spec() !== null || questions.isOpen() || memory.isDialogOpen() || bookings.isDialogOpen()) ctx.ui.dialog.clear();
     profile.unregister();
     memory.unregister();
+    book.unregister();
+    calendar.unregister();
+    queue.unregister();
   };
 }
 

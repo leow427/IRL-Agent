@@ -1,3 +1,4 @@
+import { CalendarQuery, CreateBookingRequest } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { z } from "zod";
 import { createIrlApi, IrlApiError } from "../core/api";
@@ -40,6 +41,9 @@ const IRL_PROVIDER = "irl";
 const IRL_MODEL = "irl";
 
 type Limits = NonNullable<ClientState["limits"]>;
+
+const BOOKINGS_SIGNED_OUT = "Sign in to IRL Agent to see the lab's bookings and queue.";
+const BOOKINGS_OTHER_ACCOUNT = "The account that opened this screen is no longer signed in. Open it again.";
 
 const isRefusal = (code: unknown): code is Refusal => code === "account_disabled" || code === "client_too_old";
 
@@ -112,7 +116,6 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     ops.cancel_hold = { input: z.object({}), run: async () => (await hold.cancel(), {}) };
     // The cards' buttons (S-09, S-14, PA-35). The stream's next status shows the result.
     ops.still_here = { input: z.object({}), run: () => api.stillHere() };
-    ops.release = { input: z.object({}), run: () => api.release() };
     ops.here = { input: z.object({}), run: () => api.here() };
     // D-51: the student ID goes from the dialog to the service and nowhere else.
     ops.sign_in = {
@@ -182,6 +185,31 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     ops.memory_clear_project = { input: z.object({ user_id: userId, folder: z.string().min(1) }), run: keyFirst((i) => memory.clearProject(i.user_id, i.folder)) };
     ops.memory_forget = { input: z.object({ user_id: userId }), run: keyFirst((i) => memory.forget(i.user_id)) };
     ops.memory_toggle = { input: z.object({ user_id: userId, enabled: z.boolean() }), run: keyFirst((i) => memory.toggle(i.user_id, i.enabled)) };
+
+    // Section 10.1's booking screens. Each reads the stored key first (PA-117) and acts only for the signed-in account:
+    // a change names the account its screen showed, as `/memory`'s do (PA-120). The service decides the rest.
+    const forAccount = <I extends { user_id?: number }, O>(run: (input: I) => Promise<O>) =>
+      keyFirst(async (input: I) => {
+        const current = store.get().account?.userId ?? null;
+        if (input.user_id !== undefined && input.user_id !== current) throw new IrlApiError("invalid_state", BOOKINGS_OTHER_ACCOUNT, 409);
+        if (current === null) throw new IrlApiError("invalid_state", BOOKINGS_SIGNED_OUT, 409);
+        return run(input);
+      });
+    const bookingId = z.number().int().positive();
+    ops.calendar = { input: CalendarQuery, run: forAccount((q) => api.calendar(q)) };
+    ops.own_bookings = { input: z.object({}), run: forAccount(() => api.ownBookings()) };
+    ops.book = { input: CreateBookingRequest.extend({ user_id: userId }), run: forAccount(({ user_id: _, ...body }) => api.book(body)) };
+    ops.extend = { input: z.object({ user_id: userId, id: bookingId, end_at: z.iso.datetime() }), run: forAccount((i) => api.extend(i.id, { end_at: i.end_at })) };
+    ops.cancel_booking = { input: z.object({ user_id: userId, id: bookingId }), run: forAccount(async (i) => (await api.cancelBooking(i.id), {})) };
+    ops.join_queue = { input: z.object({ user_id: userId }), run: forAccount(() => api.joinQueue()) };
+    ops.leave_queue = { input: z.object({ user_id: userId }), run: forAccount(() => api.leaveQueue()) };
+    // S-05: the still-there card's "Release it now" sends no account, as before. `/release` names the account it asked,
+    // which must still be the signed-in one.
+    const releaseFor = forAccount(() => api.release());
+    ops.release = {
+      input: z.object({ user_id: userId.optional() }),
+      run: (i) => (i.user_id === undefined ? keyFirst(() => api.release())(i) : releaseFor(i)),
+    };
 
     /** A refused key signs out, and a refused client version pauses the lab's model, from any reply. */
     function refuse(code: Refusal): void {
