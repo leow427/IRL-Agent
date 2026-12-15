@@ -3,7 +3,7 @@ import { CalendarResponse, NoticeResponse, StatusResponse } from "@irl/shared";
 import { call, createTestContext, seedDevice, seedUser } from "../support/harness";
 
 const NOTICE_DEFAULT =
-  "IRL Agent records when you use the lab's model, for how long, and for which project. Admins can see these records. The service also stores your profile file, which admins can read and edit. The IRL service never stores your prompts, replies or code. Work you send to another model goes to that provider and is handled under its terms. Type /usage to see everything the service holds about you.";
+  "IRL Agent records when you use the lab's model, for how long, and for which project. Admins can see these records. The service also stores your profile file, which admins can read and edit. The IRL service never stores your prompts, replies or code. Work you send to another model goes to that provider and is handled under its terms. Type /records to see everything the service holds about you.";
 const USAGE_RULES_DEFAULT = "Use the lab's model for IRL projects only. Nothing illegal or harmful.";
 
 let t: ReturnType<typeof createTestContext>;

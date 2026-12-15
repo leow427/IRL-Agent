@@ -67,7 +67,7 @@ Admins can see who used the machine, when, for how long, and for which project. 
 
 The profile file tells the agent who it is working with. You can view and edit it with `/profile`. The agent also keeps notes on how you work. They stay on your laptop, admins can't see them, and you can edit them with `/memory`.
 
-You can see exactly what the service holds about you with `/usage`. See [section 11](ARCHITECTURE.md#11-data-and-privacy).
+You can see exactly what the service holds about you with `/records`. See [section 11](ARCHITECTURE.md#11-data-and-privacy).
 
 ## What it is made of
 

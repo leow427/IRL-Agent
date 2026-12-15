@@ -21,7 +21,7 @@
 
 ## Review Focus
 
-1. Any line that puts memory on the workstation or lets admins see it: sections 3.4, 5.1, 8.4, 10.2, 11.2, the notice in 11.4, `/usage`, and the admin-misuse row in 12.3.
+1. Any line that puts memory on the workstation or lets admins see it: sections 3.4, 5.1, 8.4, 10.2, 11.2, the notice in 11.4, `/records`, and the admin-misuse row in 12.3.
 2. Q-23 still treated as open: "until Q-23 is answered" in 9.2, Q-23 left in 18.1, or an open-question count other than fourteen in 18.1 and the README.
 3. A status that differs between the body and the register: D-53 Confirmed, D-54 Proposed.
 4. A test missing from its group in section 16 or from 12.6: V-26 belongs with the client tests after phase 3, and the red team row names memory notes.

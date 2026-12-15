@@ -1,20 +1,25 @@
 import type { Section } from "./core/memory/notes";
 import type { MemoryShown } from "./view/memory";
+import type { DevicesShown } from "./view/devices";
 import type { AcceptedProfile } from "./view/profile";
 import type {
   BookingResponse,
   CalendarQuery,
   CalendarResponse,
+  CodeResponse,
   CreateBookingRequest,
   HereResponse,
   NoticeResponse,
   OwnBookingsResponse,
   ProfileResponse,
   ProjectListResponse,
+  ProjectResponse,
   QueueJoinResponse,
   QueueLeaveResponse,
   ReleaseResponse,
+  RequireCodeResponse,
   StillHereResponse,
+  UsageResponse,
 } from "@irl/shared";
 
 /**
@@ -69,6 +74,20 @@ export type RpcOps = {
   /** S-18: `/queue`'s join and leave. */
   join_queue: { input: { user_id: number }; output: QueueJoinResponse };
   leave_queue: { input: { user_id: number }; output: QueueLeaveResponse };
+  /** `/records`: what the service holds about the signed-in account. Each change below names the account the screen showed. */
+  usage: { input: Record<string, never>; output: UsageResponse };
+  /** PA-96: writes `irl-usage-{date}.json` in `folder`, a full path, never over a file, and returns its path. */
+  save_usage: { input: { user_id: number; folder: string }; output: { path: string } };
+  /** `/devices`: the account's devices and its one-time code setting. */
+  devices: { input: Record<string, never>; output: DevicesShown };
+  remove_device: { input: { user_id: number; id: number }; output: Record<string, never> };
+  set_require_code: { input: { user_id: number; enabled: boolean }; output: RequireCodeResponse };
+  /** Section 5.3: a one-time code for a new laptop. */
+  issue_code: { input: { user_id: number }; output: CodeResponse };
+  /** PA-85: the Projects screen of `/admin`, for an admin account only. */
+  admin_projects: { input: Record<string, never>; output: ProjectListResponse };
+  admin_create_project: { input: { user_id: number; name: string }; output: ProjectResponse };
+  admin_update_project: { input: { user_id: number; id: number; name?: string; active?: boolean }; output: ProjectResponse };
 };
 
 /** The output of the RPC method `call`. */

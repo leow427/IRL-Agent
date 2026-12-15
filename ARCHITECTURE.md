@@ -818,7 +818,7 @@ The TUI is the only interface (D-37, Confirmed). Every staff and admin function 
 | `/queue` | Shows who holds the machine, who is waiting, and what is booked next. Joins or leaves the queue (S-18). |
 | `/release` | Ends the person's turn, or ends a booked turn early (S-05). |
 | `/extend` | Extends the person's current booking (S-06). |
-| `/usage` | Shows the person's own records: hours held, sessions and token counts by project, and everything else the service holds about the person. The records can be saved to a file. |
+| `/records` | Shows the person's own records: hours held, sessions and token counts by project, and everything else the service holds about the person. The records can be saved to a file. |
 | `/devices` | Lists the person's devices with their last-used times. Removes a device, turns the one-time code on or off, and generates a code (section 5.3). |
 | `/profile` | Shows the person's profile file and opens it for editing (section 5.1). |
 | `/memory` | Shows the agent's notes about the person, kept on this laptop. Edits or deletes them, or turns memory off (section 9.2). |
@@ -919,9 +919,9 @@ Windows can also move memory to its page file. The disk is not encrypted (sectio
 
 **The usage rules.** A short text states what the service is for: IRL projects only, and nothing illegal or harmful. The client shows it at a person's first sign-in and asks for no acceptance (D-16). The owner and supervisors write it (Q-18).
 
-**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins can see this. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). It points to `/usage`. The client shows it once, at a person's first sign-in, and asks for no acceptance. The owner chose the short form because the service stores so little.
+**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins can see this. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). It points to `/records`. The client shows it once, at a person's first sign-in, and asks for no acceptance. The owner chose the short form because the service stores so little.
 
-`/notice` shows the note and the usage rules again at any time. `/usage` shows each person what the service holds about them. That includes the profile file that admins can read, and the fact that a keyed hash of their student ID is stored. The hash itself is shown to no one (section 11.2).
+`/notice` shows the note and the usage rules again at any time. `/records` shows each person what the service holds about them. That includes the profile file that admins can read, and the fact that a keyed hash of their student ID is stored. The hash itself is shown to no one (section 11.2).
 
 **The declared project (D-15, Proposed).** Admins keep a short list of IRL projects. The client asks once per working folder which project the work is for, and remembers the answer. A booking can also carry a project.
 
@@ -1354,7 +1354,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-13 | Student ID numbers are never stored. Superseded by D-39. | Superseded | 15.4 |
 | D-14 | Each person can register several passkeys. The portal works on a phone. Superseded by D-37 and D-39. | Superseded | 15.4, 15.8 |
 | D-15 | People declare which project a session is for. | Proposed | 11.4 |
-| D-16 | A short notice of a few lines states what is recorded. It is shown once at first sign-in, together with the usage rules. Neither needs acceptance. Each person can see their own records with `/usage`. | Confirmed | 10.1, 11.4 |
+| D-16 | A short notice of a few lines states what is recorded. It is shown once at first sign-in, together with the usage rules. Neither needs acceptance. Each person can see their own records with `/records`. | Confirmed | 10.1, 11.4 |
 | D-17 | Client policy: the pinned OpenCode version moves monthly or sooner for a security fix, a compatibility checklist runs before each release, and the README states that the client is not affiliated with OpenCode. | Proposed | 9.1 |
 | D-18 | The service is written in TypeScript and runs as native Windows services, with no containers. | Proposed | 13.1, 14 |
 | D-19 | "Web UI" means the portal on the workstation plus OpenCode's browser interface on the laptop. No hosted chat at launch. Superseded by D-37. | Superseded | 15.8 |

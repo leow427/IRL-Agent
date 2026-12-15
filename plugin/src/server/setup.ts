@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { CalendarQuery, CreateBookingRequest } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { z } from "zod";
@@ -17,7 +19,9 @@ import { createProjectChoice } from "../core/project";
 import { createStore, type ClientState } from "../core/store";
 import { titleFor } from "../core/title";
 import type { IRL_RPC_CONTRACT } from "../rpc";
+import { ADMIN_ONLY, ADMIN_SIGNED_OUT } from "../view/admin";
 import { UPDATE_DIALOG } from "../view/greeting";
+import { usageFileName } from "../view/usage";
 import { callOp, type Ops } from "./ops";
 import { readOptions } from "./options";
 
@@ -44,6 +48,8 @@ type Limits = NonNullable<ClientState["limits"]>;
 
 const BOOKINGS_SIGNED_OUT = "Sign in to IRL Agent to see the lab's bookings and queue.";
 const BOOKINGS_OTHER_ACCOUNT = "The account that opened this screen is no longer signed in. Open it again.";
+const RECORDS_SIGNED_OUT = "Sign in to IRL Agent to see your records and devices.";
+const NOTICE_SIGNED_OUT = "Sign in to IRL Agent to see the notice and the usage rules.";
 
 const isRefusal = (code: unknown): code is Refusal => code === "account_disabled" || code === "client_too_old";
 
@@ -122,7 +128,6 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       input: z.object({ student_id: z.string().trim().min(1).max(32), code: z.string().trim().max(16).optional() }),
       run: (input) => account.signIn(input),
     };
-    ops.notice = { input: z.object({}), run: () => api.notice() };
 
     const ask = (kind: "profile" | "project", data: Record<string, unknown>) => void rpc.events.emit("ask", { kind, data }).catch(() => {});
     const profile = createProfile({ api, storage, clock: deps.clock, userId: () => store.get().account?.userId ?? null, ask: (a) => ask("profile", a) });
@@ -188,13 +193,16 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
 
     // Section 10.1's booking screens. Each reads the stored key first (PA-117) and acts only for the signed-in account:
     // a change names the account its screen showed, as `/memory`'s do (PA-120). The service decides the rest.
-    const forAccount = <I extends { user_id?: number }, O>(run: (input: I) => Promise<O>) =>
-      keyFirst(async (input: I) => {
-        const current = store.get().account?.userId ?? null;
-        if (input.user_id !== undefined && input.user_id !== current) throw new IrlApiError("invalid_state", BOOKINGS_OTHER_ACCOUNT, 409);
-        if (current === null) throw new IrlApiError("invalid_state", BOOKINGS_SIGNED_OUT, 409);
-        return run(input);
-      });
+    const scoped =
+      (signedOut: string) =>
+      <I extends { user_id?: number }, O>(run: (input: I) => Promise<O>) =>
+        keyFirst(async (input: I) => {
+          const current = store.get().account?.userId ?? null;
+          if (input.user_id !== undefined && input.user_id !== current) throw new IrlApiError("invalid_state", BOOKINGS_OTHER_ACCOUNT, 409);
+          if (current === null) throw new IrlApiError("invalid_state", signedOut, 409);
+          return run(input);
+        });
+    const forAccount = scoped(BOOKINGS_SIGNED_OUT);
     const bookingId = z.number().int().positive();
     ops.calendar = { input: CalendarQuery, run: forAccount((q) => api.calendar(q)) };
     ops.own_bookings = { input: z.object({}), run: forAccount(() => api.ownBookings()) };
@@ -209,6 +217,61 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     ops.release = {
       input: z.object({ user_id: userId.optional() }),
       run: (i) => (i.user_id === undefined ? keyFirst(() => api.release())(i) : releaseFor(i)),
+    };
+
+    // `/records`, `/devices`, `/notice` and `/admin` (section 10.1), scoped as the booking screens are. Nothing reaches the
+    // service while signed out.
+    const forRecords = scoped(RECORDS_SIGNED_OUT);
+    ops.notice = { input: z.object({}), run: scoped(NOTICE_SIGNED_OUT)(() => api.notice()) };
+    ops.usage = { input: z.object({}), run: forRecords(() => api.usage()) };
+    // PA-96: the whole UsageResponse, in a new file only, named for the lab's day.
+    ops.save_usage = {
+      input: z.object({ user_id: userId, folder: z.string().min(1) }),
+      run: forRecords(async ({ user_id, folder }) => {
+        if (!isAbsolute(folder)) throw new IrlApiError("invalid_state", "Give the folder as a full path. Nothing was saved.", 409);
+        const usage = await api.usage();
+        // The key is read again for the request, so a key another window stored meanwhile reads another account's records.
+        if (usage.account.id !== user_id) throw new IrlApiError("invalid_state", BOOKINGS_OTHER_ACCOUNT, 409);
+        const tz = store.get().status?.time_zone ?? (await api.status()).time_zone;
+        const path = join(folder, usageFileName(deps.clock.now(), tz));
+        try {
+          await writeFile(path, `${JSON.stringify(usage, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code;
+          const message =
+            code === "EEXIST"
+              ? `${path} already exists. Nothing was saved.`
+              : code === "ENOENT" || code === "ENOTDIR"
+                ? "That folder does not exist. Nothing was saved."
+                : "The records could not be saved in that folder.";
+          throw new IrlApiError("invalid_state", message, 409);
+        }
+        return { path };
+      }),
+    };
+    // Section 5.3: the code setting is the account's, which the device list does not carry.
+    ops.devices = {
+      input: z.object({}),
+      run: forRecords(async () => {
+        const [list, me] = await Promise.all([api.devices(), api.me()]);
+        return { ...list, require_code: me.user.require_code };
+      }),
+    };
+    ops.remove_device = { input: z.object({ user_id: userId, id: z.number().int().positive() }), run: forRecords(async (i) => (await api.removeDevice(i.id), {})) };
+    ops.set_require_code = { input: z.object({ user_id: userId, enabled: z.boolean() }), run: forRecords((i) => api.setRequireCode(i.enabled)) };
+    // The code goes to the screen that shows it and nowhere else.
+    ops.issue_code = { input: z.object({ user_id: userId }), run: forRecords(() => api.issueCode()) };
+    // PA-85: a staff account reaches no admin route. The service checks the role on every call anyway (section 8.2).
+    const forAdmin = <I extends { user_id?: number }, O>(run: (input: I) => Promise<O>) =>
+      scoped(ADMIN_SIGNED_OUT)(async (input: I) => {
+        if (store.get().account?.role !== "admin") throw new IrlApiError("forbidden", ADMIN_ONLY, 403);
+        return run(input);
+      });
+    ops.admin_projects = { input: z.object({}), run: forAdmin(() => api.adminProjects()) };
+    ops.admin_create_project = { input: z.object({ user_id: userId, name: z.string() }), run: forAdmin((i) => api.adminCreateProject({ name: i.name })) };
+    ops.admin_update_project = {
+      input: z.object({ user_id: userId, id: z.number().int().positive(), name: z.string().optional(), active: z.boolean().optional() }),
+      run: forAdmin(({ user_id: _, id, ...body }) => api.adminUpdateProject(id, body)),
     };
 
     /** A refused key signs out, and a refused client version pauses the lab's model, from any reply. */

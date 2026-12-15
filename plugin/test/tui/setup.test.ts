@@ -6,6 +6,7 @@ import { DISCARD_TEXT, dialogTextRows, PROFILE_EDITOR, SCROLL_HINT, tooLong } fr
 import type { BookingInfo } from "@irl/shared";
 import { labDay, labInstant } from "../../src/view/time";
 import { at, booking, MIN, NOW, state, status } from "../support/status-fixtures";
+import { usage as usageFixture } from "../support/usage-fixture";
 
 // OpenCode's runtime modules are not installed (PA-101): the TUI part's `define` calls return their argument, and JSX
 // builds plain objects, since nothing is drawn here.
@@ -240,14 +241,16 @@ test("closing the plugin closes an open sign-in dialog", async () => {
 });
 
 test("PA-112: the device notice opens large on Open /devices, so Enter acknowledges nothing", async () => {
-  const d = await drive();
+  const d = await drive({ answer: (op) => (op === "devices" ? { ok: true, output: { devices: [], require_code: { enabled: false, enforced_by_role: false } } } : undefined) });
   const device = { id: 2, name: "Second laptop", platform: "macOS", enrolled_at: "2026-12-14T19:00:00Z", last_used_at: "2026-12-14T19:00:00Z", limited_until: null };
   d.send(state({ deviceNotices: [device] }));
   expect(d.shown.dialogs).toBe(1);
   expect(d.shown.sizes.at(-1)).toBe("large");
   await d.key("irl.card.press", "return");
   await Bun.sleep(1);
-  expect(d.shown.calls).toEqual([]);
+  // Enter opens /devices, which reads the device list, and acknowledges nothing.
+  expect(d.route()).toMatchObject({ name: "devices" });
+  expect(d.shown.calls).toEqual(["devices"]);
   d.cleanup();
 });
 
@@ -280,7 +283,7 @@ test("the slash and palette commands are global, so the palette and the slash li
   const d = await drive();
   const commands = d.layers().find((l) => l.commands?.some((c) => c.id === "irl.profile"))!;
   expect(commands.mode).toBe("global");
-  expect(commands.commands!.map((c) => c.id)).toEqual(["irl.profile", "irl.memory", "irl.book", "irl.calendar", "irl.queue", "irl.release", "irl.extend", "irl.project"]);
+  expect(commands.commands!.map((c) => c.id)).toEqual(["irl.profile", "irl.memory", "irl.book", "irl.calendar", "irl.queue", "irl.release", "irl.extend", "irl.records", "irl.devices", "irl.notice", "irl.admin", "irl.project"]);
   d.cleanup();
 });
 
@@ -1037,5 +1040,366 @@ test("a refused cancel and a refused extension read the list again", async () =>
   d.pick(d.shown.selects[1]!.options[0]!.value);
   await until(() => inputs(d, "extend").length === 1);
   await until(() => inputs(d, "own_bookings").length > reads + 1);
+  d.cleanup();
+});
+
+/** A driven TUI part signed in as Person B (account 2) at the fixed time, whose records operations answer from `data`. */
+async function withRecords(role: "staff" | "admin" = "staff", answer: (op: string, input: any) => unknown = () => undefined) {
+  setSystemTime(new Date(NOW));
+  const data = {
+    devices: {
+      devices: [
+        { id: 1, name: "Test laptop", platform: "macOS", enrolled_at: at(-60 * MIN), last_used_at: at(0), limited_until: null, current: true },
+        { id: 2, name: "Second laptop", platform: "Linux", enrolled_at: at(-60 * MIN), last_used_at: at(0), limited_until: null, current: false },
+      ],
+      require_code: { enabled: false, enforced_by_role: false },
+    },
+    projects: [{ id: 1, name: "Robot arm", active: true }],
+  };
+  const d = await drive({
+    answer: (op, input) => {
+      const first = answer(op, input);
+      if (first !== undefined) return first;
+      if (op === "usage") return { ok: true, output: usageFixture() };
+      if (op === "save_usage") return { ok: true, output: { path: `${input.folder}/irl-usage-2026-12-14.json` } };
+      if (op === "devices") return { ok: true, output: data.devices };
+      if (op === "issue_code") return { ok: true, output: { code: "123456", expires_at: at(10 * MIN) } };
+      if (op === "admin_projects") return { ok: true, output: { projects: data.projects } };
+      return undefined;
+    },
+  });
+  d.send(state({ account: { userId: 2, displayName: "Person B", role, limitedUntil: null } }));
+  return { d, data };
+}
+
+test("/records: s asks for the folder, the TUI's by default, then asks to save to the file, and saves for the account shown", async () => {
+  const { d } = await withRecords();
+  d.command("irl.records");
+  await until(() => lines(d, "records").length > 0);
+  expect(lines(d, "records")).toContain("  A keyed hash of your student ID is stored. No one can see it.");
+  d.key("irl.records.save", "s");
+  await until(() => d.shown.prompts.length === 1);
+  expect(d.shown.prompts[0]).toMatchObject({ title: "Save your records in which folder?", value: "/work/project" });
+  d.pick("/work/records/");
+  await until(() => titles(d).length === 1);
+  expect(d.shown.renders.at(-1)!().props.text()).toEqual({
+    title: "Save your records",
+    lines: ["Save your records to", "/work/records/irl-usage-2026-12-14.json?"],
+    buttons: ["Save", "Not now"],
+  });
+  expect(d.shown.calls).not.toContain("save_usage");
+  d.key("irl.choice.press", "return");
+  await until(() => d.shown.calls.includes("save_usage"));
+  expect(inputs(d, "save_usage")).toEqual([{ user_id: 2, folder: "/work/records/" }]);
+  await until(() => d.shown.toasts.length === 1);
+  expect(d.shown.toasts[0]).toEqual({ message: "Your records are saved to /work/records//irl-usage-2026-12-14.json.", variant: "success" });
+  // Not now saves nothing.
+  d.key("irl.records.save", "s");
+  await until(() => d.shown.prompts.length === 2);
+  d.pick("/work/records");
+  await until(() => titles(d).length === 2);
+  d.key("irl.choice.right", "right");
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(inputs(d, "save_usage").length).toBe(1);
+  d.cleanup();
+});
+
+test("/devices: d asks with Keep it selected and removes for the account shown, c turns the code on, g shows the code once", async () => {
+  const { d } = await withRecords();
+  d.command("irl.devices");
+  await until(() => lines(d, "devices").length > 0);
+  expect(lines(d, "devices")[4]).toBe("> Test laptop · macOS · this device");
+  d.key("irl.devices.down", "down");
+  expect(lines(d, "devices")[6]).toBe("> Second laptop · Linux");
+  d.key("irl.devices.remove", "d");
+  await until(() => titles(d).length === 1);
+  expect(titles(d)).toEqual(["Remove this device?"]);
+  expect(d.shown.renders.at(-1)!().props.selected()).toBe(1);
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(d.shown.calls).not.toContain("remove_device");
+  d.key("irl.devices.remove", "d");
+  await until(() => titles(d).length === 2);
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await until(() => d.shown.calls.includes("remove_device"));
+  expect(inputs(d, "remove_device")).toEqual([{ user_id: 2, id: 2 }]);
+  // The list is read again after each change.
+  await until(() => d.shown.calls.filter((c) => c === "devices").length === 2);
+  d.key("irl.devices.code", "c");
+  await until(() => d.shown.calls.filter((c) => c === "devices").length === 3);
+  expect(inputs(d, "set_require_code")).toEqual([{ user_id: 2, enabled: true }]);
+  d.key("irl.devices.generate", "g");
+  await until(() => d.shown.alerts.length === 1);
+  expect(d.shown.alerts[0]).toEqual({ title: "One-time code", message: "Code 123456, valid until 1:55 PM. Enter it on the new laptop." });
+  // No code is asked for while a dialog is on screen.
+  d.key("irl.devices.generate", "g");
+  await settle();
+  expect(inputs(d, "issue_code")).toEqual([{ user_id: 2 }]);
+  d.cleanup();
+});
+
+test("/devices: a refusal is shown in the service's words and the list read again, and another account closes the question and reads again", async () => {
+  const { d } = await withRecords("staff", (op) => (op === "set_require_code" ? { ok: false, code: "restricted_device", message: "This device has limited rights for its first 24 hours." } : undefined));
+  d.command("irl.devices");
+  await until(() => lines(d, "devices").length > 0);
+  d.key("irl.devices.code", "c");
+  await until(() => d.shown.calls.filter((c) => c === "devices").length === 2);
+  expect(d.shown.toasts).toEqual([{ message: "This device has limited rights for its first 24 hours.", variant: "error" }]);
+  d.key("irl.devices.remove", "d");
+  await until(() => d.open());
+  d.send(state({ account: OTHER }));
+  expect(d.open()).toBe(false);
+  await until(() => d.shown.calls.filter((c) => c === "devices").length === 3);
+  expect(d.shown.calls).not.toContain("remove_device");
+  d.cleanup();
+});
+
+test("/notice shows the notice and the usage rules, and /admin for a staff account explains and calls nothing", async () => {
+  const { d } = await withRecords();
+  d.command("irl.notice");
+  await until(() => lines(d, "notice").length > 0);
+  expect(lines(d, "notice")).toEqual(["The notice and the usage rules", "", "Recorded.", "", "Rules.", "", "Memory notes stay on this laptop. See /memory.", "", "Escape: back"]);
+  d.command("irl.admin");
+  expect(lines(d, "admin")[0]).toBe("Only admins can open the admin screens.");
+  expect(d.key("irl.admin.open", "return")).toBe(false);
+  // Signed out, the menu says so, and Enter opens nothing either.
+  d.send(state({ account: null, service: "signed_out", status: null }));
+  expect(lines(d, "admin")[0]).toBe("Sign in to IRL Agent to open the admin screens.");
+  expect(d.key("irl.admin.open", "return")).toBe(false);
+  await settle();
+  expect(d.shown.calls.filter((c) => c.startsWith("admin_"))).toEqual([]);
+  d.cleanup();
+});
+
+test("/admin for an admin opens Projects, where a adds, r renames and x archives for the account shown", async () => {
+  const { d } = await withRecords("admin");
+  d.command("irl.admin");
+  expect(lines(d, "admin")).toContain("> Projects");
+  d.key("irl.admin.open", "return");
+  await until(() => lines(d, "admin_projects").length > 0);
+  expect(lines(d, "admin_projects")[2]).toBe("> Robot arm · active");
+  d.key("irl.admin_projects.add", "a");
+  await until(() => d.shown.prompts.length === 1);
+  d.pick("  Drone  ");
+  await until(() => d.shown.calls.includes("admin_create_project"));
+  expect(inputs(d, "admin_create_project")).toEqual([{ user_id: 2, name: "Drone" }]);
+  d.key("irl.admin_projects.rename", "r");
+  await until(() => d.shown.prompts.length === 2);
+  expect(d.shown.prompts[1]).toMatchObject({ title: "Rename the project", value: "Robot arm" });
+  d.pick("W".repeat(61));
+  await until(() => d.shown.toasts.length === 1);
+  expect(d.shown.toasts[0]).toEqual({ message: "A project name holds at most 60 characters.", variant: "error" });
+  d.key("irl.admin_projects.rename", "r");
+  await until(() => d.shown.prompts.length === 3);
+  d.pick("Robot arm 2");
+  await until(() => inputs(d, "admin_update_project").length === 1);
+  d.key("irl.admin_projects.archive", "x");
+  await until(() => inputs(d, "admin_update_project").length === 2);
+  expect(inputs(d, "admin_update_project")).toEqual([
+    { user_id: 2, id: 1, name: "Robot arm 2" },
+    { user_id: 2, id: 1, active: false },
+  ]);
+  // Escape goes back to the menu.
+  d.key("irl.admin_projects.back", "escape");
+  expect(d.route()).toMatchObject({ name: "admin" });
+  d.cleanup();
+});
+
+const ADMIN_B = { userId: 2, displayName: "Person B", role: "admin" as const, limitedUntil: null };
+const OTHER_ADMIN = { ...OTHER, role: "admin" as const };
+const CARD = () => status({ cards: [{ type: "still_there", release_at: at(5 * MIN) }] });
+const count = (d: Driven, op: string) => d.shown.calls.filter((c) => c === op).length;
+
+test("PA-117: a records screen drops a reply that arrives after another account signed in", async () => {
+  let release!: () => void;
+  const late = new Promise<void>((r) => (release = r));
+  let reads = 0;
+  const own = (name: string) => ({ ok: true, output: { devices: [{ id: 1, name, platform: "macOS", enrolled_at: at(0), last_used_at: at(0), limited_until: null, current: true }], require_code: { enabled: false, enforced_by_role: false } } });
+  const { d } = await withRecords("staff", (op) => (op === "devices" ? (++reads === 1 ? late.then(() => own("Person B's laptop")) : own("Person C's laptop")) : undefined));
+  d.command("irl.devices");
+  d.send(state({ account: OTHER }));
+  await until(() => lines(d, "devices").length > 0);
+  release();
+  await settle();
+  expect(lines(d, "devices")[4]).toBe("> Person C's laptop · macOS · this device");
+  d.cleanup();
+});
+
+test("records dialogs: an account change closes the save prompt and the code alert, and a code read for the old account is not shown", async () => {
+  let release!: () => void;
+  const { d } = await withRecords("staff", (op) => (op === "issue_code" ? new Promise((r) => (release = () => r({ ok: true, output: { code: "654321", expires_at: at(10 * MIN) } }))) : undefined));
+  d.command("irl.records");
+  await until(() => lines(d, "records").length > 0);
+  d.key("irl.records.save", "s");
+  await until(() => d.open());
+  d.send(state({ account: OTHER }));
+  expect(d.open()).toBe(false);
+  d.send(state());
+  d.command("irl.devices");
+  await until(() => lines(d, "devices").length > 0);
+  d.key("irl.devices.generate", "g");
+  await until(() => release !== undefined);
+  d.send(state({ account: OTHER }));
+  release();
+  await settle();
+  expect(d.shown.alerts).toEqual([]);
+  // The alert itself closes when the account changes.
+  d.send(state());
+  await until(() => lines(d, "devices").length > 0);
+  d.key("irl.devices.generate", "g");
+  release();
+  await until(() => d.shown.alerts.length === 1);
+  expect(d.open()).toBe(true);
+  d.send(state({ account: OTHER }));
+  expect(d.open()).toBe(false);
+  d.cleanup();
+});
+
+test("records dialogs: an answer given just before another account signs in changes nothing", async () => {
+  const { d } = await withRecords("admin");
+  d.send(state({ account: ADMIN_B }));
+  // The save prompt answered, then the account changes: no question follows.
+  d.command("irl.records");
+  await until(() => lines(d, "records").length > 0);
+  d.key("irl.records.save", "s");
+  await until(() => d.shown.prompts.length === 1);
+  d.pick("/work/records");
+  d.send(state({ account: OTHER_ADMIN }));
+  await settle();
+  expect(titles(d)).toEqual([]);
+  // The save question answered, then the account changes: nothing is saved.
+  d.send(state({ account: ADMIN_B }));
+  await until(() => lines(d, "records").length > 0);
+  d.key("irl.records.save", "s");
+  await until(() => d.shown.prompts.length === 2);
+  d.pick("/work/records");
+  await until(() => titles(d).length === 1);
+  d.key("irl.choice.press", "return");
+  d.send(state({ account: OTHER_ADMIN }));
+  await settle();
+  expect(d.shown.calls).not.toContain("save_usage");
+  // Remove pressed, then the account changes: nothing is removed.
+  d.send(state({ account: ADMIN_B }));
+  d.command("irl.devices");
+  await until(() => lines(d, "devices").length > 0);
+  d.key("irl.devices.remove", "d");
+  await until(() => titles(d).length === 2);
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  d.send(state({ account: OTHER_ADMIN }));
+  await settle();
+  expect(d.shown.calls).not.toContain("remove_device");
+  // A project name given, then the account changes: nothing is added.
+  d.send(state({ account: ADMIN_B }));
+  d.command("irl.admin");
+  d.key("irl.admin.open", "return");
+  await until(() => lines(d, "admin_projects").length > 0);
+  d.key("irl.admin_projects.add", "a");
+  await until(() => d.shown.prompts.length === 3);
+  d.pick("Drone");
+  d.send(state({ account: OTHER_ADMIN }));
+  await settle();
+  expect(d.shown.calls).not.toContain("admin_create_project");
+  d.cleanup();
+});
+
+test("PA-146: s, a and r open no prompt over another dialog, and closing the plugin closes an open save prompt", async () => {
+  const { d } = await withRecords("admin");
+  d.send(state({ account: ADMIN_B }));
+  d.command("irl.records");
+  await until(() => lines(d, "records").length > 0);
+  d.command("irl.admin");
+  d.key("irl.admin.open", "return");
+  await until(() => lines(d, "admin_projects").length > 0);
+  d.send(state({ account: ADMIN_B, status: CARD() }));
+  expect(d.open()).toBe(true);
+  const dialogs = d.shown.dialogs;
+  d.key("irl.records.save", "s");
+  d.key("irl.admin_projects.add", "a");
+  d.key("irl.admin_projects.rename", "r");
+  await settle();
+  expect(d.shown.prompts).toEqual([]);
+  expect(d.shown.dialogs).toBe(dialogs);
+  d.escape();
+  d.send(state({ account: ADMIN_B }));
+  d.key("irl.records.save", "s");
+  await until(() => d.shown.prompts.length === 1);
+  d.cleanup();
+  expect(d.open()).toBe(false);
+});
+
+test("c turns the code off, x restores an archived project, and another account reads Projects again", async () => {
+  const { d, data } = await withRecords("admin");
+  d.send(state({ account: ADMIN_B }));
+  data.devices.require_code.enabled = true;
+  data.projects = [{ id: 1, name: "Robot arm", active: false }];
+  d.command("irl.devices");
+  await until(() => lines(d, "devices").length > 0);
+  d.key("irl.devices.code", "c");
+  await until(() => inputs(d, "set_require_code").length === 1);
+  expect(inputs(d, "set_require_code")).toEqual([{ user_id: 2, enabled: false }]);
+  d.command("irl.admin");
+  d.key("irl.admin.open", "return");
+  await until(() => lines(d, "admin_projects").length > 0);
+  d.key("irl.admin_projects.archive", "x");
+  await until(() => inputs(d, "admin_update_project").length === 1);
+  expect(inputs(d, "admin_update_project")).toEqual([{ user_id: 2, id: 1, active: true }]);
+  await until(() => count(d, "admin_projects") === 2);
+  d.send(state({ account: OTHER_ADMIN }));
+  await until(() => count(d, "admin_projects") === 3);
+  d.cleanup();
+});
+
+test("/records shows nothing of Person B once Person C signs in, and reads Person C's records", async () => {
+  let reads = 0;
+  const { d } = await withRecords("staff", (op) =>
+    op === "usage" ? { ok: true, output: ++reads === 1 ? usageFixture() : usageFixture({ account: { ...usageFixture().account, id: 99, display_name: "Person C" } }) } : undefined,
+  );
+  d.command("irl.records");
+  await until(() => lines(d, "records").length > 0);
+  expect(lines(d, "records")).toContain("  Person B · staff · since 2026-12-01");
+  d.send(state({ account: OTHER }));
+  await until(() => reads === 2);
+  await until(() => lines(d, "records").length > 0);
+  expect(lines(d, "records")).toContain("  Person C · staff · since 2026-12-01");
+  expect(lines(d, "records").join("\n")).not.toContain("Person B");
+  d.cleanup();
+});
+
+test("a refused read shows the service's words on each records screen", async () => {
+  const refused = (op: string) => ["usage", "devices", "notice", "admin_projects"].includes(op);
+  const { d } = await withRecords("admin", (op) => (refused(op) ? { ok: false, code: "invalid_state", message: `Refused: ${op}.` } : undefined));
+  for (const [command, screen, op] of [
+    ["irl.records", "records", "usage"],
+    ["irl.devices", "devices", "devices"],
+    ["irl.notice", "notice", "notice"],
+  ] as const) {
+    d.command(command);
+    await until(() => lines(d, screen).length > 0);
+    expect(lines(d, screen)).toEqual([`Refused: ${op}.`, "", "Escape: back"]);
+  }
+  d.command("irl.admin");
+  d.key("irl.admin.open", "return");
+  await until(() => lines(d, "admin_projects").length > 0);
+  expect(lines(d, "admin_projects")).toEqual(["Refused: admin_projects.", "", "Escape: back"]);
+  d.cleanup();
+});
+
+test("PA-146: a code that arrives while a card is on screen is not shown over it", async () => {
+  let release!: () => void;
+  const { d } = await withRecords("staff", (op) => (op === "issue_code" ? new Promise((r) => (release = () => r({ ok: true, output: { code: "654321", expires_at: at(10 * MIN) } }))) : undefined));
+  d.command("irl.devices");
+  await until(() => lines(d, "devices").length > 0);
+  d.key("irl.devices.generate", "g");
+  await until(() => release !== undefined);
+  d.send(state({ status: CARD() }));
+  expect(d.open()).toBe(true);
+  const dialogs = d.shown.dialogs;
+  release();
+  await settle();
+  expect(d.shown.alerts).toEqual([]);
+  expect(d.shown.dialogs).toBe(dialogs);
   d.cleanup();
 });

@@ -6,6 +6,7 @@ import type { ProfileAsk } from "../core/profile";
 import type { ClientState } from "../core/store";
 import { UPDATE_DIALOG } from "../view/greeting";
 import { statusLine } from "../view/status-line";
+import { createAdminScreens } from "./admin";
 import { createBookScreen } from "./book";
 import { createScope } from "./booking-scope";
 import { createCalendarScreen } from "./calendar";
@@ -14,10 +15,12 @@ import { cardKeyLayer } from "./card-keys";
 import { choiceKeyLayer, createChoice } from "./choice";
 import { type AskEvent, createIrlClient } from "./client";
 import { COMMANDS } from "./commands";
+import { createDevicesScreen } from "./devices";
 import { claimGreeting } from "./greeting";
 import { createGreetingPlayer } from "./greeting-player";
 import { createMemoryScreen } from "./memory";
 import { createNoticeDialog } from "./notice";
+import { createNoticeScreen } from "./notice-screen";
 import { createProfileScreen } from "./profile";
 import { pickProject } from "./project-picker";
 import { createQuestions } from "./questions";
@@ -25,6 +28,7 @@ import { createQueueScreen } from "./queue";
 import { createReactions } from "./reactions";
 import { showSignIn } from "./sign-in";
 import { createSignInForm, signInKeyLayer } from "./sign-in-form";
+import { createUsageScreen } from "./usage";
 
 /** What each slash command opens. The tasks that add screens fill it, with `registerScreen` from `./screen`. */
 const run: Record<string, () => void> = {};
@@ -102,6 +106,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     profile.account(userId());
     memory.account(userId());
     if (bookings.set(userId())) (book.account(), calendar.account());
+    if (records.set(userId())) (usage.account(), devices.account(), noticeScreen.account(), admin.account());
     cards.update();
     // A question that found another dialog on screen opens once it has closed.
     questions.retry();
@@ -133,6 +138,16 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   run.queue = () => queue.open();
   run.release = () => void queue.release();
   run.extend = () => void book.extend();
+  // Section 10.1's records and account screens share one account scope too.
+  const records = createScope(() => ctx.ui.dialog.clear());
+  const usage = createUsageScreen(ctx, irl, choice, records, state);
+  const devices = createDevicesScreen(ctx, irl, choice, records, state);
+  const noticeScreen = createNoticeScreen(ctx, irl, records);
+  const admin = createAdminScreens(ctx, irl, records, state);
+  run.records = () => usage.open();
+  run.devices = () => devices.open();
+  run.notice = () => noticeScreen.open();
+  run.admin = () => admin.open();
   // One question at a time, and none over another dialog: a dialog the host opens closes the one on screen.
   const questions = createQuestions(
     (fn) => void setTimeout(fn, 0),
@@ -180,12 +195,17 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     clearTimeout(noticeTimer);
     notice.dispose();
     questions.dispose();
-    if (form.isOpen() || choice.spec() !== null || questions.isOpen() || memory.isDialogOpen() || bookings.isDialogOpen()) ctx.ui.dialog.clear();
+    if (form.isOpen() || choice.spec() !== null || questions.isOpen() || memory.isDialogOpen() || bookings.isDialogOpen() || records.isDialogOpen())
+      ctx.ui.dialog.clear();
     profile.unregister();
     memory.unregister();
     book.unregister();
     calendar.unregister();
     queue.unregister();
+    usage.unregister();
+    devices.unregister();
+    noticeScreen.unregister();
+    admin.unregister();
   };
 }
 

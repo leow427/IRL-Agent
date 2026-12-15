@@ -24,7 +24,11 @@ const row = (lines: string[], label: string) => lines.find((l) => l.startsWith(l
 const cell = (line: string, day: number) => line.slice(6 + day * 10, 15 + day * 10).trimEnd();
 
 const savedTz = process.env.TZ;
-afterEach(() => void (process.env.TZ = savedTz));
+afterEach(() => {
+  // An unset TZ is deleted again: assigning undefined would set the string "undefined".
+  if (savedTz === undefined) delete process.env.TZ;
+  else process.env.TZ = savedTz;
+});
 
 test("V-06: the week grid is 76 columns and legible at 80", () => {
   const lines = weekGrid(CAL, WEEK, DEFAULT_ROWS, { day: 6, slot: 11 });

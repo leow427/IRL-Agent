@@ -1,7 +1,8 @@
 import type { NoticeResponse } from "@irl/shared";
 import type { ToastEvent } from "../core/notify";
 import type { CardText } from "./cards";
-import { cutName } from "./width";
+import { SCREEN_TEXT_WIDTH } from "./profile";
+import { cutName, wrapText } from "./width";
 
 /** D-51 and section 5.6 of the client plugin design: the sign-in dialog's two lines, each over its input. */
 export const SIGN_IN = { studentId: "Enter student ID for IRL Agent", code: "One-time code, if your account needs one (Enter to skip)" } as const;
@@ -25,3 +26,14 @@ export const NOTICE_TITLE = "Welcome to IRL Agent";
 
 /** D-16: the notice and the usage rules in one dialog with one button, after the first greeting on the first device. */
 export const noticeText = (n: NoticeResponse): CardText => ({ title: NOTICE_TITLE, lines: [n.notice, "", n.usage_rules], buttons: ["OK"] });
+
+/** `/notice` (section 11.4): the notice and the usage rules again, and where the memory notes are kept. */
+export const noticeScreen = (n: NoticeResponse): string[] => [
+  "The notice and the usage rules",
+  "",
+  ...[n.notice, "", n.usage_rules].flatMap((t) => t.split("\n")).flatMap((l) => wrapText(l, SCREEN_TEXT_WIDTH)),
+  "",
+  "Memory notes stay on this laptop. See /memory.",
+  "",
+  "Escape: back",
+];

@@ -13,7 +13,7 @@ const version = z.string().regex(/^\d{1,9}\.\d{1,9}\.\d{1,9}$/).nullable();
 const text = (def: string) => setting(z.string().min(1).max(4000), def, (v) => `${v.length} characters`);
 
 export const NOTICE_DEFAULT =
-  "IRL Agent records when you use the lab's model, for how long, and for which project. Admins can see these records. The service also stores your profile file, which admins can read and edit. The IRL service never stores your prompts, replies or code. Work you send to another model goes to that provider and is handled under its terms. Type /usage to see everything the service holds about you.";
+  "IRL Agent records when you use the lab's model, for how long, and for which project. Admins can see these records. The service also stores your profile file, which admins can read and edit. The IRL service never stores your prompts, replies or code. Work you send to another model goes to that provider and is handled under its terms. Type /records to see everything the service holds about you.";
 // A placeholder until the owner and supervisors write the rules (Q-18).
 export const USAGE_RULES_DEFAULT = "Use the lab's model for IRL projects only. Nothing illegal or harmful.";
 

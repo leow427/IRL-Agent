@@ -67,11 +67,13 @@ function diffLines(oldBody: string, newBody: string): string[] {
 
 const isOwnEdit = (p: ProfileChange) => p.updated_by === "self" && p.updated_by_device !== null && p.updated_by_device !== REMOVED_DEVICE;
 
-/** Who made the profile's last change and when, in lab time, or null when the account has no profile. */
-export function changeLine(p: ProfileChange, tz: string): string | null {
+/**
+ * Who made the profile's last change and when, in lab time, or null when the account has no profile. `format` writes
+ * the time, by default as "Wed 2 at 9:00 AM".
+ */
+export function changeLine(p: ProfileChange, tz: string, format = (ms: number) => `${formatDay(ms, tz)} at ${formatLocalTime(ms, tz)}`): string | null {
   if (p.updated_at === null) return null;
-  const ms = Date.parse(p.updated_at);
-  const when = `${formatDay(ms, tz)} at ${formatLocalTime(ms, tz)}`;
+  const when = format(Date.parse(p.updated_at));
   if (p.updated_by === "admin") return `Changed by an admin on ${when}.`;
   if (!isOwnEdit(p)) return `Changed from a device since removed, on ${when}.`;
   return `Changed from your device ${cutName(p.updated_by_device!, 30)} on ${when}.`;

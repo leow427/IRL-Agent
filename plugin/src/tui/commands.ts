@@ -15,6 +15,10 @@ export const COMMANDS: Command[] = [
   { id: "queue", slash: "queue", title: "IRL: The queue" },
   { id: "release", slash: "release", title: "IRL: End your turn" },
   { id: "extend", slash: "extend", title: "IRL: Extend your booking" },
+  { id: "records", slash: "records", title: "IRL: Your records" },
+  { id: "devices", slash: "devices", title: "IRL: Your devices" },
+  { id: "notice", slash: "notice", title: "IRL: The notice and the usage rules" },
+  { id: "admin", slash: "admin", title: "IRL: Admin screens" },
   // PA-84: asks the folder's project again.
   { id: "project", title: "IRL: Change this folder's project" },
 ];

@@ -1292,7 +1292,7 @@ Each item is a value or behavior this plan chose where the spec gives none. Unde
 | PA-47 | A no-show window never extends past the booking's end. A booking whose whole window passed unstarted (for example during an outage) is closed as a no-show at its end. |
 | PA-48 | The calendar shows current and upcoming bookings to everyone, with names. A person sees their own history through `GET /api/client/bookings`, and admins see all history through `GET /api/admin/bookings`. A calendar query spans at most 14 days. |
 | PA-49 | Bookings, outages and removed maintenance blocks are kept one year after they end, under the setting `retention.bookings_days` (default 365), following section 11.2's one year for bookings and turns. |
-| PA-50 | `GET /api/client/usage` includes the caller's own bookings, since `/usage` shows everything the service holds about a person (section 10.1). |
+| PA-50 | `GET /api/client/usage` includes the caller's own bookings, since `/records` shows everything the service holds about a person (section 10.1). |
 | PA-51 | Booking API times are ISO 8601 in UTC ending in `Z`. A request with another offset is refused. The client converts from local time. Status and calendar responses carry `time_zone`. |
 | PA-52 | In S-07, "nothing is booked" means no booking is reserved or running at that instant. A later booking does not prevent a walk-up turn, and S-12 ends it at the booking's start. |
 | PA-53 | The S-08 limit runs only while someone waits, from the later of the turn's start and the earliest current queue member's join time. If the queue empties, the limit is lifted, and a new joiner starts a fresh 15 minutes. |
