@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
-import { CLAUDE_INSTALL, CLAUDE_QUESTION, type Pin, runSetup, type SetupDeps } from "../src/setup";
+import { CLAUDE_INSTALL, CLAUDE_QUESTION, type Pin, runSetup, type SetupDeps, VSCODE_QUESTION } from "../src/setup";
 
 const ARCHIVE = new TextEncoder().encode("a small fake archive");
 const PIN: Pin = {
@@ -13,6 +13,12 @@ const PIN: Pin = {
     assets: { "darwin-arm64": { file: "opencode-darwin-arm64.zip", sha256: createHash("sha256").update(ARCHIVE).digest("hex") } },
   },
 };
+
+/**
+ * A test that runs the whole setup several times does a few hundred file writes. It takes milliseconds when the machine is
+ * idle, but seconds on a loaded CI runner, so it gets more than Bun's 5-second default.
+ */
+const MULTI_RUN_TIMEOUT = 20_000;
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -160,7 +166,7 @@ test("D-57: setup never runs the claude installer without a yes", async () => {
   // pipefail: a failed download is a failure, not bash's success on empty input.
   expect(CLAUDE_INSTALL).toEqual(["bash", "-o", "pipefail", "-c", "curl -fsSL https://claude.ai/install.sh | bash"]);
   expect(CLAUDE_QUESTION).toBe("Claude Code is not installed. Install it now with Anthropic's official installer? [y/N]");
-});
+}, MULTI_RUN_TIMEOUT);
 
 test("a failed claude installer is reported and setup still finishes", async () => {
   const f = fixture({ which: () => null }, "y");
@@ -204,4 +210,156 @@ test("running setup again replaces the plugin and the binary and keeps the perso
   expect(existsSync(join(f.home, "plugin/src/stale.ts"))).toBe(false);
   expect(existsSync(join(f.home, "opencode/2.5.1/stale"))).toBe(false);
   expect(readFileSync(join(f.home, "config/cli.json"), "utf8")).toBe('{ "session": { "verbosity": "low" }, "theme": "own" }');
+});
+
+
+const CODE = "/usr/local/bin/code";
+const VSIX = "vscode/irl.irl-agent-0.3.0.vsix";
+
+/**
+ * A fake extension source folder in the fixture's root, whose build writes a fake bundle, and a fake `code` command that
+ * exits with `codeExit`. Nothing reaches a real VS Code.
+ */
+function withVscode(f: ReturnType<typeof fixture>, codeExit = 0) {
+  const dir = join(f.root, "vscode");
+  mkdirSync(join(dir, "src"), { recursive: true });
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "irl-agent", publisher: "irl", version: "0.3.0" }));
+  writeFileSync(join(dir, "LICENSE"), "MIT License\n");
+  writeFileSync(join(dir, "README.md"), "# IRL Agent\n");
+  writeFileSync(join(dir, "src/extension.ts"), "export {};\n");
+  const run = f.deps.run;
+  f.deps.run = async (cmd, cwd) => {
+    if (cmd[0] === CODE) return (f.commands.push({ cmd, cwd }), codeExit);
+    if (cwd === dir && cmd.join(" ") === "bun run build") {
+      f.commands.push({ cmd, cwd });
+      mkdirSync(join(dir, "dist"), { recursive: true });
+      writeFileSync(join(dir, "dist/extension.js"), "// extension\n");
+      return 0;
+    }
+    return run(cmd, cwd);
+  };
+  f.deps.which = (name) => (name === "code" ? CODE : "/usr/bin/claude");
+  f.deps.vscodeDir = dir;
+  return dir;
+}
+
+/** Unpacks the VSIX with the system's own zip reader (unzip, or bsdtar on Windows), so the archive is checked independently. */
+function unpack(file: string, out: string): void {
+  mkdirSync(out, { recursive: true });
+  const cmd = Bun.which("unzip") ? ["unzip", "-q", file, "-d", out] : ["tar", "-xf", file, "-C", out];
+  const r = Bun.spawnSync(cmd);
+  expect(r.exitCode).toBe(0);
+}
+
+const codeRuns = (f: ReturnType<typeof fixture>) => f.commands.filter((c) => c.cmd[0] === CODE);
+
+test("--vscode builds the extension, packs a VSIX in IRL_HOME and installs it with code after a yes", async () => {
+  const f = fixture({}, " Y ");
+  const dir = withVscode(f);
+  const before = tree(f.root);
+  await runSetup(f.deps);
+  expect(f.commands).toContainEqual({ cmd: ["bun", "run", "build"], cwd: dir });
+  expect(f.questions).toEqual([VSCODE_QUESTION]);
+  expect(VSCODE_QUESTION).toBe("Install the IRL Agent extension into VS Code? [y/N]");
+  const vsix = join(f.home, VSIX);
+  expect(codeRuns(f)).toEqual([{ cmd: [CODE, "--install-extension", vsix], cwd: undefined }]);
+  expect(f.printed).toEqual([`Add ${join(f.home, "bin")} to your PATH, then run irl.`]);
+
+  // Outside IRL_HOME only the two builds are written, and in IRL_HOME the VSIX is the only file in its folder.
+  const added = tree(f.root).filter((p) => !before.includes(p));
+  expect(added.filter((p) => !p.startsWith("irl home/"))).toEqual(["irl home", "plugin/dist", "plugin/dist/server.js", "vscode/dist", "vscode/dist/extension.js"]);
+  expect(tree(join(f.home, "vscode"))).toEqual(["irl.irl-agent-0.3.0.vsix"]);
+  // The rest of IRL_HOME is left as the install wrote it.
+  expect(readdirSync(f.home).sort()).toEqual(["bin", "config", "opencode", "plugin", "vscode"]);
+
+  const out = join(f.root, "unpacked");
+  unpack(vsix, out);
+  expect(tree(out)).toEqual(["extension", "extension/LICENSE", "extension/README.md", "extension/dist", "extension/dist/extension.js", "extension/package.json"]);
+  for (const file of ["package.json", "LICENSE", "README.md", "dist/extension.js"])
+    expect(readFileSync(join(out, "extension", file), "utf8")).toBe(readFileSync(join(dir, file), "utf8"));
+
+  // Running it again accepts the folder setup made, and replaces the VSIX.
+  writeFileSync(join(f.home, "vscode/stale.vsix"), "old");
+  await runSetup(f.deps);
+  expect(tree(join(f.home, "vscode"))).toEqual(["irl.irl-agent-0.3.0.vsix"]);
+});
+
+test("--vscode packs and installs nothing without a yes", async () => {
+  for (const answer of ["", "n", "yes please"]) {
+    const f = fixture({}, answer);
+    withVscode(f);
+    await runSetup(f.deps);
+    expect(f.questions).toEqual([VSCODE_QUESTION]);
+    expect(existsSync(join(f.home, "vscode"))).toBe(false);
+    expect(codeRuns(f)).toEqual([]);
+    expect(f.printed).toEqual([`Add ${join(f.home, "bin")} to your PATH, then run irl.`]);
+  }
+}, MULTI_RUN_TIMEOUT);
+
+test("without code on the PATH setup names the VSIX and how to install it", async () => {
+  const f = fixture({}, "y");
+  withVscode(f);
+  f.deps.which = (name) => (name === "code" ? null : "/usr/bin/claude");
+  await runSetup(f.deps);
+  expect(codeRuns(f)).toEqual([]);
+  expect(existsSync(join(f.home, VSIX))).toBe(true);
+  expect(f.printed).toEqual([
+    `The code command was not found. In VS Code, run "Extensions: Install from VSIX..." and choose ${join(f.home, VSIX)}.`,
+    `Add ${join(f.home, "bin")} to your PATH, then run irl.`,
+  ]);
+});
+
+test("a failed code install is reported and setup still finishes", async () => {
+  const f = fixture({}, "y");
+  withVscode(f, 1);
+  await runSetup(f.deps);
+  expect(codeRuns(f)).toHaveLength(1);
+  expect(f.printed).toEqual([
+    `VS Code did not install the extension. In VS Code, run "Extensions: Install from VSIX..." and choose ${join(f.home, VSIX)}.`,
+    `Add ${join(f.home, "bin")} to your PATH, then run irl.`,
+  ]);
+});
+
+test("without --vscode setup neither builds nor offers the extension", async () => {
+  const f = fixture({}, "y");
+  await runSetup(f.deps);
+  expect(f.questions).toEqual([]);
+  expect(f.commands.filter((c) => c.cwd !== undefined && c.cwd !== f.pluginDir)).toEqual([]);
+  expect(existsSync(join(f.home, "vscode"))).toBe(false);
+});
+
+test("--vscode refuses a manifest whose names could reach outside IRL_HOME", async () => {
+  for (const manifest of [
+    { publisher: "irl", name: "irl-agent", version: "0.3.0/../../.." },
+    { publisher: "..", name: "irl-agent", version: "0.3.0" },
+    { publisher: "irl", name: "../x", version: "0.3.0" },
+    { publisher: "IRL", name: "irl-agent", version: "0.3.0" },
+    { publisher: "irl", name: "irl-agent", version: "0.3" },
+    { publisher: "irl", name: "irl_agent", version: "0.3.0" },
+  ]) {
+    const f = fixture({}, "y");
+    const dir = withVscode(f);
+    writeFileSync(join(dir, "package.json"), JSON.stringify(manifest));
+    writeFileSync(join(f.root, "keep.txt"), "keep");
+    const before = tree(f.root);
+    await expect(runSetup(f.deps)).rejects.toThrow("does not hold a valid VS Code extension id");
+    const added = tree(f.root).filter((p) => !before.includes(p));
+    expect(added.filter((p) => p.startsWith("irl home/vscode") || !p.startsWith("irl home"))).toEqual(["plugin/dist", "plugin/dist/server.js", "vscode/dist", "vscode/dist/extension.js"]);
+    expect(readFileSync(join(f.root, "keep.txt"), "utf8")).toBe("keep");
+    expect(codeRuns(f)).toEqual([]);
+  }
+}, MULTI_RUN_TIMEOUT);
+
+test("a failed extension build stops setup before the question, so a stale build is never packed", async () => {
+  const f = fixture({}, "y");
+  const dir = withVscode(f);
+  // A build left over from an earlier run.
+  mkdirSync(join(dir, "dist"), { recursive: true });
+  writeFileSync(join(dir, "dist/extension.js"), "// stale\n");
+  const run = f.deps.run;
+  f.deps.run = async (cmd, cwd) => (cwd === dir ? (f.commands.push({ cmd, cwd }), 1) : run(cmd, cwd));
+  await expect(runSetup(f.deps)).rejects.toThrow("bun failed with exit code 1.");
+  expect(f.questions).toEqual([]);
+  expect(existsSync(join(f.home, "vscode"))).toBe(false);
+  expect(codeRuns(f)).toEqual([]);
 });

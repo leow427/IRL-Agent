@@ -1,12 +1,14 @@
 /**
- * The development setup for macOS and Linux (PA-95): `bun client/src/setup.ts --service <url> [--home <dir>]`.
- * It installs the pinned OpenCode, the plugin, the configuration and the launcher in IRL_HOME.
+ * The development setup for macOS and Linux (PA-95): `bun client/src/setup.ts --service <url> [--home <dir>] [--vscode]`.
+ * It installs the pinned OpenCode, the plugin, the configuration and the launcher in IRL_HOME, and with --vscode offers
+ * the VS Code extension copy (PA-99).
  */
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { deflateRawSync } from "node:zlib";
 import { parseServiceUrl } from "../../plugin/src/core/service-url";
 import { renderConfig } from "./render-config";
 
@@ -30,16 +32,19 @@ export interface SetupDeps {
   print: (line: string) => void;
   platform?: NodeJS.Platform;
   arch?: string;
+  /** Set by --vscode: the extension's source folder. */
+  vscodeDir?: string;
 }
 
 export const CLAUDE_QUESTION = "Claude Code is not installed. Install it now with Anthropic's official installer? [y/N]";
+export const VSCODE_QUESTION = "Install the IRL Agent extension into VS Code? [y/N]";
 /** D-57: Anthropic's own installer. The client never includes `claude`. With pipefail, a failed download fails. */
 export const CLAUDE_INSTALL = ["bash", "-o", "pipefail", "-c", "curl -fsSL https://claude.ai/install.sh | bash"];
 
 const CLIENT_DIR = join(import.meta.dir, "..");
 const DEFAULT_HOME_LINE = 'IRL_DEFAULT_HOME="$HOME/.irl-agent"';
 /** What IRL_HOME may hold: the client's own folders, and the file macOS Finder leaves. Setup replaces some of them. */
-const HOME_ENTRIES = new Set(["bin", "cache", "config", "data", "opencode", "plugin", "state", ".DS_Store"]);
+const HOME_ENTRIES = new Set(["bin", "cache", "config", "data", "opencode", "plugin", "state", "vscode", ".DS_Store"]);
 
 async function mustRun(deps: SetupDeps, cmd: string[], cwd?: string): Promise<void> {
   const code = await deps.run(cmd, cwd);
@@ -104,12 +109,81 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   if (!deps.which("claude") && (await deps.prompt(CLAUDE_QUESTION)).trim().toLowerCase() === "y") {
     if ((await deps.run(CLAUDE_INSTALL)) !== 0) deps.print("The Claude Code installer did not finish. IRL Agent is installed without it.");
   }
+  if (deps.vscodeDir) await installVscode(deps, deps.vscodeDir, home);
   deps.print(`Add ${join(home, "bin")} to your PATH, then run irl.`);
 }
 
+/** PA-99: builds the extension and, after a yes, packs it as a VSIX in IRL_HOME and installs it with VS Code's `code`. */
+async function installVscode(deps: SetupDeps, dir: string, home: string): Promise<void> {
+  await mustRun(deps, ["bun", "run", "build"], dir);
+  if ((await deps.prompt(VSCODE_QUESTION)).trim().toLowerCase() !== "y") return;
+  const { publisher, name, version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, string>;
+  // The VSIX's folder is deleted and replaced, so the file name must not reach outside it.
+  const folder = join(home, "vscode");
+  const vsix = join(folder, `${publisher}.${name}-${version}.vsix`);
+  const id = /^[a-z0-9-]+$/;
+  if (!id.test(publisher ?? "") || !id.test(name ?? "") || !/^\d+\.\d+\.\d+$/.test(version ?? "") || dirname(vsix) !== folder)
+    throw new Error(`${join(dir, "package.json")} does not hold a valid VS Code extension id. Nothing was installed into VS Code.`);
+  const entries: Record<string, Uint8Array> = {};
+  for (const file of ["package.json", "LICENSE", "README.md", "dist/extension.js"]) entries[`extension/${file}`] = readFileSync(join(dir, file));
+  rmSync(folder, { recursive: true, force: true });
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(vsix, zip(entries));
+
+  const manual = `In VS Code, run "Extensions: Install from VSIX..." and choose ${vsix}.`;
+  const code = deps.which("code");
+  if (!code) deps.print(`The code command was not found. ${manual}`);
+  else if ((await deps.run([code, "--install-extension", vsix])) !== 0) deps.print(`VS Code did not install the extension. ${manual}`);
+}
+
+/** A zip of deflated entries with a fixed date, which is all a VSIX needs (PA-178). Bun has no zip writer. */
+function zip(entries: Record<string, Uint8Array>): Uint8Array {
+  const local: Uint8Array[] = [];
+  const central: Uint8Array[] = [];
+  let offset = 0;
+  for (const [path, data] of Object.entries(entries)) {
+    const name = new TextEncoder().encode(path);
+    const packed = deflateRawSync(data);
+    // Version 2.0, no flags, deflate, 1980-01-01 00:00, CRC-32, sizes, name length, no extra field.
+    const fields = (h: DataView, at: number) => {
+      h.setUint16(at, 20, true);
+      h.setUint16(at + 4, 8, true);
+      h.setUint16(at + 8, 0x21, true);
+      h.setUint32(at + 10, Bun.hash.crc32(data), true);
+      h.setUint32(at + 14, packed.length, true);
+      h.setUint32(at + 18, data.length, true);
+      h.setUint16(at + 22, name.length, true);
+    };
+    const head = new Uint8Array(30 + name.length);
+    const lh = new DataView(head.buffer);
+    lh.setUint32(0, 0x04034b50, true);
+    fields(lh, 4);
+    head.set(name, 30);
+    const entry = new Uint8Array(46 + name.length);
+    const ch = new DataView(entry.buffer);
+    ch.setUint32(0, 0x02014b50, true);
+    ch.setUint16(4, 20, true);
+    fields(ch, 6);
+    ch.setUint32(42, offset, true);
+    entry.set(name, 46);
+    local.push(head, packed);
+    central.push(entry);
+    offset += head.length + packed.length;
+  }
+  const size = central.reduce((n, c) => n + c.length, 0);
+  const end = new Uint8Array(22);
+  const eh = new DataView(end.buffer);
+  eh.setUint32(0, 0x06054b50, true);
+  eh.setUint16(8, central.length, true);
+  eh.setUint16(10, central.length, true);
+  eh.setUint32(12, size, true);
+  eh.setUint32(16, offset, true);
+  return Buffer.concat([...local, ...central, end]);
+}
+
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { service: { type: "string" }, home: { type: "string" } } });
-  if (!values.service) throw new Error("Usage: bun client/src/setup.ts --service <url> [--home <dir>]");
+  const { values } = parseArgs({ options: { service: { type: "string" }, home: { type: "string" }, vscode: { type: "boolean" } } });
+  if (!values.service) throw new Error("Usage: bun client/src/setup.ts --service <url> [--home <dir>] [--vscode]");
   await runSetup({
     serviceUrl: values.service,
     home: values.home ?? join(homedir(), ".irl-agent"),
@@ -120,6 +194,7 @@ async function main(): Promise<void> {
     run: (cmd, cwd) => Bun.spawn(cmd, { cwd, stdio: ["inherit", "inherit", "inherit"] }).exited,
     which: (name) => Bun.which(name),
     print: (line) => console.log(line),
+    vscodeDir: values.vscode ? join(CLIENT_DIR, "vscode") : undefined,
   });
 }
 
