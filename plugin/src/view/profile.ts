@@ -11,7 +11,6 @@ export const DIALOG_TEXT_WIDTH = 74;
  * drawn over the text, and it is kept as the only sign that a long profile scrolls.
  */
 export const SCREEN_TEXT_WIDTH = 75;
-const MAX_DIFF_LINES = 40;
 /** shortcut: two very long, wholly different profiles are shown as all removed then all added, past this many cells. */
 const MAX_DIFF_CELLS = 4_000_000;
 /** How the service names the device of an own edit once that device is removed. */
@@ -34,15 +33,6 @@ export const tooLong = (chars: number): string =>
 export type ProfileChange = Pick<ProfileResponse, "updated_at" | "updated_by" | "updated_by_device">;
 /** The copy the person accepted, which the agent receives, with the change that made it. */
 export type AcceptedProfile = { digest: string; body: string } & ProfileChange;
-
-/** The pinned last line of a diff cut short: how many of its lines are not shown. */
-const moreLines = (n: number) => `… ${n} more lines`;
-
-/** The lines that differ, `- ` for a removed line and `+ ` for an added one, at most 40, then a count of the rest. */
-export function profileDiff(oldBody: string, newBody: string): string[] {
-  const out = diffLines(oldBody, newBody);
-  return out.length > MAX_DIFF_LINES ? [...out.slice(0, MAX_DIFF_LINES), moreLines(out.length - MAX_DIFF_LINES)] : out;
-}
 
 /** Every line that differs, `- ` for a removed line and `+ ` for an added one. */
 function diffLines(oldBody: string, newBody: string): string[] {
@@ -100,10 +90,13 @@ export const dialogTextRows = (rows: number): number => rows - Math.ceil(rows / 
 const wrapDiffLine = (line: string): string[] =>
   wrapText(line.slice(2), DIALOG_TEXT_WIDTH - 2).map((row, i) => (i === 0 ? line.slice(0, 2) : "  ") + row);
 
+/** The line that says the change scrolls, shown when it does not fit the dialog. */
+export const SCROLL_HINT = "Up and Down scroll the change.";
+
 /**
- * Section 9.7 and PA-82: the dialog that asks the person to accept a changed profile, with the change as a diff. On a
- * terminal of `rows` rows, the diff shows only the whole lines that fit with the buttons still on screen, at most 40,
- * then a count of the lines not shown.
+ * Section 9.7 and PA-82: the dialog that asks the person to accept a changed profile, with the whole change as a diff
+ * in a scrolling area. On a terminal of `rows` rows, the area is as tall as fits with the buttons still on screen, and
+ * a change that does not fit adds `SCROLL_HINT`.
  */
 export function acceptanceText(accepted: string | null, p: ProfileResponse, tz: string, rows = Number.POSITIVE_INFINITY): CardText {
   const change = changeLine(p, tz);
@@ -111,25 +104,21 @@ export function acceptanceText(accepted: string | null, p: ProfileResponse, tz: 
     [
       ...(change === null ? [] : [change]),
       ...(isOwnEdit(p) ? ["Your agent gets it only after you accept it.", "If you did not make this change, remove that device with /devices."] : []),
-      "",
     ],
     DIALOG_TEXT_WIDTH,
   );
-  const blocks = diffLines(accepted ?? "", p.body).map(wrapDiffLine);
-  const room = dialogTextRows(rows) - header.length;
-  let diff = blocks.flat();
-  if (blocks.length > MAX_DIFF_LINES || diff.length > room) {
-    // One row is kept for the count of the lines not shown.
-    diff = [];
-    let shown = 0;
-    for (const b of blocks) {
-      if (shown === MAX_DIFF_LINES || diff.length + b.length > room - 1) break;
-      diff.push(...b);
-      shown++;
-    }
-    diff.push(moreLines(blocks.length - shown));
-  }
-  return { title: "Your profile has changed", lines: [...header, ...diff], buttons: ["Use the new profile", "Not now"] };
+  const diff = diffLines(accepted ?? "", p.body).flatMap(wrapDiffLine);
+  // The blank row after the header separates it from the diff. No height given, everything fits.
+  const room = Number.isFinite(rows) ? dialogTextRows(rows) - header.length - 1 : diff.length;
+  const fits = diff.length <= room;
+  // With little room, the hint takes the blank row's place, so the area keeps one row and the buttons stay on screen.
+  const gap = fits || room >= 2;
+  return {
+    title: "Your profile has changed",
+    lines: [...header, ...(fits ? [] : [SCROLL_HINT]), ...(gap ? [""] : [])],
+    scroll: { lines: diff, rows: fits ? diff.length : Math.max(1, gap ? room - 1 : room) },
+    buttons: ["Use the new profile", "Not now"],
+  };
 }
 
 /** Whether the service holds a profile other than the accepted one. An empty profile and none accepted agree. */

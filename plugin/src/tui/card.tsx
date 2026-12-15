@@ -1,17 +1,28 @@
 import type { Plugin } from "@opencode/plugin/tui";
-import { createEffect, createSignal, For, on } from "solid-js";
+import type { ScrollBoxRenderable } from "@opentui/core";
+import { createEffect, createSignal, For, on, Show } from "solid-js";
 import type { ClientState } from "../core/store";
 import { activeCard, cardText, type CardText } from "../view/cards";
 import { createCardController } from "./card-controller";
 import { CARD_BUTTONS, type CardKeyDeps, cardId, kindOf } from "./card-keys";
 import type { IrlClient } from "./client";
 
-export function CardView(props: { text: () => CardText | null; selected: () => number }) {
+/** A card's text and buttons. A text with a scrolling area draws it after its lines and gives it to `scrollRef`. */
+export function CardView(props: { text: () => CardText | null; selected: () => number; scrollRef?: (r: ScrollBoxRenderable) => void }) {
   return (
     <box flexDirection="column" paddingLeft={2} paddingRight={2} paddingBottom={1}>
       <text>{props.text()?.title ?? ""}</text>
       <text> </text>
       <For each={props.text()?.lines ?? []}>{(line) => <text>{line}</text>}</For>
+      {/* Not keyed, so the area and its place are kept when the terminal's height changes. No scroll bar: it would
+          take a column of the 74, and the text says when it scrolls. */}
+      <Show when={props.text()?.scroll}>
+        {(scroll) => (
+          <scrollbox height={scroll().rows} scrollbarOptions={{ visible: false }} ref={(r: ScrollBoxRenderable) => props.scrollRef?.(r)}>
+            <For each={scroll().lines}>{(line) => <text>{line}</text>}</For>
+          </scrollbox>
+        )}
+      </Show>
       <text> </text>
       <box flexDirection="row" gap={3}>
         {/* 10.4: the chosen button is marked with a sign, not by color alone. */}

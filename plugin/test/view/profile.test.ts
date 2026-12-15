@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import type { ProfileResponse } from "@irl/shared";
 import { PROFILE_MAX_CHARS } from "@irl/shared";
-import { type AcceptedProfile, acceptanceText, changeLine, dialogTextRows, PROFILE_LIMIT, profileDiff, profileScreen, tooLong } from "../../src/view/profile";
+import type { CardText } from "../../src/view/cards";
+import { type AcceptedProfile, acceptanceText, changeLine, dialogTextRows, PROFILE_LIMIT, profileScreen, SCROLL_HINT, tooLong } from "../../src/view/profile";
 import { widthOf, wrapText } from "../../src/view/width";
 import { at, MIN, TZ } from "../support/status-fixtures";
 
@@ -20,16 +21,15 @@ const copy = (body: string, over: Partial<AcceptedProfile> = {}): AcceptedProfil
   return { digest, body, updated_at, updated_by, updated_by_device, ...over };
 };
 
-test("the diff marks added and removed lines and stops at 40", () => {
-  expect(profileDiff("a\nb\nc", "a\nB\nc\nd")).toEqual(["- b", "+ B", "+ d"]);
-  expect(profileDiff("same", "same")).toEqual([]);
+/** Every line of a dialog's text, the fixed lines then those of its scrolling area. */
+const all = (t: CardText) => [...t.lines, ...(t.scroll?.lines ?? [])];
+
+test("the diff marks added and removed lines", () => {
+  const diff = (oldBody: string, newBody: string) => acceptanceText(oldBody, profile({ body: newBody }), TZ).scroll!.lines;
+  expect(diff("a\nb\nc", "a\nB\nc\nd")).toEqual(["- b", "+ B", "+ d"]);
+  expect(diff("same", "same")).toEqual([]);
   // A first profile is all added lines.
-  expect(profileDiff("", "one\ntwo")).toEqual(["+ one", "+ two"]);
-  const old = Array.from({ length: 50 }, (_, i) => `line ${i}`).join("\n");
-  const diff = profileDiff(old, "");
-  expect(diff).toHaveLength(41);
-  expect(diff[39]).toBe("- line 39");
-  expect(diff[40]).toBe("… 10 more lines");
+  expect(diff("", "one\ntwo")).toEqual(["+ one", "+ two"]);
 });
 
 test("9.7: the profile screen shows the copy the agent receives and says when a newer one waits", () => {
@@ -70,10 +70,10 @@ test("the acceptance dialog fits its width with a 64-character device name and r
   expect(own.lines.join(" ")).toContain(`Changed from your device ${"D".repeat(29)}… on Mon 14 at 1:15 PM.`);
   expect(own.lines).toContain("Your agent gets it only after you accept it.");
   expect(own.lines).toContain("If you did not make this change, remove that device with /devices.");
-  expect(own.lines).toContain("- old");
-  expect(own.lines).toContain("+ new");
+  expect(own.scroll!.lines).toContain("- old");
+  expect(own.scroll!.lines).toContain("+ new");
   // A large dialog at 80 columns leaves 74 columns of text.
-  for (const l of [own.title, ...own.lines]) expect(widthOf(l)).toBeLessThanOrEqual(74);
+  for (const l of [own.title, ...all(own)]) expect(widthOf(l)).toBeLessThanOrEqual(74);
 
   const removed = acceptanceText("old", profile({ body: "new", updated_by_device: "a removed device" }), TZ);
   expect(removed.lines[0]).toBe("Changed from a device since removed, on Mon 14 at 1:15 PM.");
@@ -84,8 +84,8 @@ test("the acceptance dialog fits its width with a 64-character device name and r
   expect(admin.lines.join(" ")).not.toContain("remove that device");
   // A long line of the profile is wrapped, not cut.
   const long = acceptanceText("", profile({ body: "x".repeat(100) }), TZ);
-  for (const l of long.lines) expect(widthOf(l)).toBeLessThanOrEqual(74);
-  expect(long.lines.join("").replace(/[^x]/g, "")).toHaveLength(100);
+  for (const l of all(long)) expect(widthOf(l)).toBeLessThanOrEqual(74);
+  expect(all(long).join("").replace(/[^x]/g, "")).toHaveLength(100);
 });
 
 test("the change line is null for an account with no profile", () => {
@@ -109,7 +109,7 @@ test("indentation is kept on every wrapped line, and tabs are measured as the sp
   const screen = profileScreen({ accepted: copy(`- item\n  - nested\n\t${"\t".repeat(30)}tabbed ${"x".repeat(60)}`), current: null, tz: TZ });
   expect(screen).toContain("  - nested");
   for (const l of screen) expect(widthOf(l)).toBeLessThanOrEqual(75);
-  for (const l of acceptanceText(null, profile({ body: "\t".repeat(40) + "deep" }), TZ).lines) expect(widthOf(l)).toBeLessThanOrEqual(74);
+  for (const l of all(acceptanceText(null, profile({ body: "\t".repeat(40) + "deep" }), TZ))) expect(widthOf(l)).toBeLessThanOrEqual(74);
 });
 
 test("PA-81: a profile too long is named with its length before it is sent", () => {
@@ -120,31 +120,59 @@ test("PA-81: a profile too long is named with its length before it is sent", () 
 /** A line of about 130 characters, in words, which wraps to two rows of a dialog. */
 const longLine = (i: number) => `Line ${i}: ${"word ".repeat(25).trim()}`;
 
-test("the acceptance dialog fits a terminal of 24 rows, its buttons shown, with the diff lines left out counted", () => {
-  const body = Array.from({ length: 15 }, (_, i) => longLine(i)).join("\n");
-  const text = acceptanceText(null, profile({ body, updated_by: "admin", updated_by_device: null }), TZ, 24);
-  // OpenCode puts a dialog a quarter of the way down, with a row of padding. The card adds its title, two blank rows,
-  // the buttons and a row of padding.
-  expect(6 + 1 + 1 + 1 + text.lines.length + 1 + 1 + 1).toBeLessThanOrEqual(24);
-  expect(text.lines.length).toBeLessThanOrEqual(dialogTextRows(24));
-  expect(text.buttons).toEqual(["Use the new profile", "Not now"]);
-  for (const l of text.lines) expect(widthOf(l)).toBeLessThanOrEqual(74);
-  const shown = text.lines.filter((l) => l.startsWith("+ ")).length;
-  expect(shown).toBe(4);
-  expect(text.lines.at(-1)).toBe("… 11 more lines");
-  // A wrapped diff line goes on under its text, after the marker.
-  const first = text.lines.indexOf(text.lines.find((l) => l.startsWith("+ "))!);
-  expect(text.lines[first + 1]!.startsWith("  ")).toBe(true);
-  expect(text.lines[first + 1]!.startsWith("   ")).toBe(false);
+/** A rewrite of 15 lines of about 130 characters each: 30 diff lines, each wrapped to two rows of a dialog. */
+const rewrite = () => ({
+  accepted: Array.from({ length: 15 }, (_, i) => `Old ${longLine(i)}`).join("\n"),
+  profile: profile({ body: Array.from({ length: 15 }, (_, i) => longLine(i)).join("\n"), updated_by: "admin", updated_by_device: null }),
 });
 
-test("a tall terminal shows up to 40 diff lines, and a change that fits is shown whole", () => {
-  const many = acceptanceText("", profile({ body: Array.from({ length: 50 }, (_, i) => `line ${i}`).join("\n") }), TZ, 200);
-  expect(many.lines.filter((l) => l.startsWith("+ "))).toHaveLength(40);
-  expect(many.lines.at(-1)).toBe("… 10 more lines");
-  const whole = acceptanceText("", profile({ body: Array.from({ length: 15 }, (_, i) => longLine(i)).join("\n") }), TZ, 200);
-  expect(whole.lines.filter((l) => l.startsWith("+ "))).toHaveLength(15);
-  expect(whole.lines.join("\n")).not.toContain("more lines");
-  // With no height given, as before.
-  expect(acceptanceText("", profile({ body: Array.from({ length: 50 }, (_, i) => `line ${i}`).join("\n") }), TZ).lines.at(-1)).toBe("… 10 more lines");
+test("the acceptance dialog holds the whole change, in a scrolling area that fits a terminal of 24 rows with its hint and buttons", () => {
+  const { accepted, profile: p } = rewrite();
+  const text = acceptanceText(accepted, p, TZ, 24);
+  const scroll = text.scroll!;
+  // Every diff line is there, unwrapped back to its text, and none is cut or counted.
+  const joined = scroll.lines.join(" ").replace(/ {2,}/g, " ");
+  for (let i = 0; i < 15; i++) {
+    expect(joined).toContain(`- Old ${longLine(i)}`);
+    expect(joined).toContain(`+ ${longLine(i)}`);
+  }
+  expect(all(text).join("\n")).not.toContain("more lines");
+  expect(text.lines).toContain(SCROLL_HINT);
+  // OpenCode puts a dialog a quarter of the way down, with a row of padding. The card adds its title, two blank rows,
+  // the buttons and a row of padding.
+  expect(6 + 1 + 1 + 1 + text.lines.length + scroll.rows + 1 + 1 + 1).toBeLessThanOrEqual(24);
+  expect(text.lines.length + scroll.rows).toBeLessThanOrEqual(dialogTextRows(24));
+  expect(scroll.rows).toBeGreaterThan(0);
+  expect(scroll.rows).toBeLessThan(scroll.lines.length);
+  expect(text.buttons).toEqual(["Use the new profile", "Not now"]);
+  for (const l of all(text)) expect(widthOf(l)).toBeLessThanOrEqual(74);
+  // A wrapped diff line goes on under its text, after the marker.
+  expect(scroll.lines[1]!.startsWith("  ")).toBe(true);
+  expect(scroll.lines[1]!.startsWith("   ")).toBe(false);
+});
+
+test("on a short terminal the dialog uses no more rows than the cut it replaces, and keeps one row of the change", () => {
+  const { accepted } = rewrite();
+  const own = profile({ body: "New text.", updated_by_device: "D".repeat(40) });
+  const text = acceptanceText(accepted, own, TZ, 15);
+  // The change line wraps to two rows, and the own-edit lines take two more.
+  expect(text.lines.indexOf(SCROLL_HINT)).toBe(4);
+  // The cut showed the header, a blank row and the count of the lines not shown.
+  expect(text.lines.length + text.scroll!.rows).toBeLessThanOrEqual(4 + 1 + 1);
+  expect(text.scroll!.rows).toBe(1);
+});
+
+test("a change that fits shows no hint, more than 40 diff lines are all shown, and a taller terminal refits the area", () => {
+  const short = acceptanceText("old", profile({ body: "new" }), TZ, 24);
+  expect(short.lines).not.toContain(SCROLL_HINT);
+  expect(short.scroll).toEqual({ lines: ["- old", "+ new"], rows: 2 });
+  const many = acceptanceText("", profile({ body: Array.from({ length: 50 }, (_, i) => `line ${i}`).join("\n") }), TZ);
+  expect(many.scroll!.lines).toHaveLength(50);
+  expect(many.scroll!.rows).toBe(50);
+  expect(many.lines).not.toContain(SCROLL_HINT);
+  const { accepted, profile: p } = rewrite();
+  const tall = acceptanceText(accepted, p, TZ, 100);
+  expect(tall.lines).not.toContain(SCROLL_HINT);
+  expect(tall.scroll!.rows).toBe(60);
+  expect(acceptanceText(accepted, p, TZ, 24).scroll!.rows).toBeLessThan(60);
 });

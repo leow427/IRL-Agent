@@ -2,7 +2,7 @@ import { expect, mock, test } from "bun:test";
 import { getOwner } from "solid-js";
 import { noticeText, UPDATE_DIALOG, updateToast } from "../../src/view/greeting";
 import type { ClientState } from "../../src/core/store";
-import { DISCARD_TEXT, dialogTextRows, PROFILE_EDITOR, tooLong } from "../../src/view/profile";
+import { DISCARD_TEXT, dialogTextRows, PROFILE_EDITOR, SCROLL_HINT, tooLong } from "../../src/view/profile";
 import { at, MIN, state, status } from "../support/status-fixtures";
 
 // OpenCode's runtime modules are not installed (PA-101): the TUI part's `define` calls return their argument, and JSX
@@ -68,7 +68,7 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
     inputs: [] as Array<{ op: string; input: any }>,
   };
   const screens = new Map<string, (o: { data?: unknown }) => any>();
-  const layers: Array<() => { mode?: string; commands?: Array<{ id?: string; bind?: string | false; run: () => unknown }> }> = [];
+  const layers: Array<() => { mode?: string; enabled?: boolean | (() => boolean); commands?: Array<{ id?: string; bind?: string | false; run: () => unknown }> }> = [];
   let route: Record<string, unknown> = { type: "home" };
   let model: { providerID: string; modelID: string } | undefined;
   let close: (() => void) | undefined;
@@ -620,16 +620,37 @@ test("the project list is read before the picker is queued, so a dialog that ope
   d.cleanup();
 });
 
-test("the acceptance dialog fits the terminal's height, and follows a change of it", async () => {
+test("the acceptance dialog scrolls the whole change in an area that fits the terminal's height, follows a change of it, and its keys act once", async () => {
   const d = await drive();
   d.send(state());
   const body = Array.from({ length: 15 }, (_, i) => `Line ${i}: ${"word ".repeat(25).trim()}`).join("\n");
   d.ask("profile", { accepted: null, profile: { ...PROFILE, body } });
-  const text = d.shown.renders.at(-1)!().props.text;
-  expect(text().lines.length).toBeLessThanOrEqual(dialogTextRows(24));
-  expect(text().lines.at(-1)).toMatch(/^… \d+ more lines$/);
+  const view = d.shown.renders.at(-1)!();
+  const text = view.props.text;
+  expect(text().lines).toContain(SCROLL_HINT);
+  expect(text().scroll.lines).toHaveLength(30);
+  expect(text().lines.length + text().scroll.rows).toBeLessThanOrEqual(dialogTextRows(24));
+  expect(text().lines.join("\n") + text().scroll.lines.join("\n")).not.toContain("more lines");
   terminal.height = 100;
-  expect(text().lines.join("\n")).not.toContain("more lines");
+  expect(text().lines).not.toContain(SCROLL_HINT);
+  expect(text().scroll.rows).toBe(30);
   terminal.height = 24;
+  expect(text().lines).toContain(SCROLL_HINT);
+
+  // The dialog's area takes the scroll keys. Only the choice's modal layer binds them while it is open.
+  const moves: unknown[] = [];
+  view.props.scrollRef({ isDestroyed: false, scrollBy: (n: number, unit?: string) => void moves.push([n, unit]), scrollTo: (p: number) => void moves.push(p) });
+  const modal = d.layers().filter((l) => l.mode === "modal" && (typeof l.enabled === "function" ? l.enabled() : l.enabled !== false));
+  for (const bind of ["up", "down", "pageup", "pagedown", "home", "end", "tab", "return"]) {
+    expect(modal.flatMap((l) => l.commands ?? []).filter((c) => c.bind === bind)).toHaveLength(1);
+  }
+  d.key("irl.choice.down", "down");
+  d.key("irl.choice.down", "pagedown");
+  d.key("irl.choice.down", "end");
+  expect(moves).toEqual([[1, undefined], [1, "viewport"], Number.POSITIVE_INFINITY]);
+  d.key("irl.choice.press", "left");
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(d.shown.calls).toContain("accept_profile");
   d.cleanup();
 });

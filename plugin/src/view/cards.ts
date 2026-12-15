@@ -25,6 +25,8 @@ export interface CardText {
   /** Empty for a card shown as a toast. */
   title: string;
   lines: string[];
+  /** Lines shown after `lines` in a scrolling area of `rows` rows. */
+  scroll?: { lines: string[]; rows: number };
   buttons: string[];
 }
 

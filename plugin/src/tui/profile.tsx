@@ -14,7 +14,7 @@ import { registerScreen } from "./screen";
 
 /**
  * Shows a question as a custom dialog, with the keys of `choiceKeyLayer`. `closed` runs when the dialog closes. `fit`,
- * if given, draws the text for the terminal's height in rows, so a long text keeps its buttons on screen.
+ * if given, draws the text for the terminal's height in rows, so a long text scrolls and keeps its buttons on screen.
  */
 export function showChoice(
   ctx: Plugin.Context,
@@ -28,7 +28,7 @@ export function showChoice(
   ctx.ui.dialog.show(
     () => {
       const terminal = useTerminalDimensions();
-      return <CardView text={() => (fit ? fit(terminal().height) : spec.text)} selected={choice.selected} />;
+      return <CardView text={() => (fit ? fit(terminal().height) : spec.text)} selected={choice.selected} scrollRef={choice.attach} />;
     },
     () => (choice.closed(), closed()),
   );

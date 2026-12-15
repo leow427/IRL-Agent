@@ -44,3 +44,44 @@ test("a choice the host closes, by Escape or another dialog, chooses nothing", (
   expect(s.chosen).toEqual([]);
   expect(s.cleared).toEqual([]);
 });
+
+test("the scroll keys move the attached area once each, and the button keys still work", () => {
+  const s = setup();
+  s.choice.open({ text, initial: 1, choose: (i) => s.chosen.push(i) });
+  // A dialog with no scrolling area leaves the keys to the host.
+  expect(s.key("down")).toBe(false);
+  const moves: unknown[] = [];
+  s.choice.attach({ isDestroyed: false, scrollBy: (d, unit) => void moves.push(["by", d, unit]), scrollTo: (p) => void moves.push(["to", p]) });
+  // Each key is handled here, so it does not go on to the host's keys behind the dialog.
+  for (const k of ["down", "up", "pagedown", "pageup", "home", "end"]) expect(s.key(k)).not.toBe(false);
+  expect(moves).toEqual([
+    ["by", 1, undefined],
+    ["by", -1, undefined],
+    ["by", 1, "viewport"],
+    ["by", -1, "viewport"],
+    ["to", 0],
+    ["to", Number.POSITIVE_INFINITY],
+  ]);
+  s.key("right");
+  expect(s.choice.selected()).toBe(0);
+  s.key("return");
+  expect(s.chosen).toEqual([0]);
+  // The closed dialog's area is dropped.
+  expect(s.key("down")).toBe(false);
+  expect(moves).toHaveLength(6);
+});
+
+test("a dialog that replaces another, or whose area is gone, scrolls nothing", () => {
+  const s = setup();
+  const moves: unknown[] = [];
+  const area = (isDestroyed: boolean) => ({ isDestroyed, scrollBy: (n: number) => void moves.push(n), scrollTo: (p: number) => void moves.push(p) });
+  s.choice.open({ text, choose: () => {} });
+  s.choice.attach(area(false));
+  // The host closes the first dialog as the second opens, which draws no area.
+  s.choice.closed();
+  s.choice.open({ text, choose: () => {} });
+  expect(s.key("down")).toBe(false);
+  s.choice.attach(area(true));
+  expect(s.key("down")).toBe(false);
+  expect(moves).toEqual([]);
+});
