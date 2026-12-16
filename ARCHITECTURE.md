@@ -784,11 +784,12 @@ A stolen key works only from makerspace Wi-Fi, and the person or an admin can re
 
 The agent can run commands on the laptop. Text that it reads, such as a README or a web page, can attempt to steer it.
 
-The defaults that ask before shell commands are the main safeguard (section 9.3). The device key is never placed in the model's context.
+The defaults that ask before shell commands are the main safeguard (section 9.3). The client never places the device key in the model's context. A link in a repository can still lead the agent to it ("Limits that remain" below).
 
 **Project and Claude Code configuration.** The launcher keeps most project configuration out of the client (section 9.4).
 
-- A repository's `opencode.json` or `opencode.jsonc`, its `.opencode/` configuration, its `.claude/` and `.agents/` folders, and the `AGENTS.md` and `CLAUDE.md` at its root do not load. A cloned repository therefore cannot change the client's settings or its permission rules.
+- A repository's `opencode.json` or `opencode.jsonc`, its `.opencode/` configuration, its `.claude/` and `.agents/` folders, and its `CLAUDE.md` do not load. A cloned repository therefore cannot change the client's settings or its permission rules.
+- A project's `AGENTS.md` does load, for every model, as in plain OpenCode. The client's plugin adds it, with any `AGENTS.md` in the folders from the session's folder up to the home folder, or up to the project root when the project is outside the home folder. It is text for the model. It cannot change settings or permissions, but, like every file the agent reads, it can steer the agent. Inside the project, the plugin follows a link named `AGENTS.md` only when it leads to a file inside the project. Plain OpenCode follows every link. This rule covers only the project the session is in. The `AGENTS.md` of a folder above it is followed wherever it links, which includes the outer repository when a session starts in a submodule, and the upper folders of an unpacked archive when it starts in a subfolder.
 - The person's `~/.claude` folder, with its skills and `CLAUDE.md`, does not load either, so it does not reach the IRL model.
 
 **The check for repository plugins.** OpenCode's TUI still loads the plugins in the `.opencode/plugins/` folders from the starting folder up to the repository root, or in the starting folder alone outside a repository. No setting turns this off, and these plugins run with the person's rights before the client's own plugin loads.
@@ -817,6 +818,7 @@ The shipped configuration therefore asks before any edit to a path inside `.open
 - The person's `~/.agents/skills` still load.
 - When the agent reads a file below a repository subfolder that holds an `AGENTS.md`, OpenCode adds that file to the agent's instructions.
 - The content of every file the agent reads still reaches the model.
+- OpenCode's `read` tool judges a path by its text and then follows links. A link inside the project can therefore lead it to any file the person can read, such as the client's state file with the device key, without a question. The same holds for a subfolder's `AGENTS.md` that is a link, which OpenCode adds after a read below that subfolder.
 
 A profile file is also text that the agent reads as instructions. Admins can edit it, and so can any device enrolled on the person's account (section 5.1). An admin's edit is written to the audit log, and `/profile` shows each person the file that their agent receives. The client also keeps the profile it last used. When the stored file has changed, the client shows the change and asks the person to accept it before the agent receives it. A device under first-day limits cannot edit the profile at all (section 5.6).
 
@@ -1036,7 +1038,7 @@ This design collects no conversation content in normal operation, keeps all code
 | The entry point is compromised. | It sees only encrypted bytes and holds no service credential. | It can drop traffic. |
 | Another device on the Wi-Fi, or a web page, tries to reach the client's local server on a laptop. | The local server listens on loopback only and requires its password (V-16). | A flaw in OpenCode's local server. |
 | The DNS account or token is stolen. | Two-factor sign-in on the DNS account. The token is limited to the challenge record. The attacker would still need to be on makerspace Wi-Fi. | A forged certificate used from inside the Wi-Fi. |
-| Text in a repository or web page steers the agent on a laptop. | The client asks before shell commands and other risky actions. The device key is never in the model's context. | A person who approves a harmful command. |
+| Text in a repository or web page steers the agent on a laptop. | The client asks before shell commands and other risky actions. The client never places the device key in the model's context. | A person who approves a harmful command. A link in a repository that leads the agent's `read` tool to a private file (section 9.7). |
 | Someone uses the model for harmful or off-policy work. | The rules are shown at first sign-in. Every turn is named, in the lab, and on a calendar that everyone sees. | No technical detection, by decision D-07. A turn taken through an impostor's enrollment carries the wrong name (section 12.5). |
 | The database or a backup is stolen. | It holds no passwords and no conversation content. Device keys and one-time codes are stored as hashes, and student IDs as keyed hashes. Backups are encrypted with a key kept elsewhere. | Names, usage history and profile files. A stolen disk also exposes the stored secrets, and the student IDs can then be recovered (section 11.7). |
 

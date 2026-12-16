@@ -18,6 +18,7 @@ import { createAccount, type Refusal } from "../core/sign-in";
 import { notifyToToast } from "../core/notify";
 import { createProfile } from "../core/profile";
 import { createProjectChoice } from "../core/project";
+import { projectInstructions } from "../core/project-instructions";
 import { createStore, type ClientState } from "../core/store";
 import { titleFor } from "../core/title";
 import type { IRL_RPC_CONTRACT } from "../rpc";
@@ -87,6 +88,10 @@ function restoreShellEnv(env: Record<string, string | undefined>): void {
   }
   for (const name of Object.keys(env)) if (name.startsWith("IRL_") || name.startsWith("OPENCODE_DISABLE_")) delete env[name];
 }
+
+/** Whether OpenCode leaves the project's configuration out, read as OpenCode v2.5.1 does (cli/src/server-process.ts). */
+const projectConfigOff = (env: ServerDeps["env"]) =>
+  /^(1|true)$/i.test(env.OPENCODE_CONFIG_PROJECT_DISABLE ?? env.OPENCODE_DISABLE_PROJECT_CONFIG ?? "");
 
 /** The OpenCode adapter of the server part. `server/index.ts` passes the real clock, fetch and environment. */
 export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promise<() => Promise<void>> {
@@ -400,7 +405,32 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         // The subscription ends with the plugin.
       }
     })();
+    /** Owner decision of 2026-12-16: the project's `AGENTS.md` loads for every model, as in plain OpenCode. */
+    const addProjectInstructions = async (event: Plugin.SessionContext) => {
+      // A workspace's folder is on another machine. OpenCode marks the part that holds its instructions with metadata,
+      // and a request without that part, such as a generate request without history, gets none.
+      if (!projectConfigOff(deps.env) || ctx.location.workspaceID !== undefined || !event.system.some((p) => p.metadata)) return;
+      const files = await projectInstructions({
+        directory: ctx.location.directory,
+        project: ctx.location.project.directory,
+        home: homedir(),
+        config: deps.env.OPENCODE_CONFIG_DIR,
+      });
+      // OpenCode may have loaded a file already: through the person's `instructions` setting, or as a user message after
+      // a read below a subfolder the session then moved to.
+      const given = [...event.system, ...event.messages.flatMap((m) => (m.role === "user" ? m.content : []))].map((p) => (p.type === "text" ? p.text : ""));
+      const text = files.filter((file) => !given.some((g) => g.includes(file))).join("\n\n");
+      if (text === "") return;
+      event.system.push({ type: "text", text });
+      // The Claude Agent provider sends only this copy of the system text, made before this hook runs.
+      const claude = event.options.claudeCodeInstructions;
+      if (typeof claude === "string") event.options.claudeCodeInstructions = [claude, text].filter(Boolean).join("\n\n");
+    };
     const hooks = await Promise.all([
+      // The kinds of request that can carry OpenCode's own instructions. Registered before the profile's hook.
+      ctx.session.hook("context", addProjectInstructions),
+      ctx.session.hook("compaction", addProjectInstructions),
+      ctx.session.hook("generate", addProjectInstructions),
       // Memory design 5.7: a tool call names no provider, so each session's is recorded at its every model call.
       ctx.session.hook("context", (event) => {
         memory.onModelCall(event.sessionID, event.model.providerID);

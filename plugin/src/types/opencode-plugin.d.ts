@@ -160,6 +160,9 @@ declare module "@opencode/plugin" {
     interface SessionHooks {
       readonly prompt: SessionPrompt;
       readonly context: SessionContext;
+      /** Upstream's event also has a `result`, which the plugin does not use. */
+      readonly compaction: SessionContext;
+      readonly generate: SessionContext;
       readonly title: SessionTitle;
       readonly "http.request": SessionHttpRequest;
     }

@@ -48,17 +48,22 @@ export async function pluginService(cleanups: Array<() => Promise<void> | void>)
 export type PluginService = Awaited<ReturnType<typeof pluginService>>;
 
 /** One TUI window's server part on the service's data folder, with a root session and a subagent's session in `DIR`. */
-export async function pluginWindow(s: PluginService, cleanups: Array<() => Promise<void> | void>) {
+export async function pluginWindow(
+  s: PluginService,
+  cleanups: Array<() => Promise<void> | void>,
+  o: { env?: Record<string, string>; location?: Plugin.Location } = {},
+) {
   const location = { directory: DIR };
   const host = createFakeHost({
     options: { service_url: BASE, client_version: TEST_CLIENT_VERSION },
+    location: o.location,
     sessions: [
       { id: "ses_root", location },
       { id: "ses_child", parentID: "ses_root", location },
       { id: "ses_other", location: { directory: "/work/other" } },
     ],
   });
-  const cleanup = await createServerSetup({ clock: s.t.clock, fetch: s.fetch, env: { IRL_DATA_DIR: s.dataDir }, hostname: "laptop", platform: "darwin", rpc: IRL_RPC_CONTRACT })(
+  const cleanup = await createServerSetup({ clock: s.t.clock, fetch: s.fetch, env: { IRL_DATA_DIR: s.dataDir, ...o.env }, hostname: "laptop", platform: "darwin", rpc: IRL_RPC_CONTRACT })(
     host.ctx,
   );
   cleanups.push(cleanup);
@@ -78,10 +83,18 @@ export async function pluginWindow(s: PluginService, cleanups: Array<() => Promi
     expect200(event.response);
     return s.sent.slice(before).find((r) => r.path === CHAT)!.headers;
   };
-  /** Fires the `context` hook as OpenCode does before a model call, and returns the system parts after it. */
-  const context = async (sessionID = "ses_root", model = IRL) => {
-    const event: Plugin.SessionContext = { sessionID, agent: "build", model, system: [{ type: "text", text: "You are OpenCode." }], messages: [], options: {}, tools: {} };
-    await host.fireSession("context", event);
+  /**
+   * Fires the `context` hook, or that of another request kind, as OpenCode does before a model call, and returns the
+   * system parts after it. As in OpenCode, the part that holds its instructions has `metadata`.
+   */
+  const context = async (
+    sessionID = "ses_root",
+    model = IRL,
+    o: { kind?: "context" | "compaction" | "generate"; system?: Plugin.SystemPart[]; messages?: Plugin.SessionRequestMessage[]; options?: Record<string, unknown> } = {},
+  ) => {
+    const system = o.system ?? [{ type: "text" as const, text: "You are OpenCode.", metadata: { experimental: { instructions: [] } } }];
+    const event: Plugin.SessionContext = { sessionID, agent: "build", model, system, messages: o.messages ?? [], options: o.options ?? {}, tools: {} };
+    await host.fireSession(o.kind ?? "context", event);
     return event.system.map((p) => p.text);
   };
   const asks = (kind: string) => host.rpcEvents().filter((e) => e.name === "ask" && (e.data as { kind: string }).kind === kind).map((e) => (e.data as { data: any }).data);
