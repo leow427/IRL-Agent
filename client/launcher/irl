@@ -9,10 +9,11 @@ IRL_HOME="${IRL_HOME:-$IRL_DEFAULT_HOME}"
 
 # The person's own values, which the plugin gives back to the shell commands the agent runs (PA-93). Each is recorded
 # in IRL_ORIGINAL_<name>, empty when unset, and unset here: the folders, and the OpenCode variables that would bring a
-# personal configuration, database, model catalog or flags into the client.
+# personal configuration, database, model catalog or flags into the client. OPENCODE_CONFIG_PROJECT_DISABLE is among
+# them because a person's own value of 0 would override OPENCODE_DISABLE_PROJECT_CONFIG below.
 for name in XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME OPENCODE_CONFIG_DIR \
   OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_CLI_CONFIG_CONTENT OPENCODE_DB OPENCODE_FLAGS \
-  OPENCODE_MODELS_URL OPENCODE_MODELS_PATH; do
+  OPENCODE_MODELS_URL OPENCODE_MODELS_PATH OPENCODE_CONFIG_PROJECT_DISABLE; do
   eval "IRL_ORIGINAL_$name=\${$name-}"
   export "IRL_ORIGINAL_$name"
   unset "$name"
@@ -25,5 +26,67 @@ export XDG_CACHE_HOME="$IRL_HOME/cache"
 export IRL_DATA_DIR="$IRL_HOME/data/irl"
 export OPENCODE_DISABLE_AUTOUPDATE=1
 export OPENCODE_DISABLE_MODELS_FETCH=1
+# Only the client's own configuration loads: no project configuration and none of the person's Claude Code files.
+export OPENCODE_DISABLE_PROJECT_CONFIG=1
+export OPENCODE_DISABLE_CLAUDE_CODE=1
+
+# OpenCode's TUI imports the plugins in every .opencode/plugins/ from the folder it starts in up to the repository root,
+# and no setting turns this off, so the launcher asks first (owner decision of 2026-12-15). The walk follows OpenCode
+# v2.5.1's tui/src/util/config-directories.ts and tui/src/plugin/discovery.ts.
+
+# True when the plugins folder $1 holds a subfolder, or a link to one. OpenCode resolves a plugin's entry by its path,
+# so even a subfolder the launcher cannot list may hold one.
+irl_holds_plugin() {
+  for irl_p in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+    if [ -d "$irl_p" ]; then return 0; fi
+  done
+  return 1
+}
+
+# Prints each plugins folder OpenCode would load, from the physical folder $1 up to the nearest folder holding .git or
+# .hg, or in $1 alone outside a repository.
+irl_find_plugins() {
+  irl_root=$1
+  while [ ! -e "$irl_root/.git" ] && [ ! -e "$irl_root/.hg" ]; do
+    if [ "$irl_root" = / ]; then irl_root=$1; break; fi
+    irl_root=${irl_root%/*}; irl_root=${irl_root:-/}
+  done
+  irl_d=$1
+  while :; do
+    if [ -d "$irl_d/.opencode" ] && irl_holds_plugin "$irl_d/.opencode/plugins"; then
+      printf '%s\n' "${irl_d%/}/.opencode/plugins" >&2
+      irl_found=1
+    fi
+    [ "$irl_d" = "$irl_root" ] && break
+    irl_d=${irl_d%/*}; irl_d=${irl_d:-/}
+  done
+}
+
+# Asks when a folder the TUI would load plugins from, with the launcher's own arguments, holds one.
+irl_ask_first() {
+  irl_found=
+  # The x keeps a trailing newline of a folder name, which command substitution would drop.
+  irl_start=$(pwd -P && printf x); irl_find_plugins "${irl_start%??}"
+  # OpenCode changes to a folder named on its command line, after any options, before the TUI starts. Every argument
+  # that names a folder is checked, resolved physically as OpenCode's chdir does.
+  for irl_arg in "$@"; do
+    if [ -d "$irl_arg" ] && irl_start=$(CDPATH='' cd -P -- "$irl_arg" && pwd -P && printf x); then irl_find_plugins "${irl_start%??}"; fi
+  done
+  if [ -n "$irl_found" ]; then
+    printf '%s ' "This folder holds OpenCode plugins that would run with your rights. Start IRL Agent anyway? [y/N]" >&2
+    irl_answer=
+    read -r irl_answer || true
+    [ "$irl_answer" = y ] || exit 1
+  fi
+}
+
+# Only the full client, OpenCode's command without a subcommand, loads these plugins. The names are every subcommand and
+# alias of v2.5.1 (cli/src/commands/commands.ts), to recheck when the pin is raised. A subcommand wins over a folder of
+# the same name, and any other first argument may open the full client, so it asks.
+case "${1-}" in
+  upgrade | update | uninstall | acp | api | debug | auth | login | mcp | plugin | models | stats | mini | run | \
+    session | service | reload | machine | pair | serve | --version | -v | --help | -h) ;;
+  *) irl_ask_first "$@" ;;
+esac
 
 exec "$IRL_HOME/opencode/2.5.1/opencode" --standalone "$@"

@@ -14,8 +14,22 @@
   "permissions": [
     { "action": "shell", "resource": "*", "effect": "ask" },
     { "action": "external_directory", "resource": "*", "effect": "ask" },
-    { "action": "webfetch", "resource": "*", "effect": "ask" }
+    { "action": "webfetch", "resource": "*", "effect": "ask" },
+    { "action": "edit", "resource": ".opencode/*", "effect": "ask" },
+    { "action": "edit", "resource": "*/.opencode/*", "effect": "ask" }
   ],
+  "agents": {
+    "plan": {
+      "permissions": [
+        { "action": "edit", "resource": ".opencode/*", "effect": "deny" },
+        { "action": "edit", "resource": "*/.opencode/*", "effect": "deny" },
+        { "action": "edit", "resource": "~/.opencode/plan/*", "effect": "allow" }
+      ]
+    },
+    "explore": { "permissions": [{ "action": "edit", "resource": "*", "effect": "deny" }] },
+    "title": { "permissions": [{ "action": "edit", "resource": "*", "effect": "deny" }] },
+    "summary": { "permissions": [{ "action": "edit", "resource": "*", "effect": "deny" }] }
+  },
   "policies": [{ "action": "experimental.server.pair", "resource": "*", "effect": "deny" }],
   "experimental": { "location_idle_timeout": false }
 }

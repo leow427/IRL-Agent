@@ -740,10 +740,11 @@ Proposed (D-25).
 | Web search | Off by default | It sends queries to outside search services. |
 | Shell commands | Ask first | A local model makes more mistakes than a frontier one. |
 | Files outside the project folder | Ask first | Same reason. |
+| Files inside a `.opencode/` folder | Ask first before an edit | A plugin written there runs with the person's rights (section 9.7). |
 
 The permission settings are defaults, and a person can relax them on their own machine.
 
-The IRL model is the default, and it is the only model the sharing rules apply to. Other models stay available (section 9.8). People can still add their own MCP servers and plugins.
+The IRL model is the default, and it is the only model the sharing rules apply to. Other models stay available (section 9.8). People can still add their own MCP servers, plugins, skills, agents, commands and `AGENTS.md`. They go in the client's configuration folder, `$IRL_HOME/config`, where OpenCode loads them. Settings such as MCP servers go in `$IRL_HOME/config/opencode.json`, which the setup does not touch. The setup replaces `opencode.jsonc` in the same folder each time it runs.
 
 Test V-17 lists everything the client contacts on the network, so that nothing leaves the laptop without the person having chosen it.
 
@@ -752,7 +753,7 @@ Test V-17 lists everything the client contacts on the network, so that nothing l
 Proposed (D-26). The installer and signed releases belong to staff rollout (section 19, phase 5).
 
 - An install script for each operating system installs the pinned OpenCode release from its official source, checked against a checksum recorded in this repository, with the plugin, the configuration, the launcher and the VS Code extension copy.
-- The launcher is the command staff run. It is `irl` (D-56, Proposed). It starts the pinned OpenCode with the client's own configuration, data folders and service settings, so a personal OpenCode installation is untouched, and it turns off outside contacts the person did not choose.
+- The launcher is the command staff run. It is `irl` (D-56, Proposed). It starts the pinned OpenCode with the client's own configuration, data folders and service settings, so a personal OpenCode installation is untouched, and it turns off outside contacts the person did not choose. It also sets `OPENCODE_DISABLE_PROJECT_CONFIG=1` and `OPENCODE_DISABLE_CLAUDE_CODE=1`, so a repository's configuration and the person's Claude Code files stay out of the client (section 9.7). It records the person's own `OPENCODE_CONFIG_PROJECT_DISABLE` in `IRL_ORIGINAL_OPENCODE_CONFIG_PROJECT_DISABLE` and unsets it, because a value of `0` would override the first variable. Before it opens the full client, it checks for a repository's OpenCode plugins and asks first (section 9.7).
 - The project's own parts are built from tagged commits and signed. The signing keys are kept off shared machines.
 - The installer trusts two signing keys, so one can be replaced without breaking old installers. Who holds them is open (Q-17).
 - The client's version is the IRL release version, which the plugin sends with each request. The service publishes a recommended and a minimum client version. A client below the minimum receives `client_too_old`.
@@ -784,6 +785,38 @@ A stolen key works only from makerspace Wi-Fi, and the person or an admin can re
 The agent can run commands on the laptop. Text that it reads, such as a README or a web page, can attempt to steer it.
 
 The defaults that ask before shell commands are the main safeguard (section 9.3). The device key is never placed in the model's context.
+
+**Project and Claude Code configuration.** The launcher keeps most project configuration out of the client (section 9.4).
+
+- A repository's `opencode.json` or `opencode.jsonc`, its `.opencode/` configuration, its `.claude/` and `.agents/` folders, and the `AGENTS.md` and `CLAUDE.md` at its root do not load. A cloned repository therefore cannot change the client's settings or its permission rules.
+- The person's `~/.claude` folder, with its skills and `CLAUDE.md`, does not load either, so it does not reach the IRL model.
+
+**The check for repository plugins.** OpenCode's TUI still loads the plugins in the `.opencode/plugins/` folders from the starting folder up to the repository root, or in the starting folder alone outside a repository. No setting turns this off, and these plugins run with the person's rights before the client's own plugin loads.
+
+The launcher therefore looks for them before it opens the full client. Commands that do not load these plugins, such as `irl run`, `irl models` and `irl --version`, start without the check. When it finds one, it prints the folder and asks `This folder holds OpenCode plugins that would run with your rights. Start IRL Agent anyway? [y/N]`. It stops on anything but `y`. A `y` piped to the launcher counts, and an empty answer, the end of input and `/dev/null` refuse.
+
+**Edits inside `.opencode/`.** The launcher checks only at start, so a plugin added to those folders while the client runs loads without a question. The most likely route is the agent's own file edits. OpenCode watches the repository root's `.opencode/plugins/` even when it did not exist at start, and text in a repository could steer the agent into writing a plugin there.
+
+The shipped configuration therefore asks before any edit to a path inside `.opencode/` (section 9.3).
+
+- **Rules.** Two `edit` rules, for `.opencode/*` and `*/.opencode/*`, come after the other shared permission rules.
+- **Tools.** The tools that write a file the agent names ask for the `edit` permission, among them edit, write, patch and the file writes of code the agent runs. Shell commands have their own question (section 9.3).
+- **New worktrees.** OpenCode's tool that creates a worktree checks out files without asking, in a folder of its own. A name with `..` would place the checkout elsewhere, such as in `.opencode/plugins/`, so the client's plugin refuses such a name.
+- **Paths.** The tools give the path relative to the session's working folder, resolved without following links, or the full path when it is outside the project. From a working folder outside `.opencode/`, the rules therefore match plain, `./`, `../` and full paths. On macOS and Windows they also match other cases, such as `.OpenCode/`.
+- **Session moves.** OpenCode lets the agent move a session to another folder, and from inside `.opencode/` a path no longer names that folder. The client's plugin therefore refuses a move into an `.opencode/` folder, including through a link. Other moves work as before.
+- **Agents that refuse.** The Plan agent refuses these edits, as it refuses every edit outside its own folder, `~/.opencode/plan/`. The Explore, Title and Summary agents refuse every edit. The shipped configuration repeats these refusals for each of them, because the two shared rules would otherwise replace OpenCode's own with a question. Every other agent asks.
+- **"Allow always".** This answer to an edit question turns the question off for that project. This is intended, and it is how OpenCode treats the answer.
+
+**Limits that remain.**
+
+- A plugin that reaches those folders while the client runs, by any route other than an edit the rules match, loads without a question.
+- The edit rules do not match a path that reaches `.opencode/` through a link, such as `lnk/plugins/x/tui.js` where `lnk` points at `.opencode/`.
+- When a person starts `irl` inside an `.opencode/` folder, paths are relative to that folder, so the edit rules do not match there.
+- A person's own rules for an agent can let such an edit through without a question.
+- A repository's `.opencode/themes` still load, which changes only the appearance.
+- The person's `~/.agents/skills` still load.
+- When the agent reads a file below a repository subfolder that holds an `AGENTS.md`, OpenCode adds that file to the agent's instructions.
+- The content of every file the agent reads still reaches the model.
 
 A profile file is also text that the agent reads as instructions. Admins can edit it, and so can any device enrolled on the person's account (section 5.1). An admin's edit is written to the audit log, and `/profile` shows each person the file that their agent receives. The client also keeps the profile it last used. When the stored file has changed, the client shows the change and asks the person to accept it before the agent receives it. A device under first-day limits cannot edit the profile at all (section 5.6).
 

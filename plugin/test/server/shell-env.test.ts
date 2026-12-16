@@ -51,10 +51,13 @@ test("PA-93: shell commands get the person's own folders back", async () => {
       IRL_ORIGINAL_OPENCODE_FLAGS: "all",
       IRL_ORIGINAL_OPENCODE_MODELS_URL: "https://models.example.test",
       IRL_ORIGINAL_OPENCODE_MODELS_PATH: "/own/models.json",
+      IRL_ORIGINAL_OPENCODE_CONFIG_PROJECT_DISABLE: "0",
       IRL_HOME: "/irl",
       IRL_DATA_DIR: "/irl/data/irl",
       OPENCODE_DISABLE_AUTOUPDATE: "1",
       OPENCODE_DISABLE_MODELS_FETCH: "1",
+      OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+      OPENCODE_DISABLE_CLAUDE_CODE: "1",
       TERM: "xterm-256color",
     },
   };
@@ -74,6 +77,7 @@ test("PA-93: shell commands get the person's own folders back", async () => {
     OPENCODE_FLAGS: "all",
     OPENCODE_MODELS_URL: "https://models.example.test",
     OPENCODE_MODELS_PATH: "/own/models.json",
+    OPENCODE_CONFIG_PROJECT_DISABLE: "0",
     TERM: "xterm-256color",
   });
 });

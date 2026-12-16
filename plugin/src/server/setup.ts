@@ -1,4 +1,5 @@
-import { writeFile } from "node:fs/promises";
+import { realpath, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { CalendarQuery, CreateBookingRequest } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
@@ -12,6 +13,7 @@ import { rewriteHeaders } from "../core/headers";
 import { ATTEMPT_TIMEOUT_MS, createHoldController, errorReply } from "../core/hold";
 import { createLiveStatus } from "../core/live-status";
 import { createMemory, TOOL_NAME } from "../core/memory/tool";
+import { entersOpencodeFolder, leavesWorktreeFolder } from "../core/session-move";
 import { createAccount, type Refusal } from "../core/sign-in";
 import { notifyToToast } from "../core/notify";
 import { createProfile } from "../core/profile";
@@ -72,6 +74,7 @@ export const LAUNCHER_VARIABLES = [
   "OPENCODE_FLAGS",
   "OPENCODE_MODELS_URL",
   "OPENCODE_MODELS_PATH",
+  "OPENCODE_CONFIG_PROJECT_DISABLE",
 ];
 
 /** PA-93: a shell command the agent runs gets the person's own folders back, and none of the launcher's variables. */
@@ -460,6 +463,20 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       // PA-77: no title request reaches the service.
       ctx.session.hook("title", (event) => void (event.result = titleFor(event.messages)), { providerID: IRL_PROVIDER }),
       ctx.shell.hook("create.before", (event) => restoreShellEnv(event.env)),
+      // Owner decision of 2026-12-16: from inside .opencode/, a write there matches none of the shipped edit rules. A
+      // thrown error refuses the call, and its message reaches the model. A direct call can carry the dotted name.
+      ctx.tool.hook("execute.before", async (event) => {
+        const tool = event.tool.replaceAll(".", "_");
+        // PA-181: a worktree outside its folder could put a repository's plugin where OpenCode loads it.
+        if (tool === "opencode_worktree_create" && leavesWorktreeFolder(event.input))
+          throw new Error("IRL Agent does not create a worktree outside OpenCode's worktree folder. Use a name without `..`.");
+        if (tool !== "opencode_session_move") return;
+        const other = (event.input as { sessionID?: unknown } | null | undefined)?.sessionID;
+        const sessionID = typeof other === "string" ? other : event.sessionID;
+        const from = await ctx.session.get({ sessionID }).then((s) => s.location.directory, () => undefined);
+        if (await entersOpencodeFolder(event.input, { from, home: homedir(), realpath }))
+          throw new Error("IRL Agent does not move a session into an .opencode folder. Stay in the current folder.");
+      }),
     ]);
 
     if (started) live.start();
