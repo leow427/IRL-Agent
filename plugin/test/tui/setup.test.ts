@@ -1,4 +1,6 @@
 import { afterEach, expect, mock, setSystemTime, test } from "bun:test";
+import { BoxRenderable, TextRenderable } from "@opentui/core";
+import { createTestRenderer } from "@opentui/core/testing";
 import { getOwner } from "solid-js";
 import { noticeText, UPDATE_DIALOG, updateToast } from "../../src/view/greeting";
 import type { ClientState } from "../../src/core/store";
@@ -73,6 +75,7 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
   };
   const screens = new Map<string, (o: { data?: unknown }) => any>();
   const layers: Array<() => { mode?: string; enabled?: boolean | (() => boolean); commands?: Array<{ id?: string; bind?: string | false; run: () => unknown }> }> = [];
+  const slots: Array<{ append?: string; render: () => any }> = [];
   let route: Record<string, unknown> = { type: "home" };
   let model: { providerID: string; modelID: string } | undefined;
   let close: (() => void) | undefined;
@@ -102,7 +105,7 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
       mode: { current: () => (close === undefined ? "base" : "modal"), push: () => () => {} },
     },
     ui: {
-      slot: () => () => {},
+      slot: (claim: (typeof slots)[number]) => (slots.push(claim), () => {}),
       model: { current: () => model },
       dialog: {
         // As the host's, clearing a dialog runs its close callback, and a new dialog closes the one open.
@@ -172,6 +175,8 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
     /** Whether a dialog is open, as the host's dialog stack holds it. */
     open: () => close !== undefined,
     route: () => route,
+    /** Draws what the plugin appends to a slot of the host. */
+    appended: (name: string) => slots.find((s) => s.append === name)!.render(),
     /** Chooses an option of the open select dialog, or answers the open prompt dialog. */
     pick: (value: unknown) => pick!(value),
     /** Draws a registered screen, as the host does for its route. */
@@ -179,6 +184,31 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
     cleanup,
   };
 }
+
+test("PA-68: the status line keeps its height under a conversation longer than the screen", async () => {
+  const d = await drive();
+  d.send(state());
+  const row = d.appended("app");
+  d.cleanup();
+  const line = row.props.children.props.children as string;
+  expect(line).toStartWith("IRL · ");
+  // A 78-column line fits on one row at 80 columns, and wraps onto a second in a narrower window.
+  for (const [width, content, height] of [[80, line, 1], [60, "IRL ".repeat(19), 2]] as const) {
+    const { renderer, renderOnce } = await createTestRenderer({ width, height: 24 });
+    const { children: _, ...style } = row.props;
+    const app = new BoxRenderable(renderer, { width, height: 24 });
+    const session = new BoxRenderable(renderer, { flexGrow: 1 });
+    session.add(new BoxRenderable(renderer, { height: 200, flexShrink: 0 }));
+    const status = new BoxRenderable(renderer, style);
+    status.add(new TextRenderable(renderer, { content }));
+    app.add(session);
+    app.add(status);
+    renderer.root.add(app);
+    await renderOnce();
+    expect({ y: status.y, height: status.height }).toEqual({ y: 24 - height, height });
+    renderer.destroy();
+  }
+});
 
 test("client_too_old shows one update dialog, and a newer version one toast, across many states", async () => {
   const d = await drive();

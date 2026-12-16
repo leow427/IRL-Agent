@@ -164,10 +164,11 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   run.project = () => void (ctx.location && project(ctx.location.directory));
   const unclaimGreeting = claimGreeting(ctx, greeting.line, greetingVisible);
   // PA-68: a full-width row at the bottom of every screen, under OpenCode's own footer (F-6).
+  // Without flexShrink 0, a long conversation squeezes the row to no height.
   const unslot = ctx.ui.slot({
     append: "app",
     render: () => (
-      <box paddingLeft={2}>
+      <box paddingLeft={2} flexShrink={0}>
         <text>{line()}</text>
       </box>
     ),
