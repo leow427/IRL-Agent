@@ -20,6 +20,17 @@ export function statusLine(s: ClientState, ui: { modelIsIrl: boolean; modelLabel
   return fitLine(line(s, ui, now), STATUS_LINE_WIDTH);
 }
 
+/**
+ * The line `irl run` prints while its request waits in the queue: the status line as a person outside the queue sees
+ * it, which names who has the machine, with the place in line. Null while no request waits.
+ */
+export function waitLine(s: ClientState, now: number): string | null {
+  const place = s.status?.queue.your_position ?? null;
+  if (!s.status || place === null || s.hold?.mode !== "waiting" || s.status.machine.offer?.to_you) return null;
+  const outside = { ...s, status: { ...s.status, queue: { ...s.status.queue, your_position: null } } };
+  return `${line(outside, { modelIsIrl: true, modelLabel: "" }, now)} · you're ${ordinal(place)} in line`;
+}
+
 function line(s: ClientState, ui: { modelIsIrl: boolean; modelLabel: string }, now: number): string {
   if (!ui.modelIsIrl) return `IRL · not in use · ${cutName(ui.modelLabel, 41)} has its own terms`;
   switch (s.service) {

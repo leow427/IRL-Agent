@@ -159,8 +159,23 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     questions.ask((done) => (userId() === at ? profile.review(data as ProfileAsk, done) : done()));
   };
   // PA-84: the server part asks about the folder of a request, the palette command about the TUI's own folder.
-  const project = (directory: string) => void pickProject(ctx, irl, directory, questions.ask).catch(() => {});
-  asks.project = (data) => project((data as { directory: string }).directory);
+  // The server part's question waits until no request is held, the agent on screen is idle and the composer is empty, so
+  // it takes nothing the person types. The command opens at once, and a question still waiting for its folder is dropped.
+  const calm = () => {
+    const route = ctx.ui.router.current();
+    const working = state()?.hold != null || (route.type === "session" && ctx.data.session.status(route.sessionID) === "running");
+    return !working && !ctx.renderer.currentFocusedEditor?.plainText;
+  };
+  const offered = new Set<string>();
+  const project = (directory: string, ready?: () => boolean) =>
+    void pickProject(ctx, irl, directory, (q) =>
+      questions.ask((done) => {
+        if (ready && offered.has(directory)) return done();
+        offered.add(directory);
+        return q(done);
+      }, ready),
+    ).catch(() => {});
+  asks.project = (data) => project((data as { directory: string }).directory, calm);
   run.project = () => void (ctx.location && project(ctx.location.directory));
   const unclaimGreeting = claimGreeting(ctx, greeting.line, greetingVisible);
   // PA-68: a full-width row at the bottom of every screen, under OpenCode's own footer (F-6).

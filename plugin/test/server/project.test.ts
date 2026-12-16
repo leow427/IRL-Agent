@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { createProject, updateProject } from "../../../service/src/records/projects";
-import { until } from "../../../service/test/support/wait";
-import { DIR, pluginService, pluginWindow } from "../support/plugin";
+import { call } from "../../../service/test/support/harness";
+import { flush, until } from "../../../service/test/support/wait";
+import { CHAT, DIR, pluginService, pluginWindow } from "../support/plugin";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -100,4 +101,25 @@ test("a stored project is checked once per folder in a run, and checked again at
   await next.request();
   expect(checks()).toBe(2);
   expect(next.asks("project")).toEqual([]);
+});
+
+test("a request that waits in the queue asks once it is answered, and not when the folder was answered meanwhile", async () => {
+  for (const meanwhile of [false, true]) {
+    const s = await pluginService(cleanups);
+    const a = s.t.user("Person A");
+    const w = await pluginWindow(s, cleanups);
+    expect((await call(s.t.app, "POST", CHAT, { key: a.key, body: { model: "irl", messages: [{ role: "user", content: "hello" }] } })).status).toBe(200);
+    const request = w.request();
+    const waiting = async (held: boolean) => {
+      while (((await w.snapshot()).hold !== null) !== held) await flush();
+    };
+    await waiting(true);
+    await flush();
+    expect(w.asks("project")).toEqual([]);
+    if (meanwhile) await w.call("set_project", { directory: DIR, project_id: null });
+    await call(s.t.app, "POST", "/api/client/release", { key: a.key });
+    await w.call("rejoin", {});
+    await request;
+    expect(w.asks("project")).toEqual(meanwhile ? [] : [{ directory: DIR }]);
+  }
 });

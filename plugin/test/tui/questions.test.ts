@@ -40,6 +40,19 @@ test("a question waits while another dialog is on screen, and opens at the next 
   expect(opened).toEqual(["profile"]);
 });
 
+test("a question waits until it is ready, and holds back no other question", () => {
+  let ready = false;
+  const q = createQuestions((fn) => fn(), () => true);
+  const opened: string[] = [];
+  q.ask((done) => (opened.push("project"), done()), () => ready);
+  q.ask((done) => (opened.push("command"), done()));
+  q.retry();
+  expect(opened).toEqual(["command"]);
+  ready = true;
+  q.retry();
+  expect(opened).toEqual(["command", "project"]);
+});
+
 test("a question that throws or rejects counts as answered, so the next one still opens", async () => {
   const q = createQuestions((fn) => fn(), () => true);
   const opened: string[] = [];

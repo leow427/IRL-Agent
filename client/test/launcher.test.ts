@@ -142,6 +142,20 @@ test.skipIf(!posix)("--standalone is left out only for the commands that refuse 
     expect(passed(args)).toEqual(["--standalone", ...args]);
 });
 
+test.skipIf(!posix)("only `irl run` names its terminal to the plugin, with an empty name when standard error is none", () => {
+  const { home } = fakeHome();
+  // A `tty` that finds a terminal, as the test has none.
+  const bin = join(home, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "tty"), "#!/bin/sh\necho /dev/ttys009\n");
+  chmodSync(join(bin, "tty"), 0o755);
+  const env = { HOME: home, PATH: `${bin}:/usr/bin:/bin` };
+  expect(launch(env, ["run", "go"]).env.IRL_RUN_TTY).toBe("/dev/ttys009");
+  for (const args of [[], ["models"], ["mini"]]) expect(launch({ ...env, IRL_RUN_TTY: "/own" }, args).env.IRL_RUN_TTY).toBeUndefined();
+  // Standard error is a pipe here.
+  expect(launch({ HOME: home, IRL_RUN_TTY: "/own" }, ["run", "go"]).env.IRL_RUN_TTY).toBe("");
+});
+
 const QUESTION = "This folder holds OpenCode plugins that would run with your rights. Start IRL Agent anyway? [y/N]";
 
 /** A decoy repository whose subfolder `a` holds a repository TUI plugin. The launcher starts in `a/b`. */

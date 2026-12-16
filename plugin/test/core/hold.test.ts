@@ -8,6 +8,7 @@ import { flush } from "../../../service/test/support/wait";
 import { createIrlApi } from "../../src/core/api";
 import { ATTEMPT_TIMEOUT_MS, createHoldController } from "../../src/core/hold";
 import { createLiveStatus } from "../../src/core/live-status";
+import { parseSse } from "../../src/core/sse";
 import { createStore } from "../../src/core/store";
 import { startTestService, TEST_CLIENT_VERSION } from "../support/service";
 
@@ -721,4 +722,92 @@ test("with status requests failing, turn_started alone sends a paused request", 
   await h.run(500);
   expect(r.res?.status).toBe(200);
   expect(h.sends.length).toBe(2);
+});
+
+/** A streamed reply the test feeds and then breaks as a dropped connection does. `cancelled` runs when its reader leaves. */
+function brokenReply(cancelled = () => {}) {
+  let ctl!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = new ReadableStream<Uint8Array>({ start: (c) => void (ctl = c), cancel: cancelled });
+  return {
+    res: new Response(stream, { headers: { "content-type": "text/event-stream" } }),
+    push: (text: string) => ctl.enqueue(new TextEncoder().encode(text)),
+    break: () => ctl.error(new TypeError("ECONNRESET")),
+    close: () => ctl.close(),
+  };
+}
+/** Reads a reply to its end: the text that arrived, and the error it failed with. */
+async function readAll(res: Response) {
+  const decoder = new TextDecoder();
+  let text = "";
+  try {
+    for await (const chunk of res.body!) text += decoder.decode(chunk, { stream: true });
+    return { text, error: null };
+  } catch (e) {
+    return { text, error: (e as Error).message };
+  }
+}
+const TURN_ENDED = { type: "turn_ended", turn_id: 1, reason: "limit", grace_until: "2026-12-14T19:46:00.000Z" } as const;
+
+test("S-13: a reply cut after the turn ended keeps what arrived and ends with a plain error", async () => {
+  const h = harness();
+  const reply = brokenReply();
+  h.scripted.push(() => reply.res);
+  const r = h.send("instruction");
+  await flush();
+  const read = readAll(r.res!);
+  // An unfinished line is dropped, so the error after it can be read.
+  reply.push('data: {"n":1}\r\n\r\nda');
+  reply.push('ta: {"n":2}\n\ndata: {"n":');
+  await flush();
+  h.hold.onEvent(TURN_ENDED);
+  reply.break();
+  const { text, error } = await read;
+  expect(error).toBeNull();
+  const frames: string[] = [];
+  for await (const f of parseSse(new Response(text).body!, () => {})) frames.push(f.data);
+  expect(frames.slice(0, 2)).toEqual(['{"n":1}', '{"n":2}']);
+  expect(frames.slice(2).map((f) => JSON.parse(f))).toEqual([{ error: { message: "Your turn ended before this reply finished.", code: "turn_ended" } }]);
+  // The hold sends nothing itself.
+  expect(h.sends.length).toBe(1);
+});
+
+test("a reply that breaks in the person's own turn fails as before, also when an earlier turn had ended", async () => {
+  const h = harness();
+  h.hold.onEvent(TURN_ENDED);
+  const reply = brokenReply();
+  h.scripted.push(() => reply.res);
+  const r = h.send("instruction");
+  await flush();
+  const read = readAll(r.res!);
+  reply.push('data: {"n":1}\n\n');
+  // A booking that ends while the person keeps the machine cuts nothing, and the service names no grace.
+  h.hold.onEvent({ ...TURN_ENDED, reason: "booking_ended_continued", grace_until: null });
+  h.hold.onEvent({ type: "status", status: await h.statusOfB() });
+  await flush();
+  reply.break();
+  expect(await read).toEqual({ text: 'data: {"n":1}\n\n', error: "ECONNRESET" });
+});
+
+test("a reply that finishes after the turn ended arrives unchanged", async () => {
+  const h = harness();
+  const reply = brokenReply();
+  h.scripted.push(() => reply.res);
+  const r = h.send("instruction");
+  await flush();
+  const read = readAll(r.res!);
+  h.hold.onEvent(TURN_ENDED);
+  reply.push("data: [DO");
+  reply.push("NE]");
+  reply.close();
+  expect(await read).toEqual({ text: "data: [DONE]", error: null });
+});
+
+test("a reader that leaves a streamed reply closes it at the service", async () => {
+  const h = harness();
+  let cancelled = 0;
+  h.scripted.push(() => brokenReply(() => void cancelled++).res);
+  const r = h.send("instruction");
+  await flush();
+  await r.res!.body!.cancel();
+  expect(cancelled).toBe(1);
 });

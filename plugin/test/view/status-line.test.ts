@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { StatusResponse } from "@irl/shared";
 import { formatLocalTime as serviceTime } from "../../../service/src/scheduler/lab-time";
 import type { ClientState } from "../../src/core/store";
-import { statusLine } from "../../src/view/status-line";
+import { statusLine, waitLine } from "../../src/view/status-line";
 import { formatCountdown, formatDay, formatLocalTime } from "../../src/view/time";
 import { cutName, fitLine, widthOf } from "../../src/view/width";
 import { startTestService } from "../support/service";
@@ -242,4 +242,23 @@ test("PA-108: an offer to another person is not read as free", async () => {
   } finally {
     t.cleanup();
   }
+});
+
+test("the line of `irl run` names who has the machine and the place in line, and only while a request waits", () => {
+  const hold = { mode: "waiting", count: 1 } as const;
+  const inLine = { machine: held({ free_at: at(15 * MIN), free_at_may_move: true }), queue: waiting(["Person B"], true) };
+  expect(waitLine(state({ hold, status: status(inLine) }), NOW)).toBe("IRL · in use by Person A until 2:00 PM or later · you're 1st in line");
+  expect(waitLine(state({ hold, status: status({ ...inLine, machine: { phase: "handover", handover_until: at(40_000) } }) }), NOW)).toBe(
+    "IRL · changing hands · ready in 40 s · you're 1st in line",
+  );
+  const offer = { display_name: "Person B", to_you: true, expires_at: at(MIN) };
+  for (const s of [
+    state({ status: status(inLine) }),
+    state({ hold: { mode: "paused", count: 1 }, status: status(inLine) }),
+    state({ hold, status: null }),
+    state({ hold, status: status({ machine: held() }) }),
+    // The request is sent at once on an offer, so it no longer waits.
+    state({ hold, status: status({ ...inLine, machine: { phase: "offered", offer } }) }),
+  ])
+    expect(waitLine(s, NOW)).toBeNull();
 });

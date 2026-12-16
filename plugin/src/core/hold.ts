@@ -10,8 +10,41 @@ export const ATTEMPT_TIMEOUT_MS = 900_000;
 /** A reply the plugin makes itself, with the service's error envelope (section 7.2). */
 export const errorReply = (status: number, code: string, message: string): Response => Response.json({ error: { code, message } }, { status });
 /** V-05: 400 is a status OpenCode does not retry. */
-const cancelled = () => errorReply(400, "invalid_request", "Cancelled while waiting for the machine.");
+const cancelled = (message = "Cancelled while waiting for the machine.") => errorReply(400, "invalid_request", message);
 const noAnswer = () => errorReply(400, "model_unavailable", "The lab service did not answer. Try again.");
+
+/**
+ * S-13: at the end of a turn the gateway cuts a reply by breaking its stream. When `turnEnded` says so, the stream ends
+ * with an error event in place of the network error, in words for the person. OpenCode takes it for a failed reply and
+ * retries it as it does after a network error. Only whole lines are passed on, so a line cut short cannot hide it.
+ */
+function withPlainCut(res: Response, turnEnded: () => boolean): Response {
+  if (!res.ok || !res.body || !res.headers.get("content-type")?.includes("text/event-stream")) return res;
+  const reader = res.body.getReader();
+  let rest = Buffer.alloc(0);
+  const body = new ReadableStream<Uint8Array>({
+    async pull(c) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          c.enqueue(rest);
+          return c.close();
+        }
+        const all = Buffer.concat([rest, value]);
+        const end = all.lastIndexOf("\n") + 1;
+        rest = all.subarray(end);
+        // An empty chunk still has the stream ask for the next one.
+        c.enqueue(all.subarray(0, end));
+      } catch (e) {
+        if (!turnEnded()) return c.error(e);
+        c.enqueue(Buffer.from(`\n\ndata: ${JSON.stringify({ error: { message: "Your turn ended before this reply finished.", code: "turn_ended" } })}\n\n`));
+        c.close();
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+  return new Response(body, { status: res.status, headers: res.headers });
+}
 
 export interface HoldDeps {
   api: IrlApi;
@@ -25,7 +58,8 @@ export interface HoldController {
   send(req: Request, kind: RequestClass, signal: AbortSignal): Promise<Response>;
   onEvent(e: StreamEvent): void;
   rejoin(): Promise<void>;
-  cancel(): Promise<void>;
+  /** Answers every held request as cancelled, with `message` in place of the usual text. */
+  cancel(message?: string): Promise<void>;
   /** Runs the fresh-status check now, as after a refused stream or poll. */
   check(): void;
   /** Settles when the last queue leave has an answer, or failed. */
@@ -67,6 +101,11 @@ export function createHoldController(deps: HoldDeps): HoldController {
   const held: Entry[] = [];
   /** Changes at every refusal and join, so a status fetched before one of them is never used. */
   let seq = 0;
+  /**
+   * Counts the person's turns that ended with a handover, after which the service cuts the replies still running. A
+   * broken reply compares it with the count at its start.
+   */
+  let turnsEnded = 0;
   let joining = 0;
   let checking = false;
   let again = false;
@@ -104,7 +143,8 @@ export function createHoldController(deps: HoldDeps): HoldController {
       }, deps.attemptTimeoutMs);
     });
     const req = new Request(e.url, { method: e.method, headers: e.headers, body: e.body, signal: ac.signal });
-    const sent = (async () => deps.send(req, ac.signal))().catch(() => (e.signal.aborted ? cancelled() : noAnswer()));
+    const before = turnsEnded;
+    const sent = (async () => withPlainCut(await deps.send(req, ac.signal), () => turnsEnded !== before))().catch(() => (e.signal.aborted ? cancelled() : noAnswer()));
     try {
       return await Promise.race([sent, timeout]);
     } finally {
@@ -197,11 +237,11 @@ export function createHoldController(deps: HoldDeps): HoldController {
   }
 
   /** Answers one held request as cancelled, and leaves the queue when no request waits in it any more (S-25). */
-  async function cancelEntries(entries: Entry[]): Promise<void> {
+  async function cancelEntries(entries: Entry[], message?: string): Promise<void> {
     const wasWaiting = waiting();
     for (const e of entries) {
       take(e);
-      e.resolve(cancelled());
+      e.resolve(cancelled(message));
     }
     publish();
     if (wasWaiting && !waiting()) {
@@ -231,6 +271,8 @@ export function createHoldController(deps: HoldDeps): HoldController {
       });
     },
     onEvent(e) {
+      // Without a grace the person keeps the machine, and nothing is cut.
+      if (e.type === "turn_ended" && e.grace_until !== null) turnsEnded++;
       if (held.length === 0) return;
       if (e.type === "status") void check();
       // S-27: an offer wakes only a request waiting in the queue, the person's own turn or booking wakes any.
@@ -244,7 +286,7 @@ export function createHoldController(deps: HoldDeps): HoldController {
       publish();
       await join();
     },
-    cancel: () => cancelEntries([...held]),
+    cancel: (message) => cancelEntries([...held], message),
     check: () => void check(),
     leaving: () => leave,
   };

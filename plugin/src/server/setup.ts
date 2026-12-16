@@ -1,4 +1,4 @@
-import { realpath, writeFile } from "node:fs/promises";
+import { appendFile, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { CalendarQuery, CreateBookingRequest } from "@irl/shared";
@@ -24,6 +24,7 @@ import { titleFor } from "../core/title";
 import type { IRL_RPC_CONTRACT } from "../rpc";
 import { ADMIN_ONLY, ADMIN_SIGNED_OUT } from "../view/admin";
 import { UPDATE_DIALOG } from "../view/greeting";
+import { waitLine } from "../view/status-line";
 import { usageFileName } from "../view/usage";
 import { callOp, type Ops } from "./ops";
 import { readOptions } from "./options";
@@ -152,6 +153,24 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     const loadLimits = () => api.models().then(({ context, output }) => applyLimits({ context, output }));
 
     const hold = createHoldController({ api, clock: deps.clock, store, send: (req) => deps.fetch(req, { timeout: false }), attemptTimeoutMs: ATTEMPT_TIMEOUT_MS });
+    // `irl run` draws no status line, and OpenCode drops this process's output, so the launcher names the terminal. The
+    // name is empty for a run without one.
+    const terminal = deps.env.IRL_RUN_TTY;
+    if (terminal !== undefined) {
+      let shown: number | null = null;
+      let waited = false;
+      store.onChange((s) => {
+        // S-27: the agent never rejoins by itself, and a run has no Rejoin card, so a paused request ends it.
+        const lost = waited;
+        waited = s.hold?.mode === "waiting";
+        if (s.hold?.mode === "paused") return void hold.cancel(`${lost ? "You lost your place in line" : "Your turn ended"}. Run the command again to wait for the machine.`);
+        const text = waitLine(s, deps.clock.now());
+        const place = s.status?.queue.your_position ?? null;
+        if (!terminal || text === null || place === shown) return;
+        shown = place;
+        appendFile(terminal, `${text}\n`).catch(() => {});
+      });
+    }
     ops.rejoin = { input: z.object({}), run: async () => (await hold.rejoin(), {}) };
     ops.cancel_hold = { input: z.object({}), run: async () => (await hold.cancel(), {}) };
     // The cards' buttons (S-09, S-14, PA-35). The stream's next status shows the result.
@@ -385,14 +404,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     });
 
     const classifier = createClassifier(async (sessionID) => (await ctx.session.get({ sessionID })).parentID === undefined);
-    /** Section 11.4: the declared project of the session's folder. A session that cannot be read declares none. */
-    const projectFor = async (sessionID: string): Promise<number | null> => {
-      try {
-        return await project.forDirectory((await ctx.session.get({ sessionID })).location.directory);
-      } catch {
-        return null;
-      }
-    };
+    /** The session's folder, whose project is declared (section 11.4). A session that cannot be read declares none. */
+    const folderOf = (sessionID: string) => ctx.session.get({ sessionID }).then((s) => s.location.directory, () => null);
     // PA-106: at v2.5.1 the hook's request signal never aborts, so an interrupt reaches the hold through this event.
     const interrupts = new Map<string, Set<AbortController>>();
     const events = new AbortController();
@@ -458,10 +471,13 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
               return;
             }
             const headers = new Headers(event.request.headers);
-            rewriteHeaders(headers, { key: k, clientVersion: options.clientVersion, projectId: await projectFor(event.sessionID) });
+            const folder = await folderOf(event.sessionID);
+            const projectId = folder === null ? null : await project.forDirectory(folder).catch(() => null);
+            rewriteHeaders(headers, { key: k, clientVersion: options.clientVersion, projectId });
             const signal = AbortSignal.any([event.request.signal, interrupt.signal]);
             const response = await hold.send(new Request(event.request, { headers }), kind, signal);
             event.response = response;
+            if (folder !== null && response.ok) project.answered(folder);
             // The service's 401 and 426 replies carry a refusal.
             if (response.status === 401 || response.status === 426) {
               const code = await errorCode(response);

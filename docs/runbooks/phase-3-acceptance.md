@@ -104,7 +104,7 @@ Expected: `Hello, Person A` is typed out at the bottom. The dialog `Welcome to I
 
 **Step 7. Send the first message and choose the project.** Window A. Send `Reply with the single word ready.`
 
-Expected: the greeting disappears, the model answers, and the status line reads `IRL · yours · nobody waiting`. The question `Which IRL project is this folder for?` opens with `Not an IRL project` as its only choice, because no project exists yet. Press Escape.
+Expected: the greeting disappears, the model answers, and the status line reads `IRL · yours · nobody waiting`. After the answer, while the composer is empty, the question `Which IRL project is this folder for?` opens with `Not an IRL project` as its only choice, because no project exists yet. Press Escape.
 
 **Step 8. Hold a long conversation.** Window A. Ask for `Count from 1 to 100, one number per line.`, then send three more short messages. Expected: the status line stays on the last row throughout.
 
@@ -224,10 +224,17 @@ Type `0000001` and press Enter twice. Expected: `Hello, Person B`, the welcome d
 **Step 23. Wait, take over and rejoin.**
 
 1. Window A: send `Run the shell command sleep 90, then tell me that it is done.` and choose `Allow once`.
-2. Window B: send `Reply with the single word ready.`, and press Escape at the project question. Expected: the message waits, and the status line reads `IRL · in use until <time> or later · you're 1st in line`. Window A reads `IRL · yours · 1 person waiting, <m:ss> left`.
-3. Expected when the minute ends: Window B's message is answered without a key press, and Window B reads `IRL · yours · nobody waiting`.
+2. Window B: send `Reply with the single word ready.` Expected: the message waits with no question over it, and the status line reads `IRL · in use until <time> or later · you're 1st in line`. Window A reads `IRL · yours · 1 person waiting, <m:ss> left`.
+3. Expected when the minute ends: Window B's message is answered without a key press, and Window B reads `IRL · yours · nobody waiting`. The project question then opens in Window B. Press Escape.
 4. Expected when the shell command ends: Window A shows the card `Your turn has ended`, `Your agent paused. Its next request is waiting.`, and the status line `IRL · paused · your turn ended · press Enter to rejoin`.
 5. Window A: press Enter for `Rejoin the queue`. Expected: `you're 1st in line`. Window B: `/release`, then `End my turn`. Expected: Window A's agent finishes its answer by itself.
+6. Window M, as Person B without the full client:
+
+   ```sh
+   cd ~/irl-acceptance/project && ~/irl-acceptance/b/bin/irl run --auto 'Run the shell command sleep 90, then tell me that it is done.'; echo "exit $?"
+   ```
+
+   Expected: one line, `IRL · in use by Person A until <time> or later · you're 1st in line`. When the minute ends, the command starts to work. Window A: send a short message at once. Expected when the shell command ends: `Error: Your turn ended. Run the command again to wait for the machine.` and `exit 1`. Window A's message is answered.
 
 **Step 24. Take an offer.**
 
@@ -235,7 +242,7 @@ Type `0000001` and press Enter twice. Expected: `Hello, Person B`, the welcome d
 2. Window A: `/release`, then `End my turn`, before the minute ends. Expected in Window B: the card `The machine is yours to start`, `Start within <m:ss> or it passes to the next person.`, and `IRL · yours to start · <m:ss> left to claim`. Expected in Window A: `IRL · offered to Person B`.
 3. Window B: press Enter for `Start now`. Expected: `IRL · yours · nobody waiting`.
 
-**Step 25. Cut a long reply at the end of a turn.** Window B: send `Write a very long story about a robot, at least 5,000 words.` Window A: send a short message at once. Expected when the minute ends while the reply still runs: both windows read `IRL · changing hands · ready in <s> s`, counting down from 60. Expected at zero, or earlier if the reply ends: Window A's message is answered. If the reply was cut, Window B shows `Your turn has ended`. Choose `Cancel the request`. Then `/release` in Window A.
+**Step 25. Cut a long reply at the end of a turn.** Window B: send `Write a very long story about a robot, at least 5,000 words.` Window A: send a short message at once. Expected when the minute ends while the reply still runs: both windows read `IRL · changing hands · ready in <s> s`, counting down from 60. Expected at zero, or earlier if the reply ends: Window A's message is answered. If the reply was cut, Window B shows `Your turn has ended`. Choose `Cancel the request`. Expected: the part of the story that arrived stays, followed by `Error: Your turn ended before this reply finished.` Then `/release` in Window A.
 
 **Step 26. Start a booking while another person works.** Window B: `/book`, today, the next start that is at least 2 minutes ahead, the first end offered, `No project`, `Book`. Window A: send a short message.
 

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Plugin } from "@opencode/plugin";
@@ -42,7 +42,7 @@ const OPENCODE_HEADERS = {
  * `signedIn` is false), and the server setup on a fake host with a root session and a subagent's session. Every request
  * the plugin sends is recorded with its headers.
  */
-async function setup(opts: { signedIn?: boolean; eventsDown?: boolean } = {}) {
+async function setup(opts: { signedIn?: boolean; eventsDown?: boolean; env?: Record<string, string> } = {}) {
   const t = startTestService();
   cleanups.push(() => t.cleanup());
   const completion = (sseCompletion("hi") as { events: string[] }).events.join("");
@@ -70,7 +70,7 @@ async function setup(opts: { signedIn?: boolean; eventsDown?: boolean } = {}) {
     options: { service_url: BASE, client_version: TEST_CLIENT_VERSION },
     sessions: [{ id: "ses_root", location: { directory: "/work/project" } }, { id: "ses_child", parentID: "ses_root", location: { directory: "/work/project" } }],
   });
-  const cleanup = await createServerSetup({ clock: t.clock, fetch, env: { IRL_DATA_DIR: dataDir }, hostname: "laptop", platform: "darwin", rpc: IRL_RPC_CONTRACT })(
+  const cleanup = await createServerSetup({ clock: t.clock, fetch, env: { IRL_DATA_DIR: dataDir, ...opts.env }, hostname: "laptop", platform: "darwin", rpc: IRL_RPC_CONTRACT })(
     host.ctx,
   );
   cleanups.push(cleanup);
@@ -330,4 +330,65 @@ test("a device removed while a request is held ends it with account_disabled", a
   expect(event.response?.status).toBe(401);
   expect((await event.response!.json()).error.code).toBe("account_disabled");
   expect((await s.snapshot()).hold).toBeNull();
+});
+
+test("`irl run` writes one line to its terminal when the request starts to wait, and one when the place changes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "irl-tty-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const tty = join(dir, "tty");
+  writeFileSync(tty, "");
+  const s = await setup({ env: { IRL_RUN_TTY: tty } });
+  const c = s.t.user("Person C");
+  expect((await call(s.t.app, "POST", CHAT, { key: s.a.key, body: BODY })).status).toBe(200);
+  await call(s.t.app, "POST", "/api/client/queue", { key: c.key });
+  await s.run(500);
+  const event = s.httpEvent(IRL);
+  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "queue" });
+  const done = s.host.fireSession("http.request", event);
+  const places = () => readFileSync(tty, "utf8").split("\n").slice(0, -1).map((l) => /^IRL · in use by Person A.* · (you're .* in line)$/.exec(l)?.[1]);
+  await until(() => places().length === 1);
+  await s.run(30_000);
+  expect(places()).toEqual(["you're 2nd in line"]);
+  await call(s.t.app, "DELETE", "/api/client/queue", { key: c.key });
+  await s.run(500);
+  await until(() => places().length === 2);
+  expect(places()).toEqual(["you're 2nd in line", "you're 1st in line"]);
+  await call(s.t.app, "POST", "/api/client/release", { key: s.a.key });
+  await s.run(500);
+  await done;
+  expect(event.response?.status).toBe(200);
+  expect(places()).toHaveLength(2);
+});
+
+test("`irl run` ends with an error when its turn has ended or its place is lost, and never rejoins", async () => {
+  const ended = "Your turn ended. Run the command again to wait for the machine.";
+  const lost = "You lost your place in line. Run the command again to wait for the machine.";
+  for (const [kind, message] of [["automatic", ended], ["instruction", lost]] as const) {
+    // No terminal.
+    const s = await setup({ env: { IRL_RUN_TTY: "" } });
+    expect((await call(s.t.app, "POST", CHAT, { key: s.a.key, body: BODY })).status).toBe(200);
+    await s.run(500);
+    const event = s.httpEvent(IRL);
+    if (kind === "instruction") await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "queue" });
+    const done = s.host.fireSession("http.request", event);
+    if (kind === "instruction") {
+      // The store shows the place once the plugin has joined and read the status after it.
+      while ((await s.snapshot()).status?.queue.your_position !== 1) {
+        await s.run(250);
+        await Bun.sleep(1);
+      }
+      expect(event.response).toBeUndefined();
+      await call(s.t.app, "DELETE", "/api/client/queue", { key: s.b.key });
+    }
+    // The service announces a lost place on its next status, so the clock moves until the answer comes.
+    while (event.response === undefined) {
+      await s.run(250);
+      await Bun.sleep(1);
+    }
+    await done;
+    expect(event.response?.status).toBe(400);
+    expect(await event.response!.json()).toEqual({ error: { code: "invalid_request", message } });
+    expect((await s.snapshot()).hold).toBeNull();
+    expect(s.sent.filter((r) => r.path === "/api/client/queue" && r.method === "POST")).toHaveLength(kind === "instruction" ? 1 : 0);
+  }
 });

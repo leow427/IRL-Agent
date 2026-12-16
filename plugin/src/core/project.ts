@@ -8,11 +8,14 @@ const keyOf = (dir: string) => `project:${createHash("sha256").update(dir).diges
 /**
  * The declared project of each working folder (section 11.4, PA-84). A folder with no answer, or whose project is no
  * longer active, is asked about once per client run, and its requests carry no project until the person answers. The
- * question never holds a request back: a stored project is checked against the active ones in the background, and
- * the gateway ignores one that is no longer active (PA-83).
+ * question never holds a request back, and comes only once the request is answered, so it never covers one that waits
+ * for the machine. A stored project is checked against the active ones in the background, and the gateway ignores one
+ * that is no longer active (PA-83).
  */
 export function createProjectChoice(d: { api: IrlApi; storage: ClientStorage; ask(a: { directory: string }): void }) {
   const asked = new Set<string>();
+  /** What each folder's last request read, or the person's answer since. */
+  const last = new Map<string, unknown>();
   /** The folders whose stored project was checked in this run, and the project found archived in each. */
   const checked = new Set<string>();
   const archived = new Map<string, number>();
@@ -40,14 +43,19 @@ export function createProjectChoice(d: { api: IrlApi; storage: ClientStorage; as
     /** The project to declare for a request in `dir`, or null. */
     async forDirectory(dir: string): Promise<number | null> {
       const v = await d.storage.get(keyOf(dir));
-      if (v === null) return null;
-      if (typeof v !== "number") return ask(dir), null;
-      check(dir, v);
-      return archived.get(dir) === v ? null : v;
+      last.set(dir, v);
+      return typeof v !== "number" || archived.get(dir) === v ? null : v;
+    },
+    /** A request of `dir` was answered: asks about the folder if needed. */
+    answered(dir: string): void {
+      const v = last.get(dir);
+      if (typeof v === "number") check(dir, v);
+      else if (v !== null) ask(dir);
     },
     /** The person's answer for `dir`: a project, or null for "Not an IRL project". */
     async set(dir: string, projectId: number | null): Promise<void> {
       await d.storage.set(keyOf(dir), projectId);
+      last.set(dir, projectId);
       archived.delete(dir);
     },
   };

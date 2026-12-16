@@ -80,8 +80,16 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
   let model: { providerID: string; modelID: string } | undefined;
   let close: (() => void) | undefined;
   let pick: ((value: unknown) => void) | undefined;
+  let composer = "";
+  let running = false;
   const ctx = {
-    renderer: { keyInput: { prependListener() {}, off() {} } },
+    renderer: {
+      keyInput: { prependListener() {}, off() {} },
+      get currentFocusedEditor() {
+        return { plainText: composer };
+      },
+    },
+    data: { session: { status: () => (running ? "running" : "idle") } },
     client: {
       rpc: () => ({
         snapshot: () => new Promise(() => {}),
@@ -175,6 +183,12 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
     /** Whether a dialog is open, as the host's dialog stack holds it. */
     open: () => close !== undefined,
     route: () => route,
+    /** Shows a conversation whose agent works or is idle, with `text` in the composer. */
+    session(agent: "running" | "idle", text = "") {
+      route = { type: "session", sessionID: "ses_root" };
+      running = agent === "running";
+      composer = text;
+    },
     /** Draws what the plugin appends to a slot of the host. */
     appended: (name: string) => slots.find((s) => s.append === name)!.render(),
     /** Chooses an option of the open select dialog, or answers the open prompt dialog. */
@@ -637,6 +651,45 @@ test("the project picker: a failed list asks nothing and holds no question back,
   d.pick(1);
   await settle();
   expect(d.shown.inputs).toContainEqual({ op: "set_project", input: { directory: "/work/project", project_id: 1 } });
+  d.cleanup();
+});
+
+test("the project question waits while a request waits, the agent works or the composer holds text, and the palette's opens at once", async () => {
+  const d = await drive();
+  const open = () => d.shown.selects.length;
+  d.session("running");
+  d.send(state());
+  d.ask("project", { directory: "/work/other" });
+  await until(() => d.shown.calls.includes("projects"));
+  await Bun.sleep(0);
+  d.send(state({ hold: { mode: "waiting", count: 1 } }));
+  expect(open()).toBe(0);
+  // Another conversation is on screen while the request still waits.
+  d.session("idle");
+  d.send(state({ hold: { mode: "waiting", count: 1 } }));
+  expect(open()).toBe(0);
+  d.session("running");
+  d.send(state());
+  expect(open()).toBe(0);
+  d.session("idle", "the next message");
+  d.send(state());
+  expect(open()).toBe(0);
+  d.session("idle");
+  d.send(state());
+  expect(open()).toBe(1);
+  d.escape();
+
+  // The person's own command does not wait, and the folder is then not asked about a second time.
+  d.session("running", "the next message");
+  d.ask("project", { directory: "/work/project" });
+  d.command("irl.project");
+  await until(() => open() === 2);
+  d.pick(1);
+  await until(() => d.shown.calls.includes("set_project"));
+  d.session("idle");
+  await Bun.sleep(5);
+  d.send(state());
+  expect(open()).toBe(2);
   d.cleanup();
 });
 

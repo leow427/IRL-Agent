@@ -89,6 +89,15 @@ case "${1-}" in
   *) irl_ask_first "$@" ;;
 esac
 
+# `irl run` shows no status line, so the plugin writes one line there while the request waits in the queue. It runs in
+# OpenCode's server, whose output is dropped, so it gets the name of the terminal behind standard error, or an empty name
+# if there is none. The variable also tells the plugin that no card can be shown.
+unset IRL_RUN_TTY
+if [ "${1-}" = run ]; then
+  IRL_RUN_TTY=$(tty <&2) || IRL_RUN_TTY=
+  export IRL_RUN_TTY
+fi
+
 # --standalone keeps OpenCode off a shared background server. These commands refuse the flag and reach no such server
 # without it. To recheck when the pin is raised. `acp --login` would start one, so only a plain `acp` is listed.
 case "${1-} ${2-}" in

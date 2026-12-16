@@ -467,6 +467,7 @@ declare module "@opencode/plugin/tui" {
       readonly location: { readonly directory: string; readonly workspaceID?: string } | undefined;
       readonly app: { readonly version: string; readonly channel: string };
       readonly renderer: CliRenderer;
+      readonly data: { readonly session: { status(sessionID: string): "idle" | "running" } };
       readonly client: { readonly rpc: <D extends Rpc.PortableDefinition>(definition: D) => RpcClient<D> };
       readonly theme: ResolvedTheme;
       readonly keymap: {
