@@ -1,6 +1,6 @@
 # Phase 3 acceptance runbook
 
-- **Status:** Not run yet.
+- **Status:** Run on 2026-12-16 and passed, except Part 10 (`docs/results/phase-3-acceptance.md`).
 - **Purpose:** Show the Phase 3 result from ARCHITECTURE.md section 19 on a real laptop, with the real service and model: a person installs the client, signs in, and works with the lab's model as in plain OpenCode.
 - **References:** S-nn, D-nn, V-nn and section numbers refer to ARCHITECTURE.md. PA-nn refers to `docs/plans/phase-3-client.md`. "Phase 1 runbook" and "Phase 2 runbook" are the other acceptance runbooks in this folder.
 - **Pass:** Phase 3 is complete when every step gives its expected result. Any step that does not becomes a follow-up task.
@@ -242,7 +242,7 @@ Type `0000001` and press Enter twice. Expected: `Hello, Person B`, the welcome d
 2. Window A: `/release`, then `End my turn`, before the minute ends. Expected in Window B: the card `The machine is yours to start`, `Start within <m:ss> or it passes to the next person.`, and `IRL · yours to start · <m:ss> left to claim`. Expected in Window A: `IRL · offered to Person B`.
 3. Window B: press Enter for `Start now`. Expected: `IRL · yours · nobody waiting`.
 
-**Step 25. Cut a long reply at the end of a turn.** Window B: send `Write a very long story about a robot, at least 5,000 words.` Window A: send a short message at once. Expected when the minute ends while the reply still runs: both windows read `IRL · changing hands · ready in <s> s`, counting down from 60. Expected at zero, or earlier if the reply ends: Window A's message is answered. If the reply was cut, Window B shows `Your turn has ended`. Choose `Cancel the request`. Expected: the part of the story that arrived stays, followed by `Error: Your turn ended before this reply finished.` Then `/release` in Window A.
+**Step 25. Cut a long reply at the end of a turn.** Window B: send `Write a very long story about a robot, at least 5,000 words.` Window A: send a short message at once. The lab's model writes such a story in about a minute. To see a reply cut, run `irl_admin PUT /api/admin/settings/turn.handover_grace_seconds '{"value":15}'` in Window M first, send the story when Window A's line shows about 10 s left, and set the value back to `null` afterwards. Expected when the minute ends while the reply still runs: both windows read `IRL · changing hands · ready in <s> s`, counting down from 60. Expected at zero, or earlier if the reply ends: Window A's message is answered. If the reply was cut, Window B shows `Your turn has ended`. Choose `Cancel the request`. Expected: the part of the story that arrived stays, followed by `Error: Your turn ended before this reply finished.` Then `/release` in Window A.
 
 **Step 26. Start a booking while another person works.** Window B: `/book`, today, the next start that is at least 2 minutes ahead, the first end offered, `No project`, `Book`. Window A: send a short message.
 
@@ -327,7 +327,7 @@ Open `AGENTS.md` and press Cmd+Escape. Expected: a terminal named `IRL Agent` op
 
 **Step 38. Use a personal Claude Code subscription.** Window A: type `/connect`, search for `claude` and choose `Claude Agent`. Expected: `Connected Claude Agent` and a list with Claude models. Choose one, and ask `What is the code word of this project? Do not read any file.` Expected: `TEAL`, and `IRL · not in use · <model> has its own terms`. Choose `IRL model` again.
 
-Record the models offered. If the list reads `No items available`, the launcher's `OPENCODE_DISABLE_MODELS_FETCH=1` hides them: record that PA-73's fallback is needed, which drops the variable and adds the catalog fetch to V-17.
+Record the models offered. The list can read `No items available` for a moment after the connection. Open `/models` again: the Claude models then appear.
 
 ## Part 9: Traces on the laptop
 
