@@ -89,4 +89,24 @@ case "${1-}" in
   *) irl_ask_first "$@" ;;
 esac
 
-exec "$IRL_HOME/opencode/2.5.1/opencode" --standalone "$@"
+# --standalone keeps OpenCode off a shared background server. These commands refuse the flag and reach no such server
+# without it. To recheck when the pin is raised. `acp --login` would start one, so only a plain `acp` is listed.
+case "${1-} ${2-}" in
+  "mcp add")
+    # Without --global, OpenCode writes to the current folder, whose configuration the client does not load. It refuses
+    # a second --global, so the person's own is kept alone. What follows -- is the server's command.
+    irl_global=--global
+    for irl_arg in "$@"; do
+      case "$irl_arg" in
+        --) break ;;
+        --global) irl_global= ;;
+      esac
+    done
+    shift 2
+    set -- mcp add ${irl_global:+"$irl_global"} "$@"
+    ;;
+  "plugin add" | "plugin remove" | "debug paths" | "acp ") ;;
+  *) set -- --standalone "$@" ;;
+esac
+
+exec "$IRL_HOME/opencode/2.5.1/opencode" "$@"

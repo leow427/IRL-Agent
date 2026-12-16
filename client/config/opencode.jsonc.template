@@ -31,5 +31,5 @@
     "summary": { "permissions": [{ "action": "edit", "resource": "*", "effect": "deny" }] }
   },
   "policies": [{ "action": "experimental.server.pair", "resource": "*", "effect": "deny" }],
-  "experimental": { "location_idle_timeout": false }
+  "experimental": { "home_memory": false, "location_idle_timeout": false }
 }

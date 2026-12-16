@@ -1,0 +1,52 @@
+# Personal settings, MCP servers and plugins in the IRL Agent client
+
+The client reads its configuration from `$IRL_HOME/config`. `IRL_HOME` is `~/.irl-agent` unless the setup installed the client elsewhere. A configuration in a project folder, or of a separate OpenCode installation, does not load (ARCHITECTURE.md section 9.7).
+
+| File or folder in `$IRL_HOME/config` | Purpose | On an update |
+|---|---|---|
+| `opencode.json` | Personal settings, MCP servers and plugins | Created when it is missing, and never changed after that |
+| `cli.json` | Choices for the terminal interface | Created when it is missing, and never changed after that |
+| `skills/`, `agents/`, `commands/`, `AGENTS.md` | Personal skills, agents, commands and instructions | Never touched |
+| `opencode.jsonc` | The settings shipped with the client | Replaced |
+
+Changes to `opencode.jsonc` are lost at the next update. Keep `opencode.json` in place, even when it is empty (`{}`): without it, the commands below write to `opencode.jsonc`.
+
+## Add an MCP server
+
+```
+irl mcp add <name> -- <command> <arguments>
+irl mcp add <name> --url <address>
+```
+
+The first form adds a server that runs on the laptop, and the second a remote one. To remove a server, delete its entry under `mcp.servers` in `opencode.json`.
+
+In the client, `/mcps` shows each server with its status and opens the sign-in of a server that needs one. `irl mcp auth <name>` also signs in to a remote server. In this version, `irl mcp list` and `irl mcp logout` find no servers, because each reads the list before the servers load.
+
+## Add or remove a plugin
+
+```
+irl plugin add <npm package or Git address>
+irl plugin remove <npm package or Git address>
+```
+
+For a plugin in a local folder, add the full path of the folder to the `plugins` list in `opencode.json`. The client's own plugin loads beside the personal ones. In the client, `/plugins` lists them and can update them. In this version, `irl plugin list`, `irl plugin check` and `irl plugin update` do not find these plugins, for the same reason as `irl mcp list`. A plugin runs with the rights of the person who starts the client, so add only plugins from a trusted source.
+
+## Change a setting
+
+Settings use the format of OpenCode's `opencode.json`. The client reads `opencode.json` first and the shipped `opencode.jsonc` second, which has these effects:
+
+- A setting that only `opencode.json` holds applies.
+- `model`, `websearch` and `experimental` keep the shipped values, because the shipped file sets them too. The model for a session is chosen in the client.
+- For `permissions`, the last matching rule applies, and the shipped rules come last. To change a shipped rule, set it for an agent. This example lets the Build agent run `git status` without a question:
+
+  ```json
+  {
+    "agents": {
+      "build": {
+        "permissions": [{ "action": "shell", "resource": "git status", "effect": "allow" }]
+      }
+    }
+  }
+  ```
+
+Such a rule removes a question that protects the laptop it is set on. The limits of the IRL service do not change, because the service enforces them itself.

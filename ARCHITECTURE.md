@@ -734,7 +734,7 @@ Proposed (D-25).
 | Default model | The IRL service, by hostname | It is the model the lab provides, and the client starts on it. |
 | Other providers | Available, as in upstream OpenCode | The client keeps OpenCode's other providers (D-44, Confirmed). |
 | OpenCode's hosted services | Available as other providers (D-44) | Its Zen and Go subscriptions and its free models are providers like any other. |
-| OpenCode's own memory | Off | The IRL plugin keeps its own notes, for the IRL model only (section 9.2). |
+| OpenCode's own memory | Off (`experimental.home_memory` is `false`) | The IRL plugin keeps its own notes, for the IRL model only (section 9.2). |
 | Model for titles and other helper calls | The model of the provider in use | A helper call never goes to a provider the person did not choose. |
 | Built-in updater | Off | The launcher turns it off. Staff run the version the project pinned. |
 | Web search | Off by default | It sends queries to outside search services. |
@@ -742,9 +742,9 @@ Proposed (D-25).
 | Files outside the project folder | Ask first | Same reason. |
 | Files inside a `.opencode/` folder | Ask first before an edit | A plugin written there runs with the person's rights (section 9.7). |
 
-The permission settings are defaults, and a person can relax them on their own machine.
+The permission settings are defaults, and a person can relax them on their own machine. A person's own `opencode.json` can loosen the client's rules on that person's laptop. Its permission rules for an agent come after the shared rules of the shipped file, and its policies come before the shipped ones, so it can also allow pairing. This is accepted, because the client is not trusted (section 4.5): the service enforces its own limits whatever the client's configuration says. For the default model, web search, the `experimental` settings and the permission rules shared by every agent, the shipped file is read last and wins.
 
-The IRL model is the default, and it is the only model the sharing rules apply to. Other models stay available (section 9.8). People can still add their own MCP servers, plugins, skills, agents, commands and `AGENTS.md`. They go in the client's configuration folder, `$IRL_HOME/config`, where OpenCode loads them. Settings such as MCP servers go in `$IRL_HOME/config/opencode.json`, which the setup does not touch. The setup replaces `opencode.jsonc` in the same folder each time it runs.
+The IRL model is the default, and it is the only model the sharing rules apply to. Other models stay available (section 9.8). People can still add their own MCP servers, plugins, skills, agents, commands and `AGENTS.md`. They go in the client's configuration folder, `$IRL_HOME/config`, where OpenCode loads them. Settings, MCP servers and plugins go in `$IRL_HOME/config/opencode.json`. The setup creates this file when it is missing and never changes it after that, and it replaces `opencode.jsonc` in the same folder each time it runs. `irl mcp add`, `irl plugin add` and `irl plugin remove` edit the personal file. The instructions for staff are in `docs/runbooks/client-settings.md`.
 
 Test V-17 lists everything the client contacts on the network, so that nothing leaves the laptop without the person having chosen it.
 
@@ -753,11 +753,11 @@ Test V-17 lists everything the client contacts on the network, so that nothing l
 Proposed (D-26). The installer and signed releases belong to staff rollout (section 19, phase 5).
 
 - An install script for each operating system installs the pinned OpenCode release from its official source, checked against a checksum recorded in this repository, with the plugin, the configuration, the launcher and the VS Code extension copy.
-- The launcher is the command staff run. It is `irl` (D-56, Proposed). It starts the pinned OpenCode with the client's own configuration, data folders and service settings, so a personal OpenCode installation is untouched, and it turns off outside contacts the person did not choose. It also sets `OPENCODE_DISABLE_PROJECT_CONFIG=1` and `OPENCODE_DISABLE_CLAUDE_CODE=1`, so a repository's configuration and the person's Claude Code files stay out of the client (section 9.7). It records the person's own `OPENCODE_CONFIG_PROJECT_DISABLE` in `IRL_ORIGINAL_OPENCODE_CONFIG_PROJECT_DISABLE` and unsets it, because a value of `0` would override the first variable. Before it opens the full client, it checks for a repository's OpenCode plugins and asks first (section 9.7).
+- The launcher is the command staff run. It is `irl` (D-56, Proposed). It starts the pinned OpenCode with the client's own configuration, data folders and service settings, so a personal OpenCode installation is untouched, and it turns off outside contacts the person did not choose. It also sets `OPENCODE_DISABLE_PROJECT_CONFIG=1` and `OPENCODE_DISABLE_CLAUDE_CODE=1`, so a repository's configuration and the person's Claude Code files stay out of the client (section 9.7). It records the person's own `OPENCODE_CONFIG_PROJECT_DISABLE` in `IRL_ORIGINAL_OPENCODE_CONFIG_PROJECT_DISABLE` and unsets it, because a value of `0` would override the first variable. It runs OpenCode with a private server, and passes `irl mcp add` on with `--global`, so the server is added to the person's own configuration and not to the current folder. Before it opens the full client, it checks for a repository's OpenCode plugins and asks first (section 9.7).
 - The project's own parts are built from tagged commits and signed. The signing keys are kept off shared machines.
 - The installer trusts two signing keys, so one can be replaced without breaking old installers. Who holds them is open (Q-17).
 - The client's version is the IRL release version, which the plugin sends with each request. The service publishes a recommended and a minimum client version. A client below the minimum receives `client_too_old`.
-- Updating means running the installer again.
+- Updating means running the installer again. It keeps the person's `opencode.json` and `cli.json` (section 9.3).
 
 ### 9.5 Editor integration
 

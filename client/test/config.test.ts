@@ -19,15 +19,14 @@ test("the shipped configuration matches section 9.3 and PA-74", () => {
     { action: "edit", resource: "*/.opencode/*", effect: "ask" },
   ]);
   expect(c.policies).toEqual([{ action: "experimental.server.pair", resource: "*", effect: "deny" }]);
-  expect(c.experimental).toEqual({ location_idle_timeout: false });
+  // Section 9.3: the client has its own memory, so OpenCode's stays off.
+  expect(c.experimental).toEqual({ home_memory: false, location_idle_timeout: false });
   const irl = c.providers.irl;
   expect(irl.package).toBe("@opencode/ai/providers/openai-compatible");
   expect(irl.settings).toEqual({ baseURL: "https://irl.example.test/v1", headerTimeout: false });
   // F-4: an apiKey would override the plugin's Authorization header.
   expect(JSON.stringify(irl)).not.toContain("apiKey");
   expect(irl.models).toEqual({ irl: { name: "IRL model" } });
-  // Section 9.3: OpenCode's own memory stays off.
-  expect(JSON.stringify(c)).not.toContain("home_memory");
   // A folder with quotes and backslashes survives the JSON text.
   expect(c.plugins).toEqual([
     { package: pluginDir, options: { service_url: "https://irl.example.test", client_version: "0.3.0", greeting_typing: true } },

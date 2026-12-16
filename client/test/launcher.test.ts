@@ -116,6 +116,32 @@ test.skipIf(!posix)("arguments are passed through unchanged, including ones with
   expect(launch({ HOME: home }, args).args).toEqual(["--standalone", ...args]);
 });
 
+test.skipIf(!posix)("mcp add writes the personal file: --global is added once and --standalone left out", () => {
+  const { home } = fakeHome();
+  const passed = (args: string[]) => launch({ HOME: home }, args).args;
+  expect(passed(["mcp", "add", "notes", "--", "npx", "-y", "two words"])).toEqual(["mcp", "add", "--global", "notes", "--", "npx", "-y", "two words"]);
+  expect(passed(["mcp", "add", "docs", "--url", "https://docs.example.test"])).toEqual(["mcp", "add", "--global", "docs", "--url", "https://docs.example.test"]);
+  expect(passed(["mcp", "add"])).toEqual(["mcp", "add", "--global"]);
+  // OpenCode refuses a second --global, so the person's own is kept alone.
+  for (const args of [["mcp", "add", "--global", "notes", "--", "run"], ["mcp", "add", "notes", "--global", "--", "run"]]) expect(passed(args)).toEqual(args);
+  // After -- it belongs to the server's command.
+  expect(passed(["mcp", "add", "notes", "--", "run", "--global"])).toEqual(["mcp", "add", "--global", "notes", "--", "run", "--global"]);
+});
+
+test.skipIf(!posix)("--standalone is left out only for the commands that refuse it and need no shared server", () => {
+  const { home } = fakeHome();
+  const passed = (args: string[]) => launch({ HOME: home }, args).args;
+  for (const args of [["plugin", "add", "a b"], ["plugin", "remove", "x"], ["debug", "paths"], ["debug", "paths", "config"], ["acp"]]) expect(passed(args)).toEqual(args);
+  // Every other command is passed as before. `acp --login` would start the shared background server without the flag.
+  for (const args of [
+    ["mcp"], ["mcp", "list"], ["mcp", "auth", "x"], ["mcp", "logout", "x"], ["plugin"], ["plugin", "list"], ["plugin", "check"], ["plugin", "update"],
+    ["debug", "config"], ["debug", "heap-dump"], ["auth", "list"], ["login"], ["models"], ["stats"], ["mini"], ["session", "list"], ["api", "x"], ["reload"],
+    ["acp", "--login"], ["upgrade"], ["update"], ["uninstall"], ["pair"], ["serve"], ["service", "status"], ["machine", "list"],
+    ["run", "mcp", "add"], ["mcp add"], ["--version"], ["--help"],
+  ])
+    expect(passed(args)).toEqual(["--standalone", ...args]);
+});
+
 const QUESTION = "This folder holds OpenCode plugins that would run with your rights. Start IRL Agent anyway? [y/N]";
 
 /** A decoy repository whose subfolder `a` holds a repository TUI plugin. The launcher starts in `a/b`. */

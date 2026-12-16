@@ -212,6 +212,25 @@ test("running setup again replaces the plugin and the binary and keeps the perso
   expect(readFileSync(join(f.home, "config/cli.json"), "utf8")).toBe('{ "session": { "verbosity": "low" }, "theme": "own" }');
 });
 
+test("setup creates the personal opencode.json once and never changes it again", async () => {
+  const f = fixture();
+  await runSetup(f.deps);
+  const personal = join(f.home, "config/opencode.json");
+  expect(readFileSync(personal, "utf8")).toBe("{}\n");
+  const own = '{\n  // my server\n  "mcp": { "servers": {} }\n}';
+  writeFileSync(personal, own);
+  writeFileSync(join(f.home, "config/opencode.jsonc"), "old");
+  await runSetup(f.deps);
+  expect(readFileSync(personal, "utf8")).toBe(own);
+  // The shipped file is replaced each time.
+  expect(JSON.parse(readFileSync(join(f.home, "config/opencode.jsonc"), "utf8")).model).toBe("irl/irl");
+  // A file that was there before the first setup is kept too, even an empty one.
+  const g = fixture();
+  mkdirSync(join(g.home, "config"), { recursive: true });
+  writeFileSync(join(g.home, "config/opencode.json"), "");
+  await runSetup(g.deps);
+  expect(readFileSync(join(g.home, "config/opencode.json"), "utf8")).toBe("");
+}, MULTI_RUN_TIMEOUT);
 
 const CODE = "/usr/local/bin/code";
 const VSIX = "vscode/irl.irl-agent-0.3.0.vsix";

@@ -95,6 +95,8 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   mkdirSync(config, { recursive: true });
   const template = readFileSync(join(CLIENT_DIR, "config/opencode.jsonc.template"), "utf8");
   writeFileSync(join(config, "opencode.jsonc"), renderConfig(template, { serviceUrl, pluginDir: plugin, irlVersion: deps.pin.irl_version }));
+  // The person's own settings, MCP servers and plugins. `irl mcp add` and `irl plugin add` write to this file.
+  if (!existsSync(join(config, "opencode.json"))) writeFileSync(join(config, "opencode.json"), "{}\n");
   // OpenCode saves the person's TUI choices in cli.json, so an update keeps it (PA-69).
   if (!existsSync(join(config, "cli.json"))) copyFileSync(join(CLIENT_DIR, "config/cli.json"), join(config, "cli.json"));
 
