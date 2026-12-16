@@ -1,8 +1,8 @@
 import type { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core";
+import type { ProfileResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import { useTerminalDimensions } from "@opentui/solid";
 import { createSignal, For, Show } from "solid-js";
-import type { ProfileAsk } from "../core/profile";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
 import type { CardText } from "../view/cards";
@@ -37,6 +37,8 @@ export function showChoice(
 }
 
 type Shown = RpcOps["profile"]["output"];
+/** What the review shows: the accepted body, and the changed profile with its digest and who changed it. */
+type ProfileAsk = { accepted: string | null; profile: ProfileResponse };
 
 /**
  * `/profile` (section 9.7) and the acceptance of a changed profile (PA-82). The screen shows the accepted profile, `a`
@@ -219,6 +221,13 @@ export function createProfileScreen(ctx: Plugin.Context, irl: IrlClient, choice:
       void load();
     },
     review,
+    /** The newer profile that waits for acceptance now, null when none does, or undefined when it cannot be read. */
+    async newer(): Promise<ProfileAsk | null | undefined> {
+      const r = await irl.call("profile", { asking: true });
+      const s = r.ok ? (r.output as Shown) : null;
+      if (!s?.current) return undefined;
+      return waits(s) ? askOf(s) : null;
+    },
     /**
      * Run on each state: a change of account closes this screen's dialog and drops its copy and an edit in progress,
      * and reads it again.

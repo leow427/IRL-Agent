@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { ProfileResponse } from "@irl/shared";
 import { FakeClock } from "../../../service/test/support/fake-clock";
 import type { IrlApi } from "../../src/core/api";
-import { createProfile, type ProfileAsk } from "../../src/core/profile";
+import { createProfile } from "../../src/core/profile";
 import { createFakeStorage } from "../support/fake-storage";
 
 const A = 1;
@@ -15,8 +15,8 @@ function setup() {
   const profiles: Record<number, ProfileResponse> = { [A]: profileOf("Person A's profile.", "dA"), [B]: profileOf("Person B's profile.", "dB") };
   const api = { profile: async () => profiles[signedIn!]! } as unknown as IrlApi;
   const storage = createFakeStorage();
-  const asks: ProfileAsk[] = [];
-  const profile = createProfile({ api, storage, clock: new FakeClock(), userId: () => signedIn, ask: (a) => void asks.push(a) });
+  const asks: string[] = [];
+  const profile = createProfile({ api, storage, clock: new FakeClock(), userId: () => signedIn, ask: () => void asks.push("profile") });
   return { profile, storage, asks, profiles, signIn: (id: number | null) => void (signedIn = id) };
 }
 
@@ -38,9 +38,54 @@ test("a change of account asks again about a profile already asked about, and re
   const s = setup();
   s.profiles[B] = s.profiles[A]!;
   expect(await s.profile.forSession("ses_1")).toBeNull();
+  await s.profile.answered();
   expect(s.asks).toHaveLength(1);
   s.signIn(B);
   expect(await s.profile.forSession("ses_1")).toBeNull();
+  await s.profile.answered();
+  expect(s.asks).toHaveLength(2);
+});
+
+test("a changed profile is asked about once a request is answered, and not when it was accepted meanwhile or the account changed", async () => {
+  for (const meanwhile of ["nothing", "accepted", "signed out"] as const) {
+    const s = setup();
+    expect(await s.profile.forSession("ses_1")).toBeNull();
+    await Bun.sleep(0);
+    expect(s.asks).toEqual([]);
+    if (meanwhile === "accepted") await s.profile.accept("dA");
+    if (meanwhile === "signed out") s.signIn(B);
+    await s.profile.answered();
+    await s.profile.answered();
+    expect(s.asks).toEqual(meanwhile === "nothing" ? ["profile"] : []);
+  }
+});
+
+test("a profile read before the person's own edit is checked once, so a later answer does not ask to undo the edit", async () => {
+  const s = setup();
+  await s.storage.set("profile_accepted", { ...s.profiles[A]!, userId: A });
+  await s.profile.forSession("ses_1");
+  await s.profile.answered();
+  // Another window saves an edit, which counts as accepted.
+  await s.storage.set("profile_accepted", { ...profileOf("Edited.", "dA2"), userId: A });
+  await s.profile.answered();
+  expect(s.asks).toEqual([]);
+});
+
+test("a change the question showed counts as asked about, even when the session read an older one", async () => {
+  const s = setup();
+  await s.profile.forSession("ses_1");
+  await s.profile.answered();
+  expect(s.asks).toHaveLength(1);
+  // The profile changes again before the question opens. `/profile` reads it too, which asks nothing.
+  s.profiles[A] = profileOf("Newest.", "dA2");
+  await s.profile.current();
+  await s.profile.forSession("ses_2");
+  await s.profile.answered();
+  expect(s.asks).toHaveLength(2);
+  s.profiles[A] = profileOf("Newer still.", "dA3");
+  await s.profile.current(true);
+  await s.profile.forSession("ses_3");
+  await s.profile.answered();
   expect(s.asks).toHaveLength(2);
 });
 
@@ -48,12 +93,13 @@ test("a profile read for an account that signed out before the read finished is 
   let answer = (_p: ProfileResponse) => {};
   const api = { profile: () => new Promise<ProfileResponse>((resolve) => (answer = resolve)) } as unknown as IrlApi;
   let signedIn: number | null = A;
-  const asks: ProfileAsk[] = [];
-  const profile = createProfile({ api, storage: createFakeStorage(), clock: new FakeClock(), userId: () => signedIn, ask: (a) => void asks.push(a) });
+  const asks: string[] = [];
+  const profile = createProfile({ api, storage: createFakeStorage(), clock: new FakeClock(), userId: () => signedIn, ask: () => void asks.push("profile") });
   const reading = profile.forSession("ses_1");
   signedIn = B;
   answer(profileOf("Person A's profile.", "dA"));
   expect(await reading).toBeNull();
+  await profile.answered();
   expect(asks).toEqual([]);
 });
 
@@ -72,9 +118,9 @@ function deferred() {
   const wait = () => new Promise<ProfileResponse>((resolve) => replies.push(resolve));
   const api = { profile: wait, putProfile: wait } as unknown as IrlApi;
   const storage = createFakeStorage();
-  const asks: ProfileAsk[] = [];
+  const asks: string[] = [];
   let signedIn: number | null = A;
-  const profile = createProfile({ api, storage, clock: new FakeClock(), userId: () => signedIn, ask: (a) => void asks.push(a) });
+  const profile = createProfile({ api, storage, clock: new FakeClock(), userId: () => signedIn, ask: () => void asks.push("profile") });
   const answer = async (p: ProfileResponse) => {
     while (replies.length === 0) await Bun.sleep(0);
     replies.shift()!(p);
@@ -115,12 +161,16 @@ test("while no account is known, nothing is read, asked or sent", async () => {
   const reading = s.profile.forSession("ses_1");
   await s.answer(profileOf("Person A's profile.", "dA"));
   expect(await reading).toBeNull();
+  await s.profile.answered();
   expect(s.asks).toHaveLength(1);
 });
 
 test("an account change while the accepted copy is read asks nothing that mixes two accounts", async () => {
   const s = deferred();
   await s.storage.set("profile_accepted", { ...profileOf("Person A's old profile.", "dA0"), userId: A });
+  const reading = s.profile.forSession("ses_1");
+  await s.answer(profileOf("Person A's profile.", "dA"));
+  expect(await reading).toBe("Person A's old profile.");
   const get = s.storage.get.bind(s.storage);
   // Person B signs in while the check reads Person A's accepted copy.
   s.storage.get = async (key: string) => {
@@ -128,9 +178,7 @@ test("an account change while the accepted copy is read asks nothing that mixes 
     if (key === "profile_accepted") s.signIn(B);
     return v;
   };
-  const reading = s.profile.forSession("ses_1");
-  await s.answer(profileOf("Person A's profile.", "dA"));
-  expect(await reading).toBeNull();
+  await s.profile.answered();
   expect(s.asks).toEqual([]);
 });
 

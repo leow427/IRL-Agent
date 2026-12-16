@@ -82,6 +82,9 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
   let pick: ((value: unknown) => void) | undefined;
   let composer = "";
   let running = false;
+  let time: { busy?: number; idle?: number } = {};
+  /** What the `profile` operation answers: the last profile asked about, waiting, until the test changes it. */
+  let profile: { accepted: unknown; current: unknown } = { accepted: null, current: null };
   const ctx = {
     renderer: {
       keyInput: { prependListener() {}, off() {} },
@@ -89,7 +92,7 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
         return { plainText: composer };
       },
     },
-    data: { session: { status: () => (running ? "running" : "idle") } },
+    data: { session: { status: () => (running ? "running" : "idle"), get: () => ({ time }) } },
     client: {
       rpc: () => ({
         snapshot: () => new Promise(() => {}),
@@ -101,7 +104,7 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
           if (op === "sign_in") return { ok: true, output: { display_name: "Person A", first_device: opts.firstDevice ?? true } };
           if (op === "notice") return { ok: true, output: { notice: "Recorded.", usage_rules: "Rules." } };
           if (op === "projects") return { ok: true, output: { projects: [{ id: 1, name: "Robot arm", active: true }] } };
-          if (op === "profile") return { ok: true, output: { accepted: null, current: null } };
+          if (op === "profile") return { ok: true, output: profile };
           return { ok: true, output: {} };
         },
         events: { on: (name: string, fn: (e: { data: unknown }) => void) => (handlers.set(name, fn), () => {}) },
@@ -164,7 +167,14 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
   return {
     shown,
     send: (s: ClientState) => handlers.get("state")!({ data: s }),
-    ask: (kind: string, data: unknown) => handlers.get("ask")!({ data: { kind, data } }),
+    ask(kind: string, data: any) {
+      if (kind === "profile") profile = { accepted: data.accepted === null ? null : { body: data.accepted }, current: data.profile };
+      handlers.get("ask")!({ data: { kind, data } });
+    },
+    /** The profile is accepted or edited elsewhere. */
+    setProfile: (p: typeof profile) => void (profile = p),
+    /** OpenCode's own times of the session's last work and last rest. */
+    times: (t: typeof time) => void (time = t),
     layers: () => layers.map((f) => f()),
     /** Runs a palette or slash command, as OpenCode does. */
     command: (id: string) => layers.map((f) => f()).flatMap((l) => l.commands ?? []).find((c) => c.id === id)!.run(),
@@ -337,6 +347,7 @@ test("the profile question and the project picker wait for each other, in either
   const d = await drive();
   d.ask("profile", { accepted: null, profile: PROFILE });
   d.ask("project", { directory: "/work/project" });
+  await settle();
   expect(d.shown.dialogs).toBe(1);
   expect(d.shown.selects).toEqual([]);
   // "Not now" by Escape: the picker opens next.
@@ -436,13 +447,17 @@ test("a profile question for an account that has signed out since is not shown, 
   d.send(state({ status: status({ cards: [{ type: "still_there", release_at: at(5 * MIN) }] }) }));
   expect(d.open()).toBe(true);
   d.ask("profile", { accepted: null, profile: PROFILE });
-  // Another person signs in, and the card closes: the question waiting for the first person is dropped.
+  // Another person signs in, and the card closes: the question waiting for the first person is dropped, and it does not
+  // mark the other person's profile as asked about.
   d.send(state({ account: OTHER }));
   await settle();
   d.send(state({ account: OTHER }));
+  await settle();
   expect(titles(d)).not.toContain(REVIEW);
+  expect(d.shown.calls).not.toContain("profile");
 
   d.ask("profile", { accepted: null, profile: PROFILE });
+  await settle();
   expect(titles(d).at(-1)).toBe(REVIEW);
   expect(d.open()).toBe(true);
   d.send(state());
@@ -493,6 +508,7 @@ for (const [name, open] of [
     d.escape();
     // The next state, or the next second, opens it. The account is the one the question was asked for.
     d.send(state({ account: name === "the sign-in dialog" ? null : state().account }));
+    await settle();
     expect(titles(d).at(-1)).toBe(REVIEW);
     d.escape();
     await settle();
@@ -693,6 +709,163 @@ test("the project question waits while a request waits, the agent works or the c
   d.cleanup();
 });
 
+test("the profile question waits while a request waits, the agent works or the composer holds text", async () => {
+  const d = await drive();
+  const ask = () => d.ask("profile", { accepted: null, profile: PROFILE });
+  for (const busy of [() => d.send(state({ hold: { mode: "waiting", count: 1 } })), () => (d.session("running"), d.send(state())), () => (d.session("idle", "the next message"), d.send(state()))]) {
+    d.session("idle");
+    const before = titles(d).length;
+    busy();
+    ask();
+    await settle();
+    expect(titles(d)).toHaveLength(before);
+    d.session("idle");
+    d.send(state());
+    await settle();
+    expect(titles(d)).toHaveLength(before + 1);
+    d.escape();
+    await settle();
+  }
+  d.cleanup();
+});
+
+test("a question waits while the session's times say it works, before its status does", async () => {
+  const d = await drive();
+  d.send(state());
+  d.session("idle");
+  d.times({ busy: 2, idle: 1 });
+  d.ask("profile", { accepted: null, profile: PROFILE });
+  d.ask("project", { directory: "/work/project" });
+  await settle();
+  d.send(state());
+  await settle();
+  expect(d.open()).toBe(false);
+  d.times({ busy: 2, idle: 3 });
+  d.send(state());
+  await settle();
+  expect(titles(d)).toEqual([REVIEW]);
+  d.cleanup();
+});
+
+/** The added lines of the review on screen. */
+const added = (d: Driven) => {
+  const t = d.shown.renders.at(-1)!().props.text();
+  return [...t.lines, ...(t.scroll?.lines ?? [])].filter((l: string) => l.startsWith("+ "));
+};
+
+test("a waiting profile question is dropped once no newer profile waits: an edit while the request is held, in a second window, or an accept elsewhere", async () => {
+  const d = await drive();
+  d.send(state({ hold: { mode: "waiting", count: 1 } }));
+  d.ask("profile", { accepted: "Old.", profile: PROFILE });
+  d.ask("project", { directory: "/work/project" });
+  d.setProfile({ accepted: { body: "Edited." }, current: { ...PROFILE, body: "Edited.", digest: "e" } });
+  await settle();
+  d.send(state());
+  await settle();
+  expect(titles(d)).not.toContain(REVIEW);
+  // The question behind it still opens.
+  expect(d.shown.selects).toHaveLength(1);
+  d.cleanup();
+});
+
+test("two changes that both wait open one dialog, with the newest text", async () => {
+  const d = await drive();
+  d.session("idle", "the next message");
+  d.send(state());
+  d.ask("profile", { accepted: null, profile: PROFILE });
+  d.ask("profile", { accepted: null, profile: { ...PROFILE, body: "Newest.", digest: "d2" } });
+  d.session("idle");
+  for (let i = 0; i < 3; i++) {
+    d.send(state());
+    await settle();
+    d.escape();
+    await settle();
+    if (i === 0) expect(added(d)).toEqual(["+ Newest."]);
+  }
+  expect(titles(d)).toEqual([REVIEW]);
+  d.cleanup();
+});
+
+test("a profile that cannot be read holds no question back, and is asked about after the person's next message", async () => {
+  const d = await drive();
+  d.session("running");
+  d.send(state());
+  d.ask("profile", { accepted: null, profile: PROFILE });
+  d.setProfile({ accepted: null, current: null });
+  d.ask("project", { directory: "/work/project" });
+  await settle();
+  d.session("idle");
+  d.send(state());
+  await settle();
+  expect(d.shown.selects).toHaveLength(1);
+  d.escape();
+  await settle();
+  d.setProfile({ accepted: null, current: PROFILE });
+  d.send(state());
+  await settle();
+  expect(d.shown.calls.filter((c) => c === "profile")).toHaveLength(1);
+  d.session("running");
+  d.send(state());
+  d.session("idle");
+  d.send(state());
+  await settle();
+  expect(titles(d)).toEqual([REVIEW]);
+  d.cleanup();
+});
+
+test("the profile question does not open over a card or a message that came while it read the profile", async () => {
+  const card = state({ status: status({ cards: [{ type: "still_there", release_at: at(5 * MIN) }] }) });
+  for (const come of [(d: Driven) => d.send(card), (d: Driven) => d.session("idle", "the next message"), (d: Driven) => d.cleanup()]) {
+    let answer = () => {};
+    const output = { accepted: null, current: PROFILE };
+    const d = await drive({ answer: (op) => (op === "profile" ? new Promise((r) => (answer = () => r({ ok: true, output }))) : undefined) });
+    d.send(state());
+    d.ask("profile", { accepted: null, profile: PROFILE });
+    come(d);
+    const before = d.open();
+    answer();
+    await settle();
+    expect(titles(d)).not.toContain(REVIEW);
+    expect(d.open()).toBe(before);
+    if (d.shown.cleared > 0) continue;
+    // Once the card is closed or the composer is empty, the question opens.
+    d.session("idle");
+    d.escape();
+    d.send(state());
+    answer();
+    await settle();
+    expect(titles(d).filter((t) => t === REVIEW)).toHaveLength(1);
+    expect(d.shown.inputs.filter((i) => i.op === "profile").map((i) => i.input)).toEqual([{ asking: true }, { asking: true }]);
+    d.cleanup();
+  }
+});
+
+test("a card that opens over the profile or the project question brings it back once closed, and Escape does not", async () => {
+  const d = await drive();
+  const CARD = state({ status: status({ cards: [{ type: "still_there", release_at: at(5 * MIN) }] }) });
+  const opened = { profile: () => titles(d).filter((t) => t === REVIEW).length, project: () => d.shown.selects.length };
+  d.send(state());
+  for (const [kind, data] of [["profile", { accepted: null, profile: PROFILE }], ["project", { directory: "/work/project" }]] as const) {
+    d.ask(kind, data);
+    await settle();
+    expect(opened[kind]()).toBe(1);
+    d.send(CARD);
+    await settle();
+    expect(opened[kind]()).toBe(1);
+    // The card closes: the question is back, until the person closes it.
+    d.send(state());
+    await settle();
+    expect(opened[kind]()).toBe(2);
+    expect(d.open()).toBe(true);
+    d.escape();
+    await settle();
+    d.send(state());
+    expect(opened[kind]()).toBe(2);
+    expect(d.open()).toBe(false);
+  }
+  d.cleanup();
+});
+
 test("the project list is read before the picker is queued, so a dialog that opened meanwhile is not replaced", async () => {
   let answer!: () => void;
   const d = await drive({
@@ -721,6 +894,7 @@ test("the acceptance dialog scrolls the whole change in an area that fits the te
   d.send(state());
   const body = Array.from({ length: 15 }, (_, i) => `Line ${i}: ${"word ".repeat(25).trim()}`).join("\n");
   d.ask("profile", { accepted: null, profile: { ...PROFILE, body } });
+  await settle();
   const view = d.shown.renders.at(-1)!();
   const text = view.props.text;
   expect(text().lines).toContain(SCROLL_HINT);

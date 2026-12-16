@@ -248,7 +248,8 @@ test("Phase 3 end to end: sign-in, turns, hold, pause, Rejoin, profile, project,
   expect(third).toContain("A's third instruction");
   expect(third).toContain(PROFILE);
   expect(third).not.toContain(EDITED);
-  expect(a.host.rpcEvents()).toContainEqual({ id: "irl", name: "ask", data: { kind: "profile", data: { accepted: PROFILE, profile: expect.objectContaining({ body: EDITED, updated_by: "admin" }) } } });
+  await until(() => a.host.rpcEvents().some((e) => e.name === "ask" && (e.data as { kind: string }).kind === "profile"));
+  expect(await a.call("profile")).toMatchObject({ accepted: { body: PROFILE }, current: { body: EDITED, updated_by: "admin" } });
 
   // 9. A note the agent saves is in A's file and in the next session's request, as a session reads its notes once.
   const remember = a.host.tools().find((t) => t.name === "remember") as Plugin.ToolInfo;

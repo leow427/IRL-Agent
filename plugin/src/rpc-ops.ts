@@ -43,8 +43,11 @@ export type RpcOps = {
   notice: { input: Record<string, never>; output: NoticeResponse };
   /** "It was me" on the device notice card: acknowledges the device it names, the oldest notice (PA-111). */
   ack_device_notices: { input: Record<string, never>; output: Record<string, never> };
-  /** `/profile`: the accepted copy, which the agent receives, and the service's, null when it cannot be reached. */
-  profile: { input: Record<string, never>; output: { accepted: AcceptedProfile | null; current: ProfileResponse | null } };
+  /**
+   * `/profile`: the accepted copy, which the agent receives, and the service's, null when it cannot be reached. `asking`
+   * marks the read of the question about a changed profile.
+   */
+  profile: { input: { asking?: boolean }; output: { accepted: AcceptedProfile | null; current: ProfileResponse | null } };
   /** PA-81 and PA-82: saves an edit from the shown copy's digest, and accepts it at once. */
   save_profile: { input: { body: string; base_digest?: string }; output: ProfileResponse };
   /** Section 9.7: "Use the new profile" for the profile with this digest. */

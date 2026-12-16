@@ -53,6 +53,33 @@ test("a question waits until it is ready, and holds back no other question", () 
   expect(opened).toEqual(["command", "project"]);
 });
 
+test("a question whose dialog another one replaced is asked again once it is ready, and one the person closed is not", () => {
+  let dialog = false;
+  let ready = true;
+  const timers: Array<() => void> = [];
+  const q = createQuestions((fn) => void timers.push(fn), () => !dialog);
+  let opened = 0;
+  let done = () => {};
+  q.ask((d) => void (opened++, (done = d)), () => ready);
+  // A card closes the question's dialog by opening over it.
+  dialog = true;
+  done();
+  timers.shift()!();
+  expect(q.isOpen()).toBe(false);
+  dialog = false;
+  ready = false;
+  q.retry();
+  expect(opened).toBe(1);
+  ready = true;
+  q.retry();
+  expect(opened).toBe(2);
+  // The person closes it.
+  done();
+  timers.shift()!();
+  q.retry();
+  expect(opened).toBe(2);
+});
+
 test("a question that throws or rejects counts as answered, so the next one still opens", async () => {
   const q = createQuestions((fn) => fn(), () => true);
   const opened: string[] = [];

@@ -137,7 +137,7 @@ Expected: an entry that starts with `✓ remember` and shows the note, and once 
 irl_admin PUT /api/admin/users/1/profile '{"body":"Person A works on the web page."}'
 ```
 
-In Window A, type `/new` and send a message. Expected: `Your profile has changed`, the old line with `-`, the new line with `+`, and the buttons `Use the new profile` and `Not now`, with `Not now` selected. Choose `Use the new profile`. Then ask `What do I work on?` Expected: an answer that names the web page.
+In Window A, type `/new` and send a message. Expected: after the answer, while the composer is empty, `Your profile has changed`, the old line with `-`, the new line with `+`, and the buttons `Use the new profile` and `Not now`, with `Not now` selected. Choose `Use the new profile`. Then ask `What do I work on?` Expected: an answer that names the web page.
 
 **Step 14. Load a project's `AGENTS.md`.** Window M:
 

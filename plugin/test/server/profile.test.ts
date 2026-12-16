@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { putProfile } from "../../../service/src/identity/profiles";
-import { until } from "../../../service/test/support/wait";
+import { call } from "../../../service/test/support/harness";
+import { flush, until } from "../../../service/test/support/wait";
 import { PROFILE_CHANGED } from "../../src/view/profile";
-import { pluginService, pluginWindow, type PluginService } from "../support/plugin";
+import { CHAT, pluginService, pluginWindow, type PluginService } from "../support/plugin";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -20,24 +21,77 @@ test("a changed profile is not sent until the person accepts it", async () => {
   // PA-82: a first profile is also asked about.
   adminEdit(s, "I work on the robot arm.");
   expect(profileIn(await w.context("ses_1"))).toBeNull();
-  const [first] = w.asks("profile");
-  expect(first).toMatchObject({ accepted: null, profile: { body: "I work on the robot arm.", updated_by: "admin" } });
-  expect(await w.call("accept_profile", { digest: first.profile.digest })).toEqual({ ok: true, output: {} });
+  await w.request("ses_1");
+  await until(() => w.asks("profile").length > 0);
+  expect(w.asks("profile")).toEqual([{}]);
+  const first = (await w.call("profile", {})).output;
+  expect(first).toMatchObject({ accepted: null, current: { body: "I work on the robot arm.", updated_by: "admin" } });
+  expect(await w.call("accept_profile", { digest: first.current.digest })).toEqual({ ok: true, output: {} });
   expect(profileIn(await w.context("ses_1"))).toBe("I work on the robot arm.");
 
   // An admin changes it: the next session still gets the accepted copy until the person accepts the new one.
   adminEdit(s, "I work on the robot arm and the conveyor.");
   expect(profileIn(await w.context("ses_2"))).toBe("I work on the robot arm.");
-  const second = w.asks("profile")[1];
-  expect(second).toMatchObject({ accepted: "I work on the robot arm.", profile: { body: "I work on the robot arm and the conveyor." } });
+  await w.request("ses_2");
+  await until(() => w.asks("profile").length > 1);
+  const second = (await w.call("profile", {})).output;
+  expect(second).toMatchObject({ accepted: { body: "I work on the robot arm." }, current: { body: "I work on the robot arm and the conveyor." } });
   // Asked once per change in a run.
   await w.context("ses_3");
+  await w.request("ses_3");
+  await Bun.sleep(5);
   expect(w.asks("profile")).toHaveLength(2);
-  expect(await w.call("accept_profile", { digest: second.profile.digest })).toEqual({ ok: true, output: {} });
+  expect(await w.call("accept_profile", { digest: second.current.digest })).toEqual({ ok: true, output: {} });
   expect(profileIn(await w.context("ses_2"))).toBe("I work on the robot arm and the conveyor.");
   // A digest the client never saw is refused, and nothing is stored.
   expect(await w.call("accept_profile", { digest: "0".repeat(64) })).toMatchObject({ ok: false, code: "invalid_state" });
   expect((await s.storage.get("profile_accepted")) as unknown).toMatchObject({ body: "I work on the robot arm and the conveyor." });
+});
+
+test("a request that waits in the queue asks about the profile only once it is answered", async () => {
+  const s = await pluginService(cleanups);
+  const a = s.t.user("Person A");
+  const w = await pluginWindow(s, cleanups);
+  adminEdit(s, "I work on the robot arm.");
+  expect((await call(s.t.app, "POST", CHAT, { key: a.key, body: { model: "irl", messages: [{ role: "user", content: "hello" }] } })).status).toBe(200);
+  await w.context("ses_1");
+  const held = async () => {
+    while ((await w.snapshot()).hold === null) await flush();
+  };
+  // A request that is cancelled was not answered.
+  const cancelled = w.request("ses_1").catch((e: Error) => e.message);
+  await held();
+  await w.call("cancel_hold", {});
+  expect(await cancelled).toContain("400");
+  await Bun.sleep(5);
+  expect(w.asks("profile")).toEqual([]);
+  const request = w.request("ses_1");
+  await held();
+  await flush();
+  expect(w.asks("profile")).toEqual([]);
+  await call(s.t.app, "POST", "/api/client/release", { key: a.key });
+  await w.call("rejoin", {});
+  await request;
+  await until(() => w.asks("profile").length > 0);
+  expect(w.asks("profile")).toHaveLength(1);
+});
+
+test("two changes before the question opens ask once, and a question put back still finds the change", async () => {
+  const s = await pluginService(cleanups);
+  const w = await pluginWindow(s, cleanups);
+  adminEdit(s, "I work on the robot arm.");
+  await w.context("ses_1");
+  await w.request("ses_1");
+  await until(() => w.asks("profile").length > 0);
+  adminEdit(s, "I work on the conveyor.");
+  // The TUI part reads the profile as the question's turn comes, and again when a card put the question back.
+  for (let i = 0; i < 2; i++)
+    expect(await w.call("profile", { asking: true })).toMatchObject({ ok: true, output: { accepted: null, current: { body: "I work on the conveyor." } } });
+  // "Not now", then a new session.
+  await w.context("ses_2");
+  await w.request("ses_2");
+  await Bun.sleep(5);
+  expect(w.asks("profile")).toHaveLength(1);
 });
 
 test("an edit saved through this client is accepted at once", async () => {
@@ -48,6 +102,8 @@ test("an edit saved through this client is accepted at once", async () => {
   const saved = await w.call("save_profile", { body: "Mine.", base_digest: shown.output.current.digest });
   expect(saved).toMatchObject({ ok: true, output: { body: "Mine.", updated_by: "self", updated_by_device: s.b.device.name } });
   expect(profileIn(await w.context("ses_1"))).toBe("Mine.");
+  await w.request("ses_1");
+  await Bun.sleep(5);
   expect(w.asks("profile")).toEqual([]);
   expect(await w.call("profile", {})).toMatchObject({ ok: true, output: { accepted: { body: "Mine." }, current: { body: "Mine." } } });
 
@@ -104,12 +160,16 @@ test("an account with no profile is not asked about one, and an accepted empty p
   const s = await pluginService(cleanups);
   const w = await pluginWindow(s, cleanups);
   expect(profileIn(await w.context("ses_1"))).toBeNull();
+  await w.request("ses_1");
+  await Bun.sleep(5);
   expect(w.asks("profile")).toEqual([]);
 
   await w.call("save_profile", { body: "Mine." });
   expect(await w.call("save_profile", { body: "" })).toMatchObject({ ok: true, output: { body: "" } });
   expect(await s.storage.get("profile_accepted")).toMatchObject({ body: "" });
   expect(await w.context("ses_2")).toEqual(["You are OpenCode."]);
+  await w.request("ses_2");
+  await Bun.sleep(5);
   expect(w.asks("profile")).toEqual([]);
 });
 
@@ -140,10 +200,12 @@ test("a key another window stored in place of this window's is adopted before th
   expect(request.authorization).toBe(`Bearer ${c.key}`);
   while ((await w.snapshot()).account?.userId !== c.user.id) await Bun.sleep(1);
   expect(profileIn(await w.context("ses_3"))).toBeNull();
-  const asks = w.asks("profile");
-  expect(asks).toHaveLength(1);
-  expect(asks[0]).toMatchObject({ accepted: null, profile: { body: "Person C's profile." } });
-  expect(await w.call("accept_profile", { digest: asks[0].profile.digest })).toEqual({ ok: true, output: {} });
+  await w.request("ses_3");
+  await until(() => w.asks("profile").length > 0);
+  expect(w.asks("profile")).toHaveLength(1);
+  const shownToC = (await w.call("profile", {})).output;
+  expect(shownToC).toMatchObject({ accepted: null, current: { body: "Person C's profile." } });
+  expect(await w.call("accept_profile", { digest: shownToC.current.digest })).toEqual({ ok: true, output: {} });
   expect(await s.storage.get("profile_accepted")).toMatchObject({ body: "Person C's profile.", userId: c.user.id });
   expect(profileIn(await w.context("ses_4"))).toBe("Person C's profile.");
 });

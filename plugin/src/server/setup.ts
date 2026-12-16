@@ -183,14 +183,14 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     };
 
     const ask = (kind: "profile" | "project", data: Record<string, unknown>) => void rpc.events.emit("ask", { kind, data }).catch(() => {});
-    const profile = createProfile({ api, storage, clock: deps.clock, userId: () => store.get().account?.userId ?? null, ask: (a) => ask("profile", a) });
+    const profile = createProfile({ api, storage, clock: deps.clock, userId: () => store.get().account?.userId ?? null, ask: () => ask("profile", {}) });
     const project = createProjectChoice({ api, storage, ask: (a) => ask("project", a) });
     // `/profile` shows the accepted copy even when the service cannot be reached.
     ops.profile = {
-      input: z.object({}),
-      run: async () => ({
+      input: z.object({ asking: z.boolean().optional() }),
+      run: async (input) => ({
         accepted: await profile.accepted(),
-        current: await profile.current().catch((e: unknown) => (e instanceof IrlApiError && e.code === "network" ? null : Promise.reject(e))),
+        current: await profile.current(input.asking).catch((e: unknown) => (e instanceof IrlApiError && e.code === "network" ? null : Promise.reject(e))),
       }),
     };
     ops.save_profile = {
@@ -477,7 +477,10 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
             const signal = AbortSignal.any([event.request.signal, interrupt.signal]);
             const response = await hold.send(new Request(event.request, { headers }), kind, signal);
             event.response = response;
-            if (folder !== null && response.ok) project.answered(folder);
+            if (response.ok) {
+              void profile.answered();
+              if (folder !== null) project.answered(folder);
+            }
             // The service's 401 and 426 replies carry a refusal.
             if (response.status === 401 || response.status === 426) {
               const code = await errorCode(response);

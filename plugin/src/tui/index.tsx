@@ -2,7 +2,6 @@ import type { NoticeResponse } from "@irl/shared";
 import { Plugin } from "@opencode/plugin/tui";
 import { createRoot, createSignal } from "solid-js";
 import { systemClock } from "../core/clock";
-import type { ProfileAsk } from "../core/profile";
 import type { ClientState } from "../core/store";
 import { UPDATE_DIALOG } from "../view/greeting";
 import { statusLine } from "../view/status-line";
@@ -149,29 +148,52 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   run.notice = () => noticeScreen.open();
   run.admin = () => admin.open();
   // One question at a time, and none over another dialog: a dialog the host opens closes the one on screen.
+  const dialogOpen = () => ctx.keymap.mode.current() === "modal";
   const questions = createQuestions(
     (fn) => void setTimeout(fn, 0),
-    () => ctx.keymap.mode.current() !== "modal",
+    () => !dialogOpen(),
   );
-  asks.profile = (data) => {
-    // A question asked for an account that has signed out since is not shown to the next one.
-    const at = userId();
-    questions.ask((done) => (userId() === at ? profile.review(data as ProfileAsk, done) : done()));
-  };
-  // PA-84: the server part asks about the folder of a request, the palette command about the TUI's own folder.
-  // The server part's question waits until no request is held, the agent on screen is idle and the composer is empty, so
-  // it takes nothing the person types. The command opens at once, and a question still waiting for its folder is dropped.
+  // The server part's questions wait until no request is held, the agent on screen is idle and the composer is empty, so
+  // they take nothing the person types.
   const calm = () => {
     const route = ctx.ui.router.current();
-    const working = state()?.hold != null || (route.type === "session" && ctx.data.session.status(route.sessionID) === "running");
+    // At the start of a turn OpenCode marks the session busy a moment before its status reads "running".
+    const runs = (id: string) => {
+      const time = ctx.data.session.get(id)?.time;
+      return ctx.data.session.status(id) === "running" || (time?.busy ?? 0) > (time?.idle ?? 0);
+    };
+    const working = state()?.hold != null || (route.type === "session" && runs(route.sessionID));
     return !working && !ctx.renderer.currentFocusedEditor?.plainText;
   };
+  // The profile is read again when the question's turn comes, so it shows the newest text, and nothing once the person
+  // accepted or edited it elsewhere. A later question replaces one that waits.
+  let latest: object;
+  const askProfile = (ready: () => boolean) => {
+    const mine = (latest = {});
+    const at = userId();
+    // A question asked for an account that has signed out since is not shown to the next one.
+    const stale = () => latest !== mine || userId() !== at || events.signal.aborted;
+    questions.ask(async (done) => {
+      if (stale()) return done();
+      const ask = await profile.newer();
+      // A dialog that opened meanwhile stays, and the queue keeps the question.
+      if (stale() || ask === null || dialogOpen()) return done();
+      if (ask !== undefined && calm()) return profile.review(ask, done);
+      // The person is busy again, or the profile cannot be read: then it is tried again after their next message.
+      let worked = ask !== undefined;
+      askProfile(() => (calm() ? worked : ((worked = true), false)));
+      done();
+    }, ready);
+  };
+  asks.profile = () => askProfile(calm);
+  // PA-84: the server part asks about the folder of a request, the palette command about the TUI's own folder. The
+  // command opens at once, and a question still waiting for its folder is dropped.
   const offered = new Set<string>();
   const project = (directory: string, ready?: () => boolean) =>
     void pickProject(ctx, irl, directory, (q) =>
       questions.ask((done) => {
-        if (ready && offered.has(directory)) return done();
-        offered.add(directory);
+        if (!ready) offered.add(directory);
+        else if (offered.has(directory)) return done();
         return q(done);
       }, ready),
     ).catch(() => {});
