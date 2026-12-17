@@ -7,6 +7,7 @@ import type { ClientState } from "../../src/core/store";
 import { DISCARD_TEXT, dialogTextRows, PROFILE_EDITOR, SCROLL_HINT, tooLong } from "../../src/view/profile";
 import type { BookingInfo } from "@irl/shared";
 import { labDay, labInstant } from "../../src/view/time";
+import { widthOf } from "../../src/view/width";
 import { at, booking, MIN, NOW, state, status } from "../support/status-fixtures";
 import { usage as usageFixture } from "../support/usage-fixture";
 
@@ -1234,6 +1235,19 @@ test("/book reads the list again after a refusal, and /extend shows the service'
   await until(() => e.shown.toasts.length === 1);
   expect(e.shown.toasts[0]).toEqual({ message: signedOut.message, variant: "error" });
   e.cleanup();
+});
+
+test("/calendar in a 50-column terminal draws no line wider than the screen's 46 columns of text", async () => {
+  const { d } = await withBookings([ownToday()]);
+  terminal.width = 50;
+  try {
+    d.command("irl.calendar");
+    await until(() => lines(d, "calendar").length > 0);
+    for (const l of lines(d, "calendar")) expect(widthOf(l)).toBeLessThanOrEqual(46);
+  } finally {
+    terminal.width = 80;
+    d.cleanup();
+  }
 });
 
 test("/calendar opens on the lab's hour at night and moves its rows, so a night booking can be reached", async () => {

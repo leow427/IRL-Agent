@@ -1,5 +1,6 @@
 import type { CalendarResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
+import { useTerminalDimensions } from "@opentui/solid";
 import { createMemo, createSignal, For } from "solid-js";
 import { calendarScreen, moveView, openView, SLOTS, slotDetails, slotItems, type View } from "../view/calendar";
 import { addDays, labDay, labInstant } from "../view/time";
@@ -108,15 +109,18 @@ export function createCalendarScreen(ctx: Plugin.Context, irl: IrlClient, scope:
     },
   ];
 
-  const screenLines = () => {
+  /** `width` is the columns of text inside the screen's padding. */
+  const screenLines = (width: number) => {
     const f = failure();
     if (f !== null) return [f, "", "Escape: back"];
     const s = shown();
     const v = view();
-    return s === null ? [] : calendarScreen(s.cal, s.start, { fromHour: v.fromHour, toHour: v.fromHour + SLOTS }, v.cursor);
+    return s === null ? [] : calendarScreen(s.cal, s.start, { fromHour: v.fromHour, toHour: v.fromHour + SLOTS }, v.cursor, width);
   };
   const render = () => {
-    const lines = createMemo(screenLines);
+    const terminal = useTerminalDimensions();
+    // A plugin route takes the terminal's full width. The text keeps two columns free on each side, as other screens do.
+    const lines = createMemo(() => screenLines(terminal().width - 4));
     return (
       <box flexDirection="column" paddingLeft={2} paddingTop={1}>
         <For each={lines()}>{(line) => <text>{line}</text>}</For>

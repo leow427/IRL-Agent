@@ -1,7 +1,7 @@
 import type { CalendarResponse } from "@irl/shared";
 import { addDays, formatDay, formatLabTime, labInstant } from "./time";
 import { SCREEN_TEXT_WIDTH } from "./profile";
-import { cutName, fitLine, widthOf } from "./width";
+import { cutName, fitLine, widthOf, wrapText } from "./width";
 
 const HOUR_MIN = 60;
 /** One row per hour from 8 AM to 8 PM (V-06). */
@@ -30,8 +30,31 @@ export function moveView(v: View, days: number, hours: number): View {
 }
 
 export const CALENDAR_KEYS = ["Arrows: move · [ and ]: week · b: book · c: cancel your booking", "Enter: details · Escape: back"] as const;
-const LEGEND = "· free   you: your booking   maint.: maintenance   [ ]: the selected hour";
+const LEGEND = ["· free", "you: your booking", "maint.: maintenance", "[ ]: the selected hour"];
 const CELL = 9;
+/** The columns of the whole week grid: the hour label, 7 gaps and cells, and the last closing bracket. */
+const GRID_WIDTH = 5 + 7 * (CELL + 1) + 1;
+
+/** The legend's items, as many to a line as fit in `width` columns, three spaces apart. */
+function legendLines(width: number): string[] {
+  const lines = [""];
+  for (const item of LEGEND) {
+    const joined = lines.at(-1) === "" ? item : `${lines.at(-1)}   ${item}`;
+    if (widthOf(joined) <= width || lines.at(-1) === "") lines[lines.length - 1] = joined;
+    else lines.push(item);
+  }
+  return lines.flatMap((l) => wrapText(l, width));
+}
+
+/**
+ * The days (0 to 6) the grid shows in `width` columns: all 7 when they fit, else as many as fit, at least one, kept
+ * around the cursor's day so they slide with it.
+ */
+export function shownDays(width: number, cursorDay: number): number[] {
+  const n = clamp(Math.floor((width - 6) / (CELL + 1)), 1, 7);
+  const first = clamp(cursorDay - Math.floor(n / 2), 0, 7 - n);
+  return Array.from({ length: n }, (_, i) => first + i);
+}
 
 const pad = (text: string, width: number) => text + " ".repeat(Math.max(0, width - widthOf(text)));
 /** "8 AM", "12 PM". */
@@ -60,17 +83,20 @@ function cellText(cal: CalendarResponse, day: string, hour: number): string {
  * The week calendar (S-19, V-06) from `weekStartDay` (`YYYY-MM-DD`, the lab's day): a 5-column hour label and 7 day
  * columns of 10, 76 columns in all, one row per hour of the lab's clock. Each cell shows `·`, a name cut to 9 columns,
  * `you` or `maint.`. The cursor's cell is in brackets, which sit in the gaps beside it. A legend line ends the grid.
+ * In fewer than 76 columns of `width`, only the days of `shownDays` are drawn, and the legend wraps between its items.
  */
-export function weekGrid(cal: CalendarResponse, weekStartDay: string, rows: Rows, cursor: Cursor): string[] {
-  const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(weekStartDay, i));
+export function weekGrid(cal: CalendarResponse, weekStartDay: string, rows: Rows, cursor: Cursor, width = GRID_WIDTH): string[] {
+  const shown = shownDays(width, cursor.day);
+  const days = shown.map((i) => addDays(weekStartDay, i));
   const lines = [(" ".repeat(5) + days.map((d) => ` ${pad(dayLabel(d, cal.time_zone), CELL)}`).join("")).trimEnd()];
   for (let hour = rows.fromHour; hour < rows.toHour; hour++) {
-    const at = hour - rows.fromHour === cursor.slot ? cursor.day : -2;
+    // The cursor's position among the days shown, or -2 on another row.
+    const at = hour - rows.fromHour === cursor.slot ? shown.indexOf(cursor.day) : -2;
     let line = pad(hourLabel(hour), 5);
     days.forEach((d, i) => (line += (i === at ? "[" : i === at + 1 ? "]" : " ") + pad(cellText(cal, d, hour), CELL)));
-    lines.push(line + (at === 6 ? "]" : " "));
+    lines.push(line + (at === days.length - 1 ? "]" : " "));
   }
-  lines.push(LEGEND);
+  lines.push(...legendLines(width));
   return lines;
 }
 
@@ -87,8 +113,12 @@ export function slotDetails(cal: CalendarResponse, weekStartDay: string, day: nu
   return { title: `${dayLabel(d, tz)}, ${hourLabel(hour)}`, lines: lines.length > 0 ? lines : ["Nothing is booked in this hour."] };
 }
 
-/** `/calendar`: the week's title in the lab's zone, the grid and the keys. */
-export function calendarScreen(cal: CalendarResponse, weekStartDay: string, rows: Rows, cursor: Cursor): string[] {
-  const title = fitLine(`Week from ${dayLabel(weekStartDay, cal.time_zone)} · times in the lab's zone, ${cal.time_zone}`, SCREEN_TEXT_WIDTH);
-  return [title, "", ...weekGrid(cal, weekStartDay, rows, cursor), "", ...CALENDAR_KEYS];
+/**
+ * `/calendar`: the week's title in the lab's zone, the grid and the keys, in `width` columns of text. The title and the
+ * keys wrap to fit.
+ */
+export function calendarScreen(cal: CalendarResponse, weekStartDay: string, rows: Rows, cursor: Cursor, width = GRID_WIDTH): string[] {
+  const text = Math.min(width, SCREEN_TEXT_WIDTH);
+  const title = wrapText(`Week from ${dayLabel(weekStartDay, cal.time_zone)} · times in the lab's zone, ${cal.time_zone}`, text);
+  return [...title, "", ...weekGrid(cal, weekStartDay, rows, cursor, width), "", ...CALENDAR_KEYS.flatMap((k) => wrapText(k, text))];
 }

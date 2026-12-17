@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { CalendarResponse } from "@irl/shared";
-import { CALENDAR_KEYS, calendarScreen, DEFAULT_ROWS, moveView, openView, slotDetails, weekGrid } from "../../src/view/calendar";
+import { CALENDAR_KEYS, calendarScreen, DEFAULT_ROWS, moveView, openView, shownDays, slotDetails, type View, weekGrid } from "../../src/view/calendar";
 import { widthOf } from "../../src/view/width";
 import { booking, TZ } from "../support/status-fixtures";
 
@@ -127,4 +127,59 @@ test("the 12 rows open on the lab's current hour and move with the cursor, so a 
   const night = weekGrid(cal, WEEK, { fromHour: 12, toHour: 24 }, { day: 0, slot: 11 });
   expect(cell(row(night, "9 PM"), 0)).toBe("Person A");
   expect(cell(row(night, "11 PM"), 0)).toBe("Person A");
+});
+
+test("F-2: at 80 columns and wider the screen is the full week, as without a width", () => {
+  for (const day of [0, 3, 6]) {
+    const c = { day, slot: 2 };
+    const plain = calendarScreen(CAL, WEEK, DEFAULT_ROWS, c);
+    expect(calendarScreen(CAL, WEEK, DEFAULT_ROWS, c, 80 - 4)).toEqual(plain);
+    expect(calendarScreen(CAL, WEEK, DEFAULT_ROWS, c, 200)).toEqual(plain);
+  }
+});
+
+test("F-2: a 50-column terminal shows the days that fit, the cursor's day always among them", () => {
+  const width = 50 - 4;
+  let v: View = { fromHour: DEFAULT_ROWS.fromHour, cursor: { day: 0, slot: 3 } };
+  for (let step = 0; step <= 7; step++) {
+    const screen = calendarScreen(CAL, WEEK, DEFAULT_ROWS, v.cursor, width);
+    for (const l of screen) expect(widthOf(l)).toBeLessThanOrEqual(width);
+    const days = shownDays(width, v.cursor.day);
+    expect(days.length).toBe(4);
+    expect(days).toContain(v.cursor.day);
+    // The cursor's bracket is in the row of its hour, around the cell of its day.
+    const line = row(screen, "11 AM");
+    const i = days.indexOf(v.cursor.day);
+    expect(line[5 + i * 10]).toBe("[");
+    expect(line[15 + i * 10]).toBe("]");
+    v = moveView(v, 1, 0);
+  }
+  expect(v.cursor.day).toBe(6);
+  expect(shownDays(width, 6)).toEqual([3, 4, 5, 6]);
+  // The cells follow the days shown: Thursday's long name first, Sunday's booking last.
+  const cal = { ...CAL, bookings: [...CAL.bookings, booking(4, "Person D", "2026-12-20T16:00:00Z", "2026-12-20T17:00:00Z")] };
+  const screen = calendarScreen(cal, WEEK, DEFAULT_ROWS, { day: 6, slot: 3 }, width);
+  expect(screen).toContain("      Thu 17    Fri 18    Sat 19    Sun 20");
+  expect(cell(row(screen, "10 AM"), 0)).toBe("Person C…");
+  expect(cell(row(screen, "10 AM"), 3)).toBe("Person D");
+  // The title wraps, so it keeps the lab's time zone, and the legend breaks only between its items.
+  expect(screen.join(" ")).toContain(`zone, ${TZ}`);
+  const legend = screen.indexOf("· free   you: your booking");
+  expect(legend).toBeGreaterThan(0);
+  expect(screen[legend + 1]).toBe("maint.: maintenance   [ ]: the selected hour");
+});
+
+test("F-2: 75 columns of text hold 6 days", () => {
+  const screen = calendarScreen(CAL, WEEK, DEFAULT_ROWS, { day: 6, slot: 0 }, 75);
+  expect(shownDays(75, 6)).toEqual([1, 2, 3, 4, 5, 6]);
+  for (const l of screen) expect(widthOf(l)).toBeLessThanOrEqual(75);
+  // The legend still fits on one line.
+  expect(screen).toContain("· free   you: your booking   maint.: maintenance   [ ]: the selected hour");
+});
+
+test("F-2: every legend item stays whole on a line as narrow as 56 to 58 columns", () => {
+  for (const width of [56, 57, 58]) {
+    const grid = weekGrid(CAL, WEEK, DEFAULT_ROWS, { day: 0, slot: 0 }, width);
+    expect(grid.at(-1)).toBe("[ ]: the selected hour");
+  }
 });
