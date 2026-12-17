@@ -135,15 +135,17 @@ function init(config: ServiceConfig, io: SetupIo): number {
   }
   const state = (s: "created" | "exists") => (s === "created" ? "created" : "already present, left unchanged");
   const studentIdKey = state(createStudentIdKeyFile(studentIdKeyPath));
-  const engineKey = state(createEngineKeyFile(config.engine.api_key_file));
+  const engineKey = createEngineKeyFile(config.engine.api_key_file);
   openDb(dbPath).close();
   io.write(
     `Database: ${dbPath}\n` +
       `Student ID key file: ${studentIdKeyPath} (${studentIdKey})\n` +
-      `Engine API key file: ${config.engine.api_key_file} (${engineKey})\n` +
-      `Copy the engine API key from ${config.engine.api_key_file} into the key file that Basalt reads with --api-key-file.\n` +
-      "Then restart the scheduled task that runs Basalt so Basalt reads the new key, ending all of its processes before starting it again. " +
-      "No reboot is needed.\n",
+      `Engine API key file: ${config.engine.api_key_file} (${state(engineKey)})\n` +
+      (engineKey === "created"
+        ? `Copy the engine API key from ${config.engine.api_key_file} into the key file that Basalt reads with --api-key-file.\n` +
+          "Then restart the scheduled task that runs Basalt so Basalt reads the new key, ending all of its processes before starting it again. " +
+          "No reboot is needed.\n"
+        : "Basalt must already read this key with --api-key-file.\n"),
   );
   return 0;
 }
