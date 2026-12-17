@@ -1,0 +1,546 @@
+import { appendFile, realpath, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { CalendarQuery, CreateBookingRequest } from "@irl/shared";
+import type { Plugin } from "@opencode/plugin";
+import { z } from "zod";
+import { createIrlApi, IrlApiError } from "../core/api";
+import { createClassifier } from "../core/classify";
+import { buildContext } from "../core/context";
+import { type Clock, within } from "../core/clock";
+import { createFileStorage } from "../core/file-storage";
+import { rewriteHeaders } from "../core/headers";
+import { ATTEMPT_TIMEOUT_MS, createHoldController, errorReply } from "../core/hold";
+import { createLiveStatus } from "../core/live-status";
+import { createMemory, TOOL_NAME } from "../core/memory/tool";
+import { entersOpencodeFolder, leavesWorktreeFolder } from "../core/session-move";
+import { createAccount, type Refusal } from "../core/sign-in";
+import { notifyToToast } from "../core/notify";
+import { createProfile } from "../core/profile";
+import { createProjectChoice } from "../core/project";
+import { projectInstructions } from "../core/project-instructions";
+import { createStore, type ClientState } from "../core/store";
+import { titleFor } from "../core/title";
+import type { IRL_RPC_CONTRACT } from "../rpc";
+import { ADMIN_ONLY, ADMIN_SIGNED_OUT } from "../view/admin";
+import { UPDATE_DIALOG } from "../view/greeting";
+import { waitLine } from "../view/status-line";
+import { usageFileName } from "../view/usage";
+import { callOp, type Ops } from "./ops";
+import { readOptions } from "./options";
+
+/** The parts of OpenCode's server context the plugin uses, which the fake host implements. */
+export type HostContext = Pick<Plugin.Context, "session" | "tool" | "model" | "shell" | "rpc" | "options" | "location" | "app" | "event">;
+
+export interface ServerDeps {
+  clock: Clock;
+  /** `init` carries only Bun's `timeout: false`, which other runtimes ignore. */
+  fetch: (req: Request, init?: { timeout?: false }) => Promise<Response>;
+  env: Record<string, string | undefined>;
+  hostname: string;
+  platform: NodeJS.Platform;
+  /** The RPC contract as `Rpc.define` returned it, which only `server/index.ts` calls (PA-102). */
+  rpc: typeof IRL_RPC_CONTRACT;
+}
+
+/** PA-92: setup never waits longer than this for the service. */
+export const SETUP_WAIT_MS = 3000;
+const IRL_PROVIDER = "irl";
+const IRL_MODEL = "irl";
+
+type Limits = NonNullable<ClientState["limits"]>;
+
+const BOOKINGS_SIGNED_OUT = "Sign in to IRL Agent to see the lab's bookings and queue.";
+const BOOKINGS_OTHER_ACCOUNT = "The account that opened this screen is no longer signed in. Open it again.";
+const RECORDS_SIGNED_OUT = "Sign in to IRL Agent to see your records and devices.";
+const NOTICE_SIGNED_OUT = "Sign in to IRL Agent to see the notice and the usage rules.";
+
+const isRefusal = (code: unknown): code is Refusal => code === "account_disabled" || code === "client_too_old";
+
+/** The error code of a reply's error envelope, if it has one. */
+async function errorCode(res: Response): Promise<unknown> {
+  const body = (await res.clone().json().catch(() => null)) as { error?: { code?: unknown } } | null;
+  return body?.error?.code;
+}
+
+/** The variables the launcher replaces or unsets, whose own values it records in `IRL_ORIGINAL_*` (PA-67). */
+export const LAUNCHER_VARIABLES = [
+  "XDG_DATA_HOME",
+  "XDG_STATE_HOME",
+  "XDG_CACHE_HOME",
+  "OPENCODE_CONFIG_DIR",
+  "OPENCODE_CONFIG",
+  "OPENCODE_CONFIG_CONTENT",
+  "OPENCODE_CLI_CONFIG_CONTENT",
+  "OPENCODE_DB",
+  "OPENCODE_FLAGS",
+  "OPENCODE_MODELS_URL",
+  "OPENCODE_MODELS_PATH",
+  "OPENCODE_CONFIG_PROJECT_DISABLE",
+];
+
+/** PA-93: a shell command the agent runs gets the person's own folders back, and none of the launcher's variables. */
+function restoreShellEnv(env: Record<string, string | undefined>): void {
+  for (const name of LAUNCHER_VARIABLES) {
+    const own = env[`IRL_ORIGINAL_${name}`];
+    if (own === undefined) continue;
+    if (own === "") delete env[name];
+    else env[name] = own;
+  }
+  for (const name of Object.keys(env)) if (name.startsWith("IRL_") || name.startsWith("OPENCODE_DISABLE_")) delete env[name];
+}
+
+/** Whether OpenCode leaves the project's configuration out, read as OpenCode v2.5.1 does (cli/src/server-process.ts). */
+const projectConfigOff = (env: ServerDeps["env"]) =>
+  /^(1|true)$/i.test(env.OPENCODE_CONFIG_PROJECT_DISABLE ?? env.OPENCODE_DISABLE_PROJECT_CONFIG ?? "");
+
+/** The OpenCode adapter of the server part. `server/index.ts` passes the real clock, fetch and environment. */
+export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promise<() => Promise<void>> {
+  return async (ctx) => {
+    const options = readOptions(ctx.options);
+    // PA-104: the folder and the key are read before the RPC is registered, so the first snapshot is already right.
+    const dataDir = deps.env.IRL_DATA_DIR;
+    const storage = dataDir ? createFileStorage(dataDir, deps.clock) : null;
+    const key = async () => {
+      const value = await storage?.get("device");
+      const k = typeof value === "string" ? value : null;
+      // Another window stored a key in place of this window's: it is adopted before it is sent, and its account read.
+      if (account?.replaced(k)) account.refresh().catch(refuseFrom);
+      return k;
+    };
+    const store = createStore();
+    const api = createIrlApi({ baseUrl: options.serviceUrl, clientVersion: options.clientVersion, fetch: deps.fetch, key, clock: deps.clock });
+    const account = storage
+      ? createAccount({
+          api,
+          storage,
+          store,
+          clock: deps.clock,
+          hostname: deps.hostname,
+          platform: deps.platform,
+          clientVersion: options.clientVersion,
+          greetingTyping: options.greetingTyping,
+          start: () => live.start(),
+          stop: () => live.stop(),
+        })
+      : null;
+    const hasKey = (await account?.load()) ?? false;
+    store.update({ service: !dataDir ? "not_started" : hasKey ? "connecting" : "signed_out" });
+
+    const ops: Ops = {};
+    const rpc = await ctx.rpc.register(deps.rpc, {
+      snapshot: async () => store.get(),
+      // The contract's JSON Schema types the input as unknown, so its shape is checked here.
+      call: async (request) => {
+        const { op, input } = (request ?? {}) as { op?: unknown; input?: unknown };
+        const result = await callOp(ops, typeof op === "string" ? op : "", input);
+        if (!result.ok && isRefusal(result.code)) refuse(result.code);
+        return result;
+      },
+    });
+    // An event the TUI part cannot receive is dropped: the next state replaces it.
+    store.onChange((state) => void rpc.events.emit("state", state).catch(() => {}));
+    if (!account || !storage) return () => rpc.dispose();
+
+    let limits: Limits | null = null;
+    /** Stores new limits and has OpenCode run the model transform again. */
+    const applyLimits = async (next: Limits) => {
+      if (limits?.context === next.context && limits.output === next.output) return;
+      limits = next;
+      store.update({ limits });
+      await ctx.model.reload();
+    };
+    const loadLimits = () => api.models().then(({ context, output }) => applyLimits({ context, output }));
+
+    const hold = createHoldController({ api, clock: deps.clock, store, send: (req) => deps.fetch(req, { timeout: false }), attemptTimeoutMs: ATTEMPT_TIMEOUT_MS });
+    // `irl run` draws no status line, and OpenCode drops this process's output, so the launcher names the terminal. The
+    // name is empty for a run without one.
+    const terminal = deps.env.IRL_RUN_TTY;
+    if (terminal !== undefined) {
+      let shown: number | null = null;
+      let waited = false;
+      store.onChange((s) => {
+        // S-27: the agent never rejoins by itself, and a run has no Rejoin card, so a paused request ends it.
+        const lost = waited;
+        waited = s.hold?.mode === "waiting";
+        if (s.hold?.mode === "paused") return void hold.cancel(`${lost ? "You lost your place in line" : "Your turn ended"}. Run the command again to wait for the machine.`);
+        const text = waitLine(s, deps.clock.now());
+        const place = s.status?.queue.your_position ?? null;
+        if (!terminal || text === null || place === shown) return;
+        shown = place;
+        appendFile(terminal, `${text}\n`).catch(() => {});
+      });
+    }
+    ops.rejoin = { input: z.object({}), run: async () => (await hold.rejoin(), {}) };
+    ops.cancel_hold = { input: z.object({}), run: async () => (await hold.cancel(), {}) };
+    // The cards' buttons (S-09, S-14, PA-35). The stream's next status shows the result.
+    ops.still_here = { input: z.object({}), run: () => api.stillHere() };
+    ops.here = { input: z.object({}), run: () => api.here() };
+    // D-51: the student ID goes from the dialog to the service and nowhere else.
+    ops.sign_in = {
+      input: z.object({ student_id: z.string().trim().min(1).max(32), code: z.string().trim().max(16).optional() }),
+      run: (input) => account.signIn(input),
+    };
+
+    const ask = (kind: "profile" | "project", data: Record<string, unknown>) => void rpc.events.emit("ask", { kind, data }).catch(() => {});
+    const profile = createProfile({ api, storage, clock: deps.clock, userId: () => store.get().account?.userId ?? null, ask: () => ask("profile", {}) });
+    const project = createProjectChoice({ api, storage, ask: (a) => ask("project", a) });
+    // `/profile` shows the accepted copy even when the service cannot be reached.
+    ops.profile = {
+      input: z.object({ asking: z.boolean().optional() }),
+      run: async (input) => ({
+        accepted: await profile.accepted(),
+        current: await profile.current(input.asking).catch((e: unknown) => (e instanceof IrlApiError && e.code === "network" ? null : Promise.reject(e))),
+      }),
+    };
+    ops.save_profile = {
+      // The TUI part checks the length first, with its own message: the service refuses a body too long as "Invalid request.".
+      input: z.object({ body: z.string(), base_digest: z.string().optional() }),
+      run: (input) => profile.save(input.body, input.base_digest),
+    };
+    ops.accept_profile = { input: z.object({ digest: z.string() }), run: async (input) => (await profile.accept(input.digest), {}) };
+    ops.projects = { input: z.object({}), run: () => api.projects() };
+    ops.set_project = {
+      input: z.object({ directory: z.string().min(1), project_id: z.number().int().positive().nullable() }),
+      run: async (input) => (await project.set(input.directory, input.project_id), {}),
+    };
+    ops.ack_device_notices = { input: z.object({}), run: async () => (await account.ackNotices(), {}) };
+
+    const memory = createMemory({
+      dataDir: dataDir!,
+      clock: deps.clock,
+      budgets: { style: options.memoryStyleBudget, project: options.memoryProjectBudget },
+      storage,
+      userId: () => store.get().account?.userId ?? null,
+      session: async (sessionID) => {
+        const s = await ctx.session.get({ sessionID });
+        return { root: s.parentID === undefined, directory: s.location.directory };
+      },
+      toast: (message) => void rpc.events.emit("toast", { message, variant: "info" }).catch(() => {}),
+      enabled: (on) => void (store.get().memoryEnabled !== on && store.update({ memoryEnabled: on })),
+    });
+    // A change of account shows that account's switch.
+    let memoryAccount = store.get().account?.userId ?? null;
+    store.onChange((s) => {
+      const userId = s.account?.userId ?? null;
+      if (userId !== memoryAccount) (memoryAccount = userId), void memory.refresh().catch(() => {});
+    });
+    await memory.refresh().catch(() => {});
+    const section = z.enum(["coding", "conversation", "project"]);
+    const userId = z.number().int().positive();
+    // PA-117: each reads the stored key first, as a model call does, so a key another window stored in place of this
+    // window's clears the account before any notes are shown or changed.
+    const keyFirst = <I, O>(run: (input: I) => Promise<O>) => async (input: I) => (await key(), run(input));
+    ops.memory = { input: z.object({}), run: keyFirst(() => memory.show()) };
+    ops.memory_edit = {
+      input: z.object({ user_id: userId, section, folder: z.string().optional(), old: z.string(), note: z.string() }),
+      run: keyFirst((i) => memory.edit(i.user_id, i.section, i.folder, i.old, i.note)),
+    };
+    ops.memory_delete = {
+      input: z.object({ user_id: userId, section, folder: z.string().optional(), note: z.string() }),
+      run: keyFirst((i) => memory.remove(i.user_id, i.section, i.folder, i.note)),
+    };
+    ops.memory_clear_project = { input: z.object({ user_id: userId, folder: z.string().min(1) }), run: keyFirst((i) => memory.clearProject(i.user_id, i.folder)) };
+    ops.memory_forget = { input: z.object({ user_id: userId }), run: keyFirst((i) => memory.forget(i.user_id)) };
+    ops.memory_toggle = { input: z.object({ user_id: userId, enabled: z.boolean() }), run: keyFirst((i) => memory.toggle(i.user_id, i.enabled)) };
+
+    // Section 10.1's booking screens. Each reads the stored key first (PA-117) and acts only for the signed-in account:
+    // a change names the account its screen showed, as `/memory`'s do (PA-120). The service decides the rest.
+    const scoped =
+      (signedOut: string) =>
+      <I extends { user_id?: number }, O>(run: (input: I) => Promise<O>) =>
+        keyFirst(async (input: I) => {
+          const current = store.get().account?.userId ?? null;
+          if (input.user_id !== undefined && input.user_id !== current) throw new IrlApiError("invalid_state", BOOKINGS_OTHER_ACCOUNT, 409);
+          if (current === null) throw new IrlApiError("invalid_state", signedOut, 409);
+          return run(input);
+        });
+    const forAccount = scoped(BOOKINGS_SIGNED_OUT);
+    const bookingId = z.number().int().positive();
+    ops.calendar = { input: CalendarQuery, run: forAccount((q) => api.calendar(q)) };
+    ops.own_bookings = { input: z.object({}), run: forAccount(() => api.ownBookings()) };
+    ops.book = { input: CreateBookingRequest.extend({ user_id: userId }), run: forAccount(({ user_id: _, ...body }) => api.book(body)) };
+    ops.extend = { input: z.object({ user_id: userId, id: bookingId, end_at: z.iso.datetime() }), run: forAccount((i) => api.extend(i.id, { end_at: i.end_at })) };
+    ops.cancel_booking = { input: z.object({ user_id: userId, id: bookingId }), run: forAccount(async (i) => (await api.cancelBooking(i.id), {})) };
+    ops.join_queue = { input: z.object({ user_id: userId }), run: forAccount(() => api.joinQueue()) };
+    ops.leave_queue = { input: z.object({ user_id: userId }), run: forAccount(() => api.leaveQueue()) };
+    // S-05: the still-there card's "Release it now" sends no account, as before. `/release` names the account it asked,
+    // which must still be the signed-in one.
+    const releaseFor = forAccount(() => api.release());
+    ops.release = {
+      input: z.object({ user_id: userId.optional() }),
+      run: (i) => (i.user_id === undefined ? keyFirst(() => api.release())(i) : releaseFor(i)),
+    };
+
+    // `/records`, `/devices`, `/notice` and `/admin` (section 10.1), scoped as the booking screens are. Nothing reaches the
+    // service while signed out.
+    const forRecords = scoped(RECORDS_SIGNED_OUT);
+    ops.notice = { input: z.object({}), run: scoped(NOTICE_SIGNED_OUT)(() => api.notice()) };
+    ops.usage = { input: z.object({}), run: forRecords(() => api.usage()) };
+    // PA-96: the whole UsageResponse, in a new file only, named for the lab's day.
+    ops.save_usage = {
+      input: z.object({ user_id: userId, folder: z.string().min(1) }),
+      run: forRecords(async ({ user_id, folder }) => {
+        if (!isAbsolute(folder)) throw new IrlApiError("invalid_state", "Give the folder as a full path. Nothing was saved.", 409);
+        const usage = await api.usage();
+        // The key is read again for the request, so a key another window stored meanwhile reads another account's records.
+        if (usage.account.id !== user_id) throw new IrlApiError("invalid_state", BOOKINGS_OTHER_ACCOUNT, 409);
+        const tz = store.get().status?.time_zone ?? (await api.status()).time_zone;
+        const path = join(folder, usageFileName(deps.clock.now(), tz));
+        try {
+          await writeFile(path, `${JSON.stringify(usage, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code;
+          const message =
+            code === "EEXIST"
+              ? `${path} already exists. Nothing was saved.`
+              : code === "ENOENT" || code === "ENOTDIR"
+                ? "That folder does not exist. Nothing was saved."
+                : "The records could not be saved in that folder.";
+          throw new IrlApiError("invalid_state", message, 409);
+        }
+        return { path };
+      }),
+    };
+    // Section 5.3: the code setting is the account's, which the device list does not carry.
+    ops.devices = {
+      input: z.object({}),
+      run: forRecords(async () => {
+        const [list, me] = await Promise.all([api.devices(), api.me()]);
+        return { ...list, require_code: me.user.require_code };
+      }),
+    };
+    ops.remove_device = { input: z.object({ user_id: userId, id: z.number().int().positive() }), run: forRecords(async (i) => (await api.removeDevice(i.id), {})) };
+    ops.set_require_code = { input: z.object({ user_id: userId, enabled: z.boolean() }), run: forRecords((i) => api.setRequireCode(i.enabled)) };
+    // The code goes to the screen that shows it and nowhere else.
+    ops.issue_code = { input: z.object({ user_id: userId }), run: forRecords(() => api.issueCode()) };
+    // PA-85: a staff account reaches no admin route. The service checks the role on every call anyway (section 8.2).
+    const forAdmin = <I extends { user_id?: number }, O>(run: (input: I) => Promise<O>) =>
+      scoped(ADMIN_SIGNED_OUT)(async (input: I) => {
+        if (store.get().account?.role !== "admin") throw new IrlApiError("forbidden", ADMIN_ONLY, 403);
+        return run(input);
+      });
+    ops.admin_projects = { input: z.object({}), run: forAdmin(() => api.adminProjects()) };
+    ops.admin_create_project = { input: z.object({ user_id: userId, name: z.string() }), run: forAdmin((i) => api.adminCreateProject({ name: i.name })) };
+    ops.admin_update_project = {
+      input: z.object({ user_id: userId, id: z.number().int().positive(), name: z.string().optional(), active: z.boolean().optional() }),
+      run: forAdmin(({ user_id: _, id, ...body }) => api.adminUpdateProject(id, body)),
+    };
+
+    /** A refused key signs out, and a refused client version pauses the lab's model, from any reply. */
+    function refuse(code: Refusal): void {
+      void account!.refused(code).catch(() => {});
+      // The hold's own status fetch is refused the same way, which ends every held request with that reply.
+      hold.check();
+    }
+    const refuseFrom = (e: unknown) => {
+      if (e instanceof IrlApiError && isRefusal(e.code)) refuse(e.code);
+    };
+
+    /** The toast for an S-12 warning, a removal from the queue or a cancelled booking. */
+    const toast = async (e: Parameters<typeof notifyToToast>[0]) => {
+      // Only a cancelled booking needs the person's bookings, for its start time. Without them it is named without it.
+      const bookings = e.type === "booking_cancelled" ? await api.ownBookings().then((r) => r.bookings, () => []) : [];
+      const t = notifyToToast(e, store.get(), (id) => bookings.find((b) => b.id === id)?.start_at ?? null, deps.clock.now());
+      if (t) await rpc.events.emit("toast", t).catch(() => {});
+    };
+
+    let opened = false;
+    const live = createLiveStatus({
+      api,
+      clock: deps.clock,
+      onEvent: (e) => {
+        hold.onEvent(e);
+        if (e.type === "device_notice") account.addNotices([e.device]);
+        else if (e.type !== "status") void toast(e);
+      },
+      onStatus: (status, reachable) => {
+        store.update({ status, service: reachable ? "ok" : "unreachable" });
+        // A snapshot or a poll only has the hold fetch a fresh status of its own.
+        if (status) hold.onEvent({ type: "status", status });
+      },
+      onRefused: refuse,
+      // Limits loaded by setup need no second request at the first stream. The account is read at each opening.
+      onOpen: () => {
+        if (opened || limits === null) loadLimits().catch(() => {});
+        opened = true;
+        account.refresh().catch(refuseFrom);
+      },
+    });
+
+    let started = false;
+    if (hasKey) {
+      const loading = api.models();
+      const result = await within(deps.clock, loading, SETUP_WAIT_MS);
+      if (result === undefined) {
+        // Limits that arrive after setup stopped waiting are applied then.
+        loading.then(({ context, output }) => applyLimits({ context, output })).catch(() => {});
+        store.update({ service: "unreachable" });
+        started = true;
+      } else if ("value" in result) {
+        limits = { context: result.value.context, output: result.value.output };
+        store.update({ service: "ok", limits });
+        started = true;
+      } else {
+        const code = result.error instanceof IrlApiError ? result.error.code : null;
+        if (isRefusal(code)) refuse(code);
+        else {
+          store.update({ service: "unreachable" });
+          started = true;
+        }
+      }
+    } else account.watch();
+
+    // Memory design 5.3: offered as a direct tool only, never inside Code Mode.
+    const tools = await ctx.tool.transform((editor) => editor.add(memory.tool));
+    // F-11: the first run finds no IRL model, and the editor is synchronous, so it reads limits loaded beforehand.
+    const transform = await ctx.model.transform((editor) => {
+      if (limits === null) return;
+      const { context, output } = limits;
+      editor.update(IRL_PROVIDER, IRL_MODEL, (model) => {
+        model.limit.context = context;
+        model.limit.output = output;
+      });
+    });
+
+    const classifier = createClassifier(async (sessionID) => (await ctx.session.get({ sessionID })).parentID === undefined);
+    /** The session's folder, whose project is declared (section 11.4). A session that cannot be read declares none. */
+    const folderOf = (sessionID: string) => ctx.session.get({ sessionID }).then((s) => s.location.directory, () => null);
+    // PA-106: at v2.5.1 the hook's request signal never aborts, so an interrupt reaches the hold through this event.
+    const interrupts = new Map<string, Set<AbortController>>();
+    const events = new AbortController();
+    void (async () => {
+      try {
+        for await (const e of ctx.event.subscribe({ types: ["session.execution.interrupted"], signal: events.signal })) {
+          for (const ac of interrupts.get(e.data.sessionID) ?? []) ac.abort();
+        }
+      } catch {
+        // The subscription ends with the plugin.
+      }
+    })();
+    /** Owner decision of 2026-12-16: the project's `AGENTS.md` loads for every model, as in plain OpenCode. */
+    const addProjectInstructions = async (event: Plugin.SessionContext) => {
+      // A workspace's folder is on another machine. OpenCode marks the part that holds its instructions with metadata,
+      // and a request without that part, such as a generate request without history, gets none.
+      if (!projectConfigOff(deps.env) || ctx.location.workspaceID !== undefined || !event.system.some((p) => p.metadata)) return;
+      const files = await projectInstructions({
+        directory: ctx.location.directory,
+        project: ctx.location.project.directory,
+        home: homedir(),
+        config: deps.env.OPENCODE_CONFIG_DIR,
+      });
+      // OpenCode may have loaded a file already: through the person's `instructions` setting, or as a user message after
+      // a read below a subfolder the session then moved to.
+      const given = [...event.system, ...event.messages.flatMap((m) => (m.role === "user" ? m.content : []))].map((p) => (p.type === "text" ? p.text : ""));
+      const text = files.filter((file) => !given.some((g) => g.includes(file))).join("\n\n");
+      if (text === "") return;
+      event.system.push({ type: "text", text });
+      // The Claude Agent provider sends only this copy of the system text, made before this hook runs.
+      const claude = event.options.claudeCodeInstructions;
+      if (typeof claude === "string") event.options.claudeCodeInstructions = [claude, text].filter(Boolean).join("\n\n");
+    };
+    const hooks = await Promise.all([
+      // The kinds of request that can carry OpenCode's own instructions. Registered before the profile's hook.
+      ctx.session.hook("context", addProjectInstructions),
+      ctx.session.hook("compaction", addProjectInstructions),
+      ctx.session.hook("generate", addProjectInstructions),
+      // Memory design 5.7: a tool call names no provider, so each session's is recorded at its every model call.
+      ctx.session.hook("context", (event) => {
+        memory.onModelCall(event.sessionID, event.model.providerID);
+        if (event.model.providerID !== IRL_PROVIDER) delete event.tools[TOOL_NAME];
+      }),
+      ctx.session.hook("prompt", (e) => (memory.onPrompt(e), classifier.onPrompt(e))),
+      // V-05: the hook never throws, and every reply it makes itself has a status OpenCode does not retry.
+      ctx.session.hook(
+        "http.request",
+        async (event) => {
+          const interrupt = new AbortController();
+          const inSession = interrupts.get(event.sessionID) ?? new Set<AbortController>();
+          interrupts.set(event.sessionID, inSession.add(interrupt));
+          try {
+            const kind = classifier.classify(event);
+            account.endGreeting();
+            if (store.get().service === "client_too_old") {
+              event.response = errorReply(400, "client_too_old", UPDATE_DIALOG.message);
+              return;
+            }
+            const k = await key();
+            if (k === null) {
+              void rpc.events.emit("ask", { kind: "sign_in", data: {} }).catch(() => {});
+              event.response = errorReply(401, "account_disabled", "Sign in to IRL Agent to use the lab's model.");
+              return;
+            }
+            const headers = new Headers(event.request.headers);
+            const folder = await folderOf(event.sessionID);
+            const projectId = folder === null ? null : await project.forDirectory(folder).catch(() => null);
+            rewriteHeaders(headers, { key: k, clientVersion: options.clientVersion, projectId });
+            const signal = AbortSignal.any([event.request.signal, interrupt.signal]);
+            const response = await hold.send(new Request(event.request, { headers }), kind, signal);
+            event.response = response;
+            if (response.ok) {
+              void profile.answered();
+              if (folder !== null) project.answered(folder);
+            }
+            // The service's 401 and 426 replies carry a refusal.
+            if (response.status === 401 || response.status === 426) {
+              const code = await errorCode(response);
+              if (isRefusal(code)) refuse(code);
+            }
+          } catch {
+            event.response = errorReply(400, "model_unavailable", "The lab service did not answer. Try again.");
+          } finally {
+            inSession.delete(interrupt);
+            if (inSession.size === 0) interrupts.delete(event.sessionID);
+          }
+        },
+        { providerID: IRL_PROVIDER },
+      ),
+      // PA-72: the accepted profile and the notes go to every IRL call of a session, a subagent's included, and to no
+      // other model. The memory tool stays only in a root session whose memory is on.
+      ctx.session.hook(
+        "context",
+        async (event) => {
+          // The key the request goes with is read first, so a key another window stored is adopted before the profile is.
+          await key();
+          const profileText = await profile.forSession(event.sessionID);
+          const notes = await memory.context(event.sessionID);
+          if (!notes.tool) delete event.tools[TOOL_NAME];
+          event.system.push(...buildContext({ profile: profileText, notes: notes.notes }));
+        },
+        { providerID: IRL_PROVIDER },
+      ),
+      // PA-77: no title request reaches the service.
+      ctx.session.hook("title", (event) => void (event.result = titleFor(event.messages)), { providerID: IRL_PROVIDER }),
+      ctx.shell.hook("create.before", (event) => restoreShellEnv(event.env)),
+      // Owner decision of 2026-12-16: from inside .opencode/, a write there matches none of the shipped edit rules. A
+      // thrown error refuses the call, and its message reaches the model. A direct call can carry the dotted name.
+      ctx.tool.hook("execute.before", async (event) => {
+        const tool = event.tool.replaceAll(".", "_");
+        // PA-181: a worktree outside its folder could put a repository's plugin where OpenCode loads it.
+        if (tool === "opencode_worktree_create" && leavesWorktreeFolder(event.input))
+          throw new Error("IRL Agent does not create a worktree outside OpenCode's worktree folder. Use a name without `..`.");
+        if (tool !== "opencode_session_move") return;
+        const other = (event.input as { sessionID?: unknown } | null | undefined)?.sessionID;
+        const sessionID = typeof other === "string" ? other : event.sessionID;
+        const from = await ctx.session.get({ sessionID }).then((s) => s.location.directory, () => undefined);
+        if (await entersOpencodeFolder(event.input, { from, home: homedir(), realpath }))
+          throw new Error("IRL Agent does not move a session into an .opencode folder. Stay in the current folder.");
+      }),
+    ]);
+
+    if (started) live.start();
+    return async () => {
+      account.dispose();
+      live.stop();
+      events.abort();
+      // Every request in the hooks, held or in flight, answers the 400 cancel, and a held one leaves the queue (S-25).
+      for (const set of interrupts.values()) for (const ac of set) ac.abort();
+      // OpenCode exits right after the cleanup, so the queue leave is awaited, for a bounded time.
+      await within(deps.clock, hold.leaving(), SETUP_WAIT_MS);
+      for (const h of hooks) await h.dispose();
+      await tools.dispose();
+      await transform.dispose();
+      await rpc.dispose();
+    };
+  };
+}

@@ -1,0 +1,55 @@
+import type { ReleaseResponse } from "@irl/shared";
+import type { Plugin } from "@opencode/plugin/tui";
+import { createMemo, For } from "solid-js";
+import type { ClientState } from "../core/store";
+import { BOOKING_COPY, releaseText } from "../view/booking";
+import { queueScreen } from "../view/queue";
+import { ask } from "./book";
+import type { Scope } from "./booking-scope";
+import type { Choice } from "./choice";
+import type { IrlClient } from "./client";
+import { registerScreen } from "./screen";
+
+/**
+ * `/queue` (S-18, S-19) from the live status, with `j` to join and `l` to leave, and `/release` (S-05, PA-98), which
+ * asks first. The status is the signed-in account's own (PA-117). Call it from the top level of setup.
+ */
+export function createQueueScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope, state: () => ClientState | null, now: () => number) {
+  const error = (message: string) => ctx.ui.toast.show({ message, variant: "error" });
+  /** Joins or leaves for the account whose status is on screen. */
+  const queue = (op: "join_queue" | "leave_queue", applies: (s: NonNullable<ClientState["status"]>) => boolean) => () => {
+    const s = state();
+    const userId = s?.account?.userId;
+    if (!s?.status || userId === undefined || !applies(s.status)) return false;
+    void irl.call(op, { user_id: userId }).then((r) => void (r.ok || error(r.message)));
+  };
+  const keys: Plugin.KeymapCommand[] = [
+    { id: "irl.queue.join", title: "Join the queue", bind: "j", run: queue("join_queue", (s) => s.queue.your_position === null && !s.machine.held_by_you) },
+    { id: "irl.queue.leave", title: "Leave the queue", bind: "l", run: queue("leave_queue", (s) => s.queue.your_position !== null) },
+  ];
+  const render = () => {
+    const lines = createMemo(() => queueScreen(state()?.status ?? null, now()));
+    return (
+      <box flexDirection="column" paddingLeft={2} paddingTop={1}>
+        <For each={lines()}>{(line) => <text>{line}</text>}</For>
+      </box>
+    );
+  };
+  const screen = registerScreen(ctx, "queue", render, keys);
+
+  return {
+    open: () => screen.open(),
+    /** "Keep it" is selected first (PA-108). */
+    async release(): Promise<void> {
+      const turn = state()?.status?.your_turn;
+      if (!turn) return ctx.ui.toast.show({ message: BOOKING_COPY.notHolding, variant: "info" });
+      const at = scope.account();
+      const pressed = await ask(ctx, choice, scope, releaseText(turn.kind), 1);
+      if (pressed !== 0 || at === null || scope.account() !== at) return;
+      const r = await irl.call("release", { user_id: at });
+      if (!r.ok) return error(r.message);
+      if (!(r.output as ReleaseResponse).released) ctx.ui.toast.show({ message: BOOKING_COPY.notHolding, variant: "info" });
+    },
+    unregister: screen.unregister,
+  };
+}

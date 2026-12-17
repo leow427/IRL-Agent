@@ -1,0 +1,320 @@
+import { afterEach, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// The Windows launcher is Phase 5's (PA-95).
+const posix = process.platform !== "win32";
+const LAUNCHER = join(import.meta.dir, "../launcher/irl");
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+/** A temporary HOME whose default IRL_HOME holds a fake opencode that prints its arguments and environment. */
+function fakeHome(): { home: string; irlHome: string } {
+  const home = mkdtempSync(join(tmpdir(), "irl-launcher-"));
+  dirs.push(home);
+  const irlHome = join(home, ".irl-agent");
+  const bin = join(irlHome, "opencode/2.5.1");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "opencode"), '#!/bin/sh\nfor a in "$@"; do printf "ARG=%s\\n" "$a"; done\nenv\n');
+  chmodSync(join(bin, "opencode"), 0o755);
+  return { home, irlHome };
+}
+
+function launch(env: Record<string, string>, args: string[] = []) {
+  const r = Bun.spawnSync(["sh", LAUNCHER, ...args], { env: { PATH: "/usr/bin:/bin", ...env } });
+  expect(r.exitCode).toBe(0);
+  const lines = r.stdout.toString().split("\n");
+  const out = {
+    args: lines.filter((l) => l.startsWith("ARG=")).map((l) => l.slice(4)),
+    env: Object.fromEntries(lines.filter((l) => !l.startsWith("ARG=") && l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)])),
+  };
+  return out;
+}
+
+test.skipIf(!posix)("the launcher sets the client's own folders and runs the pinned binary with --standalone", () => {
+  const { home, irlHome } = fakeHome();
+  const { args, env } = launch({ HOME: home });
+  expect(args).toEqual(["--standalone"]);
+  expect(env).toMatchObject({
+    OPENCODE_CONFIG_DIR: `${irlHome}/config`,
+    XDG_DATA_HOME: `${irlHome}/data`,
+    XDG_STATE_HOME: `${irlHome}/state`,
+    XDG_CACHE_HOME: `${irlHome}/cache`,
+    IRL_DATA_DIR: `${irlHome}/data/irl`,
+    OPENCODE_DISABLE_AUTOUPDATE: "1",
+    OPENCODE_DISABLE_MODELS_FETCH: "1",
+  });
+  // OpenCode is never put on the PATH.
+  expect(env.PATH).toBe("/usr/bin:/bin");
+  // IRL_HOME set by the person replaces the default.
+  const other = fakeHome();
+  expect(launch({ HOME: home, IRL_HOME: other.irlHome }).env.IRL_DATA_DIR).toBe(`${other.irlHome}/data/irl`);
+});
+
+test.skipIf(!posix)("the person's own XDG values are kept in IRL_ORIGINAL_* and an unset one is empty", () => {
+  const { home, irlHome } = fakeHome();
+  const all = launch({ HOME: home, XDG_DATA_HOME: "/own/data", XDG_STATE_HOME: "/own/state", XDG_CACHE_HOME: "/own/cache", OPENCODE_CONFIG_DIR: "/own/config" }).env;
+  expect(all).toMatchObject({
+    IRL_ORIGINAL_XDG_DATA_HOME: "/own/data",
+    IRL_ORIGINAL_XDG_STATE_HOME: "/own/state",
+    IRL_ORIGINAL_XDG_CACHE_HOME: "/own/cache",
+    IRL_ORIGINAL_OPENCODE_CONFIG_DIR: "/own/config",
+    XDG_DATA_HOME: `${irlHome}/data`,
+    OPENCODE_CONFIG_DIR: `${irlHome}/config`,
+  });
+  const oneUnset = launch({ HOME: home, XDG_DATA_HOME: "/own/data", XDG_CACHE_HOME: "/own/cache", OPENCODE_CONFIG_DIR: "/own/config" }).env;
+  expect(oneUnset).toMatchObject({
+    IRL_ORIGINAL_XDG_DATA_HOME: "/own/data",
+    IRL_ORIGINAL_XDG_STATE_HOME: "",
+    IRL_ORIGINAL_XDG_CACHE_HOME: "/own/cache",
+    IRL_ORIGINAL_OPENCODE_CONFIG_DIR: "/own/config",
+    XDG_STATE_HOME: `${irlHome}/state`,
+  });
+});
+
+test.skipIf(!posix)("a personal OpenCode configuration, database, catalog or flags never reach the client", () => {
+  const { home } = fakeHome();
+  const own = {
+    OPENCODE_CONFIG: "/own/opencode.json",
+    OPENCODE_CONFIG_CONTENT: '{"model":"other/model"}',
+    OPENCODE_CLI_CONFIG_CONTENT: '{"theme":"own"}',
+    OPENCODE_DB: "/own/opencode.db",
+    OPENCODE_FLAGS: "all",
+    OPENCODE_MODELS_URL: "https://models.example.test",
+    OPENCODE_MODELS_PATH: "/own/models.json",
+  };
+  const { env } = launch({ HOME: home, ...own });
+  for (const [name, value] of Object.entries(own)) {
+    expect(env[name]).toBeUndefined();
+    expect(env[`IRL_ORIGINAL_${name}`]).toBe(value);
+  }
+  // Unset ones are recorded as empty.
+  expect(launch({ HOME: home }).env).toMatchObject({ IRL_ORIGINAL_OPENCODE_FLAGS: "", IRL_ORIGINAL_OPENCODE_DB: "" });
+});
+
+test.skipIf(!posix)("project config and the person's Claude Code files stay out of the client", () => {
+  const { home } = fakeHome();
+  // A person's OPENCODE_CONFIG_PROJECT_DISABLE=0 would override OPENCODE_DISABLE_PROJECT_CONFIG (server-process.ts:124-126).
+  // The person's own 0s for the two flags are replaced, not kept.
+  const { env } = launch({ HOME: home, OPENCODE_CONFIG_PROJECT_DISABLE: "0", OPENCODE_DISABLE_PROJECT_CONFIG: "0", OPENCODE_DISABLE_CLAUDE_CODE: "0" });
+  expect(env).toMatchObject({
+    OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+    OPENCODE_DISABLE_CLAUDE_CODE: "1",
+    IRL_ORIGINAL_OPENCODE_CONFIG_PROJECT_DISABLE: "0",
+  });
+  expect(env.OPENCODE_CONFIG_PROJECT_DISABLE).toBeUndefined();
+  expect(launch({ HOME: home }).env.IRL_ORIGINAL_OPENCODE_CONFIG_PROJECT_DISABLE).toBe("");
+});
+
+test.skipIf(!posix)("arguments are passed through unchanged, including ones with spaces", () => {
+  const { home } = fakeHome();
+  const args = ["run", "two words", "", "a'quote\"mix", "--flag=$HOME"];
+  expect(launch({ HOME: home }, args).args).toEqual(["--standalone", ...args]);
+});
+
+test.skipIf(!posix)("mcp add writes the personal file: --global is added once and --standalone left out", () => {
+  const { home } = fakeHome();
+  const passed = (args: string[]) => launch({ HOME: home }, args).args;
+  expect(passed(["mcp", "add", "notes", "--", "npx", "-y", "two words"])).toEqual(["mcp", "add", "--global", "notes", "--", "npx", "-y", "two words"]);
+  expect(passed(["mcp", "add", "docs", "--url", "https://docs.example.test"])).toEqual(["mcp", "add", "--global", "docs", "--url", "https://docs.example.test"]);
+  expect(passed(["mcp", "add"])).toEqual(["mcp", "add", "--global"]);
+  // OpenCode refuses a second --global, so the person's own is kept alone.
+  for (const args of [["mcp", "add", "--global", "notes", "--", "run"], ["mcp", "add", "notes", "--global", "--", "run"]]) expect(passed(args)).toEqual(args);
+  // After -- it belongs to the server's command.
+  expect(passed(["mcp", "add", "notes", "--", "run", "--global"])).toEqual(["mcp", "add", "--global", "notes", "--", "run", "--global"]);
+});
+
+test.skipIf(!posix)("--standalone is left out only for the commands that refuse it and need no shared server", () => {
+  const { home } = fakeHome();
+  const passed = (args: string[]) => launch({ HOME: home }, args).args;
+  for (const args of [["plugin", "add", "a b"], ["plugin", "remove", "x"], ["debug", "paths"], ["debug", "paths", "config"], ["acp"]]) expect(passed(args)).toEqual(args);
+  // Every other command is passed as before. `acp --login` would start the shared background server without the flag.
+  for (const args of [
+    ["mcp"], ["mcp", "list"], ["mcp", "auth", "x"], ["mcp", "logout", "x"], ["plugin"], ["plugin", "list"], ["plugin", "check"], ["plugin", "update"],
+    ["debug", "config"], ["debug", "heap-dump"], ["auth", "list"], ["login"], ["models"], ["stats"], ["mini"], ["session", "list"], ["api", "x"], ["reload"],
+    ["acp", "--login"], ["upgrade"], ["update"], ["uninstall"], ["pair"], ["serve"], ["service", "status"], ["machine", "list"],
+    ["run", "mcp", "add"], ["mcp add"], ["--version"], ["--help"],
+  ])
+    expect(passed(args)).toEqual(["--standalone", ...args]);
+});
+
+test.skipIf(!posix)("only `irl run` names its terminal to the plugin, with an empty name when standard error is none", () => {
+  const { home } = fakeHome();
+  // A `tty` that finds a terminal, as the test has none.
+  const bin = join(home, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "tty"), "#!/bin/sh\necho /dev/ttys009\n");
+  chmodSync(join(bin, "tty"), 0o755);
+  const env = { HOME: home, PATH: `${bin}:/usr/bin:/bin` };
+  expect(launch(env, ["run", "go"]).env.IRL_RUN_TTY).toBe("/dev/ttys009");
+  for (const args of [[], ["models"], ["mini"]]) expect(launch({ ...env, IRL_RUN_TTY: "/own" }, args).env.IRL_RUN_TTY).toBeUndefined();
+  // Standard error is a pipe here.
+  expect(launch({ HOME: home, IRL_RUN_TTY: "/own" }, ["run", "go"]).env.IRL_RUN_TTY).toBe("");
+});
+
+const QUESTION = "This folder holds OpenCode plugins that would run with your rights. Start IRL Agent anyway? [y/N]";
+
+/** A decoy repository whose subfolder `a` holds a repository TUI plugin. The launcher starts in `a/b`. */
+function decoyRepo() {
+  const { home } = fakeHome();
+  const repo = join(home, "repo");
+  const start = join(repo, "a/b");
+  mkdirSync(join(repo, ".git"), { recursive: true });
+  mkdirSync(start, { recursive: true });
+  return { home, repo, start };
+}
+
+function plugin(folder: string) {
+  mkdirSync(join(folder, ".opencode/plugins/x"), { recursive: true });
+  writeFileSync(join(folder, ".opencode/plugins/x/tui.js"), "export default {}\n");
+}
+
+/** Runs the launcher in `cwd` with `input` on stdin ("closed" for none), and says whether OpenCode started. */
+function launchIn(home: string, cwd: string, input: string | "closed", args: string[] = [], extra: Record<string, string> = {}) {
+  const r = Bun.spawnSync(["sh", LAUNCHER, ...args], {
+    cwd,
+    env: { PATH: "/usr/bin:/bin", HOME: home, ...extra },
+    stdin: input === "closed" ? "ignore" : Buffer.from(input),
+  });
+  return { code: r.exitCode, started: r.stdout.toString().includes("ARG=--standalone"), err: r.stderr.toString() };
+}
+
+test.skipIf(!posix)("the launcher asks before starting where a repository holds OpenCode plugins, and refuses without a yes", () => {
+  const { home, repo, start } = decoyRepo();
+  plugin(join(repo, "a"));
+  for (const input of ["n\n", "\n", "", "closed", "yes\n"]) {
+    const r = launchIn(home, start, input);
+    expect(r.started).toBe(false);
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain(QUESTION);
+    expect(r.err).toContain(join(repo, "a/.opencode/plugins"));
+  }
+  const yes = launchIn(home, start, "y\n");
+  expect(yes).toMatchObject({ code: 0, started: true });
+  expect(yes.err).toContain(QUESTION);
+  // The repository root and the starting folder count too.
+  const other = decoyRepo();
+  plugin(other.repo);
+  expect(launchIn(other.home, other.start, "n\n").started).toBe(false);
+  const third = decoyRepo();
+  plugin(third.start);
+  expect(launchIn(third.home, third.start, "n\n").started).toBe(false);
+  // A link to a plugin folder counts, as it does for OpenCode.
+  const linked = decoyRepo();
+  plugin(join(linked.home, "kept"));
+  mkdirSync(join(linked.repo, ".opencode/plugins"), { recursive: true });
+  symlinkSync(join(linked.home, "kept/.opencode/plugins/x"), join(linked.repo, ".opencode/plugins/x"));
+  expect(launchIn(linked.home, linked.start, "n\n").started).toBe(false);
+});
+
+test.skipIf(!posix)("the launcher starts without asking when no repository plugin would load", () => {
+  // No plugins folder.
+  const plain = decoyRepo();
+  expect(launchIn(plain.home, plain.start, "closed")).toMatchObject({ code: 0, started: true, err: "" });
+  // An empty plugins folder, and a plain file in it, are not plugins OpenCode imports.
+  const empty = decoyRepo();
+  mkdirSync(join(empty.repo, "a/.opencode/plugins"), { recursive: true });
+  writeFileSync(join(empty.repo, "a/.opencode/plugins/file.js"), "export default {}\n");
+  expect(launchIn(empty.home, empty.start, "closed")).toMatchObject({ code: 0, started: true, err: "" });
+  // A plugins folder above the repository root does not count.
+  const above = decoyRepo();
+  plugin(above.home);
+  expect(launchIn(above.home, above.start, "closed")).toMatchObject({ code: 0, started: true });
+  // A .git file, as in a worktree, marks the root as a .git folder does.
+  const worktree = decoyRepo();
+  rmSync(join(worktree.repo, ".git"), { recursive: true });
+  writeFileSync(join(worktree.repo, ".git"), "gitdir: elsewhere\n");
+  plugin(worktree.home);
+  expect(launchIn(worktree.home, worktree.start, "closed")).toMatchObject({ code: 0, started: true });
+});
+
+test.skipIf(!posix)("outside a repository only the working folder is checked", () => {
+  const { home } = fakeHome();
+  const start = join(home, "loose/work");
+  mkdirSync(start, { recursive: true });
+  plugin(join(home, "loose"));
+  expect(launchIn(home, start, "closed")).toMatchObject({ code: 0, started: true });
+  plugin(start);
+  expect(launchIn(home, start, "closed").started).toBe(false);
+});
+
+test.skipIf(!posix)("any subfolder of plugins counts, hidden or empty, since OpenCode resolves its entry by path", () => {
+  const hidden = decoyRepo();
+  mkdirSync(join(hidden.repo, "a/.opencode/plugins/.hidden"), { recursive: true });
+  writeFileSync(join(hidden.repo, "a/.opencode/plugins/.hidden/tui.js"), "export default {}\n");
+  expect(launchIn(hidden.home, hidden.start, "closed").started).toBe(false);
+  const dots = decoyRepo();
+  mkdirSync(join(dots.repo, "a/.opencode/plugins/..x"), { recursive: true });
+  expect(launchIn(dots.home, dots.start, "closed").started).toBe(false);
+  const empty = decoyRepo();
+  mkdirSync(join(empty.repo, "a/.opencode/plugins/none"), { recursive: true });
+  expect(launchIn(empty.home, empty.start, "closed").started).toBe(false);
+});
+
+test.skipIf(!posix)("a .git file, as in a worktree, marks the repository root", () => {
+  const { home, repo, start } = decoyRepo();
+  rmSync(join(repo, ".git"), { recursive: true });
+  writeFileSync(join(repo, ".git"), "gitdir: elsewhere\n");
+  plugin(repo);
+  expect(launchIn(home, start, "closed").started).toBe(false);
+});
+
+test.skipIf(!posix)("an .hg folder marks the repository root", () => {
+  const { home, repo, start } = decoyRepo();
+  rmSync(join(repo, ".git"), { recursive: true });
+  mkdirSync(join(repo, ".hg"));
+  plugin(repo);
+  expect(launchIn(home, start, "closed").started).toBe(false);
+});
+
+test.skipIf(!posix)("the walk starts from the physical folder, as OpenCode's does", () => {
+  // Reached through a link, with the shell's logical PWD pointing at the link.
+  const { home, repo, start } = decoyRepo();
+  plugin(join(repo, "a"));
+  const link = join(home, "lnk");
+  symlinkSync(start, link);
+  expect(launchIn(home, link, "closed", [], { PWD: link }).started).toBe(false);
+  // A folder name ending in a newline.
+  const nl = decoyRepo();
+  const odd = join(nl.start, "w\n");
+  mkdirSync(odd);
+  plugin(odd);
+  expect(launchIn(nl.home, odd, "closed").started).toBe(false);
+});
+
+test.skipIf(!posix)("a folder named on the command line, where OpenCode starts, is checked too", () => {
+  const { home, repo, start } = decoyRepo();
+  plugin(join(repo, "a"));
+  const elsewhere = join(home, "elsewhere");
+  mkdirSync(elsewhere);
+  for (const args of [[start], ["--auto", start], ["-c", start], ["--", start]]) {
+    expect(launchIn(home, elsewhere, "closed", args).started).toBe(false);
+  }
+  expect(launchIn(home, elsewhere, "y\n", [start]).started).toBe(true);
+  // OpenCode's chdir resolves lnk/.. physically: to the start folder, not to elsewhere.
+  mkdirSync(join(start, "c"));
+  symlinkSync(join(start, "c"), join(elsewhere, "lnk"));
+  expect(launchIn(home, elsewhere, "closed", ["lnk/.."]).started).toBe(false);
+});
+
+test.skipIf(!posix)("only a start of the full client asks: a subcommand, --version and --help start at once", () => {
+  const { home, repo, start } = decoyRepo();
+  plugin(repo);
+  for (const args of [["run", "go"], ["update"], ["models"], ["--version"], ["-v"], ["--help"], ["-h"]])
+    expect(launchIn(home, start, "closed", args)).toMatchObject({ code: 0, started: true, err: "" });
+  // Anything else may open it, and so asks.
+  for (const args of [[], [start], ["--auto", start], ["--", start], ["--", "run"], ["--print-logs", "run"], ["-c"], ["unknown"], [""]])
+    expect(launchIn(home, start, "closed", args).started).toBe(false);
+});
+
+test.skipIf(!posix)("a folder named like a subcommand is opened, and so checked, only by a path", () => {
+  // OpenCode v2.5.1 runs the subcommand for `run`, and opens the folder for `./run`.
+  const { home, start } = decoyRepo();
+  plugin(join(start, "run"));
+  expect(launchIn(home, start, "closed", ["run"])).toMatchObject({ code: 0, started: true, err: "" });
+  for (const args of [["./run"], ["run/"], [join(start, "run")]]) expect(launchIn(home, start, "closed", args).started).toBe(false);
+});

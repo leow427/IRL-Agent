@@ -8,6 +8,7 @@ import { startService } from "../../src/main";
 import { STREAM_PING_MS } from "../../src/scheduler/stream-hub";
 import { sseCompletion, startFakeEngine } from "../support/fake-engine";
 import { FakeClock } from "../support/fake-clock";
+import { TEST_DB } from "../support/test-db";
 import { createFakeProbe } from "../support/harness";
 import { flush, until } from "../support/wait";
 
@@ -107,7 +108,7 @@ test("Phase 2 end to end: queue, offer, booking, warning, I'm here, restart mid-
   const logged = spyOn(console, "log").mockImplementation(() => {});
   cleanups.push(() => logged.mockRestore());
   const probe = createFakeProbe();
-  let svc = await startService(configPath, { clock, probe: probe.probe });
+  let svc = await startService(configPath, { clock, probe: probe.probe, db: TEST_DB });
   cleanups.push(() => svc.stop());
   let base = `http://127.0.0.1:${svc.port}`;
 
@@ -217,7 +218,7 @@ test("Phase 2 end to end: queue, offer, booking, warning, I'm here, restart mid-
   }
   const beforeWarning = streamB.events.length;
   await pass(start - 5 * MIN - clock.now());
-  expect((await streamB.next("card", beforeWarning)).card).toEqual({ type: "booking_warning", starts_at: new Date(start).toISOString(), minutes_before: 5 });
+  expect((await streamB.next("card", beforeWarning)).card).toEqual({ type: "booking_warning", starts_at: new Date(start).toISOString(), minutes_before: 5, kind: "booking" });
   const beforeEnd = streamB.events.length;
   await pass(5 * MIN);
   expect((await streamB.next("turn_ended", beforeEnd)).reason).toBe("booking_starting");
@@ -234,7 +235,7 @@ test("Phase 2 end to end: queue, offer, booking, warning, I'm here, restart mid-
   svc.stop();
   await until(() => streamB.closed());
   clock.jump(20 * MIN);
-  svc = await startService(configPath, { clock, probe: probe.probe });
+  svc = await startService(configPath, { clock, probe: probe.probe, db: TEST_DB });
   base = `http://127.0.0.1:${svc.port}`;
   streamB = await openEvents(base, keyB);
   streams.push(streamB);

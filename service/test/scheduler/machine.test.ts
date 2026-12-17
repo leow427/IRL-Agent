@@ -364,17 +364,21 @@ test("PA-30: simultaneous due transitions follow the priority order", () => {
 test("S-12: warnings fall 5 and 1 minutes before the next start of another owner's booking or a block", () => {
   const at = (bookings: ViewBooking[], blocks: MachineView["blocks"] = []) => deadlines(view({ turn: walkUp({ quietFrom: NOW }), bookings, blocks }));
   expect(at([booking(20, B, NOW + 10 * MIN, NOW + HOUR)])).toMatchObject({
-    nextStartAt: NOW + 10 * MIN, turnHardEnd: NOW + 10 * MIN, warningsAt: [NOW + 5 * MIN, NOW + 9 * MIN],
+    nextStartAt: NOW + 10 * MIN, nextStartKind: "booking", turnHardEnd: NOW + 10 * MIN, warningsAt: [NOW + 5 * MIN, NOW + 9 * MIN],
   });
   // Every configured warning is listed, past ones included (owner decision); nextWake still waits only for future ones.
   expect(at([booking(20, B, NOW + 5 * MIN, NOW + HOUR)]).warningsAt).toEqual([NOW, NOW + 4 * MIN]);
   expect(nextWake(view({ turn: walkUp({ quietFrom: NOW }), bookings: [booking(20, B, NOW + 5 * MIN, NOW + HOUR)] }))).toBe(NOW + 4 * MIN);
   expect(nextWake(view({ turn: walkUp({ quietFrom: NOW }), bookings: [booking(20, B, NOW + 30 * SEC, NOW + HOUR)] }))).toBe(NOW + 30 * SEC);
   // The holder's own booking gives no warning (PA-32).
-  expect(at([booking(20, A, NOW + 10 * MIN, NOW + HOUR)])).toMatchObject({ nextStartAt: null, turnHardEnd: null, warningsAt: [] });
+  expect(at([booking(20, A, NOW + 10 * MIN, NOW + HOUR)])).toMatchObject({ nextStartAt: null, nextStartKind: null, turnHardEnd: null, warningsAt: [] });
   // A block, and the earlier of a block and a booking.
   expect(at([], [{ id: 1, startAt: NOW + 10 * MIN, endAt: NOW + HOUR }]).warningsAt).toEqual([NOW + 5 * MIN, NOW + 9 * MIN]);
-  expect(at([booking(20, B, NOW + 30 * MIN, NOW + HOUR)], [{ id: 1, startAt: NOW + 20 * MIN, endAt: NOW + HOUR }]).nextStartAt).toBe(NOW + 20 * MIN);
+  expect(at([booking(20, B, NOW + 30 * MIN, NOW + HOUR)], [{ id: 1, startAt: NOW + 20 * MIN, endAt: NOW + HOUR }])).toMatchObject({
+    nextStartAt: NOW + 20 * MIN, nextStartKind: "maintenance",
+  });
+  // A block and a booking at the same instant count as maintenance.
+  expect(at([booking(20, B, NOW + 20 * MIN, NOW + HOUR)], [{ id: 1, startAt: NOW + 20 * MIN, endAt: NOW + HOUR }]).nextStartKind).toBe("maintenance");
   // A booked turn gets no S-12 warnings.
   expect(deadlines(view({ turn: bookedTurn(), bookings: [runningB(NOW + HOUR), booking(20, B, NOW + HOUR, NOW + 2 * HOUR)] }))).toMatchObject({
     turnHardEnd: NOW + HOUR, warningsAt: [],

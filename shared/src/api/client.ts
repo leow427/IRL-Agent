@@ -1,8 +1,15 @@
 import { z } from "zod";
 import { AccountInfo, DeviceInfo } from "./device";
-import { BookingInfo, Card } from "./sharing";
+import { ProfileResponse } from "./profile";
+import { ProjectInfo } from "./projects";
+import { BookingInfo, BookingRules, Card } from "./sharing";
 
-export const MeResponse = z.object({ user: AccountInfo, device: DeviceInfo });
+/** `client`: the version settings, so the client can ask for an update (PA-79). */
+export const MeResponse = z.object({
+  user: AccountInfo,
+  device: DeviceInfo,
+  client: z.object({ minimum_version: z.string().nullable(), recommended_version: z.string().nullable() }),
+});
 export type MeResponse = z.infer<typeof MeResponse>;
 
 export const DeviceListResponse = z.object({ devices: z.array(DeviceInfo.extend({ current: z.boolean() })) });
@@ -71,15 +78,20 @@ export const StatusResponse = z.object({
   your_last_turn: z.object({ kind: TurnKind, ended_at: time, reason: z.string() }).nullable(),
   time_zone: z.string(),
   now: time,
+  rules: BookingRules,
 });
 export type StatusResponse = z.infer<typeof StatusResponse>;
+
+/** GET /api/client/notice: the two texts of section 9.4, from settings (PA-80). */
+export const NoticeResponse = z.object({ notice: z.string(), usage_rules: z.string() });
+export type NoticeResponse = z.infer<typeof NoticeResponse>;
 
 export const ReleaseResponse = z.object({ released: z.boolean() });
 export type ReleaseResponse = z.infer<typeof ReleaseResponse>;
 
 /**
  * GET /api/client/usage: what the service holds about the caller (sections 11.4 and 12.3). The student ID hash itself
- * is returned by no API (OQ-3); `student_id_stored` says only whether one is held. Phase 3 adds the profile file.
+ * is returned by no API (OQ-3); `student_id_stored` says only whether one is held. `profile` is the profile file (PA-81).
  */
 export const UsageResponse = z.object({
   account: AccountInfo.extend({ created_at: z.iso.datetime(), student_id_stored: z.boolean() }),
@@ -107,9 +119,24 @@ export const UsageResponse = z.object({
       outcome: z.string(),
       error_code: z.string().nullable(),
       client_version: z.string().nullable(),
+      project_id: z.number().int().nullable(),
     }),
   ),
   /** Every retained booking of the caller's (PA-50). */
   bookings: z.array(BookingInfo),
+  profile: ProfileResponse,
+  /** Every project the caller's records name, archived ones included, so each record keeps its name (PA-83). */
+  projects: z.array(ProjectInfo),
+  /** Per-project daily totals, kept as long as the daily totals (PA-83). */
+  daily_projects: z.array(
+    z.object({
+      day: z.string(),
+      project_id: z.number().int(),
+      request_count: z.number(),
+      prompt_tokens: z.number(),
+      completion_tokens: z.number(),
+      busy_ms: z.number(),
+    }),
+  ),
 });
 export type UsageResponse = z.infer<typeof UsageResponse>;

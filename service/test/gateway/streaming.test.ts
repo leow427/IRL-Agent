@@ -74,6 +74,7 @@ interface Row {
   error_code: string | null;
   http_status: number;
   client_version: string | null;
+  project_id: number | null;
 }
 const rows = () => t.ctx.db.all<Row>("SELECT * FROM requests ORDER BY id");
 
@@ -627,10 +628,10 @@ test("plain replies, relayed errors and refusals are each recorded once", async 
   expect((await chat("irld_wrong")).status).toBe(401);
   expect((await chat(aliceKey, { messages: [] })).status).toBe(400);
   expect(rows().map(({ id, started_at, duration_ms, ...r }: Row & { id?: number }) => r)).toEqual([
-    { user_id: alice.id, turn_id: turnId, ttft_ms: 0, prompt_tokens: 65, completion_tokens: 87, stream: 0, outcome: "ok", error_code: null, http_status: 200, client_version: "1.2.3" },
-    { user_id: bob.id, turn_id: null, ttft_ms: null, prompt_tokens: null, completion_tokens: null, stream: 0, outcome: "refused", error_code: "machine_busy", http_status: MACHINE_BUSY_STATUS, client_version: null },
-    { user_id: alice.id, turn_id: turnId, ttft_ms: null, prompt_tokens: null, completion_tokens: null, stream: 0, outcome: "error", error_code: "upstream_rejected", http_status: 400, client_version: null },
-    { user_id: alice.id, turn_id: turnId, ttft_ms: null, prompt_tokens: null, completion_tokens: null, stream: 0, outcome: "error", error_code: "model_unavailable", http_status: 503, client_version: null },
+    { user_id: alice.id, turn_id: turnId, ttft_ms: 0, prompt_tokens: 65, completion_tokens: 87, stream: 0, outcome: "ok", error_code: null, http_status: 200, client_version: "1.2.3", project_id: null },
+    { user_id: bob.id, turn_id: null, ttft_ms: null, prompt_tokens: null, completion_tokens: null, stream: 0, outcome: "refused", error_code: "machine_busy", http_status: MACHINE_BUSY_STATUS, client_version: null, project_id: null },
+    { user_id: alice.id, turn_id: turnId, ttft_ms: null, prompt_tokens: null, completion_tokens: null, stream: 0, outcome: "error", error_code: "upstream_rejected", http_status: 400, client_version: null, project_id: null },
+    { user_id: alice.id, turn_id: turnId, ttft_ms: null, prompt_tokens: null, completion_tokens: null, stream: 0, outcome: "error", error_code: "model_unavailable", http_status: 503, client_version: null, project_id: null },
   ]);
   expect(t.ctx.db.all("SELECT user_id, request_count, refused_count, error_count FROM daily_totals ORDER BY user_id")).toEqual([
     { user_id: alice.id, request_count: 3, refused_count: 0, error_count: 2 },

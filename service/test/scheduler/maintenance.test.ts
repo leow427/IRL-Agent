@@ -3,6 +3,7 @@ import type { AuditActor } from "../../src/records/audit";
 import { chargedForOwner, createBooking, extendBooking, getBooking } from "../../src/scheduler/bookings";
 import { listBlocks } from "../../src/scheduler/maintenance";
 import { listQueue } from "../../src/scheduler/queue";
+import { buildStatus } from "../../src/scheduler/status";
 import { createSharingTestContext, seedBooking, type SharingTestContext } from "../support/sharing-harness";
 
 const MIN = 60_000;
@@ -100,9 +101,10 @@ test("S-20: no turn starts inside a block and a walk-up turn ends at its start a
   keepActive(a, at(15, 30) - 1);
   const warnings = t.events(a.user.id).filter((e) => e.type === "card");
   expect(warnings).toEqual([
-    { type: "card", card: { type: "booking_warning", starts_at: iso(at(15, 30)), minutes_before: 5 } },
-    { type: "card", card: { type: "booking_warning", starts_at: iso(at(15, 30)), minutes_before: 1 } },
+    { type: "card", card: { type: "booking_warning", starts_at: iso(at(15, 30)), minutes_before: 5, kind: "maintenance" } },
+    { type: "card", card: { type: "booking_warning", starts_at: iso(at(15, 30)), minutes_before: 1, kind: "maintenance" } },
   ]);
+  expect(buildStatus(t.ctx, a.user.id).cards).toContainEqual({ type: "booking_warning", starts_at: iso(at(15, 30)), minutes_before: 1, kind: "maintenance" });
   t.clock.advance(1);
   expect(lastTurn()).toMatchObject({ end_reason: "maintenance", ended_at: at(15, 30) });
   expect(s().phase()).toBe("maintenance");

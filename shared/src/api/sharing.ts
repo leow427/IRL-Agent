@@ -3,7 +3,13 @@ import { z } from "zod";
 /** A card the client shows: the still-there card (S-10) or a warning before a booking or block (S-12). */
 export const Card = z.discriminatedUnion("type", [
   z.object({ type: z.literal("still_there"), release_at: z.iso.datetime().nullable() }),
-  z.object({ type: z.literal("booking_warning"), starts_at: z.iso.datetime(), minutes_before: z.number().int() }),
+  z.object({
+    type: z.literal("booking_warning"),
+    starts_at: z.iso.datetime(),
+    minutes_before: z.number().int(),
+    /** What starts: someone else's booking, or a maintenance block (PA-41). */
+    kind: z.enum(["booking", "maintenance"]),
+  }),
 ]);
 export type Card = z.infer<typeof Card>;
 
@@ -18,7 +24,10 @@ export type QueueLeaveResponse = z.infer<typeof QueueLeaveResponse>;
 export const BookingState = z.enum(["scheduled", "active", "completed", "released", "no_show", "cancelled"]);
 export type BookingState = z.infer<typeof BookingState>;
 
-/** A booking as the client sees it (S-19, S-23): times in UTC, ending in `Z`. */
+/**
+ * A booking as the client sees it (S-19, S-23): times in UTC, ending in `Z`. `project` is filled for the caller's own
+ * bookings and in the admin routes only, because section 11.2 shows a record's project to its person and admins only.
+ */
 export const BookingInfo = z.object({
   id: z.number().int(),
   owner: z.object({ display_name: z.string() }),
@@ -29,11 +38,12 @@ export const BookingInfo = z.object({
   started_at: z.iso.datetime().nullable(),
   ended_at: z.iso.datetime().nullable(),
   end_reason: z.string().nullable(),
+  project: z.object({ id: z.number().int(), name: z.string() }).nullable(),
 });
 export type BookingInfo = z.infer<typeof BookingInfo>;
 
-/** POST /api/client/bookings. ISO 8601 in UTC ending in `Z`; another offset is refused (PA-51). */
-export const CreateBookingRequest = z.object({ start_at: z.iso.datetime(), end_at: z.iso.datetime() });
+/** POST /api/client/bookings. ISO 8601 in UTC ending in `Z`; another offset is refused (PA-51). The project must be active. */
+export const CreateBookingRequest = z.object({ start_at: z.iso.datetime(), end_at: z.iso.datetime(), project_id: z.number().int().optional() });
 export type CreateBookingRequest = z.infer<typeof CreateBookingRequest>;
 
 /** POST /api/client/bookings/:id/extend (S-06). */
@@ -54,10 +64,22 @@ export type OwnBookingsResponse = z.infer<typeof OwnBookingsResponse>;
 export const CalendarQuery = z.object({ from: z.iso.datetime().optional(), to: z.iso.datetime().optional() });
 export type CalendarQuery = z.infer<typeof CalendarQuery>;
 
+/** The booking and quiet-release settings the client needs to offer only choices the service accepts (PA-98). */
+export const BookingRules = z.object({
+  step_minutes: z.number().int(),
+  lead_minutes: z.number().int(),
+  horizon_days: z.number().int(),
+  daily_cap_minutes: z.number().int(),
+  quiet_release_minutes: z.number().int(),
+  still_there_lead_minutes: z.number().int(),
+});
+export type BookingRules = z.infer<typeof BookingRules>;
+
 export const CalendarResponse = z.object({
   bookings: z.array(BookingInfo),
   blocks: z.array(z.object({ id: z.number().int(), start_at: z.iso.datetime(), end_at: z.iso.datetime() })),
   time_zone: z.string(),
+  rules: BookingRules,
 });
 export type CalendarResponse = z.infer<typeof CalendarResponse>;
 

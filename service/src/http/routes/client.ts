@@ -1,10 +1,12 @@
-import { AckNoticesRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type ReleaseResponse, type RequireCodeResponse, type StatusResponse, type UsageResponse } from "@irl/shared";
+import { AckNoticesRequest, PutProfileRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type NoticeResponse, type ProfileResponse, type ProjectListResponse, type ReleaseResponse, type RequireCodeResponse, type StatusResponse, type UsageResponse } from "@irl/shared";
 import type { Context, Hono } from "hono";
 import { sharingOf, type ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
 import { issueCode } from "../../identity/codes";
 import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevice } from "../../identity/devices";
+import { getProfile, putProfile, toProfileResponse } from "../../identity/profiles";
 import { hasStudentIdHash, setRequireCode } from "../../identity/users";
+import { listProjects, projectsForUser, toProjectInfo } from "../../records/projects";
 import { usageForUser } from "../../records/requests";
 import { listOwnBookings } from "../../scheduler/bookings";
 import { buildStatus } from "../../scheduler/status";
@@ -18,7 +20,29 @@ const actor = (c: Context<AppEnv>): AuditActor => ({ kind: "user", userId: c.var
 
 /** Section 8.2: every query is scoped to the account the device key belongs to. requireDevice runs group-wide (app.ts). */
 export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
-  app.get("/api/client/me", (c) => c.json({ user: toAccountInfo(c.var.user), device: toDeviceInfo(c.var.device) } satisfies MeResponse));
+  app.get("/api/client/me", (c) =>
+    c.json({
+      user: toAccountInfo(c.var.user),
+      device: toDeviceInfo(c.var.device),
+      client: { minimum_version: ctx.settings.get("client.min_version"), recommended_version: ctx.settings.get("client.recommended_version") },
+    } satisfies MeResponse),
+  );
+
+  // PA-80: the notice and the usage rules, from settings.
+  app.get("/api/client/notice", (c) =>
+    c.json({ notice: ctx.settings.get("notice.recorded_text"), usage_rules: ctx.settings.get("notice.usage_rules_text") } satisfies NoticeResponse),
+  );
+
+  // Section 9.7 and PA-81: the caller's own profile. Editing needs full rights (section 5.6).
+  app.get("/api/client/profile", (c) => c.json(toProfileResponse(getProfile(ctx.db, c.var.user.id)) satisfies ProfileResponse));
+
+  app.put("/api/client/profile", requireFullRights, async (c) => {
+    const { body, base_digest } = await parseBody(c, PutProfileRequest);
+    return c.json(toProfileResponse(putProfile(ctx, c.var.user.id, body, "self", actor(c), base_digest)) satisfies ProfileResponse);
+  });
+
+  // Section 11.4: the projects a person can declare.
+  app.get("/api/client/projects", (c) => c.json({ projects: listProjects(ctx.db, { activeOnly: true }).map(toProjectInfo) } satisfies ProjectListResponse));
 
   app.get("/api/client/devices", (c) =>
     c.json({
@@ -65,7 +89,7 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
   // Section 12.3: the caller's own records only. PA-18: the newest 1000 request rows.
   app.get("/api/client/usage", (c) => {
     const user = c.var.user;
-    const { daily, turns, requests } = usageForUser(ctx.db, user.id, { limit: 1000 });
+    const { daily, dailyProjects, turns, requests } = usageForUser(ctx.db, user.id, { limit: 1000 });
     return c.json({
       account: { ...toAccountInfo(user), created_at: iso(user.created_at), student_id_stored: hasStudentIdHash(ctx.db, user.id) },
       devices: listDevicesForUser(ctx.db, user.id).map(toDeviceInfo),
@@ -73,7 +97,10 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
       turns: turns.map((x) => ({ kind: x.kind, started_at: iso(x.startedAt), ended_at: x.endedAt === null ? null : iso(x.endedAt), end_reason: x.endReason })),
       requests: requests.map((r) => ({ ...r, started_at: iso(r.started_at) })),
       // PA-50: every retained booking; -1 is SQLite's no limit.
-      bookings: listOwnBookings(ctx.db, user.id, -1).map((b) => toBookingInfo(b, user.display_name, user.id)),
+      bookings: listOwnBookings(ctx.db, user.id, -1).map((b) => toBookingInfo(ctx.db, b, user.display_name, user.id)),
+      profile: toProfileResponse(getProfile(ctx.db, user.id)),
+      projects: projectsForUser(ctx.db, user.id).map(toProjectInfo),
+      daily_projects: dailyProjects,
     } satisfies UsageResponse);
   });
 

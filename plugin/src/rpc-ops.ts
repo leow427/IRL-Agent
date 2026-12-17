@@ -1,0 +1,97 @@
+import type { Section } from "./core/memory/notes";
+import type { MemoryShown } from "./view/memory";
+import type { DevicesShown } from "./view/devices";
+import type { AcceptedProfile } from "./view/profile";
+import type {
+  BookingResponse,
+  CalendarQuery,
+  CalendarResponse,
+  CodeResponse,
+  CreateBookingRequest,
+  HereResponse,
+  NoticeResponse,
+  OwnBookingsResponse,
+  ProfileResponse,
+  ProjectListResponse,
+  ProjectResponse,
+  QueueJoinResponse,
+  QueueLeaveResponse,
+  ReleaseResponse,
+  RequireCodeResponse,
+  StillHereResponse,
+  UsageResponse,
+} from "@irl/shared";
+
+/**
+ * The input and output of every operation of the RPC method `call` (PA-88). The TUI part imports this with `import type`
+ * only. Each later task adds its operations.
+ */
+export type RpcOps = {
+  /** S-18: join the queue for the paused requests (the Rejoin card). */
+  rejoin: { input: Record<string, never>; output: Record<string, never> };
+  /** S-25: answer the held requests as cancelled and leave the queue. */
+  cancel_hold: { input: Record<string, never>; output: Record<string, never> };
+  /** S-09: the still-there card's "I'm still here". */
+  still_here: { input: Record<string, never>; output: StillHereResponse };
+  /** S-05: the still-there card's "Release it now", and `/release`, which names the account it asked. */
+  release: { input: { user_id?: number }; output: ReleaseResponse };
+  /** S-14 and PA-35: "I'm here" starts the person's booking, or claims the machine offered to them. */
+  here: { input: Record<string, never>; output: HereResponse };
+  /** D-51: enrolls the laptop, or adopts a key another window stored. The key never crosses the RPC. */
+  sign_in: { input: { student_id: string; code?: string }; output: { display_name: string; first_device: boolean } };
+  /** D-16: the notice and the usage rules. */
+  notice: { input: Record<string, never>; output: NoticeResponse };
+  /** "It was me" on the device notice card: acknowledges the device it names, the oldest notice (PA-111). */
+  ack_device_notices: { input: Record<string, never>; output: Record<string, never> };
+  /**
+   * `/profile`: the accepted copy, which the agent receives, and the service's, null when it cannot be reached. `asking`
+   * marks the read of the question about a changed profile.
+   */
+  profile: { input: { asking?: boolean }; output: { accepted: AcceptedProfile | null; current: ProfileResponse | null } };
+  /** PA-81 and PA-82: saves an edit from the shown copy's digest, and accepts it at once. */
+  save_profile: { input: { body: string; base_digest?: string }; output: ProfileResponse };
+  /** Section 9.7: "Use the new profile" for the profile with this digest. */
+  accept_profile: { input: { digest: string }; output: Record<string, never> };
+  /** The active projects, for the project picker. */
+  projects: { input: Record<string, never>; output: ProjectListResponse };
+  /** Section 11.4: the folder's answer, a project or null for "Not an IRL project". */
+  set_project: { input: { directory: string; project_id: number | null }; output: Record<string, never> };
+  /** `/memory`: the signed-in account's notes and switch. Each change below names the account the screen showed. */
+  memory: { input: Record<string, never>; output: MemoryShown };
+  /** Replaces a note. A project note names its folder. */
+  memory_edit: { input: { user_id: number; section: Section; folder?: string; old: string; note: string }; output: Record<string, never> };
+  memory_delete: { input: { user_id: number; section: Section; folder?: string; note: string }; output: Record<string, never> };
+  memory_clear_project: { input: { user_id: number; folder: string }; output: Record<string, never> };
+  /** Removes the account's notes file. */
+  memory_forget: { input: { user_id: number }; output: Record<string, never> };
+  /** Turns memory on or off for the account, in every window (PA-91). */
+  memory_toggle: { input: { user_id: number; enabled: boolean }; output: Record<string, never> };
+  /** S-19: everyone's bookings and the maintenance blocks, for the signed-in account. Each change below names the account the screen showed. */
+  calendar: { input: CalendarQuery; output: CalendarResponse };
+  /** The signed-in account's bookings and its cap use per day. */
+  own_bookings: { input: Record<string, never>; output: OwnBookingsResponse };
+  book: { input: CreateBookingRequest & { user_id: number }; output: BookingResponse };
+  /** S-06. */
+  extend: { input: { user_id: number; id: number; end_at: string }; output: BookingResponse };
+  cancel_booking: { input: { user_id: number; id: number }; output: Record<string, never> };
+  /** S-18: `/queue`'s join and leave. */
+  join_queue: { input: { user_id: number }; output: QueueJoinResponse };
+  leave_queue: { input: { user_id: number }; output: QueueLeaveResponse };
+  /** `/records`: what the service holds about the signed-in account. Each change below names the account the screen showed. */
+  usage: { input: Record<string, never>; output: UsageResponse };
+  /** PA-96: writes `irl-usage-{date}.json` in `folder`, a full path, never over a file, and returns its path. */
+  save_usage: { input: { user_id: number; folder: string }; output: { path: string } };
+  /** `/devices`: the account's devices and its one-time code setting. */
+  devices: { input: Record<string, never>; output: DevicesShown };
+  remove_device: { input: { user_id: number; id: number }; output: Record<string, never> };
+  set_require_code: { input: { user_id: number; enabled: boolean }; output: RequireCodeResponse };
+  /** Section 5.3: a one-time code for a new laptop. */
+  issue_code: { input: { user_id: number }; output: CodeResponse };
+  /** PA-85: the Projects screen of `/admin`, for an admin account only. */
+  admin_projects: { input: Record<string, never>; output: ProjectListResponse };
+  admin_create_project: { input: { user_id: number; name: string }; output: ProjectResponse };
+  admin_update_project: { input: { user_id: number; id: number; name?: string; active?: boolean }; output: ProjectResponse };
+};
+
+/** The output of the RPC method `call`. */
+export type CallResult = { ok: true; output: Record<string, unknown> } | { ok: false; code: string; message: string };

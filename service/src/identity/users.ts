@@ -2,6 +2,7 @@ import type { ServiceContext } from "../context";
 import type { Db } from "../db/sqlite";
 import { ApiError } from "../errors";
 import { appendAudit, type AuditActor, type AuditDetails } from "../records/audit";
+import { deleteProfile } from "./profiles";
 import { hashStudentId, normalizeStudentId } from "./student-id";
 
 export type Role = "staff" | "admin";
@@ -128,6 +129,8 @@ export function disableUser(ctx: ServiceContext, id: number, actor: AuditActor):
     ctx.db.run("UPDATE users SET status = 'disabled', disabled_at = ?, student_id_hash = NULL WHERE id = ?", ctx.clock.now(), id);
     ctx.db.run("DELETE FROM devices WHERE user_id = ?", id);
     ctx.db.run("DELETE FROM enrollment_codes WHERE user_id = ? AND used_at IS NULL", id);
+    // Section 5.7: the profile goes with the account.
+    deleteProfile(ctx.db, id);
     // Inside the transaction, so a failing hook leaves the account as it was.
     for (const hook of ctx.hooks.userDisabled) hook(id);
     appendAudit(ctx.db, ctx.clock, { actor, action: "user.disabled", targetKind: "user", targetId: String(id) });

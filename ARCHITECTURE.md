@@ -734,16 +734,17 @@ Proposed (D-25).
 | Default model | The IRL service, by hostname | It is the model the lab provides, and the client starts on it. |
 | Other providers | Available, as in upstream OpenCode | The client keeps OpenCode's other providers (D-44, Confirmed). |
 | OpenCode's hosted services | Available as other providers (D-44) | Its Zen and Go subscriptions and its free models are providers like any other. |
-| OpenCode's own memory | Off | The IRL plugin keeps its own notes, for the IRL model only (section 9.2). |
+| OpenCode's own memory | Off (`experimental.home_memory` is `false`) | The IRL plugin keeps its own notes, for the IRL model only (section 9.2). |
 | Model for titles and other helper calls | The model of the provider in use | A helper call never goes to a provider the person did not choose. |
 | Built-in updater | Off | The launcher turns it off. Staff run the version the project pinned. |
 | Web search | Off by default | It sends queries to outside search services. |
 | Shell commands | Ask first | A local model makes more mistakes than a frontier one. |
 | Files outside the project folder | Ask first | Same reason. |
+| Files inside a `.opencode/` folder | Ask first before an edit | A plugin written there runs with the person's rights (section 9.7). |
 
-The permission settings are defaults, and a person can relax them on their own machine.
+The permission settings are defaults, and a person can relax them on their own machine. A person's own `opencode.json` can loosen the client's rules on that person's laptop. Its permission rules for an agent come after the shared rules of the shipped file, and its policies come before the shipped ones, so it can also allow pairing. This is accepted, because the client is not trusted (section 4.5): the service enforces its own limits whatever the client's configuration says. For the default model, web search, the `experimental` settings and the permission rules shared by every agent, the shipped file is read last and wins.
 
-The IRL model is the default, and it is the only model the sharing rules apply to. Other models stay available (section 9.8). People can still add their own MCP servers and plugins.
+The IRL model is the default, and it is the only model the sharing rules apply to. Other models stay available (section 9.8). People can still add their own MCP servers, plugins, skills, agents, commands and `AGENTS.md`. They go in the client's configuration folder, `$IRL_HOME/config`, where OpenCode loads them. Settings, MCP servers and plugins go in `$IRL_HOME/config/opencode.json`. The setup creates this file when it is missing and never changes it after that, and it replaces `opencode.jsonc` in the same folder each time it runs. `irl mcp add`, `irl plugin add` and `irl plugin remove` edit the personal file. The instructions for staff are in `docs/runbooks/client-settings.md`.
 
 Test V-17 lists everything the client contacts on the network, so that nothing leaves the laptop without the person having chosen it.
 
@@ -752,11 +753,11 @@ Test V-17 lists everything the client contacts on the network, so that nothing l
 Proposed (D-26). The installer and signed releases belong to staff rollout (section 19, phase 5).
 
 - An install script for each operating system installs the pinned OpenCode release from its official source, checked against a checksum recorded in this repository, with the plugin, the configuration, the launcher and the VS Code extension copy.
-- The launcher is the command staff run. It is `irl` (D-56, Proposed). It starts the pinned OpenCode with the client's own configuration, data folders and service settings, so a personal OpenCode installation is untouched, and it turns off outside contacts the person did not choose.
+- The launcher is the command staff run. It is `irl` (D-56, Proposed). It starts the pinned OpenCode with the client's own configuration, data folders and service settings, so a personal OpenCode installation is untouched, and it turns off outside contacts the person did not choose. It also sets `OPENCODE_DISABLE_PROJECT_CONFIG=1` and `OPENCODE_DISABLE_CLAUDE_CODE=1`, so a repository's configuration and the person's Claude Code files stay out of the client (section 9.7). It records the person's own `OPENCODE_CONFIG_PROJECT_DISABLE` in `IRL_ORIGINAL_OPENCODE_CONFIG_PROJECT_DISABLE` and unsets it, because a value of `0` would override the first variable. It runs OpenCode with a private server, and passes `irl mcp add` on with `--global`, so the server is added to the person's own configuration and not to the current folder. Before it opens the full client, it checks for a repository's OpenCode plugins and asks first (section 9.7).
 - The project's own parts are built from tagged commits and signed. The signing keys are kept off shared machines.
 - The installer trusts two signing keys, so one can be replaced without breaking old installers. Who holds them is open (Q-17).
 - The client's version is the IRL release version, which the plugin sends with each request. The service publishes a recommended and a minimum client version. A client below the minimum receives `client_too_old`.
-- Updating means running the installer again.
+- Updating means running the installer again. It keeps the person's `opencode.json` and `cli.json` (section 9.3).
 
 ### 9.5 Editor integration
 
@@ -783,7 +784,41 @@ A stolen key works only from makerspace Wi-Fi, and the person or an admin can re
 
 The agent can run commands on the laptop. Text that it reads, such as a README or a web page, can attempt to steer it.
 
-The defaults that ask before shell commands are the main safeguard (section 9.3). The device key is never placed in the model's context.
+The defaults that ask before shell commands are the main safeguard (section 9.3). The client never places the device key in the model's context. A link in a repository can still lead the agent to it ("Limits that remain" below).
+
+**Project and Claude Code configuration.** The launcher keeps most project configuration out of the client (section 9.4).
+
+- A repository's `opencode.json` or `opencode.jsonc`, its `.opencode/` configuration, its `.claude/` and `.agents/` folders, and its `CLAUDE.md` do not load. A cloned repository therefore cannot change the client's settings or its permission rules.
+- A project's `AGENTS.md` does load, for every model, as in plain OpenCode. The client's plugin adds it, with any `AGENTS.md` in the folders from the session's folder up to the home folder, or up to the project root when the project is outside the home folder. It is text for the model. It cannot change settings or permissions, but, like every file the agent reads, it can steer the agent. Inside the project, the plugin follows a link named `AGENTS.md` only when it leads to a file inside the project. Plain OpenCode follows every link. This rule covers only the project the session is in. The `AGENTS.md` of a folder above it is followed wherever it links, which includes the outer repository when a session starts in a submodule, and the upper folders of an unpacked archive when it starts in a subfolder.
+- The person's `~/.claude` folder, with its skills and `CLAUDE.md`, does not load either, so it does not reach the IRL model.
+
+**The check for repository plugins.** OpenCode's TUI still loads the plugins in the `.opencode/plugins/` folders from the starting folder up to the repository root, or in the starting folder alone outside a repository. No setting turns this off, and these plugins run with the person's rights before the client's own plugin loads.
+
+The launcher therefore looks for them before it opens the full client. Commands that do not load these plugins, such as `irl run`, `irl models` and `irl --version`, start without the check. When it finds one, it prints the folder and asks `This folder holds OpenCode plugins that would run with your rights. Start IRL Agent anyway? [y/N]`. It stops on anything but `y`. A `y` piped to the launcher counts, and an empty answer, the end of input and `/dev/null` refuse.
+
+**Edits inside `.opencode/`.** The launcher checks only at start, so a plugin added to those folders while the client runs loads without a question. The most likely route is the agent's own file edits. OpenCode watches the repository root's `.opencode/plugins/` even when it did not exist at start, and text in a repository could steer the agent into writing a plugin there.
+
+The shipped configuration therefore asks before any edit to a path inside `.opencode/` (section 9.3).
+
+- **Rules.** Two `edit` rules, for `.opencode/*` and `*/.opencode/*`, come after the other shared permission rules.
+- **Tools.** The tools that write a file the agent names ask for the `edit` permission, among them edit, write, patch and the file writes of code the agent runs. Shell commands have their own question (section 9.3).
+- **New worktrees.** OpenCode's tool that creates a worktree checks out files without asking, in a folder of its own. A name with `..` would place the checkout elsewhere, such as in `.opencode/plugins/`, so the client's plugin refuses such a name.
+- **Paths.** The tools give the path relative to the session's working folder, resolved without following links, or the full path when it is outside the project. From a working folder outside `.opencode/`, the rules therefore match plain, `./`, `../` and full paths. On macOS and Windows they also match other cases, such as `.OpenCode/`.
+- **Session moves.** OpenCode lets the agent move a session to another folder, and from inside `.opencode/` a path no longer names that folder. The client's plugin therefore refuses a move into an `.opencode/` folder, including through a link. Other moves work as before.
+- **Agents that refuse.** The Plan agent refuses these edits, as it refuses every edit outside its own folder, `~/.opencode/plan/`. The Explore, Title and Summary agents refuse every edit. The shipped configuration repeats these refusals for each of them, because the two shared rules would otherwise replace OpenCode's own with a question. Every other agent asks.
+- **"Allow always".** This answer to an edit question turns the question off for that project. This is intended, and it is how OpenCode treats the answer.
+
+**Limits that remain.**
+
+- A plugin that reaches those folders while the client runs, by any route other than an edit the rules match, loads without a question.
+- The edit rules do not match a path that reaches `.opencode/` through a link, such as `lnk/plugins/x/tui.js` where `lnk` points at `.opencode/`.
+- When a person starts `irl` inside an `.opencode/` folder, paths are relative to that folder, so the edit rules do not match there.
+- A person's own rules for an agent can let such an edit through without a question.
+- A repository's `.opencode/themes` still load, which changes only the appearance.
+- The person's `~/.agents/skills` still load.
+- When the agent reads a file below a repository subfolder that holds an `AGENTS.md`, OpenCode adds that file to the agent's instructions.
+- The content of every file the agent reads still reaches the model.
+- OpenCode's `read` tool judges a path by its text and then follows links. A link inside the project can therefore lead it to any file the person can read, such as the client's state file with the device key, without a question. The same holds for a subfolder's `AGENTS.md` that is a link, which OpenCode adds after a read below that subfolder.
 
 A profile file is also text that the agent reads as instructions. Admins can edit it, and so can any device enrolled on the person's account (section 5.1). An admin's edit is written to the audit log, and `/profile` shows each person the file that their agent receives. The client also keeps the profile it last used. When the stored file has changed, the client shows the change and asks the person to accept it before the agent receives it. A device under first-day limits cannot edit the profile at all (section 5.6).
 
@@ -818,7 +853,7 @@ The TUI is the only interface (D-37, Confirmed). Every staff and admin function 
 | `/queue` | Shows who holds the machine, who is waiting, and what is booked next. Joins or leaves the queue (S-18). |
 | `/release` | Ends the person's turn, or ends a booked turn early (S-05). |
 | `/extend` | Extends the person's current booking (S-06). |
-| `/usage` | Shows the person's own records: hours held, sessions and token counts by project, and everything else the service holds about the person. The records can be saved to a file. |
+| `/records` | Shows the person's own records: hours held, sessions and token counts by project, and everything else the service holds about the person. The records can be saved to a file. |
 | `/devices` | Lists the person's devices with their last-used times. Removes a device, turns the one-time code on or off, and generates a code (section 5.3). |
 | `/profile` | Shows the person's profile file and opens it for editing (section 5.1). |
 | `/memory` | Shows the agent's notes about the person, kept on this laptop. Edits or deletes them, or turns memory off (section 9.2). |
@@ -919,9 +954,9 @@ Windows can also move memory to its page file. The disk is not encrypted (sectio
 
 **The usage rules.** A short text states what the service is for: IRL projects only, and nothing illegal or harmful. The client shows it at a person's first sign-in and asks for no acceptance (D-16). The owner and supervisors write it (Q-18).
 
-**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins can see this. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). It points to `/usage`. The client shows it once, at a person's first sign-in, and asks for no acceptance. The owner chose the short form because the service stores so little.
+**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins can see this. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). It points to `/records`. The client shows it once, at a person's first sign-in, and asks for no acceptance. The owner chose the short form because the service stores so little.
 
-`/notice` shows the note and the usage rules again at any time. `/usage` shows each person what the service holds about them. That includes the profile file that admins can read, and the fact that a keyed hash of their student ID is stored. The hash itself is shown to no one (section 11.2).
+`/notice` shows the note and the usage rules again at any time. `/records` shows each person what the service holds about them. That includes the profile file that admins can read, and the fact that a keyed hash of their student ID is stored. The hash itself is shown to no one (section 11.2).
 
 **The declared project (D-15, Proposed).** Admins keep a short list of IRL projects. The client asks once per working folder which project the work is for, and remembers the answer. A booking can also carry a project.
 
@@ -1003,7 +1038,7 @@ This design collects no conversation content in normal operation, keeps all code
 | The entry point is compromised. | It sees only encrypted bytes and holds no service credential. | It can drop traffic. |
 | Another device on the Wi-Fi, or a web page, tries to reach the client's local server on a laptop. | The local server listens on loopback only and requires its password (V-16). | A flaw in OpenCode's local server. |
 | The DNS account or token is stolen. | Two-factor sign-in on the DNS account. The token is limited to the challenge record. The attacker would still need to be on makerspace Wi-Fi. | A forged certificate used from inside the Wi-Fi. |
-| Text in a repository or web page steers the agent on a laptop. | The client asks before shell commands and other risky actions. The device key is never in the model's context. | A person who approves a harmful command. |
+| Text in a repository or web page steers the agent on a laptop. | The client asks before shell commands and other risky actions. The client never places the device key in the model's context. | A person who approves a harmful command. A link in a repository that leads the agent's `read` tool to a private file (section 9.7). |
 | Someone uses the model for harmful or off-policy work. | The rules are shown at first sign-in. Every turn is named, in the lab, and on a calendar that everyone sees. | No technical detection, by decision D-07. A turn taken through an impostor's enrollment carries the wrong name (section 12.5). |
 | The database or a backup is stolen. | It holds no passwords and no conversation content. Device keys and one-time codes are stored as hashes, and student IDs as keyed hashes. Backups are encrypted with a key kept elsewhere. | Names, usage history and profile files. A stolen disk also exposes the stored secrets, and the student IDs can then be recovered (section 11.7). |
 
@@ -1356,7 +1391,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-13 | Student ID numbers are never stored. Superseded by D-39. | Superseded | 15.4 |
 | D-14 | Each person can register several passkeys. The portal works on a phone. Superseded by D-37 and D-39. | Superseded | 15.4, 15.8 |
 | D-15 | People declare which project a session is for. | Proposed | 11.4 |
-| D-16 | A short notice of a few lines states what is recorded. It is shown once at first sign-in, together with the usage rules. Neither needs acceptance. Each person can see their own records with `/usage`. | Confirmed | 10.1, 11.4 |
+| D-16 | A short notice of a few lines states what is recorded. It is shown once at first sign-in, together with the usage rules. Neither needs acceptance. Each person can see their own records with `/records`. | Confirmed | 10.1, 11.4 |
 | D-17 | Client policy: the pinned OpenCode version moves monthly or sooner for a security fix, a compatibility checklist runs before each release, and the README states that the client is not affiliated with OpenCode. | Proposed | 9.1 |
 | D-18 | The service is written in TypeScript and runs as native Windows services, with no containers. | Proposed | 13.1, 14 |
 | D-19 | "Web UI" means the portal on the workstation plus OpenCode's browser interface on the laptop. No hosted chat at launch. Superseded by D-37. | Superseded | 15.8 |

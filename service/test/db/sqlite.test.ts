@@ -15,13 +15,25 @@ test("openDb enables WAL and foreign keys and applies migrations", () => {
   cleanup();
 });
 
+test("openDb sets synchronous FULL, and a test database runs at NORMAL", () => {
+  const { db, path, cleanup } = openTestDb();
+  expect(db.get<{ synchronous: number }>("PRAGMA synchronous")!.synchronous).toBe(1);
+  db.close();
+  const prod = openDb(path);
+  expect(prod.get<{ synchronous: number }>("PRAGMA synchronous")!.synchronous).toBe(2);
+  prod.close();
+  cleanup();
+});
+
 test("migration 0001 creates every Phase 1 table", () => {
   const { db, cleanup } = openTestDb();
   const names = db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map((r) => r.name);
-  // Migration 0002's tables are checked in migration-0002.test.ts.
+  // Migration 0002's tables are checked in migration-0002.test.ts, 0004's in profiles.test.ts, and 0005's in projects.test.ts.
   const phase2 = ["bookings", "maintenance_blocks", "outages", "queue_entries", "scheduler_state"];
-  expect(names.filter((n) => !phase2.includes(n))).toEqual(["audit_log", "daily_totals", "devices", "enrollment_codes", "requests", "security_events", "settings", "sqlite_sequence", "turns", "users"]);
+  const phase3 = ["daily_project_totals", "profiles", "projects"];
+  expect(names.filter((n) => !phase2.includes(n) && !phase3.includes(n))).toEqual(["audit_log", "daily_totals", "devices", "enrollment_codes", "requests", "security_events", "settings", "sqlite_sequence", "turns", "users"]);
   expect(names.filter((n) => phase2.includes(n))).toEqual(phase2);
+  expect(names.filter((n) => phase3.includes(n))).toEqual(phase3);
   cleanup();
 });
 
@@ -235,12 +247,14 @@ const I = "INTEGER", T = "TEXT";
 type Col = [string, string, number, string | null, number];
 const id: Col = ["id", I, 0, null, 1];
 const SCHEMA: Record<string, Col[]> = {
-  users: [id, ["display_name", T, 1, null, 0], ["student_id_hash", T, 0, null, 0], ["role", T, 1, null, 0], ["status", T, 1, null, 0], ["require_code", I, 1, "0", 0], ["created_at", I, 1, null, 0], ["disabled_at", I, 0, null, 0], ["name_removed_at", I, 0, null, 0]],
+  // The last column is migration 0003's (migration-0003.test.ts).
+  users: [id, ["display_name", T, 1, null, 0], ["student_id_hash", T, 0, null, 0], ["role", T, 1, null, 0], ["status", T, 1, null, 0], ["require_code", I, 1, "0", 0], ["created_at", I, 1, null, 0], ["disabled_at", I, 0, null, 0], ["name_removed_at", I, 0, null, 0], ["first_enrolled_at", I, 0, null, 0]],
   enrollment_codes: [id, ["user_id", I, 1, null, 0], ["code_hash", T, 1, null, 0], ["issued_at", I, 1, null, 0], ["expires_at", I, 1, null, 0], ["used_at", I, 0, null, 0], ["issued_by_kind", T, 1, null, 0], ["issued_by_user_id", I, 0, null, 0]],
   devices: [id, ["user_id", I, 1, null, 0], ["key_hash", T, 1, null, 0], ["name", T, 1, null, 0], ["platform", T, 1, null, 0], ["enrolled_at", I, 1, null, 0], ["last_used_at", I, 1, null, 0], ["enrolled_with_code", I, 1, null, 0], ["limited_until", I, 0, null, 0], ["notices_seen_at", I, 1, null, 0]],
   // The last three columns are migration 0002's (migration-0002.test.ts).
   turns: [id, ["holder_user_id", I, 1, null, 0], ["kind", T, 1, null, 0], ["started_at", I, 1, null, 0], ["ended_at", I, 0, null, 0], ["end_reason", T, 0, null, 0], ["last_request_at", I, 0, null, 0], ["last_reply_end_at", I, 0, null, 0], ["still_here_at", I, 0, null, 0], ["queued_at", I, 0, null, 0]],
-  requests: [id, ["user_id", I, 1, null, 0], ["turn_id", I, 0, null, 0], ["started_at", I, 1, null, 0], ["duration_ms", I, 1, null, 0], ["ttft_ms", I, 0, null, 0], ["prompt_tokens", I, 0, null, 0], ["completion_tokens", I, 0, null, 0], ["stream", I, 1, null, 0], ["outcome", T, 1, null, 0], ["error_code", T, 0, null, 0], ["http_status", I, 1, null, 0], ["client_version", T, 0, null, 0]],
+  // The last column is migration 0005's (records/projects.test.ts).
+  requests: [id, ["user_id", I, 1, null, 0], ["turn_id", I, 0, null, 0], ["started_at", I, 1, null, 0], ["duration_ms", I, 1, null, 0], ["ttft_ms", I, 0, null, 0], ["prompt_tokens", I, 0, null, 0], ["completion_tokens", I, 0, null, 0], ["stream", I, 1, null, 0], ["outcome", T, 1, null, 0], ["error_code", T, 0, null, 0], ["http_status", I, 1, null, 0], ["client_version", T, 0, null, 0], ["project_id", I, 0, null, 0]],
   daily_totals: [["day", T, 1, null, 1], ["user_id", I, 1, null, 2], ...["request_count", "refused_count", "error_count", "prompt_tokens", "completion_tokens", "busy_ms"].map((c): Col => [c, I, 1, "0", 0])],
   security_events: [id, ["at", I, 1, null, 0], ["type", T, 1, null, 0], ["user_id", I, 0, null, 0], ["details", T, 1, "'{}'", 0]],
   audit_log: [id, ["at", I, 1, null, 0], ["actor_kind", T, 1, null, 0], ["actor_user_id", I, 0, null, 0], ["actor_device_id", I, 0, null, 0], ["action", T, 1, null, 0], ["target_kind", T, 0, null, 0], ["target_id", T, 0, null, 0], ["details", T, 1, "'{}'", 0], ["prev_hash", T, 1, null, 0], ["hash", T, 1, null, 0]],

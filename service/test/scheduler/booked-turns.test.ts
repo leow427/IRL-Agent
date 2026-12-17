@@ -186,11 +186,11 @@ test("S-12: a walk-up holder is warned 5 and 1 minutes before a booking and the 
   keepActive(b, at(15, 55) - 1);
   expect(cards(b)).toEqual([]);
   t.clock.advance(1);
-  expect(cards(b)).toEqual([{ type: "card", card: { type: "booking_warning", starts_at: iso(at(16)), minutes_before: 5 } }]);
+  expect(cards(b)).toEqual([{ type: "card", card: { type: "booking_warning", starts_at: iso(at(16)), minutes_before: 5, kind: "booking" } }]);
   keepActive(b, at(15, 59) - 1);
   expect(cards(b)).toHaveLength(1);
   t.clock.advance(1);
-  expect(cards(b).at(-1)).toEqual({ type: "card", card: { type: "booking_warning", starts_at: iso(at(16)), minutes_before: 1 } });
+  expect(cards(b).at(-1)).toEqual({ type: "card", card: { type: "booking_warning", starts_at: iso(at(16)), minutes_before: 1, kind: "booking" } });
   keepActive(b, at(16) - 1);
   t.clock.advance(1);
   expect(lastTurn()).toMatchObject({ holder_user_id: b.user.id, end_reason: "booking_starting" });
@@ -200,7 +200,7 @@ test("S-12: a walk-up holder is warned 5 and 1 minutes before a booking and the 
 test("S-12: a walk-up turn that starts inside the warning window gets the warning already due", () => {
   goTo(at(15, 57));
   admitTurn(b);
-  expect(cards(b)).toEqual([{ type: "card", card: { type: "booking_warning", starts_at: iso(at(16)), minutes_before: 5 } }]);
+  expect(cards(b)).toEqual([{ type: "card", card: { type: "booking_warning", starts_at: iso(at(16)), minutes_before: 5, kind: "booking" } }]);
   t.clock.advance(2 * MIN);
   expect(cards(b)).toHaveLength(2);
 });

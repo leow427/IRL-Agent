@@ -87,7 +87,7 @@ test("prompt and reply text never reach the database, its WAL or the logs", asyn
 
 test("the requests table has no column that could hold content", () => {
   const cols = t.ctx.db.all<{ name: string }>("PRAGMA table_info(requests)").map((c) => c.name).sort();
-  expect(cols).toEqual(["client_version", "completion_tokens", "duration_ms", "error_code", "http_status", "id", "outcome", "prompt_tokens", "started_at", "stream", "ttft_ms", "turn_id", "user_id"]);
+  expect(cols).toEqual(["client_version", "completion_tokens", "duration_ms", "error_code", "http_status", "id", "outcome", "project_id", "prompt_tokens", "started_at", "stream", "ttft_ms", "turn_id", "user_id"]);
 });
 
 test("a client version carrying text outside the pattern is not stored", async () => {

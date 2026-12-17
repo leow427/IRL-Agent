@@ -1069,7 +1069,7 @@ test("a client version carrying text outside the pattern is not stored", async (
   - `service/src/records/retention.ts`: `interface RetentionReport { requests: number; dailyTotals: number; turns: number; securityEvents: number; audit: number; expiredDevices: number; codes: number; namesRemoved: number }`, `runRetention(ctx: ServiceContext): RetentionReport`, `scheduleRetention(ctx: ServiceContext): () => void` (runs once at startup, then every 24 hours on `ctx.clock`, PA-17, and returns a cancel function).
   - `service/src/records/requests.ts`: `usageForUser(db: Db, userId: number, opts: { limit: number }): { daily: DailyRow[]; turns: Turn[]; requests: RequestRow[] }`.
   - `shared/src/api/client.ts`: `UsageResponse` `{ account: AccountInfo & { created_at: string }; devices: DeviceInfo[]; daily: Array<{ day: string; request_count: number; refused_count: number; error_count: number; prompt_tokens: number; completion_tokens: number; busy_ms: number }>; turns: Array<{ kind: string; started_at: string; ended_at: string | null; end_reason: string | null }>; requests: Array<{ started_at: string; duration_ms: number; ttft_ms: number | null; prompt_tokens: number | null; completion_tokens: number | null; stream: boolean; outcome: string; error_code: string | null; client_version: string | null }> }`.
-  - Route: `GET /api/client/usage` (newest 1000 request rows, PA-18). It returns only the caller's own records (section 12.3). Section 11.4 says `/usage` also shows the profile file, which Phase 3 adds to `UsageResponse` with the profiles table.
+  - Route: `GET /api/client/usage` (newest 1000 request rows, PA-18). It returns only the caller's own records (section 12.3). Section 11.4 says `/records` also shows the profile file, which Phase 3 adds to `UsageResponse` with the profiles table.
   - `account` also carries `student_id_stored: boolean`. No API returns the hash itself (section 11.2, OQ-3 resolved).
   - The retention job logs one line, `{ event: "retention.ran", ...RetentionReport }`.
 
@@ -1131,7 +1131,7 @@ test("usage says that a student ID hash is stored and never returns it", async (
 
 ## Owner Decisions Recorded
 
-**OQ-3. Who can see the stored student ID hash. Resolved.** Section 11.2 holds: no one sees the hash, and no API returns it. `/usage` reports only that a keyed hash of the person's student ID is stored. Section 11.4 of the architecture was corrected to say the same. The full student ID is never returned.
+**OQ-3. Who can see the stored student ID hash. Resolved.** Section 11.2 holds: no one sees the hash, and no API returns it. `/records` reports only that a keyed hash of the person's student ID is stored. Section 11.4 of the architecture was corrected to say the same. The full student ID is never returned.
 
 OQ-4 to OQ-20 record the decisions made during the build, numbered 1 to 17 in `docs/plans/phase-1-progress.md`, in the same order. Each overrides the original plan text, and the plan text above has been corrected to match. All are resolved except OQ-17, which the orchestrator decided where the plan is silent and which awaits the owner's confirmation. In OQ-5, the bounds other than the retention floors and the stall timeout's maximum also await the owner's confirmation.
 

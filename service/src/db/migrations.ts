@@ -155,6 +155,50 @@ ALTER TABLE turns ADD COLUMN last_reply_end_at INTEGER;
 ALTER TABLE turns ADD COLUMN still_here_at INTEGER;
 ALTER TABLE turns ADD COLUMN queued_at INTEGER;
 `,
+  // 0003: an account's first enrollment (PA-78), backfilled from its devices and its device.enrolled audit rows.
+  `
+ALTER TABLE users ADD COLUMN first_enrolled_at INTEGER;
+UPDATE users SET first_enrolled_at = e.at
+FROM (
+  SELECT user_id, MIN(at) AS at FROM (
+    SELECT user_id, enrolled_at AS at FROM devices
+    UNION ALL
+    SELECT actor_user_id, at FROM audit_log WHERE action = 'device.enrolled' AND actor_user_id IS NOT NULL
+  ) GROUP BY user_id
+) AS e
+WHERE e.user_id = users.id;
+`,
+  // 0004: profile files (PA-81). updated_by_device_id is the device of an own edit. Device ids are never reused (AUTOINCREMENT).
+  `
+CREATE TABLE profiles (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  body TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  updated_by_kind TEXT NOT NULL CHECK (updated_by_kind IN ('self','admin')),
+  updated_by_device_id INTEGER
+);
+`,
+  // 0005: projects (PA-83), the declared project of requests and bookings, and per-project daily totals.
+  `
+CREATE TABLE projects (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+ALTER TABLE requests ADD COLUMN project_id INTEGER;
+ALTER TABLE bookings ADD COLUMN project_id INTEGER;
+CREATE TABLE daily_project_totals (
+  day TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  project_id INTEGER NOT NULL,
+  request_count INTEGER NOT NULL DEFAULT 0,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  busy_ms INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, user_id, project_id)
+);
+`,
 ];
 
 export function migrate(db: Db): void {

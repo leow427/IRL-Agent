@@ -1,0 +1,58 @@
+{
+  "name": "irl-agent",
+  "displayName": "IRL Agent",
+  "description": "IRL Agent for VS Code",
+  "version": "0.3.0",
+  "publisher": "irl",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "irl.openTerminal",
+        "title": "Open IRL Agent"
+      },
+      {
+        "command": "irl.openNewTerminal",
+        "title": "Open IRL Agent in a new tab"
+      },
+      {
+        "command": "irl.addFilepathToTerminal",
+        "title": "Add file path to IRL Agent"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "irl.openTerminal",
+        "key": "cmd+escape",
+        "mac": "cmd+escape",
+        "win": "ctrl+escape",
+        "linux": "ctrl+escape"
+      },
+      {
+        "command": "irl.openNewTerminal",
+        "key": "cmd+shift+escape",
+        "mac": "cmd+shift+escape",
+        "win": "ctrl+shift+escape",
+        "linux": "ctrl+shift+escape"
+      },
+      {
+        "command": "irl.addFilepathToTerminal",
+        "key": "cmd+alt+k",
+        "mac": "cmd+alt+k",
+        "win": "ctrl+alt+K",
+        "linux": "ctrl+alt+K"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "bun scripts/build.ts"
+  }
+}

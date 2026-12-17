@@ -51,10 +51,13 @@ test("S-19: the calendar shows current and upcoming bookings with names to every
         started_at: null,
         ended_at: null,
         end_reason: null,
+        project: null,
       },
     ],
     blocks: [{ id: block.lastInsertRowid, start_at: iso(at(21)), end_at: iso(at(22)) }],
     time_zone: "America/Chicago",
+    // Phase 3: the default booking rules (Task 1).
+    rules: { step_minutes: 15, lead_minutes: 30, horizon_days: 7, daily_cap_minutes: 300, quiet_release_minutes: 30, still_there_lead_minutes: 5 },
   });
   expect((await get(pa.key, "/api/client/calendar")).bookings[0].yours).toBe(true);
   // A booking in progress is current: from defaults to now.

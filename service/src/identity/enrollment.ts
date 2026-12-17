@@ -51,9 +51,10 @@ const FAILED_MESSAGE = "Enrollment failed. Check the student ID, and enter a one
 const LIMITED_MESSAGE = "Too many enrollment attempts. Try again later.";
 const FAILURE_TYPES: SecurityEventType[] = ["enroll_no_match", "enroll_bad_code", "enroll_code_missing"];
 
-type Outcome = { ok: true; key: string; device: DeviceRow; user: UserRow } | { ok: false; error: ApiError; counted: boolean };
+type Enrolled = { key: string; device: DeviceRow; user: UserRow; firstDevice: boolean };
+type Outcome = ({ ok: true } & Enrolled) | { ok: false; error: ApiError; counted: boolean };
 
-export function enroll(ctx: ServiceContext, input: EnrollRequest): { key: string; device: DeviceRow; user: UserRow } {
+export function enroll(ctx: ServiceContext, input: EnrollRequest): Enrolled {
   const now = ctx.clock.now();
   const windowMs = ctx.settings.get("enroll.window_minutes") * 60_000;
   // The window is (now - windowMs, now], so an attempt stops counting exactly windowMs later.
@@ -102,6 +103,9 @@ export function enroll(ctx: ServiceContext, input: EnrollRequest): { key: string
     }
 
     const { device, key } = insertDevice(ctx, { userId: user.id, name: input.device_name, platform: input.platform, withCode });
+    // PA-78: set once, at the account's first enrollment ever.
+    const firstDevice =
+      ctx.db.run("UPDATE users SET first_enrolled_at = ? WHERE id = ? AND first_enrolled_at IS NULL", device.enrolled_at, user.id).changes > 0;
     appendAudit(ctx.db, ctx.clock, {
       actor: { kind: "user", userId: user.id, deviceId: device.id },
       action: "device.enrolled",
@@ -110,10 +114,10 @@ export function enroll(ctx: ServiceContext, input: EnrollRequest): { key: string
       // No device name: section 11.2 keeps it only while the device exists, and the audit log outlives it.
       details: { device_id: device.id, platform: device.platform, with_code: withCode },
     });
-    return { ok: true, key, device, user };
+    return { ok: true, key, device, user, firstDevice };
   });
 
   if (out.ok || out.counted) ctx.enrollmentLimiter.recordAttempt(idKey, now);
   if (!out.ok) throw out.error;
-  return { key: out.key, device: out.device, user: out.user };
+  return { key: out.key, device: out.device, user: out.user, firstDevice: out.firstDevice };
 }

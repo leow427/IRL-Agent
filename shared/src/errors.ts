@@ -22,8 +22,8 @@ export const ERROR_CODES = [
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
-/** Placeholder until test V-05 settles the status for machine_busy (section 7.2). */
-export const MACHINE_BUSY_STATUS = 409;
+/** PA-62. Settled by V-05 on 2026-12-11: OpenCode retries 409 and does not retry 423. */
+export const MACHINE_BUSY_STATUS = 423;
 
 export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   machine_busy: MACHINE_BUSY_STATUS,
@@ -52,7 +52,7 @@ export type RefusalReason = "held" | "handover" | "reserved" | "offered" | "main
 export type BookingRefusalReason = "step" | "lead_time" | "horizon" | "conflict" | "maintenance" | "cap" | "not_extendable" | "invalid_range";
 
 /** `details.reason` of invalid_state (PA-44). */
-export type InvalidStateReason = "holder" | "not_reserved" | "no_card" | "turn_not_current" | "handover" | "maintenance" | "not_cancellable";
+export type InvalidStateReason = "holder" | "not_reserved" | "no_card" | "turn_not_current" | "handover" | "maintenance" | "not_cancellable" | "profile_changed";
 
 /** The error envelope of ARCHITECTURE.md section 7.2. */
 export const ErrorBody = z.object({

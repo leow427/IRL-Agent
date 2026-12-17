@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.5",
-  "workspaces": ["shared", "service", "bench", "plugin"],
+  "workspaces": ["shared", "service", "bench", "plugin", "client"],
   "scripts": {
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun test",

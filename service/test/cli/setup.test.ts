@@ -76,6 +76,9 @@ test("init creates the key files once and never prints their contents", async ()
   f.clearOutput();
   expect(await runSetup(["init", "--config", f.configPath], f.io)).toBe(0);
   expect(f.output()).toContain("already present");
+  expect(f.output()).not.toContain("Copy the engine API key");
+  expect(f.output()).not.toContain("restart the scheduled task");
+  expect(f.output()).toContain("Basalt must already read this key with --api-key-file.");
   expect([readFileSync(p.studentIdKey, "utf8"), readFileSync(p.engineKey, "utf8")]).toEqual(before);
   for (const secret of before) expect(first + f.output()).not.toContain(secret.trim());
   if (process.platform !== "win32") expect(statSync(loadConfig(f.configPath).secrets_dir).mode & 0o777).toBe(0o700);

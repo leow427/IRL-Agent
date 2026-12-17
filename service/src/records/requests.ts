@@ -23,6 +23,8 @@ export interface RequestRecord {
   errorCode: RecordErrorCode | null;
   httpStatus: number;
   clientVersion: string | null;
+  /** The declared project (section 11.4), already checked to be active, or null. */
+  projectId: number | null;
 }
 
 /** The calendar day (YYYY-MM-DD) of an instant in the given IANA time zone. */
@@ -32,13 +34,17 @@ export function localDay(epochMs: number, timeZone: string): string {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-/** Inserts the request row and adds it to the person's daily totals for the lab's local day, in one transaction. */
+/**
+ * Inserts the request row and adds it to the person's daily totals for the lab's local day, and to the project's daily
+ * totals when it names one, in one transaction. A refused request adds nothing to a project's totals.
+ */
 export function recordRequest(ctx: ServiceContext, r: RequestRecord): void {
   const refused = r.outcome === "refused";
+  const day = localDay(r.startedAt, ctx.config.lab_time_zone);
   ctx.db.transaction(() => {
     ctx.db.run(
-      `INSERT INTO requests (user_id, turn_id, started_at, duration_ms, ttft_ms, prompt_tokens, completion_tokens, stream, outcome, error_code, http_status, client_version)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO requests (user_id, turn_id, started_at, duration_ms, ttft_ms, prompt_tokens, completion_tokens, stream, outcome, error_code, http_status, client_version, project_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.userId,
       r.turnId,
       r.startedAt,
@@ -51,6 +57,7 @@ export function recordRequest(ctx: ServiceContext, r: RequestRecord): void {
       r.errorCode,
       r.httpStatus,
       r.clientVersion,
+      r.projectId,
     );
     ctx.db.run(
       `INSERT INTO daily_totals (day, user_id, request_count, refused_count, error_count, prompt_tokens, completion_tokens, busy_ms)
@@ -62,7 +69,7 @@ export function recordRequest(ctx: ServiceContext, r: RequestRecord): void {
          prompt_tokens = prompt_tokens + excluded.prompt_tokens,
          completion_tokens = completion_tokens + excluded.completion_tokens,
          busy_ms = busy_ms + excluded.busy_ms`,
-      localDay(r.startedAt, ctx.config.lab_time_zone),
+      day,
       r.userId,
       refused ? 0 : 1,
       refused ? 1 : 0,
@@ -70,6 +77,22 @@ export function recordRequest(ctx: ServiceContext, r: RequestRecord): void {
       r.promptTokens ?? 0,
       r.completionTokens ?? 0,
       refused ? 0 : r.busyMs,
+    );
+    if (r.projectId === null || refused) return;
+    ctx.db.run(
+      `INSERT INTO daily_project_totals (day, user_id, project_id, request_count, prompt_tokens, completion_tokens, busy_ms)
+       VALUES (?, ?, ?, 1, ?, ?, ?)
+       ON CONFLICT (day, user_id, project_id) DO UPDATE SET
+         request_count = request_count + 1,
+         prompt_tokens = prompt_tokens + excluded.prompt_tokens,
+         completion_tokens = completion_tokens + excluded.completion_tokens,
+         busy_ms = busy_ms + excluded.busy_ms`,
+      day,
+      r.userId,
+      r.projectId,
+      r.promptTokens ?? 0,
+      r.completionTokens ?? 0,
+      r.busyMs,
     );
   });
 }
@@ -95,13 +118,32 @@ export interface RequestRow {
   outcome: RequestOutcome;
   error_code: string | null;
   client_version: string | null;
+  project_id: number | null;
+}
+
+export interface DailyProjectRow {
+  day: string;
+  project_id: number;
+  request_count: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  busy_ms: number;
 }
 
 /** One account's own records, newest first (section 12.3). PA-18: all daily totals and turns, the newest `limit` requests. */
-export function usageForUser(db: Db, userId: number, opts: { limit: number }): { daily: DailyRow[]; turns: Turn[]; requests: RequestRow[] } {
+export function usageForUser(
+  db: Db,
+  userId: number,
+  opts: { limit: number },
+): { daily: DailyRow[]; dailyProjects: DailyProjectRow[]; turns: Turn[]; requests: RequestRow[] } {
   const daily = db.all<DailyRow>(
     `SELECT day, request_count, refused_count, error_count, prompt_tokens, completion_tokens, busy_ms
      FROM daily_totals WHERE user_id = ? ORDER BY day DESC`,
+    userId,
+  );
+  const dailyProjects = db.all<DailyProjectRow>(
+    `SELECT day, project_id, request_count, prompt_tokens, completion_tokens, busy_ms
+     FROM daily_project_totals WHERE user_id = ? ORDER BY day DESC, project_id`,
     userId,
   );
   const turns = db
@@ -112,11 +154,11 @@ export function usageForUser(db: Db, userId: number, opts: { limit: number }): {
     .map((r) => ({ id: r.id, holderUserId: userId, kind: r.kind, startedAt: r.started_at, endedAt: r.ended_at, endReason: r.end_reason, lastRequestAt: r.last_request_at }));
   const requests = db
     .all<Omit<RequestRow, "stream"> & { stream: number }>(
-      `SELECT started_at, duration_ms, ttft_ms, prompt_tokens, completion_tokens, stream, outcome, error_code, client_version
+      `SELECT started_at, duration_ms, ttft_ms, prompt_tokens, completion_tokens, stream, outcome, error_code, client_version, project_id
        FROM requests WHERE user_id = ? ORDER BY started_at DESC, id DESC LIMIT ?`,
       userId,
       opts.limit,
     )
     .map((r) => ({ ...r, stream: r.stream !== 0 }));
-  return { daily, turns, requests };
+  return { daily, dailyProjects, turns, requests };
 }

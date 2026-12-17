@@ -2,7 +2,7 @@
 
 A self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University.
 
-> **Status: Phase 1 built, acceptance pending.** Phase 0 (the scaffold and the test toolkit) and the Phase 1 control service core are built. The model engine changed from Strata to Basalt on 2026-12-08, so the workstation checks are repeated on Basalt before the owner's acceptance run of Phase 1. The client and the full sharing rules are not built yet. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
+> **Status: Phases 0 to 3 built.** Phases 1 and 2 passed their acceptance runs on the workstation on 2026-12-11. Phase 3, the client, passed its acceptance run on 2026-12-16, except Part 10, a probe from a second laptop, which is still to run. The admin screens (Phase 4) and the staff rollout (Phase 5) are planned and not built. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
 
 ## Why
 
@@ -65,9 +65,9 @@ Admins can see who used the machine, when, for how long, and for which project. 
 | Your student ID, as a keyed hash | Passwords, because none exist |
 | Your profile file, which admins can read | The network address of your laptop |
 
-The profile file tells the agent who it is working with. You can view and edit it with `/profile`. The agent also keeps notes on how you work. They stay on your laptop, admins can't see them, and you can edit them with `/memory`.
+The profile file tells the agent who it is working with. You can view and edit it with `/profile`. The agent also keeps notes on how you work. They stay on your laptop, admins cannot see them, and you can edit them with `/memory`.
 
-You can see exactly what the service holds about you with `/usage`. See [section 11](ARCHITECTURE.md#11-data-and-privacy).
+You can see exactly what the service holds about you with `/records`. See [section 11](ARCHITECTURE.md#11-data-and-privacy).
 
 ## What it is made of
 
@@ -100,7 +100,13 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 
 **Built**
 
-Phase 0 and the Phase 1 control service core are built and tested offline: accounts, student ID enrollment with rate limits, one-time codes, device keys, new-device notices, first-day limits, the client and admin account API, the gateway to the model engine, walk-up turns, request records, retention, and the setup command with the roster import. Phase 1's build plan, with the owner decisions made during the build, is in [docs/plans/phase-1-control-service-core.md](docs/plans/phase-1-control-service-core.md). Its acceptance run on the workstation is still to do. The workstation checks of 2026-11-30 were made on Strata. They are repeated on Basalt first (D-55 in the [decision register](ARCHITECTURE.md#17-decision-register)).
+Phases 0 to 3 are built, tested offline, and checked on the workstation in an acceptance run.
+
+- **Phase 1, the control service core:** accounts, student ID enrollment with rate limits, one-time codes, device keys, new-device notices, first-day limits, the client and admin account API, the gateway to the model engine, walk-up turns, request records, retention, and the setup command with the roster import.
+- **Phase 2, the sharing rules:** bookings, the queue, turn and quiet timers, the still-there card, maintenance blocks and the daily cap.
+- **Phase 3, the client:** the `irl` launcher and its setup script, the IRL plugin on stock OpenCode v2.5.1 (sign-in and greeting, the status line, the cards, the booking, calendar and queue screens, the profile, memory, the notice, records, and the `/admin` entry with the Projects screen), and the VS Code extension.
+
+The build plans, with the owner decisions made during each build, are in [docs/plans/](docs/plans/). The acceptance results are in [docs/results/](docs/results/).
 
 **Proposed**
 
@@ -108,7 +114,7 @@ The details behind those decisions, such as timers, enrollment details, the prof
 
 **Open**
 
-Fourteen questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
+Thirteen questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
 
 ## Roadmap
 
@@ -117,9 +123,10 @@ Building follows the owner's approval of the design. The core is built first and
 - [x] Phase 0: the project scaffold and the test toolkit, with nothing that needs the workstation
 - [x] Phase 1: control service core on the workstation (accounts, student ID enrollment, device keys, the gateway, walk-up turns). The acceptance run on the workstation passed on 2026-12-11.
 - [x] Phase 2: the full sharing rules (bookings, queue, timers). The acceptance run on the workstation passed on 2026-12-11, with one finding about Basalt's reload.
-- [ ] Phase 3: the plugin and launcher (sign-in and greeting, status line, cards, calendar and booking screens, profile, memory, notice), with the VS Code extension copy, then the agent red team and signed requests
+- [x] Phase 3: the client (the `irl` launcher and setup, the IRL plugin with sign-in and greeting, the status line, cards, the calendar, booking and queue screens, profile, memory, notice and records, and the VS Code extension). The acceptance run on the workstation passed on 2026-12-16, except Part 10, a probe from a second laptop. The agent red team (V-23), signed requests (V-25) and the memory check on the real model (V-26) are follow-ups and are not done.
 - [ ] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log)
 - [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test)
+- [ ] Phase 6: a read-only web dashboard for the owner's managers (D-58)
 - [ ] Later, if staff ask: booking from a phone or from off campus
 
 ## Repository layout
@@ -138,12 +145,13 @@ IRL-Agent/
 │   ├── security/     Security reports, starting with the privacy verification
 │   └── superpowers/  Design specs and plans for changes to the architecture
 ├── service/          The control service (Phase 1)
-├── shared/           Request and response schemas used by the service and the bench, and later by the plugin
+├── shared/           Request and response schemas used by the service, the bench and the plugin
 ├── bench/            Test toolkit: fake model server, probes, disk scanner (Phase 0)
-└── plugin/           The IRL plugin for the client. An empty package until Phase 3.
+├── client/           The irl launcher, its setup script, the shipped configuration and the VS Code extension (Phase 3)
+└── plugin/           The IRL plugin for the client, with its server and TUI parts (Phase 3)
 ```
 
-Planned for later phases: `deploy/` (reverse proxy config, service definitions, firewall rules), `installer/` (the launcher and install scripts) and `editor/vscode/` (the copy of OpenCode's VS Code extension).
+Planned for later phases: `deploy/` (reverse proxy config, service definitions, firewall rules) and the signed installer (Phase 5).
 
 ## Running the tests
 
@@ -155,7 +163,7 @@ bun test
 bun run typecheck
 ```
 
-The tests are offline and deterministic. They use a fake model server, a fake clock and a temporary database, and need neither the workstation nor the model engine. The acceptance run on the workstation, with the real engine, follows [docs/runbooks/phase-1-acceptance.md](docs/runbooks/phase-1-acceptance.md). The runbook was written for Strata, run on 2026-12-11, and revised for Basalt after the run. The Phase 2 acceptance run, for the sharing rules, follows [docs/runbooks/phase-2-acceptance.md](docs/runbooks/phase-2-acceptance.md).
+The tests are offline and deterministic. They use a fake model server, a fake clock and a temporary database, and need neither the workstation nor the model engine. The acceptance run on the workstation, with the real engine, follows [docs/runbooks/phase-1-acceptance.md](docs/runbooks/phase-1-acceptance.md). The runbook was written for Strata, run on 2026-12-11, and revised for Basalt after the run. The Phase 2 acceptance run, for the sharing rules, follows [docs/runbooks/phase-2-acceptance.md](docs/runbooks/phase-2-acceptance.md), and the Phase 3 run, for the client, follows [docs/runbooks/phase-3-acceptance.md](docs/runbooks/phase-3-acceptance.md).
 
 ## Credits
 

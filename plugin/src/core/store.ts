@@ -1,0 +1,53 @@
+import type { CalendarResponse, DeviceInfo, StatusResponse } from "@irl/shared";
+
+/**
+ * The one state the server part publishes to the TUI part (Design, "Client state"). It never holds the device key. A
+ * type, not an interface, so it is a plain JSON object for the RPC's event data.
+ */
+export type ClientState = {
+  account: { userId: number; displayName: string; role: "staff" | "admin"; limitedUntil: string | null } | null;
+  /** `connecting`: a key exists and the first contact with the service has not settled the state yet (PA-104). */
+  service: "ok" | "unreachable" | "client_too_old" | "signed_out" | "not_started" | "connecting";
+  updateAvailable: string | null;
+  status: StatusResponse | null;
+  hold: { mode: "waiting" | "paused"; count: number } | null;
+  greeting: { text: string; typing: boolean } | null;
+  limits: { context: number; output: number } | null;
+  rules: CalendarResponse["rules"] | null;
+  deviceNotices: DeviceInfo[];
+  memoryEnabled: boolean;
+};
+
+export interface Store {
+  get(): ClientState;
+  update(patch: Partial<ClientState>): void;
+  /** Runs `fn` after every update. Returns the function that stops it. */
+  onChange(fn: (s: ClientState) => void): () => void;
+}
+
+export function createStore(): Store {
+  let state: ClientState = {
+    account: null,
+    service: "not_started",
+    updateAvailable: null,
+    status: null,
+    hold: null,
+    greeting: null,
+    limits: null,
+    rules: null,
+    deviceNotices: [],
+    memoryEnabled: false,
+  };
+  const listeners = new Set<(s: ClientState) => void>();
+  return {
+    get: () => state,
+    update(patch) {
+      state = { ...state, ...patch };
+      for (const fn of listeners) fn(state);
+    },
+    onChange(fn) {
+      listeners.add(fn);
+      return () => void listeners.delete(fn);
+    },
+  };
+}

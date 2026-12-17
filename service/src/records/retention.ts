@@ -15,6 +15,7 @@ export const REMOVED_NAME = "Removed account";
 export interface RetentionReport {
   requests: number;
   dailyTotals: number;
+  dailyProjectTotals: number;
   turns: number;
   securityEvents: number;
   audit: number;
@@ -35,11 +36,13 @@ export function runRetention(ctx: ServiceContext): RetentionReport {
   const { db, settings } = ctx;
   const now = ctx.clock.now();
   const before = (key: Extract<SettingKey, `retention.${string}`>) => now - settings.get(key) * DAY_MS;
+  const dailyCutoff = localDay(before("retention.daily_totals_days"), ctx.config.lab_time_zone);
   const report = db.transaction(
     (): RetentionReport => ({
       requests: db.run("DELETE FROM requests WHERE started_at < ?", before("retention.requests_days")).changes,
       // Daily totals are kept by the lab's local day, so the cutoff is a day too.
-      dailyTotals: db.run("DELETE FROM daily_totals WHERE day < ?", localDay(before("retention.daily_totals_days"), ctx.config.lab_time_zone)).changes,
+      dailyTotals: db.run("DELETE FROM daily_totals WHERE day < ?", dailyCutoff).changes,
+      dailyProjectTotals: db.run("DELETE FROM daily_project_totals WHERE day < ?", dailyCutoff).changes,
       turns: db.run("DELETE FROM turns WHERE ended_at IS NOT NULL AND ended_at < ?", before("retention.turns_days")).changes,
       securityEvents: db.run("DELETE FROM security_events WHERE at < ?", before("retention.security_events_days")).changes,
       audit: pruneAudit(db, ctx.clock, before("retention.audit_days")),

@@ -1,0 +1,116 @@
+import type { BookingRules, DeviceInfo } from "@irl/shared";
+import type { ClientState } from "../core/store";
+import { formatCountdown, formatDay, formatLabTime, formatLocalTime } from "./time";
+import { cutName } from "./width";
+
+/**
+ * A card the TUI shows as a dialog: still there (S-09), Rejoin (S-27), I'm here (S-14), an offer to start (PA-35) and a
+ * new device on the account (section 5.6).
+ */
+export type DialogCard =
+  | { type: "still_there"; release_at: string | null }
+  | { type: "rejoin" }
+  | { type: "here"; no_show_at: string | null }
+  | { type: "offer"; expires_at: string | null }
+  | { type: "device_notice"; device: DeviceInfo };
+
+/** Every card, including those shown as toasts: the S-12 warning, a cancelled booking and a removal from the queue. */
+export type CardInput =
+  | DialogCard
+  | { type: "booking_warning"; starts_at: string; minutes_before: number; kind: "booking" | "maintenance" }
+  | { type: "booking_cancelled"; start_at: string | null; by: "admin" | "maintenance" }
+  | { type: "queue_removed"; reason: "contact_timeout" | "offer_lapsed" };
+
+export interface CardText {
+  /** Empty for a card shown as a toast. */
+  title: string;
+  lines: string[];
+  /** Lines shown after `lines` in a scrolling area of `rows` rows. */
+  scroll?: { lines: string[]; rows: number };
+  buttons: string[];
+}
+
+export interface CardContext {
+  now: number;
+  tz: string;
+  rules: BookingRules | null;
+}
+
+const MIN = 60_000;
+
+/** PA-109: "1 minute", "5 minutes". */
+const minutes = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;
+/** PA-109: whole minutes from `now` until `iso`, rounded up, never below zero. */
+const minutesUntil = (iso: string, now: number) => Math.max(0, Math.ceil((Date.parse(iso) - now) / MIN));
+
+/** The copy of every card (section 4.6 and the plan's card table). Countdowns drop out while the timers are paused. */
+export function cardText(card: CardInput, ctx: CardContext): CardText {
+  const at = (iso: string) => formatLabTime(Date.parse(iso), ctx.tz, ctx.now);
+  switch (card.type) {
+    case "still_there": {
+      const lines = [];
+      if (ctx.rules) lines.push(`No prompts for ${minutes(ctx.rules.quiet_release_minutes - ctx.rules.still_there_lead_minutes)}.`);
+      // Paused timers (S-22) leave no release time.
+      if (card.release_at === null) lines.push("Your booking will be released soon.");
+      else lines.push(`Your booking is released in ${minutes(minutesUntil(card.release_at, ctx.now))}.`);
+      return { title: "Are you still there?", lines, buttons: ["I'm still here", "Release it now"] };
+    }
+    case "rejoin":
+      return {
+        title: "Your turn has ended",
+        lines: ["Your agent paused. Its next request is waiting.", "Rejoin to wait for the machine again."],
+        buttons: ["Rejoin the queue", "Cancel the request"],
+      };
+    case "here": {
+      const within = card.no_show_at ? ` within ${formatCountdown(Date.parse(card.no_show_at) - ctx.now)}` : "";
+      return { title: "Your booking has started", lines: [`Send a prompt or press I'm here${within}.`], buttons: ["I'm here"] };
+    }
+    case "offer": {
+      const within = card.expires_at ? `within ${formatCountdown(Date.parse(card.expires_at) - ctx.now)}` : "soon";
+      return { title: "The machine is yours to start", lines: [`Start ${within} or it passes to the next person.`], buttons: ["Start now"] };
+    }
+    case "device_notice": {
+      const d = card.device;
+      const when = Date.parse(d.enrolled_at);
+      // The platform is cut too, so the line fits 80 columns with the longest name and platform the service allows.
+      const line = `${cutName(d.name, 30)} (${cutName(d.platform, 16)}), ${formatDay(when, ctx.tz)} at ${formatLocalTime(when, ctx.tz)}.`;
+      return { title: "A new device was added to your account", lines: [line, "If it was not you, remove it with /devices."], buttons: ["It was me", "Open /devices"] };
+    }
+    case "booking_warning": {
+      // S-12 warnings also precede maintenance (PA-41), and the service says which. A warning sent already due keeps
+      // its lead, so the minutes are counted from now (PA-109).
+      const what = card.kind === "booking" ? "A booking" : "Maintenance";
+      return { title: "", lines: [`${what} starts at ${at(card.starts_at)}. Your turn ends in ${minutes(minutesUntil(card.starts_at, ctx.now))}.`], buttons: [] };
+    }
+    case "booking_cancelled": {
+      const which = card.start_at ? `Your booking at ${at(card.start_at)}` : "One of your bookings";
+      const why = card.by === "admin" ? "by an admin" : "for maintenance";
+      return { title: "", lines: [`${which} was cancelled ${why}.`, "The time is credited back."], buttons: [] };
+    }
+    case "queue_removed":
+      return {
+        title: "",
+        lines: [card.reason === "contact_timeout" ? "You left the queue: no contact for 2 minutes." : "You left the queue: the machine was offered and not started."],
+        buttons: [],
+      };
+  }
+}
+
+/**
+ * The card to show now, if any: the Rejoin card while a hold is paused, the still-there card while the status holds
+ * one, the I'm here or offer card while it is true and no request is held, because a held request is sent at once
+ * (S-25), and last a new device on the account. Every card but Rejoin needs a status, for the lab's time zone.
+ */
+export function activeCard(s: ClientState): DialogCard | null {
+  if (s.hold?.mode === "paused") return { type: "rejoin" };
+  const st = s.status;
+  if (!st) return null;
+  const still = st.cards.find((c) => c.type === "still_there");
+  if (still) return still;
+  if (s.hold) return null;
+  if (st.machine.reserved?.yours) return { type: "here", no_show_at: st.machine.reserved.no_show_at };
+  if (st.machine.offer?.to_you) return { type: "offer", expires_at: st.machine.offer.expires_at };
+  // PA-111: the oldest notice first, one card each, so "It was me" acknowledges only the device it names.
+  const device = s.deviceNotices[0];
+  return device ? { type: "device_notice", device } : null;
+}
