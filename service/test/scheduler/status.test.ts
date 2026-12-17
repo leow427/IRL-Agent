@@ -174,7 +174,7 @@ test("a walk-up holder's status lists the booking warnings already due", () => {
   }
   expect(status(a).cards).toEqual([]);
   t.clock.advance(MIN);
-  expect(status(a).cards).toEqual([{ type: "booking_warning", starts_at: iso(start), minutes_before: 5 }]);
+  expect(status(a).cards).toEqual([{ type: "booking_warning", starts_at: iso(start), minutes_before: 5, kind: "booking" }]);
   expect(status(c).cards).toEqual([]);
 });
 

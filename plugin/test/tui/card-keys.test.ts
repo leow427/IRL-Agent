@@ -28,7 +28,7 @@ test("the card layer claims the modal mode of an open dialog, and only while a c
 });
 
 test("the buttons follow the cards' copy, harmless button first", () => {
-  const ctx = { now: 0, tz: "UTC", rules: status().rules, nextBookingStart: null };
+  const ctx = { now: 0, tz: "UTC", rules: status().rules };
   for (const kind of Object.keys(CARD_BUTTONS) as CardKind[]) {
     const device = { id: 2, name: "Second laptop", platform: "macOS", enrolled_at: "2026-12-14T19:00:00Z", last_used_at: "2026-12-14T19:00:00Z", limited_until: null };
     const card = kind === "still_there" ? { type: kind, release_at: null } : kind === "here" ? { type: kind, no_show_at: null } : kind === "offer" ? { type: kind, expires_at: null } : kind === "device_notice" ? { type: kind, device } : { type: kind };

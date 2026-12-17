@@ -49,7 +49,7 @@ export function buildStatus(ctx: ServiceContext, userId: number): StatusResponse
   // S-12: the warnings already due, as the stream sent them.
   if (mine && dl.nextStartAt !== null) {
     dl.warningsAt.forEach((at, i) => {
-      if (at <= v.now) cards.push({ type: "booking_warning", starts_at: iso(dl.nextStartAt!), minutes_before: v.d.bookingWarningsMs[i]! / 60_000 });
+      if (at <= v.now) cards.push({ type: "booking_warning", starts_at: iso(dl.nextStartAt!), minutes_before: v.d.bookingWarningsMs[i]! / 60_000, kind: dl.nextStartKind! });
     });
   }
 

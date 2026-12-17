@@ -108,14 +108,14 @@
 
 ## Findings
 
-**F-1. A booking made less than five minutes before its start is announced as maintenance.** Severity: low. The person who holds the machine sees `Maintenance starts at <time>. Your turn ends in <n> minutes.` instead of `A booking starts at <time>.` The time and the minutes are right. The service sends the S-12 warning just before the status that names the new booking. The client words the message from the status it already has (`plugin/src/core/notify.ts`), which has no booking yet. The one-minute warning, sent later, read correctly.
+**F-1. A booking made less than five minutes before its start is announced as maintenance.** Severity: low. The person who holds the machine sees `Maintenance starts at <time>. Your turn ends in <n> minutes.` instead of `A booking starts at <time>.` The time and the minutes are right. The service sends the S-12 warning just before the status that names the new booking. The client words the message from the status it already has (`plugin/src/core/notify.ts`), which has no booking yet. The one-minute warning, sent later, read correctly. Fixed on 2026-12-17: the service now states in the warning whether a booking or maintenance starts, and the client words the message from that.
 
 **F-2. `/calendar` is unreadable in VS Code's side pane.** Severity: low. The extension opens the client beside the editor, where the terminal is about 50 columns wide. The calendar's week grid needs 80 columns, so its rows wrap into each other. The other screens wrap their text and stay readable.
 
-**Observation.** When the client quits, OpenCode prints `Continue  opencode -s <session>`. A person who has only the `irl` command cannot run that line as printed. `irl -s <session>` is not documented either.
+**Observation.** When the client quits, OpenCode prints `Continue  opencode -s <session>`. A person who has only the `irl` command cannot run that line as printed. OpenCode prints this line itself, and it is not changed here, because OpenCode is not patched (D-08). The `irl` command passes its arguments on to OpenCode, so `irl -s <session>` resumes the conversation.
 
 ## Follow-ups
 
-1. F-1 and F-2, if the owner wants them fixed in Phase 3.
+1. F-2.
 2. Part 10, Step 41, from a second laptop on the same Wi-Fi.
 3. The key presses of Step 37 in the owner's own VS Code: Cmd+Escape, Cmd+Option+K and Cmd+Shift+Escape.

@@ -54,7 +54,7 @@ test("booking warnings, removals from the queue and cancelled bookings become to
 
   send({ type: "status", status: current });
   // PA-109: the minutes are counted from now, not from the warning's lead.
-  send({ type: "card", card: { type: "booking_warning", starts_at: current.next_booking!.start_at, minutes_before: 10 } });
+  send({ type: "card", card: { type: "booking_warning", starts_at: current.next_booking!.start_at, minutes_before: 10, kind: "booking" } });
   send({ type: "card", card: { type: "still_there", release_at: null } });
   send({ type: "queue_removed", reason: "contact_timeout" });
   send({ type: "booking_cancelled", booking_id: later.id, by: "admin" });
@@ -72,6 +72,13 @@ test("booking warnings, removals from the queue and cancelled bookings become to
   expect(toasts().slice(2)).toContainEqual({ message: "Your booking at Thu 3, 9:00 AM was cancelled for maintenance. The time is credited back.", variant: "warning" });
 });
 
+test("F-1: a warning for a booking the status does not list yet still names a booking", () => {
+  const s = state();
+  expect(s.status?.next_booking).toBeNull();
+  const toast = notifyToToast({ type: "card", card: { type: "booking_warning", starts_at: status().now, minutes_before: 5, kind: "booking" } }, s, () => null, NOW);
+  expect(toast?.message).toStartWith("A booking starts at");
+});
+
 test("a still-there card, a turn's events and a toast without the lab's time zone are not toasts", () => {
   const s = state();
   expect(notifyToToast({ type: "card", card: { type: "still_there", release_at: null } }, s, () => null, NOW)).toBeNull();
@@ -79,7 +86,7 @@ test("a still-there card, a turn's events and a toast without the lab's time zon
   expect(notifyToToast({ type: "turn_ended", turn_id: 1, reason: "quiet", grace_until: null }, s, () => null, NOW)).toBeNull();
   // Without a status the lab's zone is unknown: a warning is dropped, a cancelled booking is named without its time.
   const offline = state({ status: null });
-  expect(notifyToToast({ type: "card", card: { type: "booking_warning", starts_at: status().now, minutes_before: 5 } }, offline, () => null, NOW)).toBeNull();
+  expect(notifyToToast({ type: "card", card: { type: "booking_warning", starts_at: status().now, minutes_before: 5, kind: "booking" } }, offline, () => null, NOW)).toBeNull();
   expect(notifyToToast({ type: "booking_cancelled", booking_id: 1, by: "admin" }, offline, () => status().now, NOW)).toEqual({
     message: "One of your bookings was cancelled by an admin. The time is credited back.",
     variant: "warning",

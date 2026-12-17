@@ -14,7 +14,7 @@ const device = (over: Partial<DeviceInfo> = {}): DeviceInfo => ({
   limited_until: null,
   ...over,
 });
-const ctx = { now: NOW, tz: TZ, rules: null, nextBookingStart: null };
+const ctx = { now: NOW, tz: TZ, rules: null };
 
 test("PA-78: Hello for the first enrollment ever, Hello again afterwards", () => {
   expect(greetingText(true, "Person A")).toBe("Hello, Person A");

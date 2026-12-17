@@ -4,7 +4,7 @@ import { widthOf } from "../../src/view/width";
 import { at, MIN, NOW, state, status, TZ } from "../support/status-fixtures";
 
 const RULES = status().rules;
-const ctx = { now: NOW, tz: TZ, rules: RULES, nextBookingStart: null };
+const ctx = { now: NOW, tz: TZ, rules: RULES };
 
 /** One of every card, with the longest values each can carry. */
 const ALL: CardInput[] = [
@@ -15,7 +15,7 @@ const ALL: CardInput[] = [
   { type: "here", no_show_at: null },
   { type: "offer", expires_at: at(99 * MIN + 59_000) },
   { type: "offer", expires_at: null },
-  { type: "booking_warning", starts_at: at(-13 * 60 * MIN + 10 * MIN), minutes_before: 10 },
+  { type: "booking_warning", starts_at: at(-13 * 60 * MIN + 10 * MIN), minutes_before: 10, kind: "maintenance" },
   { type: "booking_cancelled", start_at: at(-13 * 60 * MIN + 10 * MIN), by: "maintenance" },
   { type: "booking_cancelled", start_at: null, by: "admin" },
   { type: "queue_removed", reason: "contact_timeout" },
@@ -47,7 +47,7 @@ test("each card's copy matches the plan's card table", () => {
     buttons: ["Start now"],
   });
   const start = at(10 * MIN);
-  expect(cardText({ type: "booking_warning", starts_at: start, minutes_before: 10 }, { ...ctx, nextBookingStart: start })).toEqual({
+  expect(cardText({ type: "booking_warning", starts_at: start, minutes_before: 10, kind: "booking" }, ctx)).toEqual({
     title: "",
     lines: ["A booking starts at 1:55 PM. Your turn ends in 10 minutes."],
     buttons: [],
@@ -101,23 +101,26 @@ test("the still-there card uses the rules: 25 quiet minutes and 5 minutes left a
   expect(cardText({ type: "still_there", release_at: null }, ctx).lines[1]).toBe("Your booking will be released soon.");
 });
 
-test("a warning before maintenance does not call it a booking", () => {
+test("a warning names what starts from the card's kind, not from the status", () => {
   const start = at(5 * MIN);
-  const maintenance = cardText({ type: "booking_warning", starts_at: start, minutes_before: 5 }, { ...ctx, nextBookingStart: at(60 * MIN) });
-  expect(maintenance.lines).toEqual(["Maintenance starts at 1:50 PM. Your turn ends in 5 minutes."]);
-  const none = cardText({ type: "booking_warning", starts_at: start, minutes_before: 5 }, ctx);
-  expect(none.lines[0]).toStartWith("Maintenance starts at");
+  expect(cardText({ type: "booking_warning", starts_at: start, minutes_before: 5, kind: "maintenance" }, ctx).lines).toEqual([
+    "Maintenance starts at 1:50 PM. Your turn ends in 5 minutes.",
+  ]);
+  // F-1: a booking made inside the warning window is named before any status lists it.
+  expect(cardText({ type: "booking_warning", starts_at: start, minutes_before: 5, kind: "booking" }, ctx).lines).toEqual([
+    "A booking starts at 1:50 PM. Your turn ends in 5 minutes.",
+  ]);
 });
 
 test("the card that shows follows the state: Rejoin, still there, then I'm here or the offer when nothing is held", () => {
   expect(activeCard(state())).toBeNull();
   expect(activeCard(state({ status: null }))).toBeNull();
-  const stillThere = status({ cards: [{ type: "booking_warning", starts_at: at(5 * MIN), minutes_before: 5 }, { type: "still_there", release_at: at(5 * MIN) }] });
+  const stillThere = status({ cards: [{ type: "booking_warning", starts_at: at(5 * MIN), minutes_before: 5, kind: "booking" }, { type: "still_there", release_at: at(5 * MIN) }] });
   expect(activeCard(state({ status: stillThere }))).toEqual({ type: "still_there", release_at: at(5 * MIN) });
   expect(activeCard(state({ status: stillThere, hold: { mode: "paused", count: 1 } }))).toEqual({ type: "rejoin" });
   expect(activeCard(state({ status: null, hold: { mode: "paused", count: 1 } }))).toEqual({ type: "rejoin" });
   // A booking warning alone is a toast, not a card.
-  expect(activeCard(state({ status: status({ cards: [{ type: "booking_warning", starts_at: at(5 * MIN), minutes_before: 5 }] }) }))).toBeNull();
+  expect(activeCard(state({ status: status({ cards: [{ type: "booking_warning", starts_at: at(5 * MIN), minutes_before: 5, kind: "booking" }] }) }))).toBeNull();
 
   const reserved = status({
     machine: { phase: "reserved", reserved: { booking_id: 1, owner: { display_name: "Person B" }, yours: true, no_show_at: at(7 * MIN), end_at: at(75 * MIN) } },
@@ -142,7 +145,7 @@ test("PA-108: a time on another day than the lab's current day shows its day fir
     "Your booking at Tue 15, 12:30 AM was cancelled for maintenance.",
   );
   // At 11:50 PM on Mon 14.
-  expect(cardText({ type: "booking_warning", starts_at: "2026-12-15T06:00:00Z", minutes_before: 10 }, { ...ctx, now: Date.parse("2026-12-15T05:50:00Z") }).lines[0]).toBe(
+  expect(cardText({ type: "booking_warning", starts_at: "2026-12-15T06:00:00Z", minutes_before: 10, kind: "maintenance" }, { ...ctx, now: Date.parse("2026-12-15T05:50:00Z") }).lines[0]).toBe(
     "Maintenance starts at Tue 15, 12:00 AM. Your turn ends in 10 minutes.",
   );
 });
@@ -150,10 +153,10 @@ test("PA-108: a time on another day than the lab's current day shows its day fir
 test("PA-109: minutes are counted from when the card shows, and 1 minute is singular", () => {
   const start = at(3 * MIN);
   // A 5-minute warning the service sends already due, 3 minutes before the booking.
-  expect(cardText({ type: "booking_warning", starts_at: start, minutes_before: 5 }, { ...ctx, nextBookingStart: start }).lines[0]).toBe(
+  expect(cardText({ type: "booking_warning", starts_at: start, minutes_before: 5, kind: "booking" }, ctx).lines[0]).toBe(
     "A booking starts at 1:48 PM. Your turn ends in 3 minutes.",
   );
-  expect(cardText({ type: "booking_warning", starts_at: at(40_000), minutes_before: 5 }, ctx).lines[0]).toBe(
+  expect(cardText({ type: "booking_warning", starts_at: at(40_000), minutes_before: 5, kind: "maintenance" }, ctx).lines[0]).toBe(
     "Maintenance starts at 1:45 PM. Your turn ends in 1 minute.",
   );
   expect(cardText({ type: "still_there", release_at: at(30_000) }, ctx).lines[1]).toBe("Your booking is released in 1 minute.");

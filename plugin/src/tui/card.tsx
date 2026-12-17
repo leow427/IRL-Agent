@@ -59,7 +59,7 @@ export function showCards(
     const c = card();
     const st = state()?.status;
     // A card other than Rejoin comes from a status, which carries the lab's zone and the rules.
-    return c ? cardText(c, { now: now(), tz: st?.time_zone ?? "UTC", rules: st?.rules ?? state()?.rules ?? null, nextBookingStart: null }) : null;
+    return c ? cardText(c, { now: now(), tz: st?.time_zone ?? "UTC", rules: st?.rules ?? state()?.rules ?? null }) : null;
   };
 
   const cards = createCardController(

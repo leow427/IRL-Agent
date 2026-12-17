@@ -218,7 +218,7 @@ test("Phase 2 end to end: queue, offer, booking, warning, I'm here, restart mid-
   }
   const beforeWarning = streamB.events.length;
   await pass(start - 5 * MIN - clock.now());
-  expect((await streamB.next("card", beforeWarning)).card).toEqual({ type: "booking_warning", starts_at: new Date(start).toISOString(), minutes_before: 5 });
+  expect((await streamB.next("card", beforeWarning)).card).toEqual({ type: "booking_warning", starts_at: new Date(start).toISOString(), minutes_before: 5, kind: "booking" });
   const beforeEnd = streamB.events.length;
   await pass(5 * MIN);
   expect((await streamB.next("turn_ended", beforeEnd)).reason).toBe("booking_starting");

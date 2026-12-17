@@ -96,7 +96,7 @@ test("8.3: turn granted, offer, card, queue position and turn end arrive as even
   const start = t.clock.now() + 10 * MIN;
   seedBooking(t, c.user.id, start, start + 60 * MIN);
   t.clock.advance(5 * MIN);
-  expect(as(await sb.next("card"), "card").card).toEqual({ type: "booking_warning", starts_at: new Date(start).toISOString(), minutes_before: 5 });
+  expect(as(await sb.next("card"), "card").card).toEqual({ type: "booking_warning", starts_at: new Date(start).toISOString(), minutes_before: 5, kind: "booking" });
   sa.close();
   sb.close();
 });

@@ -274,7 +274,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         const minutes = v.d.bookingWarningsMs[i]! / MIN_MS;
         notifyOnce(turnScope!, `warn:${dl.nextStartAt}:${minutes}`, turn.holderUserId, {
           type: "card",
-          card: { type: "booking_warning", starts_at: iso(dl.nextStartAt!), minutes_before: minutes },
+          card: { type: "booking_warning", starts_at: iso(dl.nextStartAt!), minutes_before: minutes, kind: dl.nextStartKind! },
         });
       });
     }

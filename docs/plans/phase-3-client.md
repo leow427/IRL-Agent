@@ -704,7 +704,7 @@ test("without a key an IRL request is answered locally and the TUI is asked to s
 - Produces:
   - `formatLocalTime(ms: number, tz: string): string` ("3:00 PM"), `formatDay(ms, tz): string` ("Mon 14"), `formatCountdown(ms: number): string` ("14:32").
   - `statusLine(s: ClientState, ui: { modelIsIrl: boolean; modelLabel: string }, now: number): string` with the copy of the Status line table (PA-76).
-  - `cardText(card, ctx: { now: number; tz: string; rules: ClientState["rules"]; nextBookingStart: string | null }): { title: string; lines: string[]; buttons: string[] }` for: `still_there` (section 4.6's card exactly: `{q}` is `quiet_release_minutes` minus `still_there_lead_minutes`, and `{n}` is the minutes left until `release_at`, rounded up), `rejoin`, `booking_warning`, `here`, `offer`, `booking_cancelled` and `queue_removed`.
+  - `cardText(card, ctx: { now: number; tz: string; rules: ClientState["rules"] }): { title: string; lines: string[]; buttons: string[] }` for: `still_there` (section 4.6's card exactly: `{q}` is `quiet_release_minutes` minus `still_there_lead_minutes`, and `{n}` is the minutes left until `release_at`, rounded up), `rejoin`, `booking_warning`, `here`, `offer`, `booking_cancelled` and `queue_removed`.
   - `notifyToToast(e: NotifyEvent, s: ClientState, startOf: (bookingId: number) => string | null): ToastEvent | null` in `plugin/src/core/notify.ts`, where `startOf` reads the person's own bookings, which the server part fetches with `ownBookings()` when a `booking_cancelled` event arrives. Without a start time the copy says `One of your bookings` in place of `Your booking at {time}`. The server part turns the stream's `card` event of type `booking_warning`, and the `queue_removed` and `booking_cancelled` events, into `toast` events with the copy below. A `still_there` card is shown from `status.cards`, not as a toast.
   - `plugin/src/tui/commands.ts`: `COMMANDS: Array<{ id: string; slash: string; title: string }>`, plain data with no JSX, so tests read it without OpenTUI. Each task that adds a screen adds its command here.
   - `fitLine(text: string, width: number): string` and `cutName(name: string, max = 20): string`.
@@ -721,7 +721,7 @@ The cards' copy:
 | `rejoin` | `Your turn has ended` | `Your agent paused. Its next request is waiting.`, `Rejoin to wait for the machine again.` | `Rejoin the queue`, `Cancel the request` |
 | `here` | `Your booking has started` | `Send a prompt or press I'm here within {m:ss}.` | `I'm here` |
 | `offer` (no held request) | `The machine is yours to start` | `Start within {m:ss} or it passes to the next person.` | `Start now` |
-| `booking_warning` (toast) | none | `A booking starts at {time}. Your turn ends in {n} minutes.` when `status.next_booking` starts then, otherwise `Maintenance starts at {time}. Your turn ends in {n} minutes.` (S-12 warnings also precede maintenance, PA-41) | none |
+| `booking_warning` (toast) | none | `A booking starts at {time}. Your turn ends in {n} minutes.` when the card's `kind` is `booking`, otherwise `Maintenance starts at {time}. Your turn ends in {n} minutes.` (S-12 warnings also precede maintenance, PA-41) | none |
 | `booking_cancelled` (toast) | none | `Your booking at {time} was cancelled by an admin.` or `... was cancelled for maintenance.`, then `The time is credited back.` | none |
 | `queue_removed` (toast) | none | `You left the queue: no contact for 2 minutes.` or `You left the queue: the machine was offered and not started.` | none |
 
@@ -743,7 +743,7 @@ test("the still-there card matches section 4.6", () => { /* title, two lines, bo
 test("each card's text fits 60 columns, the width of a medium dialog", () => { /* ... */ });
 test("10.4: every card says its state in words", () => { /* no line relies on a symbol alone */ });
 test("the still-there card uses the rules: 25 quiet minutes and 5 minutes left at the defaults", () => { /* ... */ });
-test("a warning before maintenance does not call it a booking", () => { /* ... */ });
+test("a warning names what starts from the card's kind, not from the status", () => { /* ... */ });
 
 // plugin/test/server/notify.test.ts
 test("booking warnings, removals from the queue and cancelled bookings become toasts", async () => { /* ... */ });

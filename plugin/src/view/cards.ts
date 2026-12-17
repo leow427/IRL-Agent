@@ -17,7 +17,7 @@ export type DialogCard =
 /** Every card, including those shown as toasts: the S-12 warning, a cancelled booking and a removal from the queue. */
 export type CardInput =
   | DialogCard
-  | { type: "booking_warning"; starts_at: string; minutes_before: number }
+  | { type: "booking_warning"; starts_at: string; minutes_before: number; kind: "booking" | "maintenance" }
   | { type: "booking_cancelled"; start_at: string | null; by: "admin" | "maintenance" }
   | { type: "queue_removed"; reason: "contact_timeout" | "offer_lapsed" };
 
@@ -34,7 +34,6 @@ export interface CardContext {
   now: number;
   tz: string;
   rules: BookingRules | null;
-  nextBookingStart: string | null;
 }
 
 const MIN = 60_000;
@@ -78,10 +77,9 @@ export function cardText(card: CardInput, ctx: CardContext): CardText {
       return { title: "A new device was added to your account", lines: [line, "If it was not you, remove it with /devices."], buttons: ["It was me", "Open /devices"] };
     }
     case "booking_warning": {
-      // S-12 warnings also precede maintenance (PA-41). A warning sent already due keeps its lead, so the minutes are
-      // counted from now (PA-109).
-      const booking = ctx.nextBookingStart !== null && Date.parse(ctx.nextBookingStart) === Date.parse(card.starts_at);
-      const what = booking ? "A booking" : "Maintenance";
+      // S-12 warnings also precede maintenance (PA-41), and the service says which. A warning sent already due keeps
+      // its lead, so the minutes are counted from now (PA-109).
+      const what = card.kind === "booking" ? "A booking" : "Maintenance";
       return { title: "", lines: [`${what} starts at ${at(card.starts_at)}. Your turn ends in ${minutes(minutesUntil(card.starts_at, ctx.now))}.`], buttons: [] };
     }
     case "booking_cancelled": {

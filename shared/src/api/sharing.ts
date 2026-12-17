@@ -3,7 +3,13 @@ import { z } from "zod";
 /** A card the client shows: the still-there card (S-10) or a warning before a booking or block (S-12). */
 export const Card = z.discriminatedUnion("type", [
   z.object({ type: z.literal("still_there"), release_at: z.iso.datetime().nullable() }),
-  z.object({ type: z.literal("booking_warning"), starts_at: z.iso.datetime(), minutes_before: z.number().int() }),
+  z.object({
+    type: z.literal("booking_warning"),
+    starts_at: z.iso.datetime(),
+    minutes_before: z.number().int(),
+    /** What starts: someone else's booking, or a maintenance block (PA-41). */
+    kind: z.enum(["booking", "maintenance"]),
+  }),
 ]);
 export type Card = z.infer<typeof Card>;
 

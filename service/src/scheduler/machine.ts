@@ -86,6 +86,8 @@ export interface Deadlines {
   noShowAt: number | null;
   handoverUntil: number | null;
   nextStartAt: number | null;
+  /** What starts at `nextStartAt`. A block at the same instant as a booking counts as maintenance. */
+  nextStartKind: "booking" | "maintenance" | null;
   warningsAt: number[];
 }
 
@@ -239,11 +241,10 @@ export function nextAction(v: MachineView): MachineAction | null {
 export function deadlines(v: MachineView): Deadlines {
   const { d, turn, now } = v;
   const walkUp = turn?.kind === "walk_up" ? turn : null;
-  const starts = [
-    ...v.blocks.map((b) => b.startAt),
-    ...v.bookings.filter((b) => b.ownerUserId !== walkUp?.holderUserId).map((b) => b.startAt),
-  ].filter((t) => t > now);
-  const nextStartAt = starts.length > 0 ? Math.min(...starts) : null;
+  const blockStarts = v.blocks.map((b) => b.startAt).filter((t) => t > now);
+  const bookingStarts = v.bookings.filter((b) => b.ownerUserId !== walkUp?.holderUserId).map((b) => b.startAt).filter((t) => t > now);
+  const nextStartAt = blockStarts.length + bookingStarts.length > 0 ? Math.min(...blockStarts, ...bookingStarts) : null;
+  const nextStartKind = nextStartAt === null ? null : blockStarts.includes(nextStartAt) ? "maintenance" : "booking";
 
   const quietMs = !turn || turn.inflight > 0 ? null
     : turn.kind === "walk_up" ? d.walkUpQuietMs
@@ -264,6 +265,7 @@ export function deadlines(v: MachineView): Deadlines {
     noShowAt: r && noShow !== null ? Math.min(noShow, r.endAt) : null,
     handoverUntil: v.handover?.graceUntil ?? null,
     nextStartAt,
+    nextStartKind,
     // Past warnings stay listed (owner decision), so a turn that starts inside a warning window still gets them.
     warningsAt: walkUp && nextStartAt !== null ? d.bookingWarningsMs.map((w) => nextStartAt - w) : [],
   };
