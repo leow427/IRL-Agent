@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
-- **Status:** Tasks 1 to 8 are built and committed, and the build continues with Task 9. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed, and the build may start. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The build may start before that review, because every assumption is cheap to change at this stage. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
+- **Status:** Tasks 1 to 9 are built and committed, and the build continues with Task 10. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed, and the build may start. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The build may start before that review, because every assumption is cheap to change at this stage. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
 - **Last updated:** 2026-12-19. Based on main at commit `292dded` (Phases 0 to 3 built and merged). The plan was first written against `0adbf5a`. Gaps item 14 records what differed. The facts about Basalt's status endpoint were checked on the workstation on 2026-12-12.
 
 **Goal:** Build section 19's phase 4: the admin screens of section 10.2 that Phase 3 does not build (People, Devices, Bookings, Usage, Hardware, Settings, Audit log and System), the usage and hardware views of section 10.3, and the service changes they need, so that the service is run from the admin screens. Build the read-only web dashboard for the lab's managers (D-58), with its personal links, its Viewers screen in `/admin` and the staff notice that names the managers.
@@ -983,32 +983,32 @@ test("admin_audit returns setting labels from the catalog", async () => { /* ...
 
 **Files:**
 - Create: `plugin/src/view/chart.ts`, `plugin/src/view/admin-usage.ts`, `plugin/src/tui/admin-usage.tsx`
-- Modify: `plugin/src/view/time.ts`, `plugin/src/view/admin.ts`, `plugin/src/core/api.ts`, `plugin/src/server/setup.ts`, `plugin/src/rpc-ops.ts`
-- Test: `plugin/test/view/chart.test.ts`, `plugin/test/view/admin-usage.test.ts`, `plugin/test/server/admin-ops.test.ts`
+- Modify: `plugin/src/view/time.ts`, `plugin/src/view/usage.ts` (uses the shared `formatCount` and `plural`), `plugin/src/tui/admin.tsx`, `plugin/src/tui/admin-list.tsx` (`reload({ top: true })` also scrolls a view without rows to its first line), `plugin/src/core/api.ts`, `plugin/src/server/setup.ts`, `plugin/src/rpc-ops.ts`
+- Test: `plugin/test/view/chart.test.ts`, `plugin/test/view/time.test.ts`, `plugin/test/view/admin-usage.test.ts`, `plugin/test/view/admin.test.ts`, `plugin/test/server/admin-ops.test.ts`, `plugin/test/tui/setup.test.ts`, `plugin/test/tui/admin-list-frames.test.ts`
 
 **Interfaces:**
-- Consumes: `AdminUsageResponse`, `table`, `cutName`, `formatDay`, `formatHours`, `hourLabel`.
+- Consumes: `AdminUsageResponse`, `adminListScreen`, `table`, `accountNames`, `labDay`, `formatHours`, `hourLabel`.
 - Produces:
-  - `sparkline(values: Array<number | null>, o?: { min?: number, max?: number }): string`: one character per value from `▁▂▃▄▅▆▇█`, a blank for null. Without bounds it scales from 0 to the highest value. A series of zeros is all `▁`.
+  - `sparkline(values: Array<number | null>, max?: number): string`: one character per value from `▁▂▃▄▅▆▇█`, a blank for null. It scales from 0 to `max`, or to the highest value without one. A series of zeros is all `▁`.
   - `hourChart(heldMs: number[]): string[]`: a 48-column sparkline, two columns per hour, and an axis line `12 AM`, `6 AM`, `12 PM`, `6 PM` under hours 0, 6, 12 and 18.
   - `formatMonthDay(ms, tz): string` (`Dec 14`) and `formatMonthYear(ms, tz): string` (`Dec 2025`) in `plugin/src/view/time.ts`.
-  - `formatCount(n): string` (`8,412`), `formatTokens(n): string` (`950`, `12.4 K`, `2.1 M`), `formatDuration(ms): string` (`3 minutes`, `1 hour 5 minutes`) in the same file. Hours use the `formatHours` that exists (`12:30`), and hours of the day use `hourLabel`.
+  - `formatCount(n): string` (`8,412`), `formatTokens(n): string` (`950`, `12.4 K`, `2.1 M`), `formatDuration(ms): string` (`3 minutes`, `1 hour 5 minutes`, `less than a minute`), `plural(n, word): string` (`1 turn`) in the same file. Hours use the `formatHours` that exists (`12:30`), and hours of the day use `hourLabel`.
   - `adminUsageView(u: AdminUsageResponse): string[]`, beside Phase 3's `usageView` of `/records`, in this order, with `{h}` as hours:minutes:
-    - `Usage, last {n} days ({month day} to {month day}, lab time)`, with `formatMonthDay`
+    - `Last {n} days ({month day} to {month day}, lab time)`, with `formatMonthDay`, under the title `Usage` that the list screen draws. When the two dates fall in different years, as in a 365-day window, each has its year: `Dec 21, 2025 to Dec 20, 2026`.
     - `Times are hours:minutes.`
-    - `Machine held {h} in {n} turns: {w} walk-up, {b} booked.`
-    - `Booked {h}, used {h} ({p} percent). {n} no-shows. Cancelled bookings are not counted.`, or `No bookings started in these days.` when nothing was booked
-    - `Quiet releases: {n}. Queue waits: {n}, median {d}, longest {d}.`, or `No one waited in the queue.`
+    - `Machine held {h}. Turns started: {n} ({w} walk-up, {b} booked).`, since held time also counts a turn that was open when the window began
+    - `Booked {h}, used {h} ({p} percent). {n} no-shows. Cancelled bookings are not counted.`, or `No bookings started in these days, not counting cancelled ones.` when nothing was booked
+    - `Quiet releases: {n}. Queue waits: {n}, median {d}, longest {d}.`, or `No turn came from the queue.` after the quiet releases, since a person who left the queue is not recorded
     - `Requests {n}, machine time {h}, tokens {t} in and {t} out.`
-    - `Busiest hours (time held)`, the hour chart, then `Busiest: {h1} to {h2}, {h} held.`
-    - `People`: a table of name, held, turns, booked, used, no-shows, quiet releases and machine time.
-    - `Projects (machine time, because a turn can serve several)`: a table of project, booked, requests, machine time and tokens, with `No project` last.
-    - With nothing in the window: `No turns, bookings or requests in these {n} days.`
+    - `Busiest hours (time held)`, the hour chart, then `Busiest: {h1} to {h2}, {h} held.` Left out when no time was held.
+    - `People`: a table of name, held, turns, booked, used, no-shows, quiet releases and machine time. Here and in the next table, a name wider than its column stands on its own line above its figures.
+    - `Projects (machine time, because a turn can serve several)`: a table of project, booked, requests, machine time and tokens, with `No project` last, or `No bookings or requests in these {n} days, not counting cancelled bookings.`
+    - With nothing in the window: `No turns, bookings or requests in these {n} days, not counting cancelled bookings.`
   - `IrlApi.adminUsage(days)`, RPC operation `admin_usage`.
 
-`w` moves to the next window (7, 30, 90, 365 days, then 7). The screen opens on 30 days.
+`w` moves to the window after the one last asked for (7, 30, 90, 365 days, then 7), with `reload({ top: true })`. The screen opens on 30 days.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // plugin/test/view/chart.test.ts
@@ -1028,15 +1028,15 @@ test("no usage line is wider than 75 columns with 80-character names", () => { /
 test("admin_usage passes the window and validates the answer", async () => { /* ... */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test plugin/test/view/chart.test.ts plugin/test/view/admin-usage.test.ts plugin/test/server/admin-ops.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test plugin/test/view/chart.test.ts plugin/test/view/admin-usage.test.ts plugin/test/server/admin-ops.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** the chart helpers, the view and the operation, then the screen, registered as `admin_usage`.
+- [x] **Step 3: Implement** the chart helpers, the view and the operation, then the screen, registered as `admin_usage`.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS.
 
-- [ ] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(plugin): add the admin Usage screen and the text charts`.
+- [x] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(plugin): add the admin Usage screen and the text charts`.
 
 ### Task 10: The Hardware screen
 

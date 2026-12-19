@@ -1,14 +1,12 @@
 import type { UsageResponse } from "@irl/shared";
 import { codeLine, deviceLines, formatStamp } from "./devices";
 import { changeLine, SCREEN_TEXT_WIDTH } from "./profile";
-import { addDays, formatHours, formatLabTime, labDay } from "./time";
+import { addDays, formatCount, formatHours, formatLabTime, labDay, plural } from "./time";
 import { cutName, fitLine, wrapText } from "./width";
 
 /** PA-18: GET /api/client/usage answers at most the newest 1,000 request records (service/src/http/routes/client.ts). */
 export const USAGE_REQUEST_CAP = 1000;
 
-const count = (n: number) => n.toLocaleString("en-US");
-const plural = (n: number, word: string) => `${count(n)} ${word}${n === 1 ? "" : "s"}`;
 const use = (label: string, a: string, b: string) => label.padEnd(26) + a.padStart(14) + b.padStart(14);
 const byProject = (label: string, ...cols: string[]) => label.padEnd(26) + cols[0]!.padStart(10) + cols[1]!.padStart(14) + cols[2]!.padStart(12) + cols[3]!.padStart(12);
 
@@ -36,7 +34,7 @@ export function usageView(u: UsageResponse, tz: string, now: number): string[] {
     const rows = windows.map((from, i) => {
       const days = recent.filter((d) => d.project_id === id && d.day >= from);
       const sum = (k: "request_count" | "prompt_tokens" | "completion_tokens" | "busy_ms") => days.reduce((s, d) => s + d[k], 0);
-      return byProject(i === 0 ? "    Last 7 days" : "    Last 30 days", count(sum("request_count")), formatHours(sum("busy_ms")), count(sum("prompt_tokens")), count(sum("completion_tokens")));
+      return byProject(i === 0 ? "    Last 7 days" : "    Last 30 days", formatCount(sum("request_count")), formatHours(sum("busy_ms")), formatCount(sum("prompt_tokens")), formatCount(sum("completion_tokens")));
     });
     return [`  ${cutName(names.get(id) ?? `Project ${id}`, 72)}`, ...rows];
   });
@@ -59,7 +57,7 @@ export function usageView(u: UsageResponse, tz: string, now: number): string[] {
     "",
     use("Time held (hours:minutes)", "Last 7 days", "Last 30 days"),
     use("  Hours held", ...(held.map((h) => formatHours(h.reduce((s, t) => s + t.ms, 0))) as [string, string])),
-    use("  Sessions", ...(held.map((h) => count(h.length)) as [string, string])),
+    use("  Sessions", ...(held.map((h) => formatCount(h.length)) as [string, string])),
     "",
     byProject("By project", "Requests", "Machine time", "Tokens in", "Tokens out"),
     ...(projectRows.length > 0 ? projectRows : ["  No requests named a project in the last 30 days."]),
@@ -76,7 +74,7 @@ export function usageView(u: UsageResponse, tz: string, now: number): string[] {
     "",
     ...wrapText(
       u.requests.length >= USAGE_REQUEST_CAP
-        ? `The service also keeps ${plural(u.daily.length, "daily total")} and may keep more request records than it sends. Only the newest ${count(USAGE_REQUEST_CAP)} reach this laptop, and only they are saved. Save your records to see each one.`
+        ? `The service also keeps ${plural(u.daily.length, "daily total")} and may keep more request records than it sends. Only the newest ${formatCount(USAGE_REQUEST_CAP)} reach this laptop, and only they are saved. Save your records to see each one.`
         : `The service also keeps ${plural(u.requests.length, "request record")} and ${plural(u.daily.length, "daily total")}. Save your records to see each one.`,
       SCREEN_TEXT_WIDTH,
     ),

@@ -66,6 +66,30 @@ export function formatHours(ms: number): string {
   return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
 }
 
+/** "Dec 14" on the lab's calendar. */
+export const formatMonthDay = (ms: number, tz: string): string => new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "short", day: "numeric" }).format(ms);
+
+/** "Dec 2025" on the lab's calendar. */
+export const formatMonthYear = (ms: number, tz: string): string => new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "short", year: "numeric" }).format(ms);
+
+/** "8,412". */
+export const formatCount = (n: number): string => n.toLocaleString("en-US");
+
+/** "1 turn", "1,200 turns". */
+export const plural = (n: number, word: string): string => `${formatCount(n)} ${word}${n === 1 ? "" : "s"}`;
+
+/** "950", "12.4 K", "2.1 M". */
+export const formatTokens = (n: number): string =>
+  new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n).replace(/[A-Z]$/, " $&");
+
+/** "3 minutes", "1 hour 5 minutes", to the nearest minute. */
+export function formatDuration(ms: number): string {
+  if (ms < 60_000) return "less than a minute";
+  const min = Math.round(ms / 60_000);
+  const [h, m] = [Math.floor(min / 60), min % 60];
+  return [...(h > 0 ? [plural(h, "hour")] : []), ...(m > 0 ? [plural(m, "minute")] : [])].join(" ");
+}
+
 /** PA-108: "3:00 PM" on the lab's current day (at `now`), "Fri 18, 3:00 PM" on any other day. */
 export function formatLabTime(ms: number, tz: string, now: number): string {
   const time = formatLocalTime(ms, tz);

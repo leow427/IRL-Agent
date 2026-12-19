@@ -1726,10 +1726,12 @@ test("the /admin menu opens the selected screen with Enter, and any screen with 
   expect(lines(d, "admin")).toContain("> 1  People");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 1  People");
-  for (let i = 0; i < 5; i++) d.key("irl.admin.open", "down");
+  for (let i = 0; i < 6; i++) d.key("irl.admin.open", "down");
   expect(lines(d, "admin")).toContain("> 8  Audit log");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 7  Settings");
+  d.key("irl.admin.open", "up");
+  expect(lines(d, "admin")).toContain("> 5  Usage");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 4  Projects");
   d.key("irl.admin.open", "return");
@@ -3779,4 +3781,79 @@ test("Review Focus 3: a text given up after another admin changed it shows their
   expect(editing()).toBeNull();
   expect(text()).toContain("7 characters: Theirs.");
   d.cleanup();
+});
+
+/** Person B, an admin, on the Usage screen, whose windows hold nothing. With a list in `held`, each read waits in it. */
+async function withAdminUsage() {
+  const data = { down: false, held: null as Array<() => void> | null };
+  const { d } = await withRecords("admin", (op, input) => {
+    if (op !== "admin_usage") return undefined;
+    if (data.down) return { ok: false, code: "network", message: "Gone." };
+    const none = { held_ms: 0, turns: 0, walk_up_turns: 0, booked_turns: 0, booked_ms: 0, used_ms: 0, no_shows: 0, quiet_releases: 0, requests: 0, busy_ms: 0, prompt_tokens: 0, completion_tokens: 0 };
+    const queue = { waits: 0, median_ms: null, longest_ms: null };
+    const output = { days: input.days, from: at(0), to: at(0), time_zone: LAB, totals: none, queue, hours: Array(24).fill(0), people: [], projects: [] };
+    const { held } = data;
+    return held === null ? { ok: true, output } : new Promise((r) => held.push(() => r({ ok: true, output })));
+  });
+  d.command("irl.admin");
+  d.key("irl.admin.open", "5");
+  const days = () => /Last (\d+) days/.exec(listLines(d, "admin_usage").join("\n"))?.[1];
+  await until(() => days() === "30");
+  return { d, data, days, text: () => listLines(d, "admin_usage").join("\n"), press: (id: string, key: string) => d.key(`irl.admin_usage.${id}`, key) };
+}
+
+test("Usage: it opens on 30 days, and w goes through the windows and around", async () => {
+  const { d, days, text, press } = await withAdminUsage();
+  expect(text()).toContain("No turns, bookings or requests in these 30 days, not counting cancelled");
+  expect(listLines(d, "admin_usage").at(-1)).toBe("Up and Down: scroll · w: next window · r: refresh · Escape: back");
+  for (const next of ["90", "365", "7", "30"]) {
+    press("window", "w");
+    await until(() => days() === next);
+  }
+  expect(inputs(d, "admin_usage").map((i) => i.days)).toEqual([30, 90, 365, 7, 30]);
+  d.cleanup();
+});
+
+test("Usage: a window's late answer is dropped once another window was asked for", async () => {
+  const { d, data, days, press } = await withAdminUsage();
+  data.held = [];
+  press("window", "w");
+  press("window", "w");
+  await until(() => data.held!.length === 2);
+  data.held[1]!();
+  await until(() => days() === "365");
+  data.held[0]!();
+  await settle();
+  expect(days()).toBe("365");
+  d.cleanup();
+});
+
+test("Usage: a window that cannot be read leaves the one shown, and r asks for it again", async () => {
+  const { d, data, days, text, press } = await withAdminUsage();
+  data.down = true;
+  press("window", "w");
+  await until(() => text().includes("Could not reach the lab service. Press r to try again."));
+  expect(days()).toBe("30");
+  data.down = false;
+  press("refresh", "r");
+  await until(() => days() === "90");
+  d.cleanup();
+});
+
+test("Usage: another account or a new visit starts on 30 days, and drops the answer of before", async () => {
+  for (const again of ["account", "visit"]) {
+    const { d, data, days, press } = await withAdminUsage();
+    data.held = [];
+    press("window", "w");
+    await until(() => data.held!.length === 1);
+    if (again === "account") d.send(state({ account: OTHER_ADMIN }));
+    else (press("back", "escape"), d.key("irl.admin.open", "5"));
+    await until(() => data.held!.length === 2);
+    data.held[0]!();
+    await settle();
+    expect(days()).toBeUndefined();
+    data.held[1]!();
+    await until(() => days() === "30");
+    d.cleanup();
+  }
 });

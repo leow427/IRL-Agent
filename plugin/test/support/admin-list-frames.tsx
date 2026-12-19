@@ -161,5 +161,30 @@ await p.mockInput.typeText("End");
 const ended = await frame();
 out.longEnd = [...ended.slice(0, 3), ...ended.slice(-2)];
 p.renderer.destroy();
+
+// A view without rows scrolls whole: another window starts at its first line, and a refresh stays where it was.
+let days = 30;
+const figures = adminListScreen<number, number>(ctx as never, { account: () => 2 } as never, {
+  name: "admin_figures",
+  title: "Figures",
+  load: async () => ({ ok: true, value: days }),
+  view: (n) => ({ header: Array.from({ length: 40 }, (_, i) => `${n} days, line ${i + 1}`), rows: [] }),
+  actions: [{ id: "window", key: "w", label: "next window", run: (c) => ((days = 90), void c.reload({ top: true })) }],
+});
+const f = await testRender(() => <Show when={route().name === "admin_figures"}>{render({})}</Show>, { width: 80, height: 12 });
+const firstLine = async () => {
+  await Bun.sleep(5);
+  for (let i = 0; i < 3; i++) await f.renderOnce();
+  return f.captureCharFrame().split("\n").map((l) => l.replace(/[█▀▄]/g, "").trim()).find(Boolean);
+};
+figures.open();
+out.figures = [await firstLine()];
+press("pagedown");
+(out.figures as unknown[]).push(await firstLine());
+press("r");
+(out.figures as unknown[]).push(await firstLine());
+press("w");
+(out.figures as unknown[]).push(await firstLine());
+f.renderer.destroy();
 console.log(JSON.stringify(out));
 process.exit(0);

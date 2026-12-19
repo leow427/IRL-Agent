@@ -1,7 +1,7 @@
 import { appendFile, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest } from "@irl/shared";
+import { AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest, USAGE_DAYS, type UsageDays } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { z } from "zod";
 import { createIrlApi, IrlApiError } from "../core/api";
@@ -382,6 +382,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       }),
     };
     ops.admin_verify_audit = { input: z.object({}), run: forAdmin(() => api.adminVerifyAudit()) };
+    ops.admin_usage = { input: z.object({ days: z.literal(USAGE_DAYS) }), run: forAdmin((i: { user_id?: number; days: UsageDays }) => api.adminUsage(i.days)) };
     ops.admin_settings = { input: z.object({}), run: forAdmin(async () => ({ ...(await api.adminSettings()), client_version: options.clientVersion })) };
     ops.admin_set_setting = {
       input: z.object({ user_id: userId, key: z.string(), value: z.unknown() }),

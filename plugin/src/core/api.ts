@@ -4,6 +4,7 @@ import {
   AdminCurrentTurnResponse,
   AdminDeviceListResponse,
   AdminEndTurnResponse,
+  AdminUsageResponse,
   AdminUserListResponse,
   AdminUserResponse,
   AuditListResponse,
@@ -46,6 +47,7 @@ import {
   type PutProfileRequest,
   type UpdateProjectRequest,
   type UpdateUserRequest,
+  type UsageDays,
 } from "@irl/shared";
 import { z } from "zod";
 import type { Clock } from "./clock";
@@ -200,6 +202,7 @@ export function createIrlApi(o: IrlApiOptions) {
     adminRemoveDevice: (id: number) => callEmpty("DELETE", `/api/admin/devices/${id}`),
     adminAudit: (q: Partial<AuditListQuery>) => call(AuditListResponse, "GET", `/api/admin/audit${query(q)}`),
     adminVerifyAudit: () => call(AuditVerifyResponse, "GET", "/api/admin/audit/verify"),
+    adminUsage: (days: UsageDays) => call(AdminUsageResponse, "GET", `/api/admin/usage?days=${days}`),
     adminSettings: () => call(SettingsResponse, "GET", "/api/admin/settings"),
     adminSetSetting: (key: string, value: unknown) => call(SettingsResponse, "PUT", `/api/admin/settings/${encodeURIComponent(key)}`, { value }),
     adminBookings: (from: string, to: string) => call(AdminBookingListResponse, "GET", `/api/admin/bookings${query({ from, to })}`),

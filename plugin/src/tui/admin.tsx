@@ -8,6 +8,7 @@ import { createAdminBookingsScreen } from "./admin-bookings";
 import { createAdminDevicesScreen } from "./admin-devices";
 import { createAdminPeopleScreen } from "./admin-people";
 import { createAdminSettingsScreen } from "./admin-settings";
+import { createAdminUsageScreen } from "./admin-usage";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
@@ -104,6 +105,7 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
     devices: createAdminDevicesScreen(ctx, irl, choice, scope, state),
     bookings: createAdminBookingsScreen(ctx, irl, choice, scope, state),
     projects,
+    usage: createAdminUsageScreen(ctx, irl, scope),
     settings: createAdminSettingsScreen(ctx, irl, choice, scope),
     audit: createAdminAuditScreen(ctx, irl, scope, state),
   };

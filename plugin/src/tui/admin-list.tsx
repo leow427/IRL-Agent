@@ -22,7 +22,7 @@ export async function read<K extends keyof RpcOps>(irl: IrlClient, op: K, input:
 
 /**
  * What an action acts on: what was read, the account `at` it was read for, and the selected row's key. `reload` reads
- * again, and with `top` selects the first row of the next read that succeeds, as another page needs. `say` shows a
+ * again, and with `top` starts the next read that succeeds at its first row, or its first line without rows. `say` shows a
  * refusal as an error toast.
  */
 export type ListCtx<T, K> = { data: T; at: number; selected: K | null; reload(o?: { top?: boolean }): Promise<void>; say(message: string): void };
@@ -109,8 +109,10 @@ export function adminListScreen<T, K extends number | string | object>(
     // With no account known yet, the state that names it reads again.
     if (!r.ok || at === null) return;
     const c = current();
-    if (toTop) setPicked(null);
-    else if (c !== null && c.selected !== null) setPicked({ key: c.selected, index: c.index });
+    if (toTop) {
+      setPicked(null);
+      if (c?.selected === null) scroll?.scrollTo(0);
+    } else if (c !== null && c.selected !== null) setPicked({ key: c.selected, index: c.index });
     toTop = false;
     setShown({ at, value: r.value });
   }

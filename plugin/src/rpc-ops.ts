@@ -9,6 +9,7 @@ import type {
   AdminCurrentTurnResponse,
   AdminDeviceListResponse,
   AdminEndTurnResponse,
+  AdminUsageResponse,
   AdminUserListResponse,
   AdminUserResponse,
   AuditListQuery,
@@ -36,6 +37,7 @@ import type {
   SettingsResponse,
   StillHereResponse,
   UpdateUserRequest,
+  UsageDays,
   UsageResponse,
 } from "@irl/shared";
 
@@ -126,6 +128,8 @@ export type RpcOps = {
   /** A page of the audit log. `id` is the person filtered by. `labels` names the settings in words, by key, and is empty when they cannot be read. */
   admin_audit: { input: Partial<Omit<AuditListQuery, "user_id">> & { id?: number }; output: AuditListResponse & { labels: Record<string, string> } };
   admin_verify_audit: { input: Record<string, never>; output: AuditVerifyResponse };
+  /** The usage figures of the last `days` lab days (PA-206). */
+  admin_usage: { input: { days: UsageDays }; output: AdminUsageResponse };
   /** Every setting, and this client's own version, which a minimum can be above. */
   admin_settings: { input: Record<string, never>; output: SettingsResponse & { client_version: string } };
   admin_set_setting: { input: { user_id: number; key: string; value: unknown }; output: SettingsResponse };

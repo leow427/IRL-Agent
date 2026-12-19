@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { SettingsResponse } from "@irl/shared";
+import { AdminUsageResponse, SettingsResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { call, seedDevice, seedUser } from "../../../service/test/support/harness";
 import { seedBooking } from "../../../service/test/support/sharing-harness";
@@ -359,4 +359,19 @@ test("admin_audit returns setting labels from the catalog, and the entries alone
   expect(r.output.labels["booking.daily_cap_minutes"]).toBe("Daily booking cap");
   s.net.down.add("/api/admin/settings");
   expect(await w.call("admin_audit", { order: "desc", limit: 1 })).toEqual({ ok: true, output: { ...r.output, labels: {} } });
+});
+
+test("admin_usage passes the window and validates the answer", async () => {
+  const { s, w, admin } = await adminWindow();
+  seedBooking(s.t, admin.id, s.t.clock.now() - 3_600_000, s.t.clock.now(), "no_show");
+  for (const days of [7, 30, 90, 365]) {
+    const r = await w.call("admin_usage", { days });
+    expect(r).toMatchObject({ ok: true, output: { days, people: [{ user_id: admin.id, no_shows: 1 }] } });
+    expect(AdminUsageResponse.parse(r.output)).toEqual(r.output);
+  }
+  const before = s.sent.length;
+  expect(await w.call("admin_usage", { days: 8 })).toMatchObject({ ok: false });
+  expect(s.sent.slice(before)).toEqual([]);
+  spyOn(s.t.app, "fetch").mockResolvedValueOnce(Response.json({ days: 7 }) as never);
+  expect(await w.call("admin_usage", { days: 7 })).toMatchObject({ ok: false });
 });
