@@ -114,7 +114,7 @@ The details behind those decisions, such as timers, enrollment details, the prof
 
 **Open**
 
-Thirteen questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
+Twelve questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
 
 ## Roadmap
 
@@ -124,9 +124,8 @@ Building follows the owner's approval of the design. The core is built first and
 - [x] Phase 1: control service core on the workstation (accounts, student ID enrollment, device keys, the gateway, walk-up turns). The acceptance run on the workstation passed on 2026-12-11.
 - [x] Phase 2: the full sharing rules (bookings, queue, timers). The acceptance run on the workstation passed on 2026-12-11, with one finding about Basalt's reload.
 - [x] Phase 3: the client (the `irl` launcher and setup, the IRL plugin with sign-in and greeting, the status line, cards, the calendar, booking and queue screens, profile, memory, notice and records, and the VS Code extension). The acceptance run on the workstation passed on 2026-12-16, except Part 10, a probe from a second laptop. The agent red team (V-23), signed requests (V-25) and the memory check on the real model (V-26) are follow-ups and are not done.
-- [ ] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log)
+- [ ] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log), and a read-only web dashboard for the owner's managers (D-58)
 - [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test)
-- [ ] Phase 6: a read-only web dashboard for the owner's managers (D-58)
 - [ ] Later, if staff ask: booking from a phone or from off campus
 
 ## Repository layout

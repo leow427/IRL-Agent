@@ -1,7 +1,7 @@
 # IRL Agent: Architecture
 
-- **Status:** Design, partly built. Phase 0 and the phase 1 control service core are built. Phase 1's acceptance run on the workstation, done by the owner, is still to do. Phases 2 to 5 are not built.
-- **Last updated:** 2026-12-11
+- **Status:** Design, partly built. Phases 0 to 3 are built. Phases 1 to 3 have passed their acceptance runs on the workstation, except Part 10 of phase 3. Phases 4 and 5 are not built.
+- **Last updated:** 2026-12-19
 - **Name:** The client is called "IRL Agent", and its command is `irl` (D-56, Proposed).
 
 IRL Agent is a self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University. One workstation with an RTX 5090 runs a language model. Staff run the agent in a terminal on their own laptops and take turns on that one model.
@@ -62,7 +62,7 @@ Facts about Basalt were checked against its public documentation on 2026-12-08 (
 - Hold staff code or run staff commands on the workstation.
 - Guarantee uptime. It is one machine, operated on a best-effort basis.
 - Match the quality of paid frontier models.
-- Offer a web interface of any kind. Every staff and admin function is in the terminal interface (D-37). Booking from a phone or from off campus is deferred until staff ask for it (D-43).
+- Offer a web interface to staff or admins. Every staff and admin function is in the terminal interface (D-37). The one web page is the managers' read-only dashboard (D-58). Booking from a phone or from off campus is deferred until staff ask for it (D-43).
 
 ### Failure conditions
 
@@ -924,7 +924,7 @@ Retention periods are Proposed (D-21).
 | Student ID, as a keyed hash | Sign-in on a new laptop | Until the account is disabled | No one. The full number is never displayed or logged. |
 | Profile file | To tell the agent who it is working with | Until the account is disabled | The person, admins |
 | Device names and last-used times | So that people can identify and remove devices | Until removed or expired | The person, admins |
-| Bookings and turns | The sharing rules, and usage per person | One year | Everyone sees current and upcoming ones. Each person sees their own history. Admins see all history. |
+| Bookings and turns | The sharing rules, and usage per person | One year | Everyone sees current and upcoming ones. Each person sees their own history. Admins see all history, and so do the owner's managers on the dashboard (D-58). |
 | Request records: time, duration, token counts, timings, error code, project, client version | Usage totals and performance | 90 days, then daily totals for one year | The person, admins |
 | Hardware readings | Machine health | Fine detail for 2 days, coarser detail for one year | Admins |
 | Audit log | Accountability for admin actions and device enrollments | Two years | Admins |
@@ -954,7 +954,7 @@ Windows can also move memory to its page file. The disk is not encrypted (sectio
 
 **The usage rules.** A short text states what the service is for: IRL projects only, and nothing illegal or harmful. The client shows it at a person's first sign-in and asks for no acceptance (D-16). The owner and supervisors write it (Q-18).
 
-**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins can see this. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). It points to `/records`. The client shows it once, at a person's first sign-in, and asks for no acceptance. The owner chose the short form because the service stores so little.
+**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins and the owner's managers can see this. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). It points to `/records`. The client shows it once, at a person's first sign-in, and asks for no acceptance. The owner chose the short form because the service stores so little.
 
 `/notice` shows the note and the usage rules again at any time. `/records` shows each person what the service holds about them. That includes the profile file that admins can read, and the fact that a keyed hash of their student ID is stored. The hash itself is shown to no one (section 11.2).
 
@@ -1291,7 +1291,7 @@ More monitoring can be added later if a real problem appears. Collection of cont
 
 ### 15.8 Interface
 
-**Chosen:** the TUI as the only interface for staff and admins (D-37, Confirmed), and a read-only web dashboard for the owner's managers, built after phase 5 (D-58, Confirmed).
+**Chosen:** the TUI as the only interface for staff and admins (D-37, Confirmed), and a read-only web dashboard for the owner's managers, built in phase 4 (D-58, Confirmed).
 
 | Option | Trade-off |
 |---|---|
@@ -1301,7 +1301,7 @@ More monitoring can be added later if a real problem appears. Collection of cont
 
 The owner wants everything controlled from the terminal interface.
 
-On 2026-12-15 the owner stated that a web dashboard for the owner's managers was an original goal of the project, which the move to the TUI alone left out. D-58 restores it as a read-only view, built last. Staff and admins still act only through the TUI. What the dashboard shows, who sees it, where it is reached and how its viewers sign in are open (Q-25).
+On 2026-12-15 the owner stated that a web dashboard for the owner's managers was an original goal of the project, which the move to the TUI alone left out. D-58 restores it as a read-only view. Staff and admins still act only through the TUI. On 2026-12-19 the owner moved it from phase 6 into phase 4, and decided that it shows who uses the machine, when and for which project, and that each manager signs in with a personal link. The design is in `docs/superpowers/specs/2026-12-19-managers-dashboard-design.md`. Managers can reach the page only once phase 5 has built the network path. Whether they also reach it from the office network is open (Q-05).
 
 ### 15.9 Deferred: booking away from the terminal
 
@@ -1433,7 +1433,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-55 | The model engine is Basalt, a fork of Strata built for NVIDIA Blackwell GPUs. It replaces Strata. The results of the workstation session under Strata stay as a record, and its engine tests are repeated on Basalt. | Confirmed | 2, 7, 13, 16 |
 | D-56 | The client is called "IRL Agent", and the launcher's command is `irl`: short to type, and clear of OpenCode's own `opencode` command. The name appears in words only, with no logo. | Proposed | 9.4 |
 | D-57 | The installer does not include the `claude` command-line tool. It offers to install it from Anthropic's official installer when it is missing, so Anthropic's own updater keeps it current and the project redistributes nothing it does not own. | Proposed | 9.8 |
-| D-58 | The owner's managers get a read-only web dashboard. It is built at the end, after phase 5. Its contents, viewers, address and sign-in are decided when it is planned (Q-25). | Confirmed | 15.8, 19 |
+| D-58 | The owner's managers get a read-only web dashboard. It is built in phase 4. It shows who uses the machine, when and for which project, with totals on use, waits, cost and reliability. Each manager signs in with a personal link. It shows no conversation content (D-07). | Confirmed | 11.2, 11.4, 15.8, 19 |
 
 ## 18. Open questions
 
@@ -1445,7 +1445,7 @@ The last column states when each answer is needed (D-42). No open question holds
 |---|---|---|---|---|
 | Q-01 | Does the direct method work today? | It decides whether staff can be given access before the workstation moves. | Test V-01 | Before rollout |
 | Q-04 | Which domain name and DNS provider are used? | The lab's existing website uses a university hostname, and who can edit its DNS is not known. The provider must support DNS challenges, with a narrow token or a delegated challenge name (section 6.4). | The owner | Before rollout |
-| Q-05 | Do supervisors need the admin screens from the office network, or only on makerspace Wi-Fi? | It may add one firewall rule and a second DNS answer. | The owner | Before rollout |
+| Q-05 | Do supervisors need the admin screens, and managers the dashboard (D-58), from the office network, or only on makerspace Wi-Fi? | It may add one firewall rule and a second DNS answer. | The owner | Before rollout |
 | Q-08 | Where are backups stored, and who holds the key? | A backup on the same disk does not survive a disk failure. | The owner | Before rollout |
 | Q-10 | How do admins learn that something has failed? | There is no mail system, and no one watches the admin screens all day. Alerts about repeated enrollment failures need the same channel (section 5.6). | The owner | Before rollout |
 | Q-11 | Which license does this repository use? | It affects reuse by other labs. | The owner | Before the repository is public |
@@ -1455,7 +1455,6 @@ The last column states when each answer is needed (D-42). No open question holds
 | Q-18 | Who writes the usage rules that the client shows at first sign-in? | Staff rollout cannot start without the text. | The owner and supervisors | Before rollout |
 | Q-20 | Should staff be able to book from a phone or from off campus? | It adds a public component. | The owner, once the core is in use. The direction chosen for it is recorded in section 15. | Later |
 | Q-24 | Which Basalt pack of Qwen3.8-Flash-Next replaces IQ3_S? | Basalt has no IQ3_S pack. The nearest is `UD-IQ3_XXS`, and Basalt's default is `NVFP4-DQ6_K`. The choice sets the model's quality, speed and memory use, and the latency baseline. | The owner | At the Basalt session |
-| Q-25 | What does the managers' web dashboard show, who are its viewers, where is it reached, and how do they sign in? | It adds a second interface, a browser sign-in and the threats a web app brings (section 15.8). It may also reopen the Phase 4 choice of no usage export (PA-225). | The owner | Before the dashboard is planned, after phase 5 |
 
 ### 18.2 Resolved
 
@@ -1472,6 +1471,7 @@ The last column states when each answer is needed (D-42). No open question holds
 | Q-16 | Is the workstation managed by campus IT, which Windows edition does it run, and are its address and the makerspace router's campus-side address fixed? | The owner administers the workstation, and campus IT does not manage it. It runs Windows 11 Pro. Whether the two addresses are fixed is not known, so V-01 records it and section 13.3 treats a change as a failure mode. | Sections 2, 6.6 and 13.3 |
 | Q-22 | Should the Strata Terminal, the model, pack and draft files and the desktop application's control folder move out of the owner's profile into a shared folder? | No longer applies. Basalt and its packs are installed in a shared folder from the start (section 13.1, Proposed). | D-55 and section 13.1 |
 | Q-23 | What does the agent remember about a person over time, and where is it kept? | Coding style, conversation style and current projects, saved by the agent as short notes and kept in a file on the person's laptop. Admins cannot see them, and they do not follow the person to another laptop. | D-53, D-54 and section 9.2 |
+| Q-25 | What does the managers' web dashboard show, who are its viewers, where is it reached, and how do they sign in? | It shows who uses the machine, when and for which project, with totals on use, waits, cost and reliability. Its viewers are the owner's managers, each with a personal link. It is reached on the service's own address once phase 5 has built the network path. Decided by the owner on 2026-12-19. | D-58 and section 15.8 |
 
 ## 19. Build order
 
@@ -1483,9 +1483,8 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | 1 | The control service core on the workstation: accounts, student ID enrollment and device keys, the gateway, walk-up turns, records, and the setup command that creates the first admin account. The owner alone uses it, from the workstation itself or over the owner's existing administrative access. | The owner can enroll a device and use the model through the service. The workstation session is done before this phase's acceptance (section 16). The privacy report is written, first for the engine alone (Strata, then Basalt) and then with the service in the path. |
 | 2 | The full sharing rules: bookings, the queue, timers. | Section 4 works end to end, with a test for every rule. |
 | 3 | The plugin and the launcher: sign-in and the greeting, the status line, the cards, the calendar and booking screens, the profile, memory, the notice, and the VS Code extension copy. Q-06 and Q-21 are settled (D-56, D-57). The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. The agent red team follows (V-23), then signed requests (D-48). V-26 checks memory on the real model. |
-| 4 | The admin screens: accounts, usage, hardware, settings, the audit log. | The service is run from the admin screens. |
+| 4 | The admin screens: accounts, usage, hardware, settings, the audit log. The read-only web dashboard for the owner's managers (D-58). | The service is run from the admin screens. The dashboard works on the workstation, and managers reach it after phase 5. |
 | 5 | Staff rollout: the network path (V-01), the hostname and certificate (Q-04, V-09), the installer and signed releases, backups and a restore drill, alerts, runbooks, the usage rules, and a pilot with two or three staff. The penetration test runs during the pilot (V-24). The deferred questions are answered at the start of this phase. | Ready for all staff, with the three security reports published. |
-| 6 | A read-only web dashboard for the owner's managers (D-58). Its contents, viewers, address and sign-in are decided first (Q-25). | The owner's managers see the service's use in a browser. |
 | Later | If staff ask for it: booking from a phone or from off campus (section 15.9, Q-20). | Decided when staff ask. |
 
 ## 20. Glossary
