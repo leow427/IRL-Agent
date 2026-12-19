@@ -15,7 +15,8 @@ export function registerScreen(
   escape: () => boolean = () => false,
 ): { open(data?: Record<string, any>): void; unregister(): void } {
   const router = ctx.ui.router;
-  let back: Plugin.Route = { type: "home" };
+  // Where each opening came from, the newest last: two screens opened from each other must not lead back to each other for good.
+  const back: Plugin.Route[] = [];
   const isOpen = () => {
     const route = router.current();
     return route.type === "plugin" && route.name === name;
@@ -23,13 +24,13 @@ export function registerScreen(
   const unregister = router.register({ name, render: ({ data }) => render(data) });
   ctx.keymap.layer(() => ({
     enabled: isOpen,
-    commands: [{ id: `irl.${name}.back`, title: "Back", bind: "escape", run: () => void (escape() || router.navigate(back)) }, ...keys],
+    commands: [{ id: `irl.${name}.back`, title: "Back", bind: "escape", run: () => void (escape() || router.navigate(back.pop() ?? { type: "home" })) }, ...keys],
   }));
   return {
     open(data) {
       // Opening the screen from itself keeps the view it was first opened from.
       // `current()` is the host's live route, which `navigate` changes in place, so a copy is kept.
-      if (!isOpen()) back = { ...router.current() };
+      if (!isOpen()) back.push({ ...router.current() });
       router.navigate({ type: "plugin", name, data });
     },
     unregister,

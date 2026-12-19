@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import type { Plugin } from "@opencode/plugin/tui";
 import { registerScreen } from "../../src/tui/screen";
 
+type Screen = ReturnType<typeof registerScreen>;
+
 /** A router like OpenCode's: `current()` is one live object that `navigate` changes in place. */
 function fakeRouter(start: Plugin.Route) {
   const live: Record<string, unknown> = { ...start };
@@ -13,9 +15,16 @@ function fakeRouter(start: Plugin.Route) {
     },
     current: () => live as Plugin.Route,
   };
-  let layer: Plugin.KeymapLayer | null = null;
-  const ctx = { ui: { router }, keymap: { layer: (f: () => Plugin.KeymapLayer) => void (layer = f()) } } as unknown as Plugin.Context;
-  return { ctx, live, layer: () => layer! };
+  const layers: Plugin.KeymapLayer[] = [];
+  const ctx = { ui: { router }, keymap: { layer: (f: () => Plugin.KeymapLayer) => void layers.push(f()) } } as unknown as Plugin.Context;
+  /** Runs Escape on the screen on top, and returns where it led. */
+  const escape = () => {
+    const open = layers.filter((l) => (l.enabled as () => boolean)());
+    expect(open).toHaveLength(1);
+    open[0]!.commands!.find((c) => c.bind === "escape")!.run();
+    return live.type === "plugin" ? live.name : live.type;
+  };
+  return { ctx, live, escape, layer: () => layers[0]! };
 }
 
 test("PA-71: Escape on a screen returns to the view it was opened from", () => {
@@ -42,4 +51,24 @@ test("a screen that handles Escape itself stays open", () => {
   expect(f.live).toMatchObject({ type: "plugin", name: "irl-test" });
   escape.run();
   expect(f.live).toEqual({ type: "home" });
+});
+
+test("Escape undoes each opening in turn, so two screens opened from each other lead back to the conversation", () => {
+  const f = fakeRouter({ type: "session", sessionID: "ses_root" });
+  const [menu, list, calendar] = ["menu", "list", "calendar"].map((name) => registerScreen(f.ctx, name, () => null as never)) as [Screen, Screen, Screen];
+  for (const [name, other] of [["list", list], ["calendar", calendar]] as const) {
+    menu.open();
+    other.open();
+    menu.open();
+    expect([f.escape(), f.escape(), f.escape()]).toEqual([name, "menu", "session"]);
+    expect(f.live).toEqual({ type: "session", sessionID: "ses_root" });
+  }
+  // Left for another conversation without Escape, a screen opened there returns there.
+  menu.open();
+  list.open();
+  f.ctx.ui.router.navigate({ type: "session", sessionID: "ses_other" });
+  list.open();
+  menu.open();
+  expect([f.escape(), f.escape()]).toEqual(["list", "session"]);
+  expect(f.live).toEqual({ type: "session", sessionID: "ses_other" });
 });
