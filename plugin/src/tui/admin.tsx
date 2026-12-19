@@ -4,6 +4,7 @@ import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
 import { ADMIN_SCREENS, type AdminScreenId, adminMenu, PROJECT_NAME_MAX, PROJECT_PROMPTS, projectsView, screenDigit } from "../view/admin";
 import { createAdminAuditScreen } from "./admin-audit";
+import { createAdminBookingsScreen } from "./admin-bookings";
 import { createAdminDevicesScreen } from "./admin-devices";
 import { createAdminPeopleScreen } from "./admin-people";
 import type { Scope } from "./booking-scope";
@@ -100,6 +101,7 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
   const screens: Partial<Record<AdminScreenId, { open(): void; account(): void; unregister(): void }>> = {
     people: createAdminPeopleScreen(ctx, irl, choice, scope, state),
     devices: createAdminDevicesScreen(ctx, irl, choice, scope, state),
+    bookings: createAdminBookingsScreen(ctx, irl, choice, scope, state),
     projects,
     audit: createAdminAuditScreen(ctx, irl, scope, state),
   };

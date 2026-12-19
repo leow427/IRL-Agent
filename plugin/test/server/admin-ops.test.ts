@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import { call, seedDevice, seedUser } from "../../../service/test/support/harness";
+import { seedBooking } from "../../../service/test/support/sharing-harness";
 import { flush } from "../../../service/test/support/wait";
 import { IRL_RPC_CONTRACT } from "../../src/rpc";
 import { BASE, CHAT, IRL, pluginService, pluginWindow } from "../support/plugin";
@@ -35,7 +36,7 @@ test("admin_users lists every person", async () => {
 test("admin_devices names the current device, and admin_remove_device removes any device", async () => {
   const { s, w, admin, device } = await adminWindow();
   const shown = await w.call("admin_devices", {});
-  expect(shown).toMatchObject({ ok: true, output: { current_device_id: device.id } });
+  expect(shown).toMatchObject({ ok: true, output: { current_device_id: device.id, now: new Date(s.t.clock.now()).toISOString() } });
   expect(shown.output.devices.map((d: { id: number; user_display_name: string }) => [d.id, d.user_display_name])).toEqual([
     [s.b.device.id, "Person B"],
     [device.id, "Person A"],
@@ -226,4 +227,85 @@ test("Review Focus 3: an admin's save over a newer profile is refused with profi
   const other = await w.call("admin_profile", { id: s.b.user.id });
   expect(await w.call("admin_put_profile", { user_id: admin.id, id: s.b.user.id, body: "For B.", base_digest: other.output.digest })).toMatchObject({ ok: true, output: { body: "For B." } });
   expect((await w.call("admin_profile", { id: s.b.user.id })).output.body).toBe("For B.");
+});
+
+const MIN = 60_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+
+test("Review Focus 3: ending a turn that changed hands shows the service's refusal", async () => {
+  const { s, w, admin } = await adminWindow();
+  expect(await w.call("admin_current_turn", {})).toMatchObject({ ok: true, output: { turn: null, now: iso(s.t.clock.now()) } });
+  s.t.engine.admit(s.b.user.id);
+  const read = await w.call("admin_current_turn", {});
+  expect(read).toMatchObject({ ok: true, output: { turn: { holder_user_id: s.b.user.id, holder_display_name: "Person B", kind: "walk_up" } } });
+  s.t.engine.release(s.b.user.id);
+  expect(s.t.engine.admit(admin.id).ok).toBe(true);
+  const stale = await w.call("admin_end_turn", { user_id: admin.id, turn_id: read.output.turn.id });
+  expect(stale).toEqual({ ok: false, code: "invalid_state", message: "That turn is no longer current.", details: { reason: "turn_not_current" } });
+  const now = await w.call("admin_current_turn", {});
+  expect(now.output.turn.holder_user_id).toBe(admin.id);
+  expect(await w.call("admin_end_turn", { user_id: admin.id, turn_id: now.output.turn.id })).toMatchObject({ ok: true, output: { turn: { end_reason: "admin_ended" } } });
+  expect(s.t.engine.current()).toBeNull();
+});
+
+test("Review Focus 3: cancelling a booking that already ended shows the service's refusal", async () => {
+  const { s, w, admin } = await adminWindow();
+  const now = s.t.clock.now();
+  const b = seedBooking(s.t, s.b.user.id, now + 60 * MIN, now + 120 * MIN);
+  const list = async () => (await w.call("admin_bookings", { from: iso(now), to: iso(now + 180 * MIN) })).output.bookings;
+  expect(await list()).toMatchObject([{ id: b.id, owner_user_id: s.b.user.id, owner: { display_name: "Person B" }, state: "scheduled" }]);
+  expect(await w.call("admin_cancel_booking", { user_id: admin.id, id: b.id })).toMatchObject({ ok: true, output: { booking: { state: "cancelled", end_reason: "admin" } } });
+  expect(await w.call("admin_cancel_booking", { user_id: admin.id, id: b.id })).toEqual({
+    ok: false,
+    code: "invalid_state",
+    message: "This booking can no longer be cancelled.",
+    details: { reason: "not_cancellable" },
+  });
+  expect(await list()).toMatchObject([{ state: "cancelled" }]);
+});
+
+test("a block reports how many bookings it cancelled", async () => {
+  const { s, w, admin } = await adminWindow();
+  const now = s.t.clock.now();
+  const ids = [1, 2].map((h) => seedBooking(s.t, s.b.user.id, now + h * 60 * MIN, now + h * 60 * MIN + 30 * MIN).id);
+  const added = await w.call("admin_add_block", { user_id: admin.id, start_at: iso(now + 60 * MIN), end_at: iso(now + 180 * MIN) });
+  expect(added).toMatchObject({ ok: true, output: { cancelled_booking_ids: ids, block: { start_at: iso(now + 60 * MIN) } } });
+  const id = added.output.block.id;
+  expect(await w.call("admin_remove_block", { user_id: admin.id, id })).toEqual({ ok: true, output: {} });
+  expect(await w.call("admin_remove_block", { user_id: admin.id, id })).toEqual({ ok: false, code: "not_found", message: "Maintenance block not found." });
+  expect((await w.call("admin_maintenance", {})).output).toMatchObject({ mode: false, blocks: [{ id, removed_at: iso(now) }] });
+  expect(await w.call("admin_set_maintenance_mode", { user_id: admin.id, on: true })).toMatchObject({ ok: true, output: { mode: true } });
+  expect((await w.call("admin_maintenance", {})).output.mode).toBe(true);
+  expect(await w.call("admin_set_maintenance_mode", { user_id: admin.id, on: false })).toMatchObject({ ok: true, output: { mode: false } });
+  expect((await w.call("admin_maintenance", {})).output.mode).toBe(false);
+});
+
+test("a block starting Now uses the service's current minute", async () => {
+  const { s, w, admin } = await adminWindow();
+  const chosen = s.t.clock.now();
+  // The question stays open past the minute it was asked in.
+  s.t.clock.advance(MIN + 5000);
+  const r = await w.call("admin_add_block", { user_id: admin.id, start_at: "now", end_at: iso(chosen + 60 * MIN) });
+  expect(r).toMatchObject({ ok: true, output: { block: { start_at: iso(chosen + MIN) } } });
+});
+
+test("every change of the Bookings screen names the admin whose screen sent it", async () => {
+  const { s, w, admin } = await adminWindow();
+  const now = s.t.clock.now();
+  const b = seedBooking(s.t, s.b.user.id, now + 60 * MIN, now + 120 * MIN);
+  s.t.engine.admit(s.b.user.id);
+  const turn_id = s.t.engine.current()!.id;
+  const block = (await w.call("admin_add_block", { user_id: admin.id, start_at: iso(now + 180 * MIN), end_at: iso(now + 240 * MIN) })).output.block;
+  for (const [op, input] of [
+    ["admin_cancel_booking", { id: b.id }],
+    ["admin_end_turn", { turn_id }],
+    ["admin_set_maintenance_mode", { on: true }],
+    ["admin_add_block", { start_at: "now", end_at: iso(now + 60 * MIN) }],
+    ["admin_remove_block", { id: block.id }],
+  ] as const) {
+    expect([op, await w.call(op, { ...input, user_id: s.b.user.id })]).toMatchObject([op, { ok: false, code: "invalid_state" }]);
+    expect([op, await w.call(op, input)]).toMatchObject([op, { ok: false, code: "invalid_request" }]);
+  }
+  expect(s.t.engine.current()?.id).toBe(turn_id);
+  expect((await w.call("admin_maintenance", {})).output).toEqual({ mode: false, blocks: [block] });
 });

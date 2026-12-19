@@ -7,6 +7,7 @@ import {
   SetSettingRequest,
   UpdateProjectRequest,
   UpdateUserRequest,
+  type AdminDeviceListResponse,
   type AdminUser,
   type AuditEntry,
   type AuditListResponse,
@@ -106,7 +107,10 @@ export function registerAdmin(app: Hono<AppEnv>, ctx: ServiceContext): void {
   });
 
   app.get("/api/admin/devices", (c) =>
-    c.json({ devices: listAllDevices(ctx.db).map((d) => ({ ...toDeviceInfo(d), user_id: d.user_id, user_display_name: d.user_display_name })) }),
+    c.json({
+      devices: listAllDevices(ctx.db).map((d) => ({ ...toDeviceInfo(d), user_id: d.user_id, user_display_name: d.user_display_name })),
+      now: iso(ctx.clock.now()),
+    } satisfies AdminDeviceListResponse),
   );
 
   app.delete("/api/admin/devices/:id", (c) => {

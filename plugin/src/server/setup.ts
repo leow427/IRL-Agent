@@ -1,7 +1,7 @@
 import { appendFile, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { CalendarQuery, CreateBookingRequest } from "@irl/shared";
+import { AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { z } from "zod";
 import { createIrlApi, IrlApiError } from "../core/api";
@@ -377,6 +377,14 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       run: forAdmin(async ({ id, ...q }) => ({ ...(await api.adminAudit({ ...q, user_id: id })), labels: {} })),
     };
     ops.admin_verify_audit = { input: z.object({}), run: forAdmin(() => api.adminVerifyAudit()) };
+    ops.admin_bookings = { input: AdminBookingListQuery, run: forAdmin((q: AdminBookingListQuery & { user_id?: number }) => api.adminBookings(q.from, q.to)) };
+    ops.admin_cancel_booking = { input: target, run: forAdmin((i) => api.adminCancelBooking(i.id)) };
+    ops.admin_current_turn = { input: z.object({}), run: forAdmin(() => api.adminCurrentTurn()) };
+    ops.admin_end_turn = { input: z.object({ user_id: userId, turn_id: z.number().int().positive() }), run: forAdmin((i) => api.adminEndTurn(i.turn_id)) };
+    ops.admin_maintenance = { input: z.object({}), run: forAdmin(() => api.adminMaintenance()) };
+    ops.admin_set_maintenance_mode = { input: z.object({ user_id: userId, on: z.boolean() }), run: forAdmin((i) => api.adminSetMaintenanceMode(i.on)) };
+    ops.admin_add_block = { input: CreateBlockRequest.extend({ user_id: userId }), run: forAdmin((i) => api.adminAddBlock(i.start_at, i.end_at)) };
+    ops.admin_remove_block = { input: target, run: forAdmin(async (i) => (await api.adminRemoveBlock(i.id), {})) };
 
     /** A refused key signs out, and a refused client version pauses the lab's model, from any reply. */
     function refuse(code: Refusal): void {

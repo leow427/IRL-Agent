@@ -1,5 +1,9 @@
 import {
+  AdminBookingListResponse,
+  AdminBookingResponse,
+  AdminCurrentTurnResponse,
   AdminDeviceListResponse,
+  AdminEndTurnResponse,
   AdminUserListResponse,
   AdminUserResponse,
   AuditListResponse,
@@ -7,11 +11,13 @@ import {
   BookingResponse,
   CalendarResponse,
   CodeResponse,
+  CreateBlockResponse,
   DeviceListResponse,
   DeviceNoticesResponse,
   EnrollResponse,
   ErrorBody,
   HereResponse,
+  MaintenanceResponse,
   MeResponse,
   NoticeResponse,
   OwnBookingsResponse,
@@ -26,8 +32,10 @@ import {
   StillHereResponse,
   UsageResponse,
   type AckNoticesRequest,
+  type AdminBookingListQuery,
   type AuditListQuery,
   type CalendarQuery,
+  type CreateBlockRequest,
   type CreateBookingRequest,
   type CreateProjectRequest,
   type CreateUserRequest,
@@ -142,7 +150,7 @@ export function createIrlApi(o: IrlApiOptions) {
       await request(method, path, body, signal);
     });
 
-  const query = (q: CalendarQuery | Partial<AuditListQuery> = {}) => {
+  const query = (q: CalendarQuery | AdminBookingListQuery | Partial<AuditListQuery> = {}) => {
     const params = new URLSearchParams(Object.entries(q).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])));
     return params.size ? `?${params}` : "";
   };
@@ -191,6 +199,14 @@ export function createIrlApi(o: IrlApiOptions) {
     adminRemoveDevice: (id: number) => callEmpty("DELETE", `/api/admin/devices/${id}`),
     adminAudit: (q: Partial<AuditListQuery>) => call(AuditListResponse, "GET", `/api/admin/audit${query(q)}`),
     adminVerifyAudit: () => call(AuditVerifyResponse, "GET", "/api/admin/audit/verify"),
+    adminBookings: (from: string, to: string) => call(AdminBookingListResponse, "GET", `/api/admin/bookings${query({ from, to })}`),
+    adminCancelBooking: (id: number) => call(AdminBookingResponse, "POST", `/api/admin/bookings/${id}/cancel`),
+    adminCurrentTurn: () => call(AdminCurrentTurnResponse, "GET", "/api/admin/turn"),
+    adminEndTurn: (turnId: number) => call(AdminEndTurnResponse, "POST", "/api/admin/turn/end", { turn_id: turnId }),
+    adminMaintenance: () => call(MaintenanceResponse, "GET", "/api/admin/maintenance"),
+    adminSetMaintenanceMode: (on: boolean) => call(MaintenanceResponse, "PUT", "/api/admin/maintenance/mode", { on }),
+    adminAddBlock: (startAt: CreateBlockRequest["start_at"], endAt: string) => call(CreateBlockResponse, "POST", "/api/admin/maintenance/blocks", { start_at: startAt, end_at: endAt }),
+    adminRemoveBlock: (id: number) => callEmpty("DELETE", `/api/admin/maintenance/blocks/${id}`),
     /** The live status stream. The timeout covers the response headers only, and the caller watches the open stream. */
     eventsResponse: (signal: AbortSignal) => withTimeout((s) => request("GET", "/api/client/events", undefined, s), signal),
   };

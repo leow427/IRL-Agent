@@ -37,7 +37,8 @@ export type UpdateUserRequest = z.infer<typeof UpdateUserRequest>;
 export const AdminDevice = DeviceInfo.extend({ user_id: z.number(), user_display_name: z.string() });
 export type AdminDevice = z.infer<typeof AdminDevice>;
 
-export const AdminDeviceListResponse = z.object({ devices: z.array(AdminDevice) });
+/** `now` is the service's time, which a first-day limit is measured against. */
+export const AdminDeviceListResponse = z.object({ devices: z.array(AdminDevice), now: z.iso.datetime() });
 export type AdminDeviceListResponse = z.infer<typeof AdminDeviceListResponse>;
 
 /** Every action the audit log records. */
@@ -134,6 +135,22 @@ export type AdminBookingListResponse = z.infer<typeof AdminBookingListResponse>;
 export const AdminBookingResponse = z.object({ booking: AdminBooking });
 export type AdminBookingResponse = z.infer<typeof AdminBookingResponse>;
 
+/** GET /api/admin/turn: the current turn, and the service's time and zone, which a status can be too old to give. */
+export const AdminCurrentTurnResponse = z.object({
+  turn: z
+    .object({
+      id: z.number().int(),
+      holder_user_id: z.number().int(),
+      holder_display_name: z.string(),
+      kind: z.enum(["walk_up", "booked"]),
+      started_at: z.iso.datetime(),
+    })
+    .nullable(),
+  now: z.iso.datetime(),
+  time_zone: z.string(),
+});
+export type AdminCurrentTurnResponse = z.infer<typeof AdminCurrentTurnResponse>;
+
 /** POST /api/admin/turn/end (S-20). */
 export const AdminEndTurnRequest = z.object({ turn_id: z.number().int() });
 export type AdminEndTurnRequest = z.infer<typeof AdminEndTurnRequest>;
@@ -160,8 +177,8 @@ export type MaintenanceResponse = z.infer<typeof MaintenanceResponse>;
 export const SetMaintenanceModeRequest = z.object({ on: z.boolean() });
 export type SetMaintenanceModeRequest = z.infer<typeof SetMaintenanceModeRequest>;
 
-/** POST /api/admin/maintenance/blocks: whole minutes, starting no earlier than the current minute (PA-41). */
-export const CreateBlockRequest = z.object({ start_at: z.iso.datetime(), end_at: z.iso.datetime() });
+/** POST /api/admin/maintenance/blocks: whole minutes, starting no earlier than the current minute (PA-41), which `now` means. */
+export const CreateBlockRequest = z.object({ start_at: z.union([z.iso.datetime(), z.literal("now")]), end_at: z.iso.datetime() });
 export type CreateBlockRequest = z.infer<typeof CreateBlockRequest>;
 
 export const CreateBlockResponse = z.object({ block: MaintenanceBlock, cancelled_booking_ids: z.array(z.number().int()) });

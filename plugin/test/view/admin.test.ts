@@ -33,6 +33,14 @@ test("/admin for a staff account explains and calls no admin route", async () =>
     ["admin_issue_code", { user_id: s.b.user.id, id: s.b.user.id }],
     ["admin_profile", { id: s.b.user.id }],
     ["admin_put_profile", { user_id: s.b.user.id, id: s.b.user.id, body: "Text.", base_digest: "0" }],
+    ["admin_bookings", { from: "2026-12-14T06:00:00Z", to: "2026-12-15T06:00:00Z" }],
+    ["admin_cancel_booking", { user_id: s.b.user.id, id: 1 }],
+    ["admin_current_turn", {}],
+    ["admin_end_turn", { user_id: s.b.user.id, turn_id: 1 }],
+    ["admin_maintenance", {}],
+    ["admin_set_maintenance_mode", { user_id: s.b.user.id, on: true }],
+    ["admin_add_block", { user_id: s.b.user.id, start_at: "now", end_at: "2026-12-15T06:00:00Z" }],
+    ["admin_remove_block", { user_id: s.b.user.id, id: 1 }],
   ] as const) {
     expect(await w.call(op, input)).toEqual({ ok: false, code: "forbidden", message: ADMIN_ONLY });
   }

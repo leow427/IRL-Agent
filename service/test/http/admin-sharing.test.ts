@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { AdminBookingListResponse, AdminBookingResponse, AdminEndTurnResponse, CreateBlockResponse, MaintenanceResponse } from "@irl/shared";
+import { AdminBookingListResponse, AdminBookingResponse, AdminCurrentTurnResponse, AdminEndTurnResponse, CreateBlockResponse, MaintenanceResponse } from "@irl/shared";
 import { updateUser } from "../../src/identity/users";
 import { finishBooking, getBooking } from "../../src/scheduler/bookings";
 import { call, seedDevice } from "../support/harness";
@@ -37,9 +37,10 @@ const audit = (action: string) =>
     action,
   );
 
-const PHASE_2_ADMIN_ROUTES = [
+const SHARING_ADMIN_ROUTES = [
   ["GET", "/api/admin/bookings"],
   ["POST", "/api/admin/bookings/:id/cancel"],
+  ["GET", "/api/admin/turn"],
   ["POST", "/api/admin/turn/end"],
   ["GET", "/api/admin/maintenance"],
   ["PUT", "/api/admin/maintenance/mode"],
@@ -222,12 +223,44 @@ test("the maintenance routes switch the mode and create and remove blocks, audit
   expect(after).toEqual({ mode: true, blocks: [{ id: block.id, start_at: iso(at(16, 30)), end_at: iso(at(18)), removed_at: iso(at(15, 1)) }] });
 });
 
+test("GET /api/admin/turn returns the current turn with its holder's name, or null", async () => {
+  const read = async () => AdminCurrentTurnResponse.parse(await (await req("GET", "/api/admin/turn")).json());
+  expect(await read()).toEqual({ turn: null, now: iso(at(15)), time_zone: t.ctx.config.lab_time_zone });
+  const r = t.engine.admit(pa.user.id);
+  if (!r.ok) throw new Error("not admitted");
+  t.clock.advance(MIN);
+  expect(await read()).toEqual({
+    turn: { id: r.turn.id, holder_user_id: pa.user.id, holder_display_name: "Person A", kind: "walk_up", started_at: iso(at(15)) },
+    now: iso(at(15, 1)),
+    time_zone: t.ctx.config.lab_time_zone,
+  });
+  // A turn whose end is due is over, although the wake timer has not fired.
+  seedBooking(t, pb.user.id, at(16), at(17));
+  t.clock.jump(at(16) - t.clock.now());
+  expect((await read()).turn).toBeNull();
+});
+
+test("a block with start_at now starts at the service's current minute", async () => {
+  t.clock.advance(90_000);
+  const r = t.engine.admit(pa.user.id);
+  if (!r.ok) throw new Error("not admitted");
+  const created = await req("POST", "/api/admin/maintenance/blocks", { start_at: "now", end_at: iso(at(16)) });
+  expect(created.status).toBe(201);
+  expect(CreateBlockResponse.parse(await created.json()).block).toMatchObject({ start_at: iso(at(15, 1)), end_at: iso(at(16)) });
+  // It holds at once: the turn under way ends.
+  expect(t.engine.current()).toBeNull();
+  // Only the start can be "now", and an end that has passed is refused.
+  expect((await req("POST", "/api/admin/maintenance/blocks", { start_at: iso(at(16)), end_at: "now" })).status).toBe(400);
+  expect((await req("POST", "/api/admin/maintenance/blocks", { start_at: "now", end_at: iso(at(15, 1)) })).status).toBe(400);
+  expect((await req("POST", "/api/admin/maintenance/blocks", { start_at: "later", end_at: iso(at(16)) })).status).toBe(400);
+});
+
 test("every new admin route refuses a staff device", async () => {
   const registered = t.app.routes.filter((r) => r.path.startsWith("/api/admin/") && r.method !== "ALL").map((r) => `${r.method} ${r.path}`);
   // Phase 1's loop in admin.test.ts covers every registered admin route; these are now among them.
-  for (const [method, path] of PHASE_2_ADMIN_ROUTES) expect(registered).toContain(`${method} ${path}`);
+  for (const [method, path] of SHARING_ADMIN_ROUTES) expect(registered).toContain(`${method} ${path}`);
   const { key: staffKey } = seedDevice(t.ctx, pa.user.id, { withCode: true });
-  for (const [method, path] of PHASE_2_ADMIN_ROUTES) {
+  for (const [method, path] of SHARING_ADMIN_ROUTES) {
     const res = await call(t.app, method, path.replace(/:\w+/g, "1"), { key: staffKey, ...(method === "GET" ? {} : { body: {} }) });
     expect(res.status).toBe(403);
     expect((await errorOf(res)).code).toBe("forbidden");

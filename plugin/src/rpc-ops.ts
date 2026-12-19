@@ -3,7 +3,12 @@ import type { MemoryShown } from "./view/memory";
 import type { DevicesShown } from "./view/devices";
 import type { AcceptedProfile } from "./view/profile";
 import type {
+  AdminBookingListQuery,
+  AdminBookingListResponse,
+  AdminBookingResponse,
+  AdminCurrentTurnResponse,
   AdminDeviceListResponse,
+  AdminEndTurnResponse,
   AdminUserListResponse,
   AdminUserResponse,
   AuditListQuery,
@@ -13,9 +18,12 @@ import type {
   CalendarQuery,
   CalendarResponse,
   CodeResponse,
+  CreateBlockRequest,
+  CreateBlockResponse,
   CreateBookingRequest,
   CreateUserRequest,
   HereResponse,
+  MaintenanceResponse,
   NoticeResponse,
   OwnBookingsResponse,
   ProfileResponse,
@@ -117,6 +125,18 @@ export type RpcOps = {
   /** A page of the audit log. `id` is the person filtered by. `labels` names the settings in words, by key. */
   admin_audit: { input: Partial<Omit<AuditListQuery, "user_id">> & { id?: number }; output: AuditListResponse & { labels: Record<string, string> } };
   admin_verify_audit: { input: Record<string, never>; output: AuditVerifyResponse };
+  /** Every booking that overlaps the time, in every state. */
+  admin_bookings: { input: AdminBookingListQuery; output: AdminBookingListResponse };
+  admin_cancel_booking: { input: { user_id: number; id: number }; output: AdminBookingResponse };
+  /** The current turn, or null, with the service's time and zone. */
+  admin_current_turn: { input: Record<string, never>; output: AdminCurrentTurnResponse };
+  /** PA-213: refused when the turn is no longer the current one. */
+  admin_end_turn: { input: { user_id: number; turn_id: number }; output: AdminEndTurnResponse };
+  admin_maintenance: { input: Record<string, never>; output: MaintenanceResponse };
+  admin_set_maintenance_mode: { input: { user_id: number; on: boolean }; output: MaintenanceResponse };
+  /** A `start_at` of `now` is the service's own current minute. */
+  admin_add_block: { input: CreateBlockRequest & { user_id: number }; output: CreateBlockResponse };
+  admin_remove_block: { input: { user_id: number; id: number }; output: Record<string, never> };
 };
 
 /** The output of the RPC method `call`. `details` are the service's own, such as the `reason` of a refusal. */

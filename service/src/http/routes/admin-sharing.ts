@@ -6,6 +6,7 @@ import {
   type AdminBooking,
   type AdminBookingListResponse,
   type AdminBookingResponse,
+  type AdminCurrentTurnResponse,
   type AdminEndTurnResponse,
   type CreateBlockResponse,
   type MaintenanceBlock,
@@ -22,6 +23,7 @@ import type { AppEnv } from "../app";
 import { iso, parseBody, parseId, parseQuery } from "./device";
 import { toBookingInfo } from "./sharing";
 
+const MIN_MS = 60_000;
 const MAX_LIST_SPAN_MS = 31 * 24 * 60 * 60 * 1000;
 
 const actor = (c: Context<AppEnv>): AuditActor => ({ kind: "user", userId: c.var.user.id, deviceId: c.var.device.id });
@@ -66,6 +68,17 @@ export function registerAdminSharingRoutes(app: Hono<AppEnv>, ctx: ServiceContex
     return c.json({ booking: toAdminBooking(b, owner.display_name, c.var.user.id) } satisfies AdminBookingResponse);
   });
 
+  app.get("/api/admin/turn", (c) => {
+    // Transitions already due apply first (A-4).
+    sharingOf(ctx).scheduler.reconcile();
+    const t = ctx.turns.current();
+    return c.json({
+      turn: t && { id: t.id, holder_user_id: t.holderUserId, holder_display_name: getUser(ctx.db, t.holderUserId)!.display_name, kind: t.kind, started_at: iso(t.startedAt) },
+      now: iso(ctx.clock.now()),
+      time_zone: ctx.config.lab_time_zone,
+    } satisfies AdminCurrentTurnResponse);
+  });
+
   app.post("/api/admin/turn/end", async (c) => {
     const { turn_id } = await parseBody(c, AdminEndTurnRequest);
     const t = sharingOf(ctx).scheduler.adminEndTurn(turn_id, actor(c));
@@ -84,7 +97,9 @@ export function registerAdminSharingRoutes(app: Hono<AppEnv>, ctx: ServiceContex
 
   app.post("/api/admin/maintenance/blocks", async (c) => {
     const body = await parseBody(c, CreateBlockRequest);
-    const r = sharingOf(ctx).scheduler.addBlock({ startAt: Date.parse(body.start_at), endAt: Date.parse(body.end_at) }, actor(c));
+    const now = ctx.clock.now();
+    const startAt = body.start_at === "now" ? now - (now % MIN_MS) : Date.parse(body.start_at);
+    const r = sharingOf(ctx).scheduler.addBlock({ startAt, endAt: Date.parse(body.end_at) }, actor(c));
     return c.json({ block: toBlock(r.block), cancelled_booking_ids: r.cancelledBookingIds } satisfies CreateBlockResponse, 201);
   });
 

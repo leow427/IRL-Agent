@@ -1708,7 +1708,7 @@ async function withAdminDevices(answer: (op: string, input: any) => unknown = ()
   const { d } = await withRecords("admin", (op, input) => {
     const first = answer(op, input);
     if (first !== undefined) return first;
-    if (op === "admin_devices") return data.fail ?? { ok: true, output: { devices: [...data.devices], current_device_id: 1 } };
+    if (op === "admin_devices") return data.fail ?? { ok: true, output: { devices: [...data.devices], now: at(0), current_device_id: 1 } };
     if (op === "admin_remove_device") return { ok: true, output: { signed_out: false } };
     return undefined;
   });
@@ -1736,7 +1736,7 @@ test("the /admin menu opens the selected screen with Enter, and any screen with 
   // A staff account's menu opens nothing.
   d.send(state());
   d.command("irl.admin");
-  for (const key of ["1", "2", "4", "return"]) expect(d.key("irl.admin.open", key)).toBe(false);
+  for (const key of ["1", "2", "3", "4", "return"]) expect(d.key("irl.admin.open", key)).toBe(false);
   d.cleanup();
 });
 
@@ -1802,7 +1802,7 @@ test("an admin list keeps the first row selected when a refresh puts a row above
 test("PA-117: an admin list drops a reply read for an earlier account, and an older reply that arrives after a newer one", async () => {
   const replies: Array<(devices: unknown[]) => void> = [];
   const { d } = await withRecords("admin", (op) =>
-    op === "admin_devices" ? new Promise((r) => replies.push((devices) => r({ ok: true, output: { devices, current_device_id: 1 } }))) : undefined,
+    op === "admin_devices" ? new Promise((r) => replies.push((devices) => r({ ok: true, output: { devices, now: at(0), current_device_id: 1 } }))) : undefined,
   );
   d.command("irl.admin");
   d.key("irl.admin.open", "2");
@@ -2067,17 +2067,19 @@ test("an admin list skips headings, follows keys that are objects, scrolls the m
 
 test("Devices: ages and limits follow the service's clock, and without a status the times are in UTC and an own device may be this one", async () => {
   const limited = { ...DEVICE(1, 2, "Person B", "Laptop B"), limited_until: at(60 * MIN) };
+  let now = at(0);
   const { d } = await withRecords("admin", (op) =>
-    op === "admin_devices" ? { ok: true, output: { devices: [limited, DEVICE(2, 3, "Person C", "Laptop C")], current_device_id: null } } : undefined,
+    op === "admin_devices" ? { ok: true, output: { devices: [limited, DEVICE(2, 3, "Person C", "Laptop C")], now, current_device_id: null } } : undefined,
   );
   d.command("irl.admin");
   d.key("irl.admin.open", "2");
   await until(() => marked(d).length > 0);
   const shown = () => listLines(d, "admin_devices").join("\n");
   expect(shown()).toContain("limited until 2:45 PM");
-  // The service's clock is past the limit, and the laptop's is not.
-  d.send(state({ account: ADMIN_B, status: status({ now: at(61 * MIN) }) }));
-  expect(shown()).not.toContain("limited until");
+  // The service's clock is past the limit. The laptop's is not, nor is the status, which is as old as the last change.
+  now = at(61 * MIN);
+  d.key("irl.admin_devices.refresh", "r");
+  await until(() => !shown().includes("limited until"));
   d.send(state({ account: ADMIN_B, service: "client_too_old", status: null }));
   d.escape();
   expect(shown()).toContain("Times are in UTC.");
@@ -2393,7 +2395,7 @@ async function withPeople(answer: (op: string, input: any) => unknown = () => un
     const first = answer(op, input);
     if (first !== undefined) return first;
     if (op === "admin_users") return { ok: true, output: { users: [...data.users] } };
-    if (op === "admin_devices") return { ok: true, output: { devices: [DEVICE(1, 2, "Person B", "Laptop B")], current_device_id: 1 } };
+    if (op === "admin_devices") return { ok: true, output: { devices: [DEVICE(1, 2, "Person B", "Laptop B")], now: at(0), current_device_id: 1 } };
     if (op === "admin_create_user") return { ok: true, output: { user: PERSON(9, input.display_name, { role: input.role }) } };
     if (op === "admin_issue_code") return { ok: true, output: { code: "ABCD1234", expires_at: at(10 * MIN) } };
     if (op === "admin_profile") return { ok: true, output: PROFILE_C };
@@ -2968,4 +2970,463 @@ test("/profile and a person's profile read again after the editor is left or sav
     expect([s.name, count(s.d, s.op)]).toEqual([s.name, ++reads]);
     s.d.cleanup();
   }
+});
+
+const BOOKED = (id: number, owner: number, name: string, start: number, end: number, over: object = {}) => ({ ...booking(id, name, at(start), at(end)), owner_user_id: owner, charged_ms: 0, ...over });
+const HOUR = 60 * MIN;
+const TURN_OF_C = { id: 4, holder_user_id: 3, holder_display_name: "Person C", kind: "walk_up", started_at: at(-HOUR) };
+const BLOCK_7 = { id: 7, start_at: at(26 * HOUR), end_at: at(28 * HOUR), removed_at: null as string | null };
+
+/** Person B, an admin, on the Bookings screen with two bookings, the second one over, and a block. `answer` goes first. */
+async function withAdminBookings(answer: (op: string, input: any) => unknown = () => undefined) {
+  const data = {
+    users: [PERSON(2, "Person B", { role: "admin" }), PERSON(3, "Person C")],
+    bookings: [BOOKED(1, 3, "Person C", HOUR, 2 * HOUR), BOOKED(2, 2, "Person B", 3 * HOUR, 4 * HOUR, { state: "cancelled", end_reason: "owner" })],
+    turn: null as object | null,
+    now: at(0),
+    maintenance: { mode: false, blocks: [BLOCK_7] },
+  };
+  const { d } = await withRecords("admin", (op, input) => {
+    const first = answer(op, input);
+    if (first !== undefined) return first;
+    if (op === "admin_users") return { ok: true, output: { users: [...data.users] } };
+    if (op === "admin_bookings") return { ok: true, output: { bookings: [...data.bookings] } };
+    if (op === "admin_current_turn") return { ok: true, output: { turn: data.turn, now: data.now, time_zone: LAB } };
+    if (op === "admin_maintenance") return { ok: true, output: { ...data.maintenance } };
+    if (op === "admin_add_block") return { ok: true, output: { block: BLOCK_7, cancelled_booking_ids: [1, 5] } };
+    return undefined;
+  });
+  d.command("irl.admin");
+  d.key("irl.admin.open", "3");
+  await until(() => marked(d, "admin_bookings").length > 0);
+  return {
+    d,
+    data,
+    press: (id: string, key: string) => d.key(`irl.admin_bookings.${id}`, key),
+    text: () => listLines(d, "admin_bookings").join("\n"),
+    question: () => d.shown.renders.at(-1)!().props.text() as { title: string; lines: string[]; buttons: string[] },
+    /** Presses the first button, which is not the one selected. */
+    yes: () => (d.key("irl.choice.left", "left"), d.key("irl.choice.press", "return")),
+    changes: () => d.shown.inputs.filter((i) => /admin_(cancel|end|set|add|remove)_/.test(i.op)),
+  };
+}
+const BOOKING_CHANGES = [["cancel", "x"], ["end_turn", "e"], ["mode", "m"], ["block", "b"]] as const;
+
+test("Bookings: the days follow the service's clock, and [ and ] move them by a week from the first row", async () => {
+  const { d, data, press, text } = await withAdminBookings();
+  const days = (from: string, to: string) => ({ from: `${from}T06:00:00.000Z`, to: `${to}T06:00:00.000Z` });
+  expect(inputs(d, "admin_bookings")).toEqual([days("2026-12-13", "2026-12-22")]);
+  expect(text()).toContain("Bookings from 2026-12-13 to 2026-12-21");
+  expect(marked(d, "admin_bookings")).toEqual(["> Mon 14 2:45 PM to 3:45 PM Person C"]);
+  press("down", "down");
+  press("later", "]");
+  // Not before the days asked for are shown.
+  expect([press("later", "]"), press("earlier", "[")]).toEqual([false, false]);
+  await until(() => text().includes("Bookings from 2026-12-20 to 2026-12-28"));
+  expect(inputs(d, "admin_bookings")[1]).toEqual(days("2026-12-20", "2026-12-29"));
+  expect(marked(d, "admin_bookings")).toEqual(["> Mon 14 2:45 PM to 3:45 PM Person C"]);
+  press("earlier", "[");
+  await until(() => text().includes("Bookings from 2026-12-13"));
+  press("earlier", "[");
+  await until(() => text().includes("Bookings from 2026-12-06"));
+  // The laptop's clock and an old status are days behind the service's. A new visit starts at this week again.
+  data.now = at(3 * 24 * HOUR);
+  d.key("irl.admin_bookings.back", "escape");
+  d.key("irl.admin.open", "3");
+  await until(() => text().includes("Bookings from 2026-12-16"));
+  press("earlier", "[");
+  await until(() => text().includes("Bookings from 2026-12-09"));
+  d.send(state({ account: OTHER_ADMIN }));
+  await until(() => text().includes("Bookings from 2026-12-16"));
+  d.cleanup();
+});
+
+test("Bookings: x asks with Keep it selected, then cancels the booking or removes the block for the account shown", async () => {
+  let refuse = false;
+  const ENDED = { ok: false, code: "invalid_state", message: "This booking can no longer be cancelled." };
+  const { d, data, press, question, yes, changes } = await withAdminBookings((op) => (refuse && op === "admin_cancel_booking" ? ENDED : undefined));
+  press("cancel", "x");
+  await until(() => titles(d).length === 1);
+  expect(question()).toMatchObject({ title: "Cancel this booking?", buttons: ["Cancel the booking", "Keep it"] });
+  expect(asked(question())).toStartWith("Cancel Person C's booking on Mon 14, 2:45 PM to 3:45 PM?");
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(changes()).toEqual([]);
+  // Review Focus 3: a refusal is a toast in the service's words, and the list is read again.
+  refuse = true;
+  press("cancel", "x");
+  await until(() => titles(d).length === 2);
+  const reads = count(d, "admin_maintenance");
+  yes();
+  await until(() => count(d, "admin_maintenance") === reads + 1);
+  expect(changes()).toEqual([{ op: "admin_cancel_booking", input: { user_id: 2, id: 1 } }]);
+  expect(d.shown.toasts).toEqual([{ message: ENDED.message, variant: "error" }]);
+  await settle();
+  // One that is over asks nothing, nor does a removed block.
+  press("down", "down");
+  press("cancel", "x");
+  expect(d.shown.toasts.at(-1)).toMatchObject({ message: "This booking has ended or was cancelled, so there is nothing to cancel." });
+  press("down", "down");
+  expect(marked(d, "admin_bookings")).toEqual(["> Tue 15 3:45 PM to 5:45 PM"]);
+  press("cancel", "x");
+  await until(() => titles(d).length === 3);
+  expect(question()).toMatchObject({ title: "Remove this block?", buttons: ["Remove the block", "Keep it"] });
+  data.maintenance.blocks = [{ ...BLOCK_7, removed_at: at(0) }];
+  yes();
+  await until(() => marked(d, "admin_bookings").join().endsWith("removed"));
+  expect(changes().slice(1)).toEqual([{ op: "admin_remove_block", input: { user_id: 2, id: 7 } }]);
+  press("cancel", "x");
+  await settle();
+  expect(d.shown.toasts.at(-1)).toMatchObject({ message: "This block is already removed." });
+  expect([titles(d).length, changes().length]).toEqual([3, 2]);
+  d.cleanup();
+});
+
+test("Bookings: e asks about the holder it has just read, and ends that turn only", async () => {
+  const GONE = { ok: false, code: "invalid_state", message: "That turn is no longer current." };
+  const { d, data, press, question, yes, changes } = await withAdminBookings((op) => (op === "admin_end_turn" ? GONE : undefined));
+  press("end_turn", "e");
+  await until(() => d.shown.toasts.length === 1);
+  expect(d.shown.toasts[0]).toEqual({ message: "No one holds the machine.", variant: "info" });
+  expect(d.open()).toBe(false);
+  data.turn = TURN_OF_C;
+  press("end_turn", "e");
+  await until(() => titles(d).length === 1);
+  expect(question()).toMatchObject({ title: "End this turn?", buttons: ["End the turn", "Keep it"] });
+  expect(asked(question())).toStartWith("End Person C's walk-up turn, held since 12:45 PM?");
+  // It changes hands while the question is open.
+  data.turn = { ...TURN_OF_C, id: 5, holder_user_id: 2, holder_display_name: "Person B" };
+  const reads = count(d, "admin_bookings");
+  yes();
+  await until(() => count(d, "admin_bookings") === reads + 1);
+  expect(changes()).toEqual([{ op: "admin_end_turn", input: { user_id: 2, turn_id: 4 } }]);
+  expect(d.shown.toasts.at(-1)).toEqual({ message: GONE.message, variant: "error" });
+  d.cleanup();
+});
+
+test("Bookings: e and b say why they could not read, and ask nothing", async () => {
+  let down = "";
+  const { d, press } = await withAdminBookings((op) => (op === down ? { ok: false, code: "forbidden", message: `No ${op}.` } : undefined));
+  down = "admin_current_turn";
+  for (const [id, key] of [["end_turn", "e"], ["block", "b"]] as const) {
+    const n = d.shown.toasts.length;
+    press(id, key);
+    await until(() => d.shown.toasts.length === n + 1);
+    expect(d.shown.toasts.at(-1)).toEqual({ message: "No admin_current_turn.", variant: "error" });
+    await settle();
+  }
+  // Without the bookings it would cancel, a block is not asked about.
+  down = "admin_bookings";
+  press("block", "b");
+  for (const [i, value] of ["2026-12-15", Date.parse("2026-12-15T15:00:00Z"), Date.parse("2026-12-15T16:00:00Z")].entries()) {
+    await until(() => d.shown.selects.length === i + 1);
+    d.pick(value);
+  }
+  await until(() => d.shown.toasts.length === 3);
+  await settle();
+  expect([d.open(), titles(d)]).toEqual([false, []]);
+  expect(d.shown.calls).not.toContain("admin_add_block");
+  d.cleanup();
+});
+
+test("Bookings: m turns maintenance mode on and off after asking", async () => {
+  const { d, data, press, text, question, yes, changes } = await withAdminBookings();
+  press("mode", "m");
+  await until(() => titles(d).length === 1);
+  expect(question().buttons).toEqual(["Turn it on", "Not now"]);
+  expect(asked(question())).toStartWith("Turn maintenance mode on?");
+  data.maintenance.mode = true;
+  yes();
+  await until(() => text().includes("Maintenance mode: on."));
+  press("mode", "m");
+  await until(() => titles(d).length === 2);
+  expect(question().buttons).toEqual(["Turn it off", "Not now"]);
+  d.key("irl.choice.press", "return");
+  await settle();
+  press("mode", "m");
+  await until(() => titles(d).length === 3);
+  yes();
+  await until(() => changes().length === 2);
+  expect(changes().map((c) => c.input)).toEqual([{ user_id: 2, on: true }, { user_id: 2, on: false }]);
+  d.cleanup();
+});
+
+test("Bookings: b asks for the day, the start and the end, shows what it would cancel, and reports what it did", async () => {
+  const { d, data, press, question, yes, changes } = await withAdminBookings();
+  // The choices follow the service's clock at the key press, not the laptop's, an old status or the last read.
+  data.now = "2026-12-16T15:07:30.000Z";
+  data.bookings = [BOOKED(8, 3, "Person C", 45 * HOUR, 46 * HOUR), BOOKED(9, 2, "Person B", 45 * HOUR, 46 * HOUR, { state: "cancelled" })];
+  press("block", "b");
+  await until(() => d.shown.selects.length === 1);
+  const options = () => d.shown.selects.at(-1)!.options as Array<{ title: string; value: unknown }>;
+  expect([d.shown.selects[0]!.title, options().length, options()[0]]).toEqual(["Block out which day?", 14, { title: "Wed 16", value: "2026-12-16" }]);
+  d.pick("2026-12-16");
+  await until(() => d.shown.selects.length === 2);
+  expect(options().slice(0, 2)).toEqual([{ title: "Now", value: "now" }, { title: "9:15 AM", value: Date.parse("2026-12-16T15:15:00Z") }]);
+  d.pick("now");
+  await until(() => d.shown.selects.length === 3);
+  const end = Date.parse("2026-12-16T18:00:00Z");
+  expect(options()[0]!.title).toBe("9:15 AM");
+  d.pick(end);
+  await until(() => titles(d).length === 1);
+  expect(inputs(d, "admin_bookings").at(-1)).toEqual({ from: "2026-12-16T15:07:00.000Z", to: "2026-12-16T18:00:00.000Z" });
+  expect(question().title).toBe("Block out time");
+  expect(question().lines.slice(0, 3)).toEqual(["Block out now to Wed 16, 12:00 PM?", "1 booking overlaps it and will be cancelled:", "Wed 16 10:45 AM to 11:45 AM, Person C"]);
+  yes();
+  await until(() => d.shown.toasts.length === 1);
+  expect(changes()).toEqual([{ op: "admin_add_block", input: { user_id: 2, start_at: "now", end_at: "2026-12-16T18:00:00.000Z" } }]);
+  expect(d.shown.toasts[0]).toEqual({ message: "Maintenance block added. 2 bookings were cancelled.", variant: "success" });
+  // A start on a quarter hour is sent as its time.
+  press("block", "b");
+  await until(() => d.shown.selects.length === 4);
+  d.pick("2026-12-17");
+  await until(() => d.shown.selects.length === 5);
+  d.pick(Date.parse("2026-12-17T15:00:00Z"));
+  await until(() => d.shown.selects.length === 6);
+  d.pick(Date.parse("2026-12-17T16:00:00Z"));
+  await until(() => titles(d).length === 2);
+  yes();
+  await until(() => changes().length === 2);
+  expect(changes()[1]!.input).toEqual({ user_id: 2, start_at: "2026-12-17T15:00:00.000Z", end_at: "2026-12-17T16:00:00.000Z" });
+  d.cleanup();
+});
+
+test("Bookings: another account, Escape or a card at any step of a block adds none and asks no more", async () => {
+  const { d, press, changes } = await withAdminBookings();
+  const answers = ["2026-12-15", Date.parse("2026-12-15T15:00:00Z"), Date.parse("2026-12-15T16:00:00Z")];
+  for (const how of ["account", "escape", "card"] as const) {
+    for (let step = 0; step < 4; step++) {
+      const [n, asks] = [d.shown.selects.length, titles(d).length];
+      press("block", "b");
+      for (let i = 0; i < Math.min(step, 3); i++) {
+        await until(() => d.shown.selects.length === n + i + 1);
+        d.pick(answers[i]);
+      }
+      await until(() => (step < 3 ? d.shown.selects.length === n + step + 1 : titles(d).length === asks + 1));
+      if (how === "escape") d.escape();
+      else {
+        if (step < 3) d.pick(answers[step]);
+        else (d.key("irl.choice.left", "left"), how === "account" && d.key("irl.choice.press", "return"));
+        d.send(state(how === "account" ? { account: OTHER_ADMIN } : { account: ADMIN_B, status: CARD() }));
+      }
+      await settle();
+      expect([how, step, d.shown.selects.length]).toEqual([how, step, n + Math.min(step + 1, 3)]);
+      expect([how, step, changes()]).toEqual([how, step, []]);
+      d.send(state({ account: ADMIN_B }));
+      if (d.open()) d.escape();
+      await until(() => marked(d, "admin_bookings").length > 0);
+      await settle();
+    }
+  }
+  d.cleanup();
+});
+
+test("Bookings: an answer given just before another account signs in changes nothing", async () => {
+  const { d, data, press, yes, changes } = await withAdminBookings();
+  data.turn = TURN_OF_C;
+  for (const [id, key] of BOOKING_CHANGES.slice(0, 3)) {
+    const n = titles(d).length;
+    press(id, key);
+    await until(() => titles(d).length === n + 1);
+    yes();
+    d.send(state({ account: OTHER_ADMIN }));
+    await settle();
+    d.send(state({ account: ADMIN_B }));
+    await until(() => marked(d, "admin_bookings").length > 0);
+  }
+  expect(changes()).toEqual([]);
+  d.cleanup();
+});
+
+test("Bookings: a second key press while an action runs does nothing, a late answer is dropped, and no dialog replaces another", async () => {
+  let held: Array<(r: unknown) => void> | null = null;
+  const { d, press, changes } = await withAdminBookings((op) => (held && op === "admin_current_turn" ? new Promise((r) => held!.push(r)) : undefined));
+  held = [];
+  press("end_turn", "e");
+  for (const [id, key] of BOOKING_CHANGES) expect([id, press(id, key)]).toEqual([id, false]);
+  await until(() => held!.length === 1);
+  // Another account is not kept waiting by it, and sees nothing of it, whatever it answers.
+  d.send(state({ account: OTHER_ADMIN }));
+  await until(() => held!.length === 2);
+  held[0]!({ ok: true, output: { turn: TURN_OF_C, now: at(0), time_zone: LAB } });
+  await settle();
+  expect([d.open(), d.shown.toasts]).toEqual([false, []]);
+  held[1]!({ ok: true, output: { turn: null, now: at(0), time_zone: LAB } });
+  await until(() => marked(d, "admin_bookings").length > 0);
+  // The action of an account that left, still unanswered, keeps no key of the next one.
+  press("end_turn", "e");
+  await until(() => held!.length === 3);
+  d.send(state({ account: ADMIN_B }));
+  await until(() => held!.length === 4);
+  held[3]!({ ok: true, output: { turn: null, now: at(0), time_zone: LAB } });
+  await until(() => marked(d, "admin_bookings").length > 0);
+  press("mode", "m");
+  await until(() => d.open());
+  d.escape();
+  await settle();
+  d.send(state({ account: OTHER_ADMIN }));
+  await until(() => held!.length === 5);
+  held[4]!({ ok: true, output: { turn: null, now: at(0), time_zone: LAB } });
+  await until(() => marked(d, "admin_bookings").length > 0);
+  // A card that opens while the turn is read stays.
+  press("end_turn", "e");
+  await until(() => held!.length === 6);
+  d.send(state({ account: OTHER_ADMIN, status: CARD() }));
+  const dialogs = d.shown.dialogs;
+  held[5]!({ ok: true, output: { turn: TURN_OF_C, now: at(0), time_zone: LAB } });
+  await settle();
+  for (const [id, key] of BOOKING_CHANGES) expect([id, press(id, key)]).toEqual([id, false]);
+  await settle();
+  // Nor does x on a booking that is over say anything under it.
+  press("down", "down");
+  expect(press("cancel", "x")).toBe(false);
+  expect([d.shown.dialogs, d.open(), d.shown.selects, d.shown.toasts, changes()]).toEqual([dialogs, true, [], [], []]);
+  d.cleanup();
+});
+
+test("Bookings: two people with one name are told apart in the list, the now line and every question", async () => {
+  const { d, data, press, text, question } = await withAdminBookings();
+  data.users.push(PERSON(12, "Person C"));
+  data.turn = { ...TURN_OF_C, holder_user_id: 12 };
+  const held = status({ machine: { state: "held", holder: { display_name: "Person C" }, turn: { kind: "walk_up", started_at: at(-HOUR) }, phase: "walk_up" } });
+  d.send(state({ account: ADMIN_B, status: held }));
+  press("refresh", "r");
+  await until(() => text().includes("Person C (account 3)"));
+  expect(text()).toContain("Now: in use by Person C (account 12), walk-up turn since 12:45 PM.");
+  press("cancel", "x");
+  await until(() => titles(d).length === 1);
+  expect(asked(question())).toStartWith("Cancel Person C (account 3)'s booking");
+  d.escape();
+  await settle();
+  press("end_turn", "e");
+  await until(() => titles(d).length === 2);
+  expect(asked(question())).toStartWith("End Person C (account 12)'s walk-up turn");
+  d.escape();
+  await settle();
+  press("block", "b");
+  for (const [i, value] of ["2026-12-14", "now", NOW + 2 * HOUR].entries()) {
+    await until(() => d.shown.selects.length === i + 1);
+    d.pick(value);
+  }
+  await until(() => titles(d).length === 3);
+  expect(question().lines.join(" ")).toContain("Person C (account 3)");
+  d.cleanup();
+});
+
+test("Bookings: without a status the times stay in the lab's zone, and a read of which one part fails keeps the list", async () => {
+  let down = "";
+  const { d, press, text } = await withAdminBookings((op) => (op === down ? { ok: false, code: "forbidden", message: `No ${op}.` } : undefined));
+  d.send(state({ account: ADMIN_B, status: null, service: "client_too_old" }));
+  expect(text()).toContain("Now: not known.");
+  expect(text()).toContain("Times are in the lab's zone, America/Chicago.");
+  for (down of ["admin_current_turn", "admin_bookings", "admin_maintenance", "admin_users"]) {
+    press("refresh", "r");
+    await until(() => text().includes(`No ${down}.`));
+    expect(marked(d, "admin_bookings")).toEqual(["> Mon 14 2:45 PM to 3:45 PM Person C"]);
+  }
+  d.cleanup();
+});
+
+test("Bookings: the bookings a block would cancel, read for an account that has signed out since, open no question and say nothing", async () => {
+  for (const answer of [{ ok: true, output: { bookings: [] } }, { ok: false, code: "forbidden", message: "No bookings." }]) {
+    let held: ((r: unknown) => void) | null = null;
+    let hold = false;
+    const { d, press } = await withAdminBookings((op) => (hold && op === "admin_bookings" ? ((hold = false), new Promise((r) => (held = r))) : undefined));
+    press("block", "b");
+    for (const [i, value] of ["2026-12-14", "now", NOW + 2 * HOUR].entries()) {
+      await until(() => d.shown.selects.length === i + 1);
+      hold = i === 2;
+      d.pick(value);
+    }
+    await until(() => held !== null);
+    d.send(state({ account: OTHER_ADMIN }));
+    held!(answer);
+    await settle();
+    expect([d.open(), titles(d), d.shown.toasts]).toEqual([false, [], []]);
+    d.cleanup();
+  }
+});
+
+test("Bookings: the now line names another day whether the status or the read is the newer one", async () => {
+  const { d, data, press, text } = await withAdminBookings();
+  const held = (now: string) => status({ now, machine: { state: "held", holder: { display_name: "Person C" }, turn: { kind: "walk_up", started_at: at(-HOUR) }, phase: "walk_up" } });
+  d.send(state({ account: ADMIN_B, status: held(at(0)) }));
+  expect(text()).toContain("turn since 12:45 PM.");
+  d.send(state({ account: ADMIN_B, status: held(at(24 * HOUR)) }));
+  expect(text()).toContain("turn since Mon 14, 12:45 PM.");
+  d.send(state({ account: ADMIN_B, status: held(at(0)) }));
+  data.now = at(24 * HOUR);
+  press("refresh", "r");
+  await until(() => text().includes("turn since Mon 14, 12:45 PM."));
+  d.cleanup();
+});
+
+test("Review Focus 3: x reads the booking again, asks about it as it is now, and cancels nothing that is over or could not be read", async () => {
+  let answer: ((op: string) => unknown) | null = null;
+  const { d, data, press, text, question, yes, changes } = await withAdminBookings((op) => answer?.(op));
+  // It started and was extended since the list was read.
+  data.bookings = [BOOKED(8, 2, "Person B", 0, HOUR), BOOKED(1, 3, "Person C", HOUR, 4 * HOUR, { state: "active" })];
+  press("cancel", "x");
+  await until(() => titles(d).length === 1);
+  expect(inputs(d, "admin_bookings").at(-1)).toEqual({ from: at(HOUR), to: at(2 * HOUR) });
+  expect(asked(question())).toStartWith("Cancel Person C's booking on Mon 14, 2:45 PM to 5:45 PM?");
+  expect(asked(question())).toEndWith("Their turn ends after the handover grace.");
+  d.escape();
+  await settle();
+  // It ended, or is gone: the screen says so and reads the list again.
+  for (const now of [[BOOKED(1, 3, "Person C", HOUR, 2 * HOUR, { state: "completed" })], []]) {
+    const [toasts, reads] = [d.shown.toasts.length, count(d, "admin_maintenance")];
+    data.bookings = now;
+    press("cancel", "x");
+    await until(() => count(d, "admin_maintenance") === reads + 1);
+    expect(d.shown.toasts.slice(toasts)).toEqual([{ message: "This booking has ended or was cancelled, so there is nothing to cancel.", variant: "error" }]);
+    data.bookings = [BOOKED(1, 3, "Person C", HOUR, 4 * HOUR, { state: "active" })];
+    press("refresh", "r");
+    await until(() => text().includes("under way"));
+    press("page_up", "pageup");
+    await settle();
+  }
+  // A read that fails says why.
+  answer = (op) => (op === "admin_bookings" ? { ok: false, code: "forbidden", message: "No bookings." } : undefined);
+  press("cancel", "x");
+  await until(() => d.shown.toasts.length === 3);
+  expect(d.shown.toasts[2]).toEqual({ message: "No bookings.", variant: "error" });
+  await settle();
+  expect([d.open(), titles(d).length]).toEqual([false, 1]);
+  // While it is read a second x does nothing, and for another account it asks nothing.
+  const held: Array<(r: unknown) => void> = [];
+  answer = (op) => (op === "admin_bookings" ? new Promise((r) => held.push(r)) : undefined);
+  press("cancel", "x");
+  expect(press("cancel", "x")).toBe(false);
+  await until(() => held.length === 1);
+  answer = null;
+  d.send(state({ account: OTHER_ADMIN }));
+  held[0]!({ ok: true, output: { bookings: data.bookings } });
+  await until(() => marked(d, "admin_bookings").length > 0);
+  await settle();
+  expect([d.open(), titles(d).length, held.length, d.shown.toasts.length]).toEqual([false, 1, 1, 3]);
+  // A booking under way in the list is cancelled too.
+  press("cancel", "x");
+  await until(() => titles(d).length === 2);
+  yes();
+  await until(() => changes().length === 1);
+  expect(changes()[0]!.input).toEqual({ user_id: 99, id: 1 });
+  d.cleanup();
+});
+
+test("Bookings: a refused block shows only the service's words", async () => {
+  const PAST = { ok: false, code: "invalid_request", message: "A block starts no earlier than the current minute." };
+  const { d, press, yes } = await withAdminBookings((op) => (op === "admin_add_block" ? PAST : undefined));
+  press("block", "b");
+  for (const [i, value] of ["2026-12-14", NOW + 15 * MIN, NOW + HOUR].entries()) {
+    await until(() => d.shown.selects.length === i + 1);
+    d.pick(value);
+  }
+  await until(() => titles(d).length === 1);
+  const reads = count(d, "admin_maintenance");
+  yes();
+  await until(() => count(d, "admin_maintenance") === reads + 1);
+  await settle();
+  expect(d.shown.toasts).toEqual([{ message: PAST.message, variant: "error" }]);
+  d.cleanup();
 });

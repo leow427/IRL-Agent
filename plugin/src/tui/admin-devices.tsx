@@ -50,10 +50,9 @@ export function createAdminDevicesScreen(ctx: Plugin.Context, irl: IrlClient, ch
     title: "Devices",
     load: () => read(irl, "admin_devices", {}),
     view: (data) => {
-      const status = state()?.status;
-      // The service's clock, since the laptop's may differ.
-      const now = status ? Date.parse(status.now) : Date.now();
-      return devicesAdminView(data.devices, { currentDeviceId: data.current_device_id, filterUserId: person(), now, tz: status?.time_zone ?? null });
+      const tz = state()?.status?.time_zone ?? null;
+      // The service's clock as of this read: the laptop's may differ, and a status is as old as the last change.
+      return devicesAdminView(data.devices, { currentDeviceId: data.current_device_id, filterUserId: person(), now: Date.parse(data.now), tz });
     },
     actions: [
       {

@@ -3,12 +3,10 @@ import type { Plugin } from "@opencode/plugin/tui";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
 import { accountNames } from "../view/admin";
-import { CHOICE_TEXT_WIDTH } from "../view/booking";
 import { afterAddPrompt, codeShown, disableConfirm, DISPLAY_NAME_MAX, PEOPLE_COPY, peopleView, QUESTION_NAME_WIDTH, roleConfirm } from "../view/people";
-import { wrapText } from "../view/width";
+import { createListActions } from "./admin-actions";
 import { adminListScreen, type ListAction, type ListCtx, read } from "./admin-list";
 import { createAdminProfileScreen, type Person } from "./admin-profile";
-import { ask } from "./book";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
@@ -16,7 +14,6 @@ import { modal } from "./read-screen";
 
 type Data = { users: AdminUser[]; devices: AdminDevice[] };
 type Ctx = ListCtx<Data, number>;
-type ChangeOp = "admin_create_user" | "admin_update_user" | "admin_disable_user" | "admin_issue_code";
 
 /** The people's names in questions, two of one name told apart. */
 const namesOf = (users: AdminUser[]) => accountNames(users.map((u) => [u.id, u.display_name]), QUESTION_NAME_WIDTH);
@@ -29,21 +26,7 @@ const namesOf = (users: AdminUser[]) => accountNames(users.map((u) => [u.id, u.d
 export function createAdminPeopleScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope, state: () => ClientState | null) {
   const profile = createAdminProfileScreen(ctx, irl, choice, scope, state);
   const tz = () => state()?.status?.time_zone ?? null;
-  /** The action that runs, until its last request answers: a second key press meanwhile starts none. */
-  let running: object | null = null;
-  function once(action: () => Promise<void>): void {
-    const mine = (running = {});
-    void action().finally(() => void (running === mine && (running = null)));
-  }
-
-  /** Runs one change and reads the list again, accepted or refused. Null when it was refused or the account changed. */
-  async function change<K extends ChangeOp>(c: Ctx, op: K, input: RpcOps[K]["input"]): Promise<RpcOps[K]["output"] | null> {
-    const r = await irl.call(op, input);
-    if (scope.account() !== c.at) return null;
-    if (!r.ok) c.say(r.message);
-    void c.reload();
-    return r.ok ? (r.output as RpcOps[K]["output"]) : null;
-  }
+  const { busy, once, change, confirmed, reset } = createListActions(ctx, irl, choice, scope);
 
   /** What was typed, or undefined when the prompt was closed, left empty or the account changed. */
   async function typed(c: Ctx, prompt: { title: string; description: string; value?: string }): Promise<string | undefined> {
@@ -57,11 +40,6 @@ export function createAdminPeopleScreen(ctx: Plugin.Context, irl: IrlClient, cho
     // The service answers a name too long only with "Invalid request.".
     if (text !== undefined && text.length > DISPLAY_NAME_MAX) return void c.say(PEOPLE_COPY.tooLong);
     return text;
-  }
-
-  async function confirmed(c: Ctx, title: string, text: string, buttons: string[], yes: 0 | 1): Promise<boolean> {
-    const pressed = await ask(ctx, choice, scope, { title, lines: wrapText(text, CHOICE_TEXT_WIDTH), buttons }, 1 - yes);
-    return pressed === yes && scope.account() === c.at;
   }
 
   async function issueCode(c: Ctx, p: Person): Promise<void> {
@@ -109,9 +87,9 @@ export function createAdminPeopleScreen(ctx: Plugin.Context, irl: IrlClient, cho
     row: true,
     run: (c) => {
       const u = c.data.users.find((x) => x.id === c.selected);
-      if (u === undefined || running !== null || modal(ctx)) return false;
+      if (u === undefined || busy()) return false;
       if (u.status === "disabled") return c.say(PEOPLE_COPY.disabled);
-      once(() => run(c, u, { id: u.id, name: namesOf(c.data.users).get(u.id)! }));
+      return once(() => run(c, u, { id: u.id, name: namesOf(c.data.users).get(u.id)! }));
     },
   });
 
@@ -133,10 +111,7 @@ export function createAdminPeopleScreen(ctx: Plugin.Context, irl: IrlClient, cho
         id: "add",
         key: "a",
         label: "add",
-        run: (c) => {
-          if (running !== null || modal(ctx)) return false;
-          once(() => add(c));
-        },
+        run: (c) => once(() => add(c)),
       },
       onPerson("rename", "n", "rename", rename),
       onPerson("role", "o", "change the role", changeRole),
@@ -147,7 +122,7 @@ export function createAdminPeopleScreen(ctx: Plugin.Context, irl: IrlClient, cho
   });
   return {
     open: list.open,
-    account: () => ((running = null), list.account(), profile.account()),
+    account: () => (reset(), list.account(), profile.account()),
     unregister: () => (list.unregister(), profile.unregister()),
   };
 }
