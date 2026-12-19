@@ -1,8 +1,9 @@
+import type { SecurityEventType } from "@irl/shared";
 import type { Clock } from "../clock";
 import type { Db } from "../db/sqlite";
 import type { AuditDetails } from "./audit";
 
-export type SecurityEventType = "enroll_no_match" | "enroll_bad_code" | "enroll_code_missing" | "enroll_rate_limited";
+export type { SecurityEventType };
 
 export function recordSecurityEvent(db: Db, clock: Clock, type: SecurityEventType, userId: number | null, details: AuditDetails = {}): void {
   db.run("INSERT INTO security_events (at, type, user_id, details) VALUES (?, ?, ?, ?)", clock.now(), type, userId, JSON.stringify(details));

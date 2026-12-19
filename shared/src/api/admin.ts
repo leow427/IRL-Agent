@@ -40,7 +40,45 @@ export type AdminDevice = z.infer<typeof AdminDevice>;
 export const AdminDeviceListResponse = z.object({ devices: z.array(AdminDevice) });
 export type AdminDeviceListResponse = z.infer<typeof AdminDeviceListResponse>;
 
-export const AuditListQuery = z.object({ after_id: z.coerce.number().int().min(0).optional(), limit: Limit });
+/** Every action the audit log records. */
+export const AUDIT_ACTIONS = [
+  "setup.admin_created",
+  "setup.code_issued",
+  "setup.roster_imported",
+  "user.created",
+  "user.updated",
+  "user.disabled",
+  "code.issued",
+  "device.enrolled",
+  "device.removed",
+  "require_code.changed",
+  "setting.changed",
+  "audit.checkpoint",
+  "booking.cancelled",
+  "turn.ended",
+  "maintenance.mode_changed",
+  "maintenance.block_created",
+  "maintenance.block_removed",
+  "profile.changed",
+  "project.created",
+  "project.updated",
+] as const;
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+export const SECURITY_EVENT_TYPES = ["enroll_no_match", "enroll_bad_code", "enroll_code_missing", "enroll_rate_limited"] as const;
+export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
+
+/** `after_id` pages the order `asc`, and `before_id` the order `desc`. An `action` ending in `.` names a group. */
+export const AuditListQuery = z
+  .object({
+    after_id: z.coerce.number().int().min(0).optional(),
+    before_id: z.coerce.number().int().min(1).optional(),
+    order: z.enum(["asc", "desc"]).default("asc"),
+    action: z.string().regex(/^[a-z_]+\.([a-z_]+)?$/).optional(),
+    user_id: z.coerce.number().int().min(1).optional(),
+    limit: Limit,
+  })
+  .refine((q) => (q.order === "asc" ? q.before_id : q.after_id) === undefined);
 export type AuditListQuery = z.infer<typeof AuditListQuery>;
 
 export const AuditEntry = z.object({
@@ -58,8 +96,8 @@ export const AuditEntry = z.object({
 });
 export type AuditEntry = z.infer<typeof AuditEntry>;
 
-/** next_after_id is the after_id for the next page, or null on the last page. */
-export const AuditListResponse = z.object({ entries: z.array(AuditEntry), next_after_id: z.number().nullable() });
+/** The cursor of the order asked for is the next page's, or null on the last page. The other cursor is null. */
+export const AuditListResponse = z.object({ entries: z.array(AuditEntry), next_after_id: z.number().nullable(), next_before_id: z.number().nullable() });
 export type AuditListResponse = z.infer<typeof AuditListResponse>;
 
 export const AuditVerifyResponse = z.object({ ok: z.boolean(), checked: z.number().optional(), broken_at_id: z.number().optional() });

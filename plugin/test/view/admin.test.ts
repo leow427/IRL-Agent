@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { ADMIN_ONLY, ADMIN_SCREENS, type AdminScreenId, adminMenu, projectsView } from "../../src/view/admin";
+import { accountNames, ADMIN_ONLY, ADMIN_SCREENS, type AdminScreenId, adminMenu, projectsView } from "../../src/view/admin";
 import { widthOf } from "../../src/view/width";
 import { pluginService, pluginWindow } from "../support/plugin";
 
@@ -25,6 +25,8 @@ test("/admin for a staff account explains and calls no admin route", async () =>
     ["admin_users", {}],
     ["admin_devices", {}],
     ["admin_remove_device", { user_id: s.b.user.id, id: s.b.device.id }],
+    ["admin_audit", {}],
+    ["admin_verify_audit", {}],
   ] as const) {
     expect(await w.call(op, input)).toEqual({ ok: false, code: "forbidden", message: ADMIN_ONLY });
   }
@@ -83,4 +85,12 @@ test("no admin line is wider than 80 columns with a 60-character project name", 
   const lines = [...adminMenu("admin", ALL), ...adminMenu("staff", ALL), ...projectsView([{ id: 1, name: "W".repeat(60), active: false }], 0)];
   for (const line of lines) expect(widthOf(line)).toBeLessThanOrEqual(80);
   expect(projectsView([{ id: 1, name: "W".repeat(60), active: false }], 0)[2]).toEndWith(" · archived");
+});
+
+test("people who share a name, and accounts whose name was removed, carry the account id, which a cut keeps", () => {
+  const people = [[2, "Person B"], [3, "Person C"], [12, "Person B"], [7, "Removed account"]] as const;
+  expect([...accountNames(people)]).toEqual([[2, "Person B (account 2)"], [3, "Person C"], [12, "Person B (account 12)"], [7, "Removed account (account 7)"]]);
+  // Names that read the same once cut are told apart too.
+  const long = [...accountNames([[1, `${"W".repeat(60)}1`], [12, `${"W".repeat(60)}2`]], 56).values()];
+  expect(long).toEqual([`${"W".repeat(43)}… (account 1)`, `${"W".repeat(42)}… (account 12)`]);
 });

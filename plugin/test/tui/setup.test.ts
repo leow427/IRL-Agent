@@ -1723,8 +1723,9 @@ test("the /admin menu opens the selected screen with Enter, and any screen with 
   expect(lines(d, "admin")).toContain("> 2  Devices");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 2  Devices");
-  d.key("irl.admin.open", "down");
-  d.key("irl.admin.open", "down");
+  for (let i = 0; i < 3; i++) d.key("irl.admin.open", "down");
+  expect(lines(d, "admin")).toContain("> 8  Audit log");
+  d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 4  Projects");
   d.key("irl.admin.open", "return");
   expect(d.route()).toMatchObject({ name: "admin_projects" });
@@ -2107,4 +2108,265 @@ test("Devices: with no device the keys name no row's action, and a person picked
   expect(listLines(d, "admin_devices").at(-1)).toBe("Up and Down: scroll · f: filter by person · r: refresh · Escape: back");
   expect(d.key("irl.admin_devices.remove", "x")).toBe(false);
   d.cleanup();
+});
+
+const AUDIT = (id: number) => ({ id, at: at(0), actor_kind: "user", actor_user_id: 2, actor_device_id: 1, action: "device.removed", target_kind: "device", target_id: String(id), details: { user_id: 3 }, prev_hash: "", hash: "" });
+
+/** Person B, an admin, on the Audit log screen of five entries in pages of two. `gone` fails the next pages. */
+async function withAudit() {
+  const data = {
+    gone: false,
+    usersGone: false,
+    chain: { ok: true, checked: 5 } as object,
+    /** With a list here, each page or check waits in it until the test answers it. */
+    pages: null as Array<() => void> | null,
+    checks: null as Array<(chain: object) => void> | null,
+  };
+  const { d } = await withRecords("admin", (op, input) => {
+    if (op === "admin_users" && data.usersGone) return { ok: false, code: "forbidden", message: "No people." };
+    if (op === "admin_users") return { ok: true, output: { users: [{ id: 3, display_name: "Person C" }, { id: 2, display_name: "Person B" }] } };
+    const { checks, pages } = data;
+    if (op === "admin_verify_audit") return checks === null ? { ok: true, output: data.chain } : new Promise((r) => checks.push((output) => r({ ok: true, output })));
+    if (op !== "admin_audit") return undefined;
+    if (data.gone) return { ok: false, code: "network", message: "Gone." };
+    const entries = [5, 4, 3, 2, 1].filter((id) => id < (input.before_id ?? 6)).slice(0, 2).map(AUDIT);
+    const last = entries.at(-1)!.id;
+    const reply = { ok: true, output: { entries, next_after_id: null, next_before_id: last > 1 ? last : null, labels: {} } };
+    return pages === null ? reply : new Promise((r) => pages.push(() => r(reply)));
+  });
+  d.command("irl.admin");
+  d.key("irl.admin.open", "8");
+  await until(() => marked(d, "admin_audit").length > 0);
+  const on = (id: number) => marked(d, "admin_audit")[0]?.endsWith(`device ${id}.`);
+  return { d, data, on, text: () => listLines(d, "admin_audit").join("\n"), press: (id: string, key: string) => d.key(`irl.admin_audit.${id}`, key) };
+}
+
+test("Audit log: ] and [ page through older and newer entries, each from its first, and only opening and r verify the log", async () => {
+  const { d, data, on, text, press } = await withAudit();
+  expect(inputs(d, "admin_audit")).toEqual([{ order: "desc", limit: 50 }]);
+  expect(marked(d, "admin_audit")).toEqual(["> 2026-12-14 1:45 PM Person B removed Person C's device 5."]);
+  expect(text()).toContain("Audit log: intact, 5 entries checked.");
+  expect(press("newer", "[")).toBe(false);
+  press("down", "down");
+  press("older", "]");
+  // Pressed again before the page arrives, it asks for nothing more.
+  press("older", "]");
+  await until(() => on(3) === true);
+  expect(inputs(d, "admin_audit").slice(1)).toEqual([{ order: "desc", limit: 50, before_id: 4 }]);
+  // A page that cannot be read leaves this one, and r asks for it again.
+  data.gone = true;
+  press("older", "]");
+  await until(() => text().includes("Could not reach the lab service."));
+  expect(on(3)).toBe(true);
+  data.gone = false;
+  expect(count(d, "admin_verify_audit")).toBe(1);
+  press("refresh", "r");
+  await until(() => on(1) === true);
+  expect(count(d, "admin_verify_audit")).toBe(2);
+  expect(press("older", "]")).toBe(false);
+  const asked = count(d, "admin_audit");
+  press("newer", "[");
+  // Pressed again before the page arrives, it asks for nothing more either.
+  press("newer", "[");
+  await until(() => on(3) === true);
+  expect(count(d, "admin_audit")).toBe(asked + 1);
+  press("newer", "[");
+  await until(() => on(5) === true);
+  expect(inputs(d, "admin_audit").at(-1)).toEqual({ order: "desc", limit: 50 });
+  expect(count(d, "admin_verify_audit")).toBe(2);
+  expect(text()).toContain("Audit log: intact, 5 entries checked.");
+  d.cleanup();
+});
+
+test("Audit log: f and u filter from the newest entry, c clears both, and another account or a new visit starts without them", async () => {
+  const { d, on, text, press } = await withAudit();
+  expect(press("clear", "c")).toBe(false);
+  press("older", "]");
+  await until(() => on(3) === true);
+  press("filter", "f");
+  await until(() => d.shown.selects.length === 1);
+  expect(d.shown.selects[0]!.options.slice(0, 3) as unknown[]).toEqual([
+    { title: "Everything", value: null },
+    { title: "People and roles", value: "user." },
+    { title: "Devices", value: "device." },
+  ]);
+  d.pick("device.");
+  await until(() => text().includes("Showing Devices, newest first."));
+  expect(on(5)).toBe(true);
+  press("person", "u");
+  await until(() => d.shown.selects.length === 2);
+  expect(d.shown.selects[1]!.options as unknown[]).toEqual([
+    { title: "Everyone", value: null },
+    { title: "Person B", value: 2 },
+    { title: "Person C", value: 3 },
+  ]);
+  d.pick(3);
+  await until(() => text().includes("Showing Devices, about Person C, newest first."));
+  expect(inputs(d, "admin_audit").at(-1)).toEqual({ order: "desc", limit: 50, action: "device.", id: 3 });
+  press("older", "]");
+  await until(() => on(3) === true);
+  expect(inputs(d, "admin_audit").at(-1)).toEqual({ order: "desc", limit: 50, action: "device.", id: 3, before_id: 4 });
+  press("clear", "c");
+  await until(() => text().includes("Showing everything, newest first."));
+  expect(inputs(d, "admin_audit").at(-1)).toEqual({ order: "desc", limit: 50 });
+  for (const again of [() => d.send(state({ account: OTHER_ADMIN })), () => (press("back", "escape"), d.key("irl.admin.open", "8"))]) {
+    press("filter", "f");
+    await settle();
+    d.pick("device.");
+    await until(() => text().includes("Showing Devices"));
+    again();
+    await until(() => text().includes("Showing everything"));
+    expect(inputs(d, "admin_audit").at(-1)).toEqual({ order: "desc", limit: 50 });
+  }
+  d.cleanup();
+});
+
+test("Audit log: a filter chosen just before another account signs in reads nothing with it", async () => {
+  const { d, press } = await withAudit();
+  press("filter", "f");
+  await until(() => d.shown.selects.length === 1);
+  d.pick("device.");
+  d.send(state({ account: OTHER_ADMIN }));
+  await until(() => marked(d, "admin_audit").length > 0);
+  await settle();
+  expect(inputs(d, "admin_audit")).toEqual(Array(2).fill({ order: "desc", limit: 50 }));
+  d.cleanup();
+});
+
+test("Audit log: a check that finds the log broken is shown although the page cannot be read, and kept by the pages after it", async () => {
+  const { d, data, on, press, text } = await withAudit();
+  const said = () => text().replace(/\s+/g, " ");
+  data.gone = true;
+  data.chain = { ok: false, broken_at_id: 4 };
+  press("refresh", "r");
+  await until(() => said().includes("Press r to try again. Audit log: broken at entry 4."));
+  // The page still shown says so too, and goes on saying so when the next one cannot be read either.
+  expect(said()).toContain("Audit log Audit log: broken at entry 4.");
+  expect(said()).not.toContain("intact");
+  press("older", "]");
+  await until(() => count(d, "admin_audit") === 3);
+  await settle();
+  expect(said()).toContain("Audit log Audit log: broken at entry 4.");
+  expect(said()).not.toContain("intact");
+  data.gone = false;
+  press("refresh", "r");
+  await until(() => on(3) === true);
+  press("newer", "[");
+  await until(() => on(5) === true);
+  press("older", "]");
+  await until(() => on(3) === true);
+  expect(said()).toContain("Audit log: broken at entry 4.");
+  expect(said()).not.toContain("intact");
+  expect(count(d, "admin_verify_audit")).toBe(3);
+  d.cleanup();
+});
+
+test("Audit log: what r's check found is shown although a newer page's own check has not answered", async () => {
+  const { d, data, press, text } = await withAudit();
+  data.checks = [];
+  press("refresh", "r");
+  await until(() => data.checks!.length === 1);
+  press("older", "]");
+  await until(() => data.checks!.length === 2);
+  data.checks[0]!({ ok: false, broken_at_id: 4 });
+  await settle();
+  expect(text()).toContain("broken at entry 4");
+  expect(text()).not.toContain("intact");
+  d.cleanup();
+});
+
+test("Audit log: another account or a new visit shows no earlier result, not even one that answers late", async () => {
+  for (const again of ["account", "visit"]) {
+    const { d, data, press, text } = await withAudit();
+    data.checks = [];
+    press("refresh", "r");
+    await until(() => data.checks!.length === 1);
+    if (again === "account") d.send(state({ account: OTHER_ADMIN }));
+    else (press("back", "escape"), d.key("irl.admin.open", "8"));
+    expect(text()).not.toContain("intact");
+    await until(() => data.checks!.length === 2);
+    data.checks[0]!({ ok: false, broken_at_id: 4 });
+    await settle();
+    expect(text()).not.toMatch(/intact|broken/);
+    data.checks[1]!({ ok: true, checked: 5 });
+    await until(() => marked(d, "admin_audit").length > 0);
+    expect(text()).toContain("intact");
+    d.cleanup();
+  }
+});
+
+test("Audit log: f and u open no dialog over another", async () => {
+  const { d, press } = await withAudit();
+  d.send(state({ account: ADMIN_B, status: CARD() }));
+  expect(d.open()).toBe(true);
+  const dialogs = d.shown.dialogs;
+  expect([press("filter", "f"), press("person", "u")]).toEqual([false, false]);
+  await settle();
+  expect(d.shown.selects).toEqual([]);
+  expect(d.shown.dialogs).toBe(dialogs);
+  expect(d.open()).toBe(true);
+  d.cleanup();
+});
+
+test("Devices and Audit log: the person filters tell two people with one name apart", async () => {
+  const { d, data } = await withAdminDevices((op) => {
+    if (op === "admin_users") return { ok: true, output: { users: [2, 12].map((id) => ({ id, display_name: "Person B" })) } };
+    if (op === "admin_verify_audit") return { ok: true, output: { ok: true, checked: 1 } };
+    if (op === "admin_audit") return { ok: true, output: { entries: [AUDIT(1)], next_after_id: null, next_before_id: null, labels: {} } };
+    return undefined;
+  });
+  const options = () => d.shown.selects.at(-1)!.options.map((o: any) => o.title);
+  data.devices = [DEVICE(1, 2, "Person B", "Laptop B"), DEVICE(2, 12, "Person B", "Laptop C")];
+  d.key("irl.admin_devices.refresh", "r");
+  await until(() => listLines(d, "admin_devices").includes("2 devices"));
+  d.key("irl.admin_devices.filter", "f");
+  await until(() => d.shown.selects.length === 1);
+  expect(options()).toEqual(["Everyone", "Person B (account 12)", "Person B (account 2)"]);
+  d.escape();
+  d.key("irl.admin_devices.back", "escape");
+  d.key("irl.admin.open", "8");
+  await until(() => marked(d, "admin_audit").length > 0);
+  d.key("irl.admin_audit.person", "u");
+  await until(() => d.shown.selects.length === 2);
+  expect(options()).toEqual(["Everyone", "Person B (account 12)", "Person B (account 2)"]);
+  d.pick(12);
+  await until(() => listLines(d, "admin_audit").join(" ").includes("about Person B (account 12), newest first."));
+  d.cleanup();
+});
+
+test("Audit log: the check is said when only the people cannot be read", async () => {
+  const { d, data, press, text } = await withAudit();
+  data.usersGone = true;
+  data.chain = { ok: false, broken_at_id: 4 };
+  press("refresh", "r");
+  await until(() => text().replace(/\s+/g, " ").includes("No people. Audit log: broken at entry 4."));
+  d.cleanup();
+});
+
+test("Audit log: a page asked for before r's check answers checks again, and an older check never replaces a newer one", async () => {
+  const INTACT = { ok: true, checked: 5 };
+  const BROKEN = { ok: false, broken_at_id: 4 };
+  // What answers for the second page, in turn: r's check, the page's own check, and the page.
+  for (const order of ["old new page", "page old new", "page new old", "new page old", "new old page"]) {
+    const { d, data, on, press, text } = await withAudit();
+    data.checks = [];
+    data.pages = [];
+    press("refresh", "r");
+    await until(() => data.checks!.length === 1 && data.pages!.length === 1);
+    press("older", "]");
+    await until(() => data.checks!.length === 2 && data.pages!.length === 2);
+    data.pages[0]!();
+    for (const step of order.split(" ")) {
+      if (step === "page") data.pages[1]!();
+      else data.checks[step === "old" ? 0 : 1]!(step === "old" ? INTACT : BROKEN);
+      await settle();
+    }
+    expect([order, on(3), text().includes("broken at entry 4")]).toEqual([order, true, true]);
+    // The page after it keeps the newest result, and checks nothing.
+    data.pages = null;
+    press("older", "]");
+    await until(() => on(1) === true);
+    expect([order, text().includes("broken at entry 4"), data.checks.length]).toEqual([order, true, 2]);
+    d.cleanup();
+  }
 });

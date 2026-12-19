@@ -1,30 +1,11 @@
 import { createHash } from "node:crypto";
+import type { AuditAction } from "@irl/shared";
 import type { Clock } from "../clock";
 import type { Db } from "../db/sqlite";
 
 export type AuditActor = { kind: "user"; userId: number; deviceId: number | null } | { kind: "setup" } | { kind: "system" };
 
-export type AuditAction =
-  | "setup.admin_created"
-  | "setup.code_issued"
-  | "setup.roster_imported"
-  | "user.created"
-  | "user.updated"
-  | "user.disabled"
-  | "code.issued"
-  | "device.enrolled"
-  | "device.removed"
-  | "require_code.changed"
-  | "setting.changed"
-  | "audit.checkpoint"
-  | "booking.cancelled"
-  | "turn.ended"
-  | "maintenance.mode_changed"
-  | "maintenance.block_created"
-  | "maintenance.block_removed"
-  | "profile.changed"
-  | "project.created"
-  | "project.updated";
+export type { AuditAction };
 
 export type AuditDetails = Record<string, string | number | boolean | null>;
 
@@ -53,11 +34,12 @@ function entryHash(r: Omit<AuditRow, "id" | "hash">): string {
   return createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 }
 
-/** The stored details, or null when the text is not a JSON object (a planted row must not crash a reader). */
+/** The stored details, or null when the text is not a JSON object of plain values (a planted row must not crash a reader). */
 function parseDetails(text: string): AuditDetails | null {
   try {
     const v: unknown = JSON.parse(text);
-    return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as AuditDetails) : null;
+    const flat = typeof v === "object" && v !== null && !Array.isArray(v) && Object.values(v).every((x) => x === null || typeof x !== "object");
+    return flat ? (v as AuditDetails) : null;
   } catch {
     return null;
   }
@@ -103,8 +85,33 @@ export function appendAudit(
   });
 }
 
-export function listAudit(db: Db, opts: { afterId?: number; limit: number }): AuditRow[] {
-  return db.all<StoredRow>("SELECT * FROM audit_log WHERE id > ? ORDER BY id LIMIT ?", opts.afterId ?? 0, opts.limit).map(parse);
+/**
+ * Entries in id order, oldest first unless `order` is `desc`. An `action` ending in `.` matches that group's prefix.
+ * `userId` matches the actor, the target and the accounts named in the details.
+ */
+export function listAudit(
+  db: Db,
+  opts: { afterId?: number; beforeId?: number; order?: "asc" | "desc"; action?: string; userId?: number; limit: number },
+): AuditRow[] {
+  const where = ["id > ?"];
+  const params: Array<string | number> = [opts.afterId ?? 0];
+  const add = (clause: string, ...values: Array<string | number>) => (where.push(clause), params.push(...values));
+  if (opts.beforeId !== undefined) add("id < ?", opts.beforeId);
+  if (opts.action?.endsWith(".")) add("substr(action, 1, ?) = ?", opts.action.length, opts.action);
+  else if (opts.action !== undefined) add("action = ?", opts.action);
+  if (opts.userId !== undefined) {
+    // A planted row's details may not be JSON, which json_extract would throw on.
+    add(
+      `(actor_user_id = ? OR (target_kind = 'user' AND target_id = ?) OR CASE WHEN json_valid(details) THEN
+        ? IN (json_extract(details, '$.user_id'), json_extract(details, '$.owner_user_id'), json_extract(details, '$.holder_user_id')) END)`,
+      opts.userId,
+      String(opts.userId),
+      opts.userId,
+    );
+  }
+  return db
+    .all<StoredRow>(`SELECT * FROM audit_log WHERE ${where.join(" AND ")} ORDER BY id ${opts.order === "desc" ? "DESC" : "ASC"} LIMIT ?`, ...params, opts.limit)
+    .map(parse);
 }
 
 export function verifyAuditChain(db: Db): { ok: true; checked: number } | { ok: false; brokenAtId: number } {

@@ -1,5 +1,5 @@
 import type { ProjectInfo } from "@irl/shared";
-import { cutName } from "./width";
+import { cutName, widthOf } from "./width";
 
 export const ADMIN_ONLY = "Only admins can open the admin screens.";
 export const ADMIN_SIGNED_OUT = "Sign in to IRL Agent to open the admin screens.";
@@ -36,6 +36,26 @@ export function adminMenu(role: "staff" | "admin" | null, registered: ReadonlySe
     "",
     "Up and Down: select · Enter, or a screen's number: open · Escape: back",
   ];
+}
+
+/** The name the service gives a disabled account once its own is removed (section 11.2). */
+const REMOVED_NAME = "Removed account";
+
+/**
+ * The accounts' names by id, at most `max` columns wide. A name that several accounts share, or that replaces a removed
+ * one, carries the account's id, which is never cut off.
+ */
+export function accountNames(people: Iterable<readonly [number, string]>, max = Infinity): Map<number, string> {
+  const cut = [...people].map(([id, name]) => ({ id, name, shown: cutName(name, max) }));
+  const count = new Map<string, number>();
+  for (const p of cut) count.set(p.shown, (count.get(p.shown) ?? 0) + 1);
+  return new Map(
+    cut.map(({ id, name, shown }) => {
+      if (count.get(shown) === 1 && name !== REMOVED_NAME) return [id, shown];
+      const suffix = ` (account ${id})`;
+      return [id, cutName(name, max - widthOf(suffix)) + suffix];
+    }),
+  );
 }
 
 /** The Projects screen (PA-83): every project, active or archived in words, the `selected` one marked with `>`. */

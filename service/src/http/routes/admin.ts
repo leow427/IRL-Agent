@@ -42,7 +42,17 @@ const toAdminUser = (u: UserRow & { device_count: number }): AdminUser => ({
   device_count: u.device_count,
 });
 
-const toAuditEntry = (r: AuditRow): AuditEntry => ({ ...r, at: iso(r.at) });
+/** 9999-12-31, the last day a timestamp in the API can hold. */
+const LAST_MS = Date.UTC(9999, 11, 31);
+const idOrNull = (v: unknown) => (typeof v === "number" ? v : null);
+
+/** A planted row may hold any value, and must not hide the log that the check reports as broken: an unusable time reads as 1970. */
+const toAuditEntry = (r: AuditRow): AuditEntry => ({
+  ...r,
+  at: iso(r.at >= 0 && r.at <= LAST_MS ? r.at : 0),
+  actor_user_id: idOrNull(r.actor_user_id),
+  actor_device_id: idOrNull(r.actor_device_id),
+});
 
 /** requireDevice and requireAdmin run group-wide (app.ts), so every route here is checked for the admin role. */
 export function registerAdmin(app: Hono<AppEnv>, ctx: ServiceContext): void {
@@ -107,10 +117,10 @@ export function registerAdmin(app: Hono<AppEnv>, ctx: ServiceContext): void {
   app.get("/api/admin/audit", (c) => {
     const q = parseQuery(c, AuditListQuery);
     // One row past the page says whether another page follows.
-    const rows = listAudit(ctx.db, { afterId: q.after_id, limit: q.limit + 1 });
+    const rows = listAudit(ctx.db, { afterId: q.after_id, beforeId: q.before_id, order: q.order, action: q.action, userId: q.user_id, limit: q.limit + 1 });
     const page = rows.slice(0, q.limit);
-    const more = rows.length > q.limit;
-    return c.json({ entries: page.map(toAuditEntry), next_after_id: more ? page.at(-1)!.id : null } satisfies AuditListResponse);
+    const next = rows.length > q.limit ? page.at(-1)!.id : null;
+    return c.json({ entries: page.map(toAuditEntry), next_after_id: q.order === "asc" ? next : null, next_before_id: q.order === "desc" ? next : null } satisfies AuditListResponse);
   });
 
   app.get("/api/admin/audit/verify", (c) => {

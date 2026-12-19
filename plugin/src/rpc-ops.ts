@@ -5,6 +5,9 @@ import type { AcceptedProfile } from "./view/profile";
 import type {
   AdminDeviceListResponse,
   AdminUserListResponse,
+  AuditListQuery,
+  AuditListResponse,
+  AuditVerifyResponse,
   BookingResponse,
   CalendarQuery,
   CalendarResponse,
@@ -99,6 +102,9 @@ export type RpcOps = {
   admin_devices: { input: Record<string, never>; output: AdminDeviceListResponse & { current_device_id: number | null } };
   /** `signed_out`: the device was this client's own, which is signed out when the operation answers. */
   admin_remove_device: { input: { user_id: number; id: number }; output: { signed_out: boolean } };
+  /** A page of the audit log. `id` is the person filtered by. `labels` names the settings in words, by key. */
+  admin_audit: { input: Partial<Omit<AuditListQuery, "user_id">> & { id?: number }; output: AuditListResponse & { labels: Record<string, string> } };
+  admin_verify_audit: { input: Record<string, never>; output: AuditVerifyResponse };
 };
 
 /** The output of the RPC method `call`. `details` are the service's own, such as the `reason` of a refusal. */

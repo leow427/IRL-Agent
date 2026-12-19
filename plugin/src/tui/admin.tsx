@@ -3,6 +3,7 @@ import { createMemo, createSignal, For } from "solid-js";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
 import { ADMIN_SCREENS, type AdminScreenId, adminMenu, PROJECT_NAME_MAX, PROJECT_PROMPTS, projectsView, screenDigit } from "../view/admin";
+import { createAdminAuditScreen } from "./admin-audit";
 import { createAdminDevicesScreen } from "./admin-devices";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
@@ -98,6 +99,7 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
   const screens: Partial<Record<AdminScreenId, { open(): void; account(): void; unregister(): void }>> = {
     devices: createAdminDevicesScreen(ctx, irl, choice, scope, state),
     projects,
+    audit: createAdminAuditScreen(ctx, irl, scope, state),
   };
   const listed = ADMIN_SCREENS.filter((s) => screens[s.id]);
   const registered = new Set(listed.map((s) => s.id));

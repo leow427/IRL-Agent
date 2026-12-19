@@ -353,6 +353,12 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         return { signed_out };
       }),
     };
+    const positive = z.number().int().positive().optional();
+    ops.admin_audit = {
+      input: z.object({ order: z.enum(["asc", "desc"]).optional(), after_id: z.number().int().min(0).optional(), before_id: positive, limit: positive, action: z.string().optional(), id: positive }),
+      run: forAdmin(async ({ id, ...q }) => ({ ...(await api.adminAudit({ ...q, user_id: id })), labels: {} })),
+    };
+    ops.admin_verify_audit = { input: z.object({}), run: forAdmin(() => api.adminVerifyAudit()) };
 
     /** A refused key signs out, and a refused client version pauses the lab's model, from any reply. */
     function refuse(code: Refusal): void {

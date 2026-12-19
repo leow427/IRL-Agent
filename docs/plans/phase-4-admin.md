@@ -740,9 +740,9 @@ Replace Phase 3's test "the admin menu lists only the screens that exist" with t
 ### Task 5: The Audit log screen
 
 **Files:**
-- Create: `plugin/src/view/audit.ts`, `plugin/src/tui/admin-audit.tsx`
-- Modify: `shared/src/api/admin.ts`, `service/src/records/audit.ts`, `service/src/records/security-events.ts`, `service/src/http/routes/admin.ts`, `plugin/src/view/admin.ts`, `plugin/src/core/api.ts`, `plugin/src/server/setup.ts`, `plugin/src/rpc-ops.ts`
-- Test: `service/test/records/audit.test.ts`, `service/test/http/admin-audit.test.ts`, `plugin/test/view/audit.test.ts`, `plugin/test/server/admin-ops.test.ts`
+- Create: `plugin/src/view/audit.ts`, `plugin/src/tui/admin-audit.tsx`, `service/test/http/admin-audit.test.ts`, `plugin/test/view/audit.test.ts`
+- Modify: `shared/src/api/admin.ts`, `service/src/records/audit.ts`, `service/src/records/security-events.ts`, `service/src/http/routes/admin.ts`, `plugin/src/view/admin.ts`, `plugin/src/tui/admin.tsx`, `plugin/src/tui/admin-devices.tsx`, `plugin/src/core/api.ts`, `plugin/src/server/setup.ts`, `plugin/src/rpc-ops.ts`
+- Test: `service/test/records/audit.test.ts`, `service/test/http/admin-audit.test.ts`, `plugin/test/view/audit.test.ts`, `plugin/test/view/admin.test.ts`, `plugin/test/server/admin-ops.test.ts`, `plugin/test/tui/setup.test.ts`
 
 **Interfaces:**
 - Consumes: `AuditEntry`, `AuditVerifyResponse`, `AdminUser`, `adminListScreen`, `AdminListRow`, `wrapText`.
@@ -750,16 +750,18 @@ Replace Phase 3's test "the admin menu lists only the screens that exist" with t
   - In `shared/src/api/admin.ts`: `AUDIT_ACTIONS` (every action of the service's `AuditAction`, Phase 3's three included) `as const` and `AuditAction = (typeof AUDIT_ACTIONS)[number]`, and `SECURITY_EVENT_TYPES = ["enroll_no_match", "enroll_bad_code", "enroll_code_missing", "enroll_rate_limited"] as const` and `SecurityEventType`. The service imports both types from `@irl/shared` and keeps exporting them under the same names, so the typecheck ties every `appendAudit` call to the shared list.
   - `AuditListQuery` gains `before_id: z.coerce.number().int().min(1).optional()`, `order: z.enum(["asc", "desc"]).default("asc")`, `action: z.string().regex(/^[a-z_]+\.([a-z_]+)?$/).optional()` and `user_id: z.coerce.number().int().min(1).optional()`. `after_id` with `desc`, or `before_id` with `asc`, is `invalid_request`.
   - `AuditListResponse` gains `next_before_id: z.number().nullable()`. With `asc`, `next_after_id` is as today and `next_before_id` is null. With `desc`, the reverse.
-  - `listAudit(db, opts: { afterId?: number, beforeId?: number, order: "asc" | "desc", action?: string, userId?: number, limit: number }): AuditRow[]`. An `action` ending in `.` matches that group's prefix, and any other matches exactly. `userId` matches `actor_user_id`, a `user` target with that id, and `user_id`, `owner_user_id` or `holder_user_id` in the details, read with `CASE WHEN json_valid(details) THEN json_extract(details, '$.user_id') END`, so a planted row that is not JSON matches nothing and crashes nothing.
+  - `listAudit(db, opts: { afterId?: number, beforeId?: number, order?: "asc" | "desc", action?: string, userId?: number, limit: number }): AuditRow[]`. An `action` ending in `.` matches that group's prefix, and any other matches exactly. `userId` matches `actor_user_id`, a `user` target with that id, and `user_id`, `owner_user_id` or `holder_user_id` in the details, read with `CASE WHEN json_valid(details) THEN json_extract(details, '$.user_id') END`, so a planted row that is not JSON matches nothing and crashes nothing.
   - `AUDIT_GROUPS: Array<{ label: string, prefix: string }>`: `People and roles` (`user.`), `Devices` (`device.`), `One-time codes` (`code.`), `Code requirement` (`require_code.`), `Profiles` (`profile.`), `Projects` (`project.`), `Bookings` (`booking.`), `Turns` (`turn.`), `Maintenance` (`maintenance.`), `Settings` (`setting.`), `Setup` (`setup.`), `Audit log` (`audit.`).
   - `auditSentence(e: AuditEntry, names: ReadonlyMap<number, string>, labels: ReadonlyMap<string, string>, tz: string): string`, from `AUDIT_SENTENCES: Record<AuditAction, ...>`. Names are resolved at view time. A `setting.changed` entry names the setting by its label from `labels`, built from the settings catalog, or by its key when the label is unknown. An account with no known name reads `account {id}`. The setup tool reads `The setup tool`, and the service itself `The service`. An action this client does not know reads `{action}` followed by its details as `key value` pairs.
-  - `auditView(o: { entries: AuditEntry[], names, labels, tz, chain: AuditVerifyResponse | null, group: string | null, person: string | null, more: boolean }): { header: string[], rows: AdminListRow<number>[] }`, keyed by entry id. Each row's lines are `{date} {time}  {sentence}`, wrapped at `ROW_TEXT_WIDTH` by `wrapText` with an indent under the sentence.
+  - `auditView(o: { entries: AuditEntry[], names, labels, tz: string | null, chain: AuditVerifyResponse | null, group: string | null, person: string | null, more: boolean }): { header: string[], rows: AdminListRow<number>[] }`, keyed by entry id. Each row's lines are `{date} {time}  {sentence}`, wrapped at `ROW_TEXT_WIDTH` by `wrapText` with an indent under the sentence.
   - The chain line: `Audit log: intact, {n} entries checked.` or `Audit log: broken at entry {id}. Entries were changed or removed outside the service.`
-  - `IrlApi`: `adminAudit(q)`, `adminVerifyAudit()`. RPC operations `admin_audit` (output the `AuditListResponse` plus `labels: Record<string, string>`, empty until Task 8 fills it from the settings catalog) and `admin_verify_audit`.
+  - `IrlApi`: `adminAudit(q)`, `adminVerifyAudit()`. RPC operations `admin_audit` (the person filtered by is the input `id`, because `user_id` names the signed-in account; output the `AuditListResponse` plus `labels: Record<string, string>`, empty until Task 8 fills it from the settings catalog) and `admin_verify_audit`.
+  - `accountNames(people: Iterable<readonly [number, string]>, max?: number): Map<number, string>` in `plugin/src/view/admin.ts`, for this screen and the Devices filter: a name that several accounts share, and `Removed account` always, carries the account id, as in `Person B (account 12)`.
+  - A planted row cannot hide the log: details with a nested value read as broken, and an unusable time reads as 1970.
 
-The screen shows 50 entries per page, newest first. `]` loads the next older page with `before_id`, and `[` goes back, both with `reload({ top: true })`. `f` opens a select of `Everything` and `AUDIT_GROUPS`, `u` a select of people, `c` clears both. The verify call runs when the screen opens and on `r`. The screen also reads the people list for names.
+The screen shows 50 entries per page, newest first. `]` loads the next older page with `before_id`, and `[` goes back, both with `reload({ top: true })`. `f` opens a select of `Everything` and `AUDIT_GROUPS`, `u` a select of people, `c` clears both. The verify call runs when the screen opens and on `r`, and again for a page asked for before it answered. The newest result is shown even when the page cannot be read. The screen also reads the people list for names.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/records/audit.test.ts (extended)
@@ -788,15 +790,15 @@ test("no audit line is wider than 75 columns, and a long sentence wraps with an 
 test("admin_audit passes the order, cursor and filters through", async () => { /* ... */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/records/audit.test.ts service/test/http/admin-audit.test.ts plugin/test/view/audit.test.ts plugin/test/server/admin-ops.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/records/audit.test.ts service/test/http/admin-audit.test.ts plugin/test/view/audit.test.ts plugin/test/server/admin-ops.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement.** Move the two type lists to `shared`, extend `listAudit` and the route, then the view, the operations and the screen, registered as `admin_audit`.
+- [x] **Step 3: Implement.** Move the two type lists to `shared`, extend `listAudit` and the route, then the view, the operations and the screen, registered as `admin_audit`.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then `bun test service/test/http service/test/records` and `bun run typecheck`. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then `bun test service/test/http service/test/records` and `bun run typecheck`. Expected: PASS.
 
-- [ ] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat: add the admin Audit log screen with newest-first paging and filters`.
+- [x] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat: add the admin Audit log screen with newest-first paging and filters`.
 
 ### Task 6: The People screen
 

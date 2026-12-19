@@ -1,6 +1,8 @@
 import {
   AdminDeviceListResponse,
   AdminUserListResponse,
+  AuditListResponse,
+  AuditVerifyResponse,
   BookingResponse,
   CalendarResponse,
   CodeResponse,
@@ -23,6 +25,7 @@ import {
   StillHereResponse,
   UsageResponse,
   type AckNoticesRequest,
+  type AuditListQuery,
   type CalendarQuery,
   type CreateBookingRequest,
   type CreateProjectRequest,
@@ -136,8 +139,8 @@ export function createIrlApi(o: IrlApiOptions) {
       await request(method, path, body, signal);
     });
 
-  const query = (q: CalendarQuery = {}) => {
-    const params = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => e[1] !== undefined));
+  const query = (q: CalendarQuery | Partial<AuditListQuery> = {}) => {
+    const params = new URLSearchParams(Object.entries(q).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])));
     return params.size ? `?${params}` : "";
   };
 
@@ -177,6 +180,8 @@ export function createIrlApi(o: IrlApiOptions) {
     adminUsers: () => call(AdminUserListResponse, "GET", "/api/admin/users"),
     adminDevices: () => call(AdminDeviceListResponse, "GET", "/api/admin/devices"),
     adminRemoveDevice: (id: number) => callEmpty("DELETE", `/api/admin/devices/${id}`),
+    adminAudit: (q: Partial<AuditListQuery>) => call(AuditListResponse, "GET", `/api/admin/audit${query(q)}`),
+    adminVerifyAudit: () => call(AuditVerifyResponse, "GET", "/api/admin/audit/verify"),
     /** The live status stream. The timeout covers the response headers only, and the caller watches the open stream. */
     eventsResponse: (signal: AbortSignal) => withTimeout((s) => request("GET", "/api/client/events", undefined, s), signal),
   };

@@ -194,7 +194,7 @@ function plant(id: number, details: string) {
   );
 }
 
-for (const bad of ["not json", "null", "[1]", "3"]) {
+for (const bad of ["not json", "null", "[1]", "3", '{"user_id":{"a":1}}', '{"user_id":[7]}']) {
   test(`a row with details ${JSON.stringify(bad)} is reported, not thrown, by verify and list`, () => {
     append(3);
     plant(2, bad);
@@ -230,4 +230,52 @@ test("pruning is atomic: a failed checkpoint write removes nothing", () => {
   db.exec("DROP TRIGGER audit_fail");
   expect(listAudit(db, { limit: 10 })).toHaveLength(3);
   expect(verifyAuditChain(db)).toEqual({ ok: true, checked: 3 });
+});
+
+const ids = (o: Omit<Parameters<typeof listAudit>[1], "limit"> & { limit?: number }) => listAudit(db, { limit: 10, ...o }).map((r) => r.id);
+
+test("listAudit pages newest first with beforeId", () => {
+  append(5);
+  expect(ids({ order: "desc", limit: 2 })).toEqual([5, 4]);
+  expect(ids({ order: "desc", beforeId: 4, limit: 2 })).toEqual([3, 2]);
+  expect(ids({ order: "desc", beforeId: 2, limit: 2 })).toEqual([1]);
+  expect(ids({ order: "desc", beforeId: 1 })).toEqual([]);
+});
+
+test("an action filter matches an exact action or a group ending in a dot", () => {
+  for (const action of ["user.created", "require_code.changed", "user.disabled", "user.created"] as const) appendAudit(db, clock, { actor: { kind: "system" }, action });
+  expect(ids({ action: "user." })).toEqual([1, 3, 4]);
+  expect(ids({ action: "require_code." })).toEqual([2]);
+  expect(ids({ action: "user.created" })).toEqual([1, 4]);
+  expect(ids({ action: "user.creat" })).toEqual([]);
+  expect(ids({ action: "user.", order: "desc", beforeId: 4, limit: 1 })).toEqual([3]);
+});
+
+/** Entries 1 to 5 concern account 7, and the rest do not, although they hold a 7. */
+function people() {
+  const other = { kind: "user", userId: 1, deviceId: null } as const;
+  appendAudit(db, clock, { actor: { kind: "user", userId: 7, deviceId: 3 }, action: "device.enrolled", targetKind: "device", targetId: "3" });
+  appendAudit(db, clock, { actor: other, action: "user.updated", targetKind: "user", targetId: "7" });
+  appendAudit(db, clock, { actor: other, action: "device.removed", targetKind: "device", targetId: "3", details: { user_id: 7 } });
+  appendAudit(db, clock, { actor: other, action: "booking.cancelled", targetKind: "booking", targetId: "9", details: { owner_user_id: 7 } });
+  appendAudit(db, clock, { actor: other, action: "turn.ended", targetKind: "turn", targetId: "9", details: { holder_user_id: 7 } });
+  appendAudit(db, clock, { actor: other, action: "device.removed", targetKind: "device", targetId: "7", details: { user_id: 1 } });
+  appendAudit(db, clock, { actor: { kind: "user", userId: 1, deviceId: 7 }, action: "user.updated", targetKind: "user", targetId: "77", details: { devices_removed: 7 } });
+}
+
+test("a person filter finds the person as actor, as target, and in user_id, owner_user_id and holder_user_id details", () => {
+  people();
+  expect(ids({ userId: 7 })).toEqual([1, 2, 3, 4, 5]);
+  expect(ids({ userId: 7, action: "device.", order: "desc" })).toEqual([3, 1]);
+  expect(ids({ userId: 8 })).toEqual([]);
+});
+
+test("a person filter skips a planted row whose details are not JSON", () => {
+  people();
+  plant(3, "not json");
+  plant(4, "[7]");
+  expect(ids({ userId: 7 })).toEqual([1, 2, 5]);
+  // Its actor and target still count.
+  plant(2, "{");
+  expect(ids({ userId: 7 })).toEqual([1, 2, 5]);
 });

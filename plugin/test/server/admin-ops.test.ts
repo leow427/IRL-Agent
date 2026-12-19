@@ -101,3 +101,31 @@ test("a failure to learn the own device that is not its version fails the operat
   s.net.down.clear();
   expect((await w.call("admin_devices", {})).output.devices).toHaveLength(2);
 });
+
+test("admin_audit passes the order, cursor and filters through", async () => {
+  const { s, w, admin } = await adminWindow();
+  await w.call("admin_remove_device", { user_id: admin.id, id: s.b.device.id });
+  const ids = async (input: object) => {
+    const r = await w.call("admin_audit", input);
+    expect(r).toMatchObject({ ok: true, output: { labels: {} } });
+    return { ids: r.output.entries.map((e: { id: number }) => e.id), actions: r.output.entries.map((e: { action: string }) => e.action), before: r.output.next_before_id };
+  };
+  const all = (await ids({ order: "desc" })).ids;
+  expect(all.length).toBeGreaterThan(2);
+  expect(all).toEqual(all.toSorted((a: number, b: number) => b - a));
+  const first = await ids({ order: "desc", limit: 1 });
+  expect(first).toEqual({ ids: [all[0]], actions: ["device.removed"], before: all[0] });
+  expect((await ids({ order: "desc", limit: 1, before_id: first.before })).ids).toEqual([all[1]]);
+  expect((await ids({ order: "desc", action: "device.removed" })).actions).toEqual(["device.removed"]);
+  // `id` is the person filtered by, since `user_id` names the signed-in account.
+  expect((await ids({ order: "desc", action: "device.", id: s.b.user.id })).actions).toEqual(["device.removed"]);
+  expect((await ids({ order: "desc", id: 999 })).ids).toEqual([]);
+});
+
+test("admin_verify_audit answers whether the log is intact", async () => {
+  const { s, w } = await adminWindow();
+  const r = await w.call("admin_verify_audit", {});
+  expect(r).toEqual({ ok: true, output: { ok: true, checked: expect.any(Number) } });
+  s.t.ctx.db.run("DELETE FROM audit_log WHERE id = 1");
+  expect(await w.call("admin_verify_audit", {})).toEqual({ ok: true, output: { ok: false, broken_at_id: 2 } });
+});
