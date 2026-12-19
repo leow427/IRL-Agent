@@ -55,3 +55,62 @@ export const AdminUsageResponse = z.object({
   projects: z.array(ProjectUsage),
 });
 export type AdminUsageResponse = z.infer<typeof AdminUsageResponse>;
+
+/** The windows of the Hardware screen (PA-208). */
+export const HARDWARE_WINDOWS = ["1h", "24h", "7d", "30d", "365d"] as const;
+export type HardwareWindow = (typeof HARDWARE_WINDOWS)[number];
+/** Points per series, whatever the window. */
+export const HARDWARE_POINTS = 72;
+
+/** GET /api/admin/hardware */
+export const AdminHardwareQuery = z.object({ window: z.enum(HARDWARE_WINDOWS).default("24h") });
+export type AdminHardwareQuery = z.infer<typeof AdminHardwareQuery>;
+
+/** A null point has no reading, or is older than the records. */
+const Points = z.array(z.number().nullable()).length(HARDWARE_POINTS);
+const MinMax = z.object({ avg: Points, max: Points });
+
+/** The engine's last good reading, with the time it was taken. */
+export const CurrentReading = z.object({
+  at: iso,
+  gpu_name: z.string().nullable(),
+  gpu_util_pct: z.number().nullable(),
+  vram_used_mib: z.number().nullable(),
+  vram_total_mib: z.number().nullable(),
+  gpu_temp_c: z.number().nullable(),
+  gpu_power_w: z.number().nullable(),
+  ram_used_gib: z.number().nullable(),
+  ram_total_gib: z.number().nullable(),
+  engine_uptime_s: z.number().nullable(),
+  engine_version: z.string().nullable(),
+});
+export type CurrentReading = z.infer<typeof CurrentReading>;
+
+export const AdminHardwareResponse = z.object({
+  window: z.enum(HARDWARE_WINDOWS),
+  from: iso,
+  to: iso,
+  bucket_ms: z.number(),
+  time_zone: z.string(),
+  /** Request points that start before this many days ago are null. */
+  requests_kept_days: z.number(),
+  service_started_at: iso,
+  current: CurrentReading.nullable(),
+  failing_since: iso.nullable(),
+  series: z.object({
+    gpu_util_pct: MinMax,
+    vram_used_mib: MinMax,
+    gpu_temp_c: MinMax,
+    gpu_power_w: MinMax,
+    tokens_per_s: Points,
+    ttft_ms: Points,
+    requests: Points,
+    errors: Points,
+  }),
+  /** The newest known total in the window. */
+  vram_total_mib: z.number().nullable(),
+  /** Most frequent first. The counts add up to the error points. */
+  errors_by_code: z.array(z.object({ code: z.string(), count: z.number() })),
+  outages: z.array(z.object({ kind: z.enum(["service", "model"]), started_at: iso, ended_at: iso.nullable() })),
+});
+export type AdminHardwareResponse = z.infer<typeof AdminHardwareResponse>;

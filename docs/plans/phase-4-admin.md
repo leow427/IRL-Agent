@@ -200,11 +200,11 @@ Busiest hours walk each held interval in pieces that end at UTC quarter-hour bou
 
 ### Hardware series (PA-205, PA-208)
 
-`GET /api/admin/hardware?window=1h|24h|7d|30d|365d` (default `24h`) answers 72 points per series, from `to - span` to `to = now`, each covering `bucket_ms = span / 72`. The counts come from `requestCounts` and the outages from the pause ledger, which the dashboard reads too (PA-230). Every source is read over the half-open span `[from, to)`, and a row at time `t` falls in point `floor((t - from) / bucket_ms)`, so a row at exactly `to` is left out. `hardware_hourly.hour` is the epoch milliseconds of its UTC hour's start. The GPU series read fine samples when `from` is within `retention.hardware_fine_days`, and hourly rows, by their hour's start, otherwise.
+`GET /api/admin/hardware?window=1h|24h|7d|30d|365d` (default `24h`) answers 72 points per series, from `to - span` to `to = now`, each covering `bucket_ms = span / 72`. The counts come from `requestCounts` and the outages from the pause ledger, which the dashboard reads too (PA-230). Every source is read over the half-open span `[from, to)`, and a row at time `t` falls in point `floor((t - from) / bucket_ms)`, so a row at exactly `to` is left out. `hardware_hourly.hour` is the epoch milliseconds of its UTC hour's start. The GPU series of the 1h and 24h windows read fine samples, which `retention.hardware_fine_days` always keeps for at least a day. The longer windows read hourly rows, by their hour's start, with the fine samples after the newest hourly row, so the hour under way and a fresh install are not missing.
 
 | Series | Source rows | Point value |
 |---|---|---|
-| `gpu_util_pct`, `vram_used_mib`, `gpu_temp_c`, `gpu_power_w` | Fine samples, or hourly rows | `avg` and `max` arrays. From hourly rows the average is weighted by `samples`. |
+| `gpu_util_pct`, `vram_used_mib`, `gpu_temp_c`, `gpu_power_w` | Fine samples, or hourly rows and the fine samples after them | `avg` and `max` arrays. From hourly rows the average is weighted by `samples`. |
 | `tokens_per_s` | Requests with outcome `ok`, `ttft_ms` set, `busy_ms > ttft_ms` and `completion_tokens > 0` | `sum(completion_tokens) * 1000 / sum(busy_ms - ttft_ms)` |
 | `ttft_ms` | Requests with `ttft_ms` set | Average |
 | `requests` | Requests with an outcome other than `refused` | Count, or null before the request retention |
@@ -627,7 +627,7 @@ test("GET /api/admin/usage validates against AdminUsageResponse", async () => { 
   - `requestCounts(db: Db, from: number, to: number, points: number): Array<{ requests: number, errors: number }>`: one entry per equal part of `[from, to)`, with refused requests left out. `hardwareStats` calls it with 72 points, and Task 13 with one.
   - `hardwareStats(ctx: ServiceContext, window: HardwareWindow): AdminHardwareResponse` and `GET /api/admin/hardware`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/stats/hardware.test.ts
@@ -650,15 +650,15 @@ test("a row at exactly the window's end is left out, and the last point holds ro
 test("GET /api/admin/hardware answers each window and refuses another value", async () => { /* window=2h -> 400 */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/stats/hardware.test.ts service/test/http/admin-stats.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/stats/hardware.test.ts service/test/http/admin-stats.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** `hardwareStats` with the series of the Design section: one grouped `SELECT` per source with `(t - from) / bucket_ms` as the point, the averages and counts filled into arrays of 72.
+- [x] **Step 3: Implement** `hardwareStats` with the series of the Design section: one grouped `SELECT` per source with `(t - from) / bucket_ms` as the point, the averages and counts filled into arrays of 72.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS.
 
-- [ ] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(service): add hardware statistics for admins`.
+- [x] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(service): add hardware statistics for admins`.
 
 ### Task 4: The Devices screen and the admin list
 
@@ -1573,7 +1573,7 @@ test("the menu lists all ten screens, 1 to 9 and 0", () => { /* ... */ });
 
 ## Plan Assumptions
 
-Every assumption below is Proposed. PA-201 to PA-226 were decided during the owner's absence on 2026-12-12, and PA-210, PA-216, PA-221, PA-225 and PA-226 were amended on 2026-12-19. PA-227 to PA-242 were added on 2026-12-19.
+Every assumption below is Proposed. PA-201 to PA-226 were decided during the owner's absence on 2026-12-12, and PA-208, PA-210, PA-216, PA-221, PA-225 and PA-226 were amended on 2026-12-19. PA-227 to PA-242 were added on 2026-12-19.
 
 | ID | Assumption |
 |---|---|
@@ -1584,7 +1584,7 @@ Every assumption below is Proposed. PA-201 to PA-226 were decided during the own
 | PA-205 | Tokens per second and time to first token come from the service's own request records. `requests` gains `busy_ms`. Tokens per second is completion tokens over `busy_ms - ttft_ms`. Request rows are kept for the request retention (90 days by default), so a 365-day chart has rates for that part only, and says so. |
 | PA-206 | The usage figures are defined as in the Design section's table: held hours from turns, booked and used hours from bookings (cancelled bookings in neither), no-shows, quiet releases by turn end reason, queue waits from `queued_at`, busiest hours by lab-local hour, and requests, machine time and tokens from the daily totals. |
 | PA-207 | Usage windows are the last 7, 30, 90 or 365 lab-local days, today included, with 30 by default. |
-| PA-208 | Hardware windows are 1 hour, 24 hours, 7, 30 and 365 days, with 72 points each over the half-open span ending now, and 24 hours by default. Windows within the fine retention use fine samples, and longer ones use hourly rows. Request series are null before the request retention. |
+| PA-208 | Hardware windows are 1 hour, 24 hours, 7, 30 and 365 days, with 72 points each over the half-open span ending now, and 24 hours by default. The 1-hour and 24-hour windows use fine samples, and longer ones use hourly rows and the fine samples not yet rolled up. Request series are null before the request retention. |
 | PA-209 | A text chart is one line of 72 block characters with a time axis in lab time and a caption in words giving the current or latest value, the average and the highest. Blank means no reading. Load scales to 100 percent, video memory to the total, and other series to the window's highest. |
 | PA-210 | A turn can serve several projects, so held hours are per person only. Task 12 keeps each turn's projects with their machine time, which the dashboard's turn list shows, and held hours are not divided among them. Per project, the Usage screen shows booked hours, requests, machine time and tokens, with a "No project" row for requests without one. |
 | PA-211 | The System screen shows the versions of the service, the database schema, Bun, the engine, the model and the client minimum and recommendation, the service's start, model availability, maintenance mode, the age of the engine reading, the disk space of the data folder (from `statfs`, unknown when it fails), the database size, and security event counts with the 10 newest. The service decides the disk warning, at 80 percent used. |
