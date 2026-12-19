@@ -28,7 +28,7 @@ export const IRL_RPC_CONTRACT = {
           },
           {
             type: "object",
-            properties: { ok: { const: false }, code: { type: "string" }, message: { type: "string" } },
+            properties: { ok: { const: false }, code: { type: "string" }, message: { type: "string" }, details: object },
             required: ["ok", "code", "message"],
             additionalProperties: false,
           },

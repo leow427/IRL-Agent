@@ -1,31 +1,47 @@
 import type { ProjectInfo } from "@irl/shared";
-import { SCREEN_TEXT_WIDTH } from "./profile";
-import { cutName, wrapText } from "./width";
+import { cutName } from "./width";
 
 export const ADMIN_ONLY = "Only admins can open the admin screens.";
 export const ADMIN_SIGNED_OUT = "Sign in to IRL Agent to open the admin screens.";
 
+export type AdminScreenId = "people" | "devices" | "bookings" | "projects" | "usage" | "hardware" | "settings" | "audit" | "system" | "viewers";
+
+/** The screens of `/admin` in section 10.2's order, the Viewers screen last (PA-216). */
+export const ADMIN_SCREENS: Array<{ id: AdminScreenId; title: string }> = [
+  { id: "people", title: "People" },
+  { id: "devices", title: "Devices" },
+  { id: "bookings", title: "Bookings" },
+  { id: "projects", title: "Projects" },
+  { id: "usage", title: "Usage" },
+  { id: "hardware", title: "Hardware" },
+  { id: "settings", title: "Settings" },
+  { id: "audit", title: "Audit log" },
+  { id: "system", title: "System" },
+  { id: "viewers", title: "Viewers" },
+];
+
+/** The digit that opens a screen: its place in `ADMIN_SCREENS`, the tenth's being 0. */
+export const screenDigit = (id: AdminScreenId): string => String((ADMIN_SCREENS.findIndex((s) => s.id === id) + 1) % 10);
+
 /**
- * PA-85: `/admin` lists only the screens that exist. The service checks the role on every call (section 8.2). `role` is
- * null while no account is known.
+ * PA-216: `/admin` lists the `registered` screens, the `selected` one marked with `>`. The service checks the role on
+ * every call (section 8.2). `role` is null while no account is known.
  */
-export function adminMenu(role: "staff" | "admin" | null): string[] {
+export function adminMenu(role: "staff" | "admin" | null, registered: ReadonlySet<AdminScreenId>, selected = 0): string[] {
   if (role !== "admin") return [role === null ? ADMIN_SIGNED_OUT : ADMIN_ONLY, "", "Escape: back"];
   return [
     "Admin screens",
     "",
-    "> Projects",
+    ...ADMIN_SCREENS.filter((s) => registered.has(s.id)).map((s, i) => `${i === selected ? ">" : " "} ${screenDigit(s.id)}  ${s.title}`),
     "",
-    ...wrapText("People, devices, bookings, usage, hardware, settings, the audit log and the system screen arrive in a later version.", SCREEN_TEXT_WIDTH),
-    "",
-    "Enter: open · Escape: back",
+    "Up and Down: select · Enter, or a screen's number: open · Escape: back",
   ];
 }
 
 /** The Projects screen (PA-83): every project, active or archived in words, the `selected` one marked with `>`. */
 export function projectsView(list: ProjectInfo[], selected: number): string[] {
   const rows = list.map((p, i) => `${i === selected ? ">" : " "} ${cutName(p.name, 60)} · ${p.active ? "active" : "archived"}`);
-  return ["Projects", "", ...(rows.length > 0 ? rows : ["No projects yet."]), "", "Up and Down: select · a: add · r: rename · x: archive or restore", "Escape: back"];
+  return ["Projects", "", ...(rows.length > 0 ? rows : ["No projects yet."]), "", "Up and Down: select · a: add · n: rename · x: archive or restore", "r: refresh · Escape: back"];
 }
 
 /** PA-83: the longest project name. */

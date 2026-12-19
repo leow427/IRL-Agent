@@ -1,0 +1,124 @@
+/**
+ * Draws an admin list with OpenTUI and Solid as OpenCode does, and prints one JSON object of the rows on screen in each
+ * case. `admin-list-frames.test.ts` runs it in a process of its own, with `@opentui/solid/preload`, since the other TUI
+ * tests replace the JSX runtime.
+ */
+import { testRender } from "@opentui/solid";
+import { createSignal, Show } from "solid-js";
+import { adminListScreen } from "../../src/tui/admin-list";
+
+const [route, setRoute] = createSignal<{ type: string; name?: string }>({ type: "home" });
+const [person, setPerson] = createSignal<string | null>(null);
+const [tick, setTick] = createSignal(0);
+/** The row with a heading above it, and the row with one more line. */
+const [heading, setHeading] = createSignal(0);
+const [longer, setLonger] = createSignal(0);
+let layer!: { commands: Array<{ bind: string; run(): unknown }> };
+let render!: (o: object) => any;
+let fail = false;
+const ctx = {
+  ui: { router: { register: (r: { render: typeof render }) => ((render = r.render), () => {}), navigate: setRoute, current: route } },
+  keymap: { layer: (f: () => typeof layer) => void (layer = f()), mode: { current: () => "base" } },
+};
+const page = (from: number) => Array.from({ length: 20 }, (_, i) => ({ id: from + i, person: i === 14 ? "B" : i === 0 ? "C" : "A" }));
+type Row = ReturnType<typeof page>[number];
+let rows = page(1);
+const list = adminListScreen<Row[], { id: number }>(ctx as never, { account: () => 2 } as never, {
+  name: "admin_test",
+  title: "Test",
+  load: async () => (fail ? { ok: false, message: "word ".repeat(60) } : { ok: true, value: rows }),
+  view: (data) => {
+    tick();
+    // A fresh key object per call, as a view builds its rows.
+    const shown = data.filter((r) => person() === null || r.person === person()).flatMap((r) => [
+      ...(heading() === r.id ? [{ key: null, lines: ["Heading"] }] : []),
+      { key: { id: r.id }, lines: [`Row ${r.id}.`, `  more ${r.id}.`, ...(longer() === r.id ? ["  last."] : [])] },
+    ]);
+    return { header: ["Header"], rows: shown };
+  },
+  actions: [{ id: "next", key: "]", label: "next page", run: (c) => ((rows = page(101)), void c.reload({ top: true })) }],
+});
+const t = await testRender(() => <Show when={route().name === "admin_test"}>{render({})}</Show>, { width: 80, height: 20 });
+const press = (bind: string) => layer.commands.find((c) => c.bind === bind)!.run();
+const wheel = async (direction: "up" | "down") => {
+  for (let i = 0; i < 40; i++) await t.mockMouse.scroll(10, 5, direction);
+};
+/** Lets the read answer and the screen settle, then returns the marked line with those beside it, if on screen. */
+const seen = async (above = 0, below = 1) => {
+  await Bun.sleep(5);
+  for (let i = 0; i < 3; i++) await t.renderOnce();
+  const lines = t.captureCharFrame().split("\n").map((l) => l.replace(/[█▀▄]/g, "").trim());
+  const i = lines.findIndex((l) => l.startsWith(">"));
+  return i < 0 ? null : lines.slice(i - above, i + 1 + below);
+};
+
+const out: Record<string, unknown> = {};
+list.open();
+out.opened = await seen();
+for (let i = 0; i < 14; i++) press("down");
+out.moved = await seen();
+setPerson("B");
+out.filtered = await seen();
+setPerson(null);
+out.everyone = await seen();
+fail = true;
+press("r");
+out.failed = await seen();
+fail = false;
+press("r");
+await seen();
+setRoute({ type: "home" });
+await seen();
+setRoute({ type: "plugin", name: "admin_test" });
+out.returned = await seen();
+t.resize(80, 12);
+out.resized = await seen();
+// The mouse wheel moves the rows away from the selection, and an unrelated change leaves them there.
+await wheel("up");
+out.wheel = await seen();
+setTick(1);
+out.ticked = await seen();
+press("up");
+out.up = await seen();
+// Another row becomes the selected one, the first again, while the wheel has moved the rows away from it.
+t.resize(80, 20);
+press("pageup");
+press("pageup");
+await seen();
+await wheel("down");
+out.away = await seen();
+setPerson("A");
+out.refiltered = await seen();
+await wheel("down");
+press("]");
+out.paged = await seen();
+setPerson(null);
+// The selected row, the last one on screen, gets one more line, and then a heading above it.
+await seen();
+press("pagedown");
+out.bottom = await seen(0, 3);
+setLonger(111);
+out.longer = await seen(0, 2);
+setLonger(0);
+press("pageup");
+await seen();
+press("pagedown");
+await seen();
+setHeading(111);
+out.headed = await seen(1);
+press("pageup");
+// Every height, also one where the row is as tall as its area, or taller.
+setHeading(101);
+out.heights = [];
+for (let height = 7; height <= 14; height++) {
+  t.resize(80, height);
+  await seen();
+  press("pagedown");
+  const down = await seen();
+  press("pageup");
+  (out.heights as unknown[]).push([height, down?.[0], ...((await seen(1)) ?? []).slice(0, 2)]);
+}
+out.heading = await seen(1);
+t.renderer.destroy();
+console.log(JSON.stringify(out));
+process.exit(0);

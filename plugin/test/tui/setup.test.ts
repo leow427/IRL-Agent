@@ -1444,11 +1444,11 @@ test("/notice shows the notice and the usage rules, and /admin for a staff accou
   d.cleanup();
 });
 
-test("/admin for an admin opens Projects, where a adds, r renames and x archives for the account shown", async () => {
+test("/admin for an admin opens Projects, where a adds, n renames and x archives for the account shown", async () => {
   const { d } = await withRecords("admin");
   d.command("irl.admin");
-  expect(lines(d, "admin")).toContain("> Projects");
-  d.key("irl.admin.open", "return");
+  expect(lines(d, "admin")).toContain("  4  Projects");
+  d.key("irl.admin.open", "4");
   await until(() => lines(d, "admin_projects").length > 0);
   expect(lines(d, "admin_projects")[2]).toBe("> Robot arm · active");
   d.key("irl.admin_projects.add", "a");
@@ -1456,13 +1456,13 @@ test("/admin for an admin opens Projects, where a adds, r renames and x archives
   d.pick("  Drone  ");
   await until(() => d.shown.calls.includes("admin_create_project"));
   expect(inputs(d, "admin_create_project")).toEqual([{ user_id: 2, name: "Drone" }]);
-  d.key("irl.admin_projects.rename", "r");
+  d.key("irl.admin_projects.rename", "n");
   await until(() => d.shown.prompts.length === 2);
   expect(d.shown.prompts[1]).toMatchObject({ title: "Rename the project", value: "Robot arm" });
   d.pick("W".repeat(61));
   await until(() => d.shown.toasts.length === 1);
   expect(d.shown.toasts[0]).toEqual({ message: "A project name holds at most 60 characters.", variant: "error" });
-  d.key("irl.admin_projects.rename", "r");
+  d.key("irl.admin_projects.rename", "n");
   await until(() => d.shown.prompts.length === 3);
   d.pick("Robot arm 2");
   await until(() => inputs(d, "admin_update_project").length === 1);
@@ -1565,7 +1565,7 @@ test("records dialogs: an answer given just before another account signs in chan
   // A project name given, then the account changes: nothing is added.
   d.send(state({ account: ADMIN_B }));
   d.command("irl.admin");
-  d.key("irl.admin.open", "return");
+  d.key("irl.admin.open", "4");
   await until(() => lines(d, "admin_projects").length > 0);
   d.key("irl.admin_projects.add", "a");
   await until(() => d.shown.prompts.length === 3);
@@ -1576,20 +1576,20 @@ test("records dialogs: an answer given just before another account signs in chan
   d.cleanup();
 });
 
-test("PA-146: s, a and r open no prompt over another dialog, and closing the plugin closes an open save prompt", async () => {
+test("PA-146: s, a and n open no prompt over another dialog, and closing the plugin closes an open save prompt", async () => {
   const { d } = await withRecords("admin");
   d.send(state({ account: ADMIN_B }));
   d.command("irl.records");
   await until(() => lines(d, "records").length > 0);
   d.command("irl.admin");
-  d.key("irl.admin.open", "return");
+  d.key("irl.admin.open", "4");
   await until(() => lines(d, "admin_projects").length > 0);
   d.send(state({ account: ADMIN_B, status: CARD() }));
   expect(d.open()).toBe(true);
   const dialogs = d.shown.dialogs;
   d.key("irl.records.save", "s");
   d.key("irl.admin_projects.add", "a");
-  d.key("irl.admin_projects.rename", "r");
+  d.key("irl.admin_projects.rename", "n");
   await settle();
   expect(d.shown.prompts).toEqual([]);
   expect(d.shown.dialogs).toBe(dialogs);
@@ -1612,7 +1612,7 @@ test("c turns the code off, x restores an archived project, and another account 
   await until(() => inputs(d, "set_require_code").length === 1);
   expect(inputs(d, "set_require_code")).toEqual([{ user_id: 2, enabled: false }]);
   d.command("irl.admin");
-  d.key("irl.admin.open", "return");
+  d.key("irl.admin.open", "4");
   await until(() => lines(d, "admin_projects").length > 0);
   d.key("irl.admin_projects.archive", "x");
   await until(() => inputs(d, "admin_update_project").length === 1);
@@ -1652,7 +1652,7 @@ test("a refused read shows the service's words on each records screen", async ()
     expect(lines(d, screen)).toEqual([`Refused: ${op}.`, "", "Escape: back"]);
   }
   d.command("irl.admin");
-  d.key("irl.admin.open", "return");
+  d.key("irl.admin.open", "4");
   await until(() => lines(d, "admin_projects").length > 0);
   expect(lines(d, "admin_projects")).toEqual(["Refused: admin_projects.", "", "Escape: back"]);
   d.cleanup();
@@ -1672,5 +1672,439 @@ test("PA-146: a code that arrives while a card is on screen is not shown over it
   await settle();
   expect(d.shown.alerts).toEqual([]);
   expect(d.shown.dialogs).toBe(dialogs);
+  d.cleanup();
+});
+
+const DEVICE = (id: number, user: number, person: string, name: string) => ({
+  id,
+  name,
+  platform: "macOS",
+  enrolled_at: at(-60 * MIN),
+  last_used_at: at(0),
+  limited_until: null,
+  user_id: user,
+  user_display_name: person,
+});
+/** Every line an admin list draws: what stays above its rows, the rows, and what stays below them. */
+function listLines(d: Driven, name: string): string[] {
+  const out: string[] = [];
+  const walk = (e: any): void => {
+    if (Array.isArray(e)) return e.forEach(walk);
+    if (Array.isArray(e?.props?.each)) return void out.push(...e.props.each);
+    if (e?.props?.children) walk(e.props.children);
+  };
+  walk(d.screen(name));
+  return out;
+}
+const marked = (d: Driven, name = "admin_devices") => listLines(d, name).filter((l) => l.startsWith(">")).map((l) => l.replace(/ {2,}/g, " "));
+
+/** Person B, an admin, on the Devices screen with three devices of two people. `fail` answers the next reads. */
+async function withAdminDevices(answer: (op: string, input: any) => unknown = () => undefined) {
+  const data = {
+    devices: [DEVICE(1, 2, "Person B", "Laptop B"), DEVICE(2, 3, "Person C", "Laptop C"), DEVICE(3, 3, "Person C", "Desktop C")],
+    fail: null as { ok: false; code: string; message: string } | null,
+  };
+  const { d } = await withRecords("admin", (op, input) => {
+    const first = answer(op, input);
+    if (first !== undefined) return first;
+    if (op === "admin_devices") return data.fail ?? { ok: true, output: { devices: [...data.devices], current_device_id: 1 } };
+    if (op === "admin_remove_device") return { ok: true, output: { signed_out: false } };
+    return undefined;
+  });
+  d.command("irl.admin");
+  d.key("irl.admin.open", "return");
+  await until(() => marked(d).length > 0);
+  return { d, data };
+}
+
+test("the /admin menu opens the selected screen with Enter, and any screen with its number", async () => {
+  const { d } = await withRecords("admin");
+  d.command("irl.admin");
+  expect(lines(d, "admin")).toContain("> 2  Devices");
+  d.key("irl.admin.open", "up");
+  expect(lines(d, "admin")).toContain("> 2  Devices");
+  d.key("irl.admin.open", "down");
+  d.key("irl.admin.open", "down");
+  expect(lines(d, "admin")).toContain("> 4  Projects");
+  d.key("irl.admin.open", "return");
+  expect(d.route()).toMatchObject({ name: "admin_projects" });
+  d.key("irl.admin_projects.back", "escape");
+  d.key("irl.admin.open", "2");
+  expect(d.route()).toMatchObject({ name: "admin_devices" });
+  // A staff account's menu opens nothing.
+  d.send(state());
+  d.command("irl.admin");
+  for (const key of ["2", "4", "return"]) expect(d.key("irl.admin.open", key)).toBe(false);
+  d.cleanup();
+});
+
+test("PA-217: r reads Projects again", async () => {
+  const { d } = await withRecords("admin");
+  d.command("irl.admin");
+  d.key("irl.admin.open", "4");
+  await until(() => lines(d, "admin_projects").length > 0);
+  d.key("irl.admin_projects.refresh", "r");
+  await until(() => count(d, "admin_projects") === 2);
+  d.cleanup();
+});
+
+test("an admin list keeps its data and selection when a refresh fails, and drops both when the account changes", async () => {
+  const { d, data } = await withAdminDevices();
+  expect(marked(d)).toEqual(["> Person B Laptop B macOS this device"]);
+  d.key("irl.admin_devices.down", "down");
+  expect(marked(d)).toEqual(["> Person C Laptop C macOS"]);
+  data.fail = { ok: false, code: "network", message: "The IRL service cannot be reached." };
+  d.key("irl.admin_devices.refresh", "r");
+  await until(() => listLines(d, "admin_devices").includes("Could not reach the lab service. Press r to try again."));
+  expect(marked(d)).toEqual(["> Person C Laptop C macOS"]);
+  // Another failure is written in the service's words.
+  data.fail = { ok: false, code: "forbidden", message: "No." };
+  d.key("irl.admin_devices.refresh", "r");
+  await until(() => listLines(d, "admin_devices").includes("No."));
+  // A read that succeeds clears the message, and the selection stays on its row although the rows moved.
+  data.fail = null;
+  data.devices = [DEVICE(7, 5, "Person A", "Laptop A"), ...data.devices];
+  d.key("irl.admin_devices.refresh", "r");
+  await until(() => listLines(d, "admin_devices").join("\n").includes("Laptop A"));
+  expect(listLines(d, "admin_devices")).not.toContain("No.");
+  expect(marked(d)).toEqual(["> Person C Laptop C macOS"]);
+  // Another account: what was read is gone at once, and is read again for it.
+  const reads = count(d, "admin_devices");
+  d.send(state({ account: OTHER_ADMIN }));
+  expect(marked(d)).toEqual([]);
+  expect(listLines(d, "admin_devices").join("\n")).not.toContain("Laptop");
+  await until(() => marked(d).length > 0);
+  expect(count(d, "admin_devices")).toBe(reads + 1);
+  expect(marked(d)).toEqual(["> Person A Laptop A macOS"]);
+  d.cleanup();
+});
+
+test("an admin list keeps the first row selected when a refresh puts a row above it, and the next row once it is gone", async () => {
+  const { d, data } = await withAdminDevices();
+  data.devices = [DEVICE(7, 5, "Person A", "Laptop A"), ...data.devices];
+  d.key("irl.admin_devices.refresh", "r");
+  await until(() => listLines(d, "admin_devices").join("\n").includes("Laptop A"));
+  expect(marked(d)).toEqual(["> Person B Laptop B macOS this device"]);
+  data.devices = data.devices.filter((x) => x.id !== 1);
+  d.key("irl.admin_devices.refresh", "r");
+  await until(() => !listLines(d, "admin_devices").join("\n").includes("Laptop B"));
+  expect(marked(d)).toEqual(["> Person C Laptop C macOS"]);
+  // Page keys move the selection to the ends.
+  d.key("irl.admin_devices.page_down", "pagedown");
+  expect(marked(d)).toEqual(["> Person C Desktop C macOS"]);
+  d.key("irl.admin_devices.page_up", "pageup");
+  expect(marked(d)).toEqual(["> Person A Laptop A macOS"]);
+  d.cleanup();
+});
+
+test("PA-117: an admin list drops a reply read for an earlier account, and an older reply that arrives after a newer one", async () => {
+  const replies: Array<(devices: unknown[]) => void> = [];
+  const { d } = await withRecords("admin", (op) =>
+    op === "admin_devices" ? new Promise((r) => replies.push((devices) => r({ ok: true, output: { devices, current_device_id: 1 } }))) : undefined,
+  );
+  d.command("irl.admin");
+  d.key("irl.admin.open", "return");
+  await until(() => replies.length === 1);
+  d.send(state({ account: OTHER_ADMIN }));
+  await until(() => replies.length === 2);
+  replies[0]!([DEVICE(1, 2, "Person B", "Laptop B")]);
+  await settle();
+  expect(marked(d)).toEqual([]);
+  d.key("irl.admin_devices.refresh", "r");
+  await until(() => replies.length === 3);
+  replies[2]!([DEVICE(3, 3, "Person C", "Newer")]);
+  await until(() => marked(d).length > 0);
+  replies[1]!([DEVICE(3, 3, "Person C", "Older")]);
+  await settle();
+  expect(marked(d)).toEqual(["> Person C Newer macOS"]);
+  // The same when the account changes behind another screen, where the list starts no read of its own.
+  d.key("irl.admin_devices.refresh", "r");
+  await until(() => replies.length === 4);
+  d.command("irl.admin");
+  expect(d.route()).toMatchObject({ name: "admin" });
+  d.send(state({ account: ADMIN_B }));
+  replies[3]!([DEVICE(1, 2, "Person B", "Laptop B")]);
+  await settle();
+  d.key("irl.admin.back", "escape");
+  expect(d.route()).toMatchObject({ name: "admin_devices" });
+  expect(replies.length).toBe(4);
+  expect(marked(d)).toEqual([]);
+  d.cleanup();
+});
+
+test("Devices: x asks with Keep it selected and removes for the account shown, and a refusal is a toast and a new read", async () => {
+  let refuse = false;
+  const { d } = await withAdminDevices((op) => (op === "admin_remove_device" && refuse ? { ok: false, code: "not_found", message: "Device not found." } : undefined));
+  d.key("irl.admin_devices.remove", "x");
+  await until(() => titles(d).length === 1);
+  const text = () => d.shown.renders.at(-1)!().props.text();
+  expect(text().lines.join(" ")).toBe("This is the device you are using. Removing it signs you out here, and you must enroll it again.");
+  expect(d.shown.renders.at(-1)!().props.selected()).toBe(1);
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(d.shown.calls).not.toContain("admin_remove_device");
+  // Enter's menu lists the row's actions with their keys, and runs the one chosen for the row it opened on.
+  d.key("irl.admin_devices.down", "down");
+  d.key("irl.admin_devices.enter", "return");
+  await until(() => d.shown.selects.length === 1);
+  expect(d.shown.selects[0]!.options.map((o: any) => o.title)).toEqual(["x: remove the device"]);
+  d.pick(d.shown.selects[0]!.options[0]!.value);
+  await until(() => titles(d).length === 2);
+  expect(text().lines.join(" ")).toBe("Remove Laptop C of Person C? It stops working at once, and Person C must enroll it again to use it.");
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await until(() => count(d, "admin_devices") === 2);
+  expect(inputs(d, "admin_remove_device")).toEqual([{ user_id: 2, id: 2 }]);
+  expect(d.shown.toasts).toEqual([]);
+  refuse = true;
+  d.key("irl.admin_devices.remove", "x");
+  await until(() => titles(d).length === 3);
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await until(() => count(d, "admin_devices") === 3);
+  expect(d.shown.toasts).toEqual([{ message: "Device not found.", variant: "error" }]);
+  d.cleanup();
+});
+
+test("Devices: f filters by person with Everyone first, and another account or a new visit shows everyone again", async () => {
+  const { d } = await withAdminDevices();
+  d.key("irl.admin_devices.filter", "f");
+  await until(() => d.shown.selects.length === 1);
+  expect(d.shown.selects[0]!.options as unknown[]).toEqual([
+    { title: "Everyone", value: null },
+    { title: "Person B", value: 2 },
+    { title: "Person C", value: 3 },
+  ]);
+  d.pick(3);
+  await until(() => listLines(d, "admin_devices").join("\n").includes("2 devices of Person C"));
+  expect(marked(d)).toEqual(["> Person C Laptop C macOS"]);
+  expect(listLines(d, "admin_devices").join("\n")).not.toContain("Laptop B");
+  d.send(state({ account: OTHER_ADMIN }));
+  await until(() => marked(d).length > 0);
+  expect(listLines(d, "admin_devices").join("\n")).toContain("3 devices");
+  // Opened again from the menu after a filter: everyone.
+  d.key("irl.admin_devices.filter", "f");
+  await until(() => d.shown.selects.length === 2);
+  d.pick(3);
+  await until(() => listLines(d, "admin_devices").join("\n").includes("2 devices of Person C"));
+  d.key("irl.admin_devices.back", "escape");
+  d.key("irl.admin.open", "2");
+  await until(() => marked(d).length > 0);
+  expect(listLines(d, "admin_devices").join("\n")).toContain("3 devices");
+  d.cleanup();
+});
+
+test("an admin list opens no dialog over another, an account change closes its dialog, and an answer given before it changes nothing", async () => {
+  const { d } = await withAdminDevices();
+  d.send(state({ account: ADMIN_B, status: CARD() }));
+  expect(d.open()).toBe(true);
+  const dialogs = d.shown.dialogs;
+  for (const [id, key] of [["filter", "f"], ["remove", "x"], ["enter", "return"]] as const) d.key(`irl.admin_devices.${id}`, key);
+  await settle();
+  expect(d.shown.selects).toEqual([]);
+  expect(d.shown.dialogs).toBe(dialogs);
+  d.escape();
+  d.send(state({ account: ADMIN_B }));
+  d.key("irl.admin_devices.enter", "return");
+  await until(() => d.shown.selects.length === 1);
+  d.send(state({ account: OTHER_ADMIN }));
+  expect(d.open()).toBe(false);
+  d.send(state({ account: ADMIN_B }));
+  await until(() => marked(d).length > 0);
+  const asked = titles(d).length;
+  d.key("irl.admin_devices.enter", "return");
+  await until(() => d.shown.selects.length === 2);
+  d.pick(d.shown.selects[1]!.options[0]!.value);
+  d.send(state({ account: OTHER_ADMIN }));
+  await settle();
+  expect(titles(d).length).toBe(asked);
+  d.send(state({ account: ADMIN_B }));
+  await until(() => marked(d).length > 0);
+  d.key("irl.admin_devices.remove", "x");
+  await until(() => titles(d).length === asked + 1);
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  d.send(state({ account: OTHER_ADMIN }));
+  await settle();
+  expect(d.shown.calls).not.toContain("admin_remove_device");
+  d.cleanup();
+});
+
+test("an admin list with nothing read takes only refresh and Escape, and shows why", async () => {
+  const { d } = await withRecords("admin", (op) => (op === "admin_devices" ? { ok: false, code: "forbidden", message: "Admins only." } : undefined));
+  d.command("irl.admin");
+  d.key("irl.admin.open", "return");
+  await until(() => listLines(d, "admin_devices").includes("Admins only."));
+  for (const [id, key] of [["filter", "f"], ["remove", "x"], ["enter", "return"]] as const) expect(d.key(`irl.admin_devices.${id}`, key)).toBe(false);
+  expect(listLines(d, "admin_devices")).toEqual(["Devices", "", "", "Admins only.", "", "r: refresh · Escape: back"]);
+  // The message goes with the account, before the next read answers.
+  d.send(state({ account: OTHER_ADMIN }));
+  expect(listLines(d, "admin_devices")).not.toContain("Admins only.");
+  d.cleanup();
+});
+
+test("an admin list skips headings, follows keys that are objects, scrolls the moved-to row into view, and hands Enter over", async () => {
+  const { adminListScreen } = await import("../../src/tui/admin-list");
+  type Key = { kind: "booking" | "block"; id: number };
+  let route: Record<string, unknown> = { type: "home" };
+  let layer!: { commands: Array<{ bind: string; run: () => unknown }> };
+  let render!: (o: object) => any;
+  const ctx = {
+    ui: { router: { register: (r: { render: typeof render }) => ((render = r.render), () => {}), navigate: (r: typeof route) => void (route = { ...r }), current: () => route } },
+    keymap: { layer: (f: () => typeof layer) => void (layer = f()), mode: { current: () => "base" } },
+  };
+  const entered: unknown[] = [];
+  let ids = [1, 2, 3];
+  let reads = 0;
+  let gate: Promise<void> | undefined;
+  let down = false;
+  const list = adminListScreen<number[], Key>(ctx as never, { account: () => 2 } as never, {
+    name: "admin_test",
+    title: "Test",
+    load: async () => (reads++, await gate, down ? { ok: false, message: "Down." } : { ok: true, value: ids }),
+    // A fresh object per call, as a view builds its rows.
+    view: (data, selected) => ({
+      header: ["Header"],
+      rows: data.length === 0 ? [] : [{ key: null, lines: ["Heading"] }, ...data.map((id) => ({ key: { kind: "block" as const, id }, lines: [`Row ${id}`, "  more"] }))],
+      detail: selected === null ? [] : [`Detail ${selected.id}`],
+    }),
+    actions: [
+      { id: "add", key: "a", label: "add", run: () => false },
+      { id: "page", key: "]", label: "next page", run: (c) => void c.reload({ top: true }) },
+    ],
+    enter: { label: "edit", run: (c) => void entered.push(c.selected) },
+  });
+  const drawn = () => listLines({ screen: () => render({}) } as never, "");
+  const press = (bind: string) => layer.commands.find((c) => c.bind === bind)!.run();
+  const scrolled: unknown[] = [];
+  const area = find(render({}), (e) => e.type === "scrollbox")!;
+  area.props.ref({ viewport: { height: 10 }, scrollChildIntoView: (id: string, o?: object) => scrolled.push([id, o]), scrollBy: (n: number, unit?: string) => scrolled.push([n, unit]) });
+  list.open();
+  await settle();
+  expect(drawn()).toEqual([
+    "Test",
+    "",
+    "Header",
+    "  Heading",
+    "> Row 1",
+    "    more",
+    "  Row 2",
+    "    more",
+    "  Row 3",
+    "    more",
+    "",
+    "Detail 1",
+    "",
+    "Up and Down: select · Enter: edit · a: add · ]: next page · r: refresh",
+    "Escape: back",
+  ]);
+  press("down");
+  press("down");
+  press("up");
+  // A row that fits moves the rows no further than it must.
+  expect(scrolled.splice(0)).toEqual(Array(3).fill(["irl-admin_test-selected", undefined]));
+  // The row's own node holds all of it, however many lines it has. `admin-list-frames.test.ts` draws it.
+  expect(find(render({}), (e) => e.props.id === "irl-admin_test-row")!.props.children.props.each).toEqual(["> Row 2", "    more"]);
+  expect(drawn()).toContain("Detail 2");
+  press("return");
+  expect(entered).toEqual([{ kind: "block", id: 2 }]);
+  expect(press("a")).toBe(false);
+  ids = [0, 1, 2, 3];
+  press("r");
+  await settle();
+  expect(drawn()).toContain("> Row 2");
+  // Another page replaces every row, so it starts at its first, even when it holds the selected key.
+  press("]");
+  await settle();
+  expect(drawn()).toContain("> Row 0");
+  // A page that could not be read still starts at its first row once it is, and the read after it keeps the selection.
+  press("down");
+  down = true;
+  press("]");
+  await settle();
+  expect(drawn()).toContain("Down.");
+  expect(drawn()).toContain("> Row 1");
+  down = false;
+  press("r");
+  await settle();
+  expect(drawn()).toContain("> Row 0");
+  press("down");
+  press("r");
+  await settle();
+  expect(drawn()).toContain("> Row 1");
+  // So does one that a newer read overtakes.
+  press("]");
+  press("r");
+  await settle();
+  expect(drawn()).toContain("> Row 0");
+  // A view without rows scrolls.
+  ids = [];
+  scrolled.length = 0;
+  press("r");
+  await settle();
+  expect(drawn()).toEqual(["Test", "", "Header", "", "Up and Down: scroll · a: add · ]: next page · r: refresh · Escape: back"]);
+  press("down");
+  press("pageup");
+  expect(scrolled).toEqual([[1, undefined], [-1, "viewport"]]);
+  // A timer's refresh reads only on screen, and never over a read that has not answered.
+  const before = reads;
+  let answer!: () => void;
+  gate = new Promise((r) => (answer = r));
+  list.refresh();
+  list.refresh();
+  expect(reads).toBe(before + 1);
+  answer();
+  await settle();
+  list.refresh();
+  expect(reads).toBe(before + 2);
+  await settle();
+  route = { type: "home" };
+  list.refresh();
+  expect(reads).toBe(before + 2);
+});
+
+test("Devices: ages and limits follow the service's clock, and without a status the times are in UTC and an own device may be this one", async () => {
+  const limited = { ...DEVICE(1, 2, "Person B", "Laptop B"), limited_until: at(60 * MIN) };
+  const { d } = await withRecords("admin", (op) =>
+    op === "admin_devices" ? { ok: true, output: { devices: [limited, DEVICE(2, 3, "Person C", "Laptop C")], current_device_id: null } } : undefined,
+  );
+  d.command("irl.admin");
+  d.key("irl.admin.open", "return");
+  await until(() => marked(d).length > 0);
+  const shown = () => listLines(d, "admin_devices").join("\n");
+  expect(shown()).toContain("limited until 2:45 PM");
+  // The service's clock is past the limit, and the laptop's is not.
+  d.send(state({ account: ADMIN_B, status: status({ now: at(61 * MIN) }) }));
+  expect(shown()).not.toContain("limited until");
+  d.send(state({ account: ADMIN_B, service: "client_too_old", status: null }));
+  d.escape();
+  expect(shown()).toContain("Times are in UTC.");
+  expect(shown()).not.toContain("the lab's zone");
+  const question = () => d.shown.renders.at(-1)!().props.text().lines.join(" ");
+  d.key("irl.admin_devices.remove", "x");
+  await until(() => titles(d).length === 1);
+  expect(question()).toContain("It may be the device you are using.");
+  d.escape();
+  await settle();
+  d.key("irl.admin_devices.down", "down");
+  d.key("irl.admin_devices.remove", "x");
+  await until(() => titles(d).length === 2);
+  expect(question()).not.toContain("It may be");
+  d.cleanup();
+});
+
+test("Devices: with no device the keys name no row's action, and a person picked just before another account signs in filters nothing", async () => {
+  const { d, data } = await withAdminDevices();
+  d.key("irl.admin_devices.filter", "f");
+  await until(() => d.shown.selects.length === 1);
+  d.pick(3);
+  d.send(state({ account: OTHER_ADMIN }));
+  await until(() => marked(d).length > 0);
+  expect(listLines(d, "admin_devices")).toContain("3 devices");
+  data.devices = [];
+  d.key("irl.admin_devices.refresh", "r");
+  await until(() => listLines(d, "admin_devices").includes("No devices are enrolled."));
+  expect(listLines(d, "admin_devices").at(-1)).toBe("Up and Down: scroll · f: filter by person · r: refresh · Escape: back");
+  expect(d.key("irl.admin_devices.remove", "x")).toBe(false);
   d.cleanup();
 });

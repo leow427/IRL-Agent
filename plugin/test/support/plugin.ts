@@ -68,7 +68,7 @@ export async function pluginWindow(
   );
   cleanups.push(cleanup);
   const snapshot = () => host.rpcCall("irl", "snapshot", {}) as Promise<ClientState>;
-  const call = (op: string, input: unknown) => host.rpcCall("irl", "call", { op, input }) as Promise<{ ok: boolean; output?: any; code?: string; message?: string }>;
+  const call = (op: string, input: unknown) => host.rpcCall("irl", "call", { op, input }) as Promise<{ ok: boolean; output?: any; code?: string; message?: string; details?: Record<string, unknown> }>;
   /** Fires an IRL model request in `sessionID` and returns the headers the chat request reached the service with. */
   const request = async (sessionID = "ses_root") => {
     const event: Plugin.SessionHttpRequest = {

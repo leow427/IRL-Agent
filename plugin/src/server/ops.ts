@@ -21,7 +21,7 @@ export async function callOp(ops: Ops, op: string, input: unknown): Promise<Call
   try {
     return { ok: true, output: await handler.run(parsed.data) };
   } catch (e) {
-    if (e instanceof IrlApiError) return { ok: false, code: e.code, message: e.message };
+    if (e instanceof IrlApiError) return { ok: false, code: e.code, message: e.message, ...(e.details && { details: e.details }) };
     return { ok: false, code: "internal_error", message: "Something went wrong in the IRL plugin." };
   }
 }

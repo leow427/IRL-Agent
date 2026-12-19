@@ -1,4 +1,6 @@
 import {
+  AdminDeviceListResponse,
+  AdminUserListResponse,
   BookingResponse,
   CalendarResponse,
   CodeResponse,
@@ -172,6 +174,9 @@ export function createIrlApi(o: IrlApiOptions) {
     adminProjects: () => call(ProjectListResponse, "GET", "/api/admin/projects"),
     adminCreateProject: (body: CreateProjectRequest) => call(ProjectResponse, "POST", "/api/admin/projects", body),
     adminUpdateProject: (id: number, body: UpdateProjectRequest) => call(ProjectResponse, "PATCH", `/api/admin/projects/${id}`, body),
+    adminUsers: () => call(AdminUserListResponse, "GET", "/api/admin/users"),
+    adminDevices: () => call(AdminDeviceListResponse, "GET", "/api/admin/devices"),
+    adminRemoveDevice: (id: number) => callEmpty("DELETE", `/api/admin/devices/${id}`),
     /** The live status stream. The timeout covers the response headers only, and the caller watches the open stream. */
     eventsResponse: (signal: AbortSignal) => withTimeout((s) => request("GET", "/api/client/events", undefined, s), signal),
   };

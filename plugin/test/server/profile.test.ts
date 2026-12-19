@@ -112,6 +112,7 @@ test("an edit saved through this client is accepted at once", async () => {
     ok: false,
     code: "invalid_state",
     message: PROFILE_CHANGED,
+    details: { reason: "profile_changed" },
   });
   expect(profileIn(await w.context("ses_2"))).toBe("Mine.");
 });

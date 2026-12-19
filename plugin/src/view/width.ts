@@ -1,8 +1,12 @@
 /** The columns a terminal gives the text: a wide character, such as most CJK, takes two. */
 export const widthOf = (text: string): number => Bun.stringWidth(text);
 
-/** The text cut to `width` columns, ending in `…` when it was cut. */
-export function fitLine(text: string, width: number): string {
+/**
+ * The text on one line, cut to `width` columns and ending in `…` when it was cut. A control character, such as a newline
+ * in a device's name, measures no columns and would move what follows, so it becomes a space.
+ */
+export function fitLine(line: string, width: number): string {
+  const text = line.replace(/\p{Cc}/gu, " ");
   if (widthOf(text) <= width) return text;
   let out = "";
   for (const ch of text) {
@@ -25,26 +29,28 @@ export function expandTabs(text: string): string {
 /**
  * The line in lines of at most `width` columns, broken at spaces where it can and inside a word longer than a line.
  * Tabs become spaces. The line's indentation starts each of its lines, up to half the width, so a nested list keeps its
- * shape. Every other character is kept, apart from the spaces at the breaks.
+ * shape. `indent` adds columns to the lines after the first, within the same limit. Every other character is kept,
+ * apart from the spaces at the breaks.
  */
-export function wrapText(text: string, width: number): string[] {
+export function wrapText(text: string, width: number, indent = 0): string[] {
   const expanded = expandTabs(text);
   const spaces = /^ */.exec(expanded)![0].length;
   const rest = expanded.slice(spaces);
-  const indent = " ".repeat(Math.min(spaces, Math.floor(width / 2)));
-  const room = width - indent.length;
+  const first = Math.min(spaces, Math.floor(width / 2));
+  const next = Math.min(spaces + indent, Math.floor(width / 2));
   const lines: string[] = [];
+  const room = () => width - (lines.length === 0 ? first : next);
   let line = "";
   for (const word of rest.split(" ")) {
     const joined = line === "" ? word : `${line} ${word}`;
-    if (widthOf(joined) <= room) {
+    if (widthOf(joined) <= room()) {
       line = joined;
       continue;
     }
     if (line !== "") lines.push(line);
     line = "";
     for (const ch of word) {
-      if (widthOf(line + ch) > room) {
+      if (widthOf(line + ch) > room()) {
         lines.push(line);
         line = "";
       }
@@ -52,5 +58,5 @@ export function wrapText(text: string, width: number): string[] {
     }
   }
   lines.push(line);
-  return lines.map((l) => (l === "" ? l : indent + l));
+  return lines.map((l, i) => (l === "" ? l : " ".repeat(i === 0 ? first : next) + l));
 }

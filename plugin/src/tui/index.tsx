@@ -142,7 +142,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   const usage = createUsageScreen(ctx, irl, choice, records, state);
   const devices = createDevicesScreen(ctx, irl, choice, records, state);
   const noticeScreen = createNoticeScreen(ctx, irl, records);
-  const admin = createAdminScreens(ctx, irl, records, state);
+  const admin = createAdminScreens(ctx, irl, choice, records, state);
   run.records = () => usage.open();
   run.devices = () => devices.open();
   run.notice = () => noticeScreen.open();

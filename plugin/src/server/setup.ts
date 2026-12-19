@@ -326,6 +326,33 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       input: z.object({ user_id: userId, id: z.number().int().positive(), name: z.string().optional(), active: z.boolean().optional() }),
       run: forAdmin(({ user_id: _, id, ...body }) => api.adminUpdateProject(id, body)),
     };
+    ops.admin_users = { input: z.object({}), run: forAdmin(() => api.adminUsers()) };
+    /** This client's device. The service names it on /api/client, which refuses a client too old, unlike /api/admin. */
+    const ownDevice = () =>
+      api.me().then(
+        (me) => me.device.id,
+        (e: unknown) => (e instanceof IrlApiError && e.code === "client_too_old" ? null : Promise.reject(e)),
+      );
+    ops.admin_devices = {
+      input: z.object({}),
+      run: forAdmin(async () => {
+        const [list, current_device_id] = await Promise.all([api.adminDevices(), ownDevice()]);
+        return { ...list, current_device_id };
+      }),
+    };
+    ops.admin_remove_device = {
+      input: z.object({ user_id: userId, id: z.number().int().positive() }),
+      run: forAdmin(async (i) => {
+        const signed_out = (await ownDevice()) === i.id;
+        await api.adminRemoveDevice(i.id);
+        // As `refuse` does, but awaited, so the client is signed out when the screen hears of it.
+        if (signed_out) {
+          await account.refused("account_disabled");
+          hold.check();
+        }
+        return { signed_out };
+      }),
+    };
 
     /** A refused key signs out, and a refused client version pauses the lab's model, from any reply. */
     function refuse(code: Refusal): void {

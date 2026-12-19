@@ -3,6 +3,8 @@ import type { MemoryShown } from "./view/memory";
 import type { DevicesShown } from "./view/devices";
 import type { AcceptedProfile } from "./view/profile";
 import type {
+  AdminDeviceListResponse,
+  AdminUserListResponse,
   BookingResponse,
   CalendarQuery,
   CalendarResponse,
@@ -91,7 +93,13 @@ export type RpcOps = {
   admin_projects: { input: Record<string, never>; output: ProjectListResponse };
   admin_create_project: { input: { user_id: number; name: string }; output: ProjectResponse };
   admin_update_project: { input: { user_id: number; id: number; name?: string; active?: boolean }; output: ProjectResponse };
+  /** Section 10.2's admin screens, for an admin account only: `user_id` is the admin, and `id` what is changed. */
+  admin_users: { input: Record<string, never>; output: AdminUserListResponse };
+  /** Every device, and this client's own: null when the client is too old for the service to name it. */
+  admin_devices: { input: Record<string, never>; output: AdminDeviceListResponse & { current_device_id: number | null } };
+  /** `signed_out`: the device was this client's own, which is signed out when the operation answers. */
+  admin_remove_device: { input: { user_id: number; id: number }; output: { signed_out: boolean } };
 };
 
-/** The output of the RPC method `call`. */
-export type CallResult = { ok: true; output: Record<string, unknown> } | { ok: false; code: string; message: string };
+/** The output of the RPC method `call`. `details` are the service's own, such as the `reason` of a refusal. */
+export type CallResult = { ok: true; output: Record<string, unknown> } | { ok: false; code: string; message: string; details?: Record<string, unknown> };
