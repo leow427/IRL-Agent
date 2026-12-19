@@ -1,6 +1,7 @@
 import {
   AdminDeviceListResponse,
   AdminUserListResponse,
+  AdminUserResponse,
   AuditListResponse,
   AuditVerifyResponse,
   BookingResponse,
@@ -29,11 +30,13 @@ import {
   type CalendarQuery,
   type CreateBookingRequest,
   type CreateProjectRequest,
+  type CreateUserRequest,
   type EnrollRequest,
   type ErrorCode,
   type ExtendBookingRequest,
   type PutProfileRequest,
   type UpdateProjectRequest,
+  type UpdateUserRequest,
 } from "@irl/shared";
 import { z } from "zod";
 import type { Clock } from "./clock";
@@ -178,6 +181,12 @@ export function createIrlApi(o: IrlApiOptions) {
     adminCreateProject: (body: CreateProjectRequest) => call(ProjectResponse, "POST", "/api/admin/projects", body),
     adminUpdateProject: (id: number, body: UpdateProjectRequest) => call(ProjectResponse, "PATCH", `/api/admin/projects/${id}`, body),
     adminUsers: () => call(AdminUserListResponse, "GET", "/api/admin/users"),
+    adminCreateUser: (body: CreateUserRequest) => call(AdminUserResponse, "POST", "/api/admin/users", body),
+    adminUpdateUser: (id: number, body: UpdateUserRequest) => call(AdminUserResponse, "PATCH", `/api/admin/users/${id}`, body),
+    adminDisableUser: (id: number) => call(AdminUserResponse, "POST", `/api/admin/users/${id}/disable`),
+    adminIssueCode: (id: number) => call(CodeResponse, "POST", `/api/admin/users/${id}/codes`),
+    adminProfile: (id: number) => call(ProfileResponse, "GET", `/api/admin/users/${id}/profile`),
+    adminPutProfile: (id: number, body: string, baseDigest: string) => call(ProfileResponse, "PUT", `/api/admin/users/${id}/profile`, { body, base_digest: baseDigest }),
     adminDevices: () => call(AdminDeviceListResponse, "GET", "/api/admin/devices"),
     adminRemoveDevice: (id: number) => callEmpty("DELETE", `/api/admin/devices/${id}`),
     adminAudit: (q: Partial<AuditListQuery>) => call(AuditListResponse, "GET", `/api/admin/audit${query(q)}`),

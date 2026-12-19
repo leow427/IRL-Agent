@@ -410,8 +410,8 @@ function screenLines(d: Driven): string[] | null {
   return find(view.props.fallback, (e) => Array.isArray(e.props.each))!.props.each;
 }
 /** Draws the editor and gives it a text area holding its initial text, as the host does. */
-function editor(d: Driven) {
-  const view = d.screen("profile");
+function editor(d: Driven, name = "profile") {
+  const view = d.screen(name);
   const area = find(view.props.children(() => view.props.when), (e) => e.type === "textarea")!;
   const t = { isDestroyed: false, plainText: area.props.initialValue as string, blurred: 0, focus() {}, blur: () => void t.blurred++, newLine() {} };
   area.props.ref(t);
@@ -1691,6 +1691,7 @@ function listLines(d: Driven, name: string): string[] {
   const walk = (e: any): void => {
     if (Array.isArray(e)) return e.forEach(walk);
     if (Array.isArray(e?.props?.each)) return void out.push(...e.props.each);
+    if (e?.props?.fallback && !e.props.when) return walk(e.props.fallback);
     if (e?.props?.children) walk(e.props.children);
   };
   walk(d.screen(name));
@@ -1712,7 +1713,7 @@ async function withAdminDevices(answer: (op: string, input: any) => unknown = ()
     return undefined;
   });
   d.command("irl.admin");
-  d.key("irl.admin.open", "return");
+  d.key("irl.admin.open", "2");
   await until(() => marked(d).length > 0);
   return { d, data };
 }
@@ -1720,10 +1721,10 @@ async function withAdminDevices(answer: (op: string, input: any) => unknown = ()
 test("the /admin menu opens the selected screen with Enter, and any screen with its number", async () => {
   const { d } = await withRecords("admin");
   d.command("irl.admin");
-  expect(lines(d, "admin")).toContain("> 2  Devices");
+  expect(lines(d, "admin")).toContain("> 1  People");
   d.key("irl.admin.open", "up");
-  expect(lines(d, "admin")).toContain("> 2  Devices");
-  for (let i = 0; i < 3; i++) d.key("irl.admin.open", "down");
+  expect(lines(d, "admin")).toContain("> 1  People");
+  for (let i = 0; i < 4; i++) d.key("irl.admin.open", "down");
   expect(lines(d, "admin")).toContain("> 8  Audit log");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 4  Projects");
@@ -1735,7 +1736,7 @@ test("the /admin menu opens the selected screen with Enter, and any screen with 
   // A staff account's menu opens nothing.
   d.send(state());
   d.command("irl.admin");
-  for (const key of ["2", "4", "return"]) expect(d.key("irl.admin.open", key)).toBe(false);
+  for (const key of ["1", "2", "4", "return"]) expect(d.key("irl.admin.open", key)).toBe(false);
   d.cleanup();
 });
 
@@ -1804,7 +1805,7 @@ test("PA-117: an admin list drops a reply read for an earlier account, and an ol
     op === "admin_devices" ? new Promise((r) => replies.push((devices) => r({ ok: true, output: { devices, current_device_id: 1 } }))) : undefined,
   );
   d.command("irl.admin");
-  d.key("irl.admin.open", "return");
+  d.key("irl.admin.open", "2");
   await until(() => replies.length === 1);
   d.send(state({ account: OTHER_ADMIN }));
   await until(() => replies.length === 2);
@@ -1934,7 +1935,7 @@ test("an admin list opens no dialog over another, an account change closes its d
 test("an admin list with nothing read takes only refresh and Escape, and shows why", async () => {
   const { d } = await withRecords("admin", (op) => (op === "admin_devices" ? { ok: false, code: "forbidden", message: "Admins only." } : undefined));
   d.command("irl.admin");
-  d.key("irl.admin.open", "return");
+  d.key("irl.admin.open", "2");
   await until(() => listLines(d, "admin_devices").includes("Admins only."));
   for (const [id, key] of [["filter", "f"], ["remove", "x"], ["enter", "return"]] as const) expect(d.key(`irl.admin_devices.${id}`, key)).toBe(false);
   expect(listLines(d, "admin_devices")).toEqual(["Devices", "", "", "Admins only.", "", "r: refresh · Escape: back"]);
@@ -2070,7 +2071,7 @@ test("Devices: ages and limits follow the service's clock, and without a status 
     op === "admin_devices" ? { ok: true, output: { devices: [limited, DEVICE(2, 3, "Person C", "Laptop C")], current_device_id: null } } : undefined,
   );
   d.command("irl.admin");
-  d.key("irl.admin.open", "return");
+  d.key("irl.admin.open", "2");
   await until(() => marked(d).length > 0);
   const shown = () => listLines(d, "admin_devices").join("\n");
   expect(shown()).toContain("limited until 2:45 PM");
@@ -2368,5 +2369,603 @@ test("Audit log: a page asked for before r's check answers checks again, and an 
     await until(() => on(1) === true);
     expect([order, text().includes("broken at entry 4"), data.checks.length]).toEqual([order, true, 2]);
     d.cleanup();
+  }
+});
+
+const PERSON = (id: number, name: string, over: object = {}) => ({
+  id,
+  display_name: name,
+  role: "staff",
+  status: "active",
+  require_code: { enabled: false, enforced_by_role: false },
+  created_at: at(-60 * MIN),
+  disabled_at: null,
+  device_count: 1,
+  ...over,
+});
+const PROFILE_C = { body: "Same.", digest: "d", updated_at: at(-60 * MIN), updated_by: "self", updated_by_device: "Laptop" };
+const REFUSED = { ok: false, code: "admin_minimum", message: "At least two admin accounts must remain." };
+
+/** Person B, an admin, on the People screen with Person C, staff, and Person D, disabled. `answer` goes first. */
+async function withPeople(answer: (op: string, input: any) => unknown = () => undefined) {
+  const data = { users: [PERSON(2, "Person B", { role: "admin" }), PERSON(3, "Person C"), PERSON(4, "Person D", { status: "disabled", disabled_at: at(0) })] };
+  const { d } = await withRecords("admin", (op, input) => {
+    const first = answer(op, input);
+    if (first !== undefined) return first;
+    if (op === "admin_users") return { ok: true, output: { users: [...data.users] } };
+    if (op === "admin_devices") return { ok: true, output: { devices: [DEVICE(1, 2, "Person B", "Laptop B")], current_device_id: 1 } };
+    if (op === "admin_create_user") return { ok: true, output: { user: PERSON(9, input.display_name, { role: input.role }) } };
+    if (op === "admin_issue_code") return { ok: true, output: { code: "ABCD1234", expires_at: at(10 * MIN) } };
+    if (op === "admin_profile") return { ok: true, output: PROFILE_C };
+    return undefined;
+  });
+  d.command("irl.admin");
+  d.key("irl.admin.open", "return");
+  await until(() => marked(d, "admin_people").length > 0);
+  return {
+    d,
+    data,
+    press: (id: string, key: string) => d.key(`irl.admin_people.${id}`, key),
+    text: () => listLines(d, "admin_people").join("\n"),
+    /** The text of the question on screen, on one line, and its buttons. */
+    question: () => d.shown.renders.at(-1)!().props.text() as { title: string; lines: string[]; buttons: string[] },
+  };
+}
+const asked = (q: { lines: string[] }) => q.lines.join(" ");
+
+test("People: a asks for the name, the student ID and the role, sends them once, and offers a code to an admin only", async () => {
+  const { d, press, text, question } = await withPeople();
+  expect(marked(d, "admin_people")).toEqual(["> Person B (you) admin active 1 2026-12-14 no"]);
+  expect(text()).toContain("Person B was added on 2026-12-14.");
+  const add = async (n: number, role: string) => {
+    press("add", "a");
+    await until(() => d.shown.prompts.length === 2 * n - 1);
+    d.pick("  Person E ");
+    await until(() => d.shown.prompts.length === 2 * n);
+    d.pick(" 0000001 ");
+    await until(() => d.shown.selects.length === n);
+    expect(d.shown.selects[n - 1]!.options as unknown[]).toEqual([{ title: "Staff", value: "staff" }, { title: "Admin", value: "admin" }]);
+    d.pick(role);
+    await until(() => count(d, "admin_create_user") === n);
+    await settle();
+  };
+  await add(1, "staff");
+  expect(d.shown.prompts.map((p) => p.title)).toEqual(["Add a person", "Their student ID"]);
+  expect(inputs(d, "admin_create_user")).toEqual([{ user_id: 2, display_name: "Person E", student_id: "0000001", role: "staff" }]);
+  expect(titles(d)).toEqual([]);
+  expect(count(d, "admin_users")).toBe(2);
+  // An admin: the offer, with "Not now" selected first.
+  await add(2, "admin");
+  expect(asked(question())).toBe("Issue a one-time code for Person E now? An admin's devices must be enrolled with one.");
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(count(d, "admin_issue_code")).toBe(0);
+  await add(3, "admin");
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await until(() => d.shown.alerts.length === 1);
+  expect(inputs(d, "admin_issue_code")).toEqual([{ user_id: 2, id: 9 }]);
+  expect(d.shown.alerts[0]).toEqual({ title: "One-time code", message: "One-time code for Person E: ABCD1234. It works once, until 1:55 PM. Give it to them in person." });
+  d.escape();
+  // Neither stays on the screen.
+  expect(text()).not.toMatch(/ABCD1234|0000001/);
+  d.cleanup();
+});
+
+test("People: an empty answer, a name too long or another account signing in at any step adds nobody", async () => {
+  const { d, press } = await withPeople();
+  const prompts = async () => {
+    const n = d.shown.prompts.length;
+    press("add", "a");
+    await until(() => d.shown.prompts.length === n + 1);
+  };
+  await prompts();
+  d.pick("  ");
+  await settle();
+  await prompts();
+  d.pick("W".repeat(81));
+  await settle();
+  expect(d.shown.toasts).toEqual([{ message: "A name holds at most 80 characters.", variant: "error" }]);
+  await prompts();
+  d.pick("Person E");
+  await until(() => d.shown.prompts.length === 4);
+  d.pick("");
+  await settle();
+  expect(d.shown.selects).toEqual([]);
+  // The account changes just after each answer.
+  for (let step = 0; step < 3; step++) {
+    const [n, selects] = [d.shown.prompts.length, d.shown.selects.length];
+    press("add", "a");
+    await until(() => d.shown.prompts.length === n + 1);
+    d.pick("Person E");
+    if (step > 0) {
+      await until(() => d.shown.prompts.length === n + 2);
+      d.pick("0000001");
+    }
+    if (step > 1) {
+      await until(() => d.shown.selects.length === selects + 1);
+      d.pick("staff");
+    }
+    d.send(state({ account: OTHER_ADMIN }));
+    await settle();
+    expect(d.open()).toBe(false);
+    d.send(state({ account: ADMIN_B }));
+    await until(() => marked(d, "admin_people").length > 0);
+  }
+  expect(d.shown.calls).not.toContain("admin_create_user");
+  d.cleanup();
+});
+
+test("People: n renames from the current name, and o and x ask first with the harmless button selected", async () => {
+  let refuse = false;
+  const { d, press, question } = await withPeople((op) => (refuse && op === "admin_disable_user" ? REFUSED : undefined));
+  press("down", "down");
+  press("rename", "n");
+  await until(() => d.shown.prompts.length === 1);
+  expect(d.shown.prompts[0]).toMatchObject({ title: "Rename the person", value: "Person C" });
+  d.pick("Person C");
+  await settle();
+  expect(d.shown.calls).not.toContain("admin_update_user");
+  press("rename", "n");
+  await until(() => d.shown.prompts.length === 2);
+  d.pick("W".repeat(81));
+  await until(() => d.shown.toasts.length === 1);
+  press("rename", "n");
+  await until(() => d.shown.prompts.length === 3);
+  d.pick(" Person F ");
+  await until(() => count(d, "admin_users") === 2);
+  expect(inputs(d, "admin_update_user")).toEqual([{ user_id: 2, id: 3, display_name: "Person F" }]);
+  // Enter on the first button changes nothing.
+  for (const [id, key, title] of [["role", "o", "Change the role?"], ["disable", "x", "Disable this person?"]] as const) {
+    const n = titles(d).length;
+    press(id, key);
+    await until(() => titles(d).length === n + 1);
+    expect(question().title).toBe(title);
+    d.key("irl.choice.press", "return");
+    await settle();
+  }
+  expect(question().buttons).toEqual(["Keep Person C", "Disable Person C"]);
+  expect(count(d, "admin_update_user")).toBe(1);
+  expect(d.shown.calls).not.toContain("admin_disable_user");
+  press("role", "o");
+  await until(() => titles(d).length === 3);
+  expect(asked(question())).toBe("Make Person C an admin? Their devices are removed and their unused codes are cancelled. They enroll again with a one-time code.");
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await until(() => count(d, "admin_update_user") === 2);
+  expect(inputs(d, "admin_update_user")[1]).toEqual({ user_id: 2, id: 3, role: "admin" });
+  await settle();
+  // A refusal is a toast in the service's words, and the list is read again.
+  refuse = true;
+  const reads = count(d, "admin_users");
+  press("disable", "x");
+  await until(() => titles(d).length === 4);
+  expect(asked(question())).toStartWith("Disable Person C? This cannot be undone.");
+  d.key("irl.choice.right", "right");
+  d.key("irl.choice.press", "return");
+  await until(() => count(d, "admin_users") === reads + 1);
+  expect(inputs(d, "admin_disable_user")).toEqual([{ user_id: 2, id: 3 }]);
+  expect(d.shown.toasts.at(-1)).toEqual({ message: REFUSED.message, variant: "error" });
+  await settle();
+  // An admin is offered the staff role.
+  press("up", "up");
+  press("role", "o");
+  await until(() => titles(d).length === 5);
+  expect(asked(question())).toBe("Make Person B staff? They keep their devices and lose the admin screens.");
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await until(() => count(d, "admin_update_user") === 3);
+  expect(inputs(d, "admin_update_user")[2]).toEqual({ user_id: 2, id: 2, role: "staff" });
+  d.cleanup();
+});
+
+test("People: an answer given just before another account signs in changes nobody", async () => {
+  const { d, press } = await withPeople();
+  for (const [id, key] of [["rename", "n"], ["role", "o"], ["disable", "x"]] as const) {
+    const n = titles(d).length + d.shown.prompts.length;
+    press(id, key);
+    await until(() => titles(d).length + d.shown.prompts.length === n + 1);
+    if (id === "rename") d.pick("Person F");
+    else {
+      d.key("irl.choice.left", "left");
+      d.key("irl.choice.press", "return");
+    }
+    d.send(state({ account: OTHER_ADMIN }));
+    await settle();
+    d.send(state({ account: ADMIN_B }));
+    await until(() => marked(d, "admin_people").length > 0);
+  }
+  expect(d.shown.calls.filter((c) => c === "admin_update_user" || c === "admin_disable_user")).toEqual([]);
+  d.cleanup();
+});
+
+test("People: a disabled person takes no action, and the screen says to add them again", async () => {
+  const { d, press, text } = await withPeople();
+  press("page_down", "pagedown");
+  expect(marked(d, "admin_people")).toEqual(["> Person D staff disabled 0 - -"]);
+  expect(text()).toContain("Disabled on 2026-12-14.");
+  const before = d.shown.calls.length;
+  for (const [id, key] of [["rename", "n"], ["role", "o"], ["code", "c"], ["profile", "p"], ["disable", "x"]] as const) press(id, key);
+  await settle();
+  const message = "This account is disabled, which cannot be undone. To give them access again, add them as a new person.";
+  expect(d.shown.toasts).toEqual(Array(5).fill({ message, variant: "error" }));
+  expect(d.shown.calls.length).toBe(before);
+  expect(d.open()).toBe(false);
+  expect(d.route()).toMatchObject({ name: "admin_people" });
+  d.cleanup();
+});
+
+test("People: two people with one name are told apart in every question, code and profile", async () => {
+  const { d, data, press, question } = await withPeople();
+  data.users = [PERSON(2, "Person B", { role: "admin" }), PERSON(3, "Person C"), PERSON(12, "Person C")];
+  press("refresh", "r");
+  await until(() => listLines(d, "admin_people").join("\n").includes("(account 12)"));
+  press("page_down", "pagedown");
+  press("disable", "x");
+  await until(() => titles(d).length === 1);
+  expect(asked(question())).toStartWith("Disable Person C (account 12)?");
+  d.escape();
+  await settle();
+  press("role", "o");
+  await until(() => titles(d).length === 2);
+  expect(asked(question())).toStartWith("Make Person C (account 12) an admin?");
+  d.escape();
+  await settle();
+  press("code", "c");
+  await until(() => d.shown.alerts.length === 1);
+  expect((d.shown.alerts[0] as { message: string }).message).toStartWith("One-time code for Person C (account 12): ABCD1234.");
+  expect(inputs(d, "admin_issue_code")).toEqual([{ user_id: 2, id: 12 }]);
+  d.escape();
+  await settle();
+  // A person added with a name that is taken.
+  press("add", "a");
+  await until(() => d.shown.prompts.length === 1);
+  d.pick("Person B");
+  await until(() => d.shown.prompts.length === 2);
+  d.pick("0000001");
+  await until(() => d.shown.selects.length === 1);
+  d.pick("admin");
+  await until(() => titles(d).length === 3);
+  expect(asked(question())).toStartWith("Issue a one-time code for Person B (account 9) now?");
+  d.escape();
+  await settle();
+  press("profile", "p");
+  await until(() => listLines(d, "admin_profile").includes("The profile of Person C (account 12)."));
+  expect(inputs(d, "admin_profile")).toEqual([{ id: 12 }]);
+  d.cleanup();
+});
+
+test("People: a second key press while an action runs does nothing, and a code for another account's screen is not shown", async () => {
+  const replies: Array<(r: unknown) => void> = [];
+  const { d, press } = await withPeople((op) => (op === "admin_issue_code" ? new Promise((r) => replies.push(r)) : undefined));
+  const CODE = { ok: true, output: { code: "ABCD1234", expires_at: at(10 * MIN) } };
+  press("code", "c");
+  expect([press("code", "c"), press("add", "a"), press("disable", "x")]).toEqual([false, false, false]);
+  await until(() => replies.length === 1);
+  await settle();
+  expect(replies.length).toBe(1);
+  expect(d.open()).toBe(false);
+  // Another account is not kept waiting by it, and sees nothing of it.
+  d.send(state({ account: OTHER_ADMIN }));
+  await until(() => marked(d, "admin_people").length > 0);
+  press("code", "c");
+  await until(() => replies.length === 2);
+  replies[0]!(CODE);
+  await settle();
+  expect(d.shown.alerts).toEqual([]);
+  // The answer to the earlier one does not let a second press through either.
+  expect(press("code", "c")).toBe(false);
+  // A card that opened meanwhile stays, and the code is said to be lost.
+  d.send(state({ account: OTHER_ADMIN, status: CARD() }));
+  expect(d.open()).toBe(true);
+  replies[1]!(CODE);
+  await until(() => d.shown.toasts.length === 1);
+  expect(d.shown.alerts).toEqual([]);
+  expect((d.shown.toasts[0] as { message: string }).message).toStartWith("The one-time code was not shown");
+  // No action opens a dialog over the card.
+  const dialogs = d.shown.dialogs;
+  for (const [id, key] of [["add", "a"], ["rename", "n"], ["role", "o"], ["code", "c"], ["profile", "p"], ["disable", "x"]] as const) expect([id, press(id, key)]).toEqual([id, false]);
+  await settle();
+  expect([d.shown.dialogs, d.shown.prompts.length, replies.length]).toEqual([dialogs, 0, 2]);
+  d.cleanup();
+});
+
+/** The People screen with Person C's profile open. */
+async function withPersonProfile(answer: (op: string, input: any) => unknown = () => undefined) {
+  const p = await withPeople(answer);
+  p.press("down", "down");
+  p.press("profile", "p");
+  await until(() => listLines(p.d, "admin_profile").includes("Same."));
+  return {
+    ...p,
+    on: (id: string, key: string) => p.d.key(`irl.admin_profile.${id}`, key),
+    lines: () => listLines(p.d, "admin_profile"),
+    editing: () => p.d.screen("admin_profile").props.when?.title ?? null,
+  };
+}
+const ASKED = "Person C is asked to accept your change before their agent uses it.";
+
+test("a person's profile is read-only until e, and a save carries the digest shown and says that the person is asked", async () => {
+  const { d, on, lines, editing } = await withPersonProfile();
+  expect(lines()).toEqual(["Profile", "", "The profile of Person C.", "Last changed by the person on 2026-12-14 12:45 PM.", "", "Same.", "", "Up and Down: scroll · e: edit · r: refresh · Escape: back"]);
+  expect(on("save", "ctrl+s")).toBe(false);
+  on("edit", "e");
+  expect(editing()).toBe("Edit the profile of Person C");
+  const first = editor(d, "admin_profile");
+  expect(first.initial).toBe("Same.");
+  const view = d.screen("admin_profile");
+  expect(JSON.stringify(view.props.children(() => view.props.when))).toContain(ASKED);
+  // While editing, the screen's own keys reach the text area.
+  for (const [id, key] of [["edit", "e"], ["refresh", "r"], ["down", "down"], ["up", "up"], ["page_down", "pagedown"], ["page_up", "pageup"], ["enter", "return"]] as const) expect([id, on(id, key)]).toEqual([id, false]);
+  first.type("Changed.");
+  on("save", "ctrl+s");
+  // A second press while it is saved sends nothing more.
+  on("save", "ctrl+s");
+  await until(() => editing() === null);
+  expect(inputs(d, "admin_put_profile")).toEqual([{ user_id: 2, id: 3, body: "Changed.", base_digest: "d" }]);
+  expect(d.shown.toasts).toEqual([{ message: `Saved. ${ASKED}`, variant: "success" }]);
+  expect(count(d, "admin_profile")).toBe(2);
+  // Nothing changed: nothing is sent, and nobody is said to be asked.
+  on("edit", "e");
+  editor(d, "admin_profile");
+  on("save", "ctrl+s");
+  await until(() => editing() === null);
+  expect(count(d, "admin_put_profile")).toBe(1);
+  expect(d.shown.toasts.length).toBe(1);
+  on("back", "escape");
+  expect(d.route()).toMatchObject({ name: "admin_people" });
+  d.cleanup();
+});
+
+test("Review Focus 3: a refused save shows the service's message and keeps the admin's text until they leave it", async () => {
+  const message = "The profile changed since it was read.";
+  const { d, on, lines, editing } = await withPersonProfile((op) => (op === "admin_put_profile" ? { ok: false, code: "invalid_state", message, details: { reason: "profile_changed" } } : undefined));
+  on("edit", "e");
+  const area = editor(d, "admin_profile");
+  area.type("x".repeat(8001));
+  on("save", "ctrl+s");
+  await settle();
+  expect(d.shown.toasts).toEqual([{ message: tooLong(8001), variant: "error" }]);
+  expect(d.shown.calls).not.toContain("admin_put_profile");
+  area.type("Changed.");
+  on("save", "ctrl+s");
+  await until(() => d.shown.toasts.length === 2);
+  expect(d.shown.toasts[1]).toEqual({ message, variant: "error" });
+  // The screen behind reads the newer profile.
+  expect(count(d, "admin_profile")).toBe(2);
+  expect(editing()).not.toBeNull();
+  // Left for the People screen and opened again, the text is still there.
+  d.command("irl.admin");
+  area.area.isDestroyed = true;
+  d.key("irl.admin.back", "escape");
+  expect(editor(d, "admin_profile").initial).toBe("Changed.");
+  // Escape asks with "Keep editing" first, then discards.
+  on("back", "escape");
+  await until(() => titles(d).length === 1);
+  expect(titles(d)).toEqual([DISCARD_TEXT.title]);
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(editing()).not.toBeNull();
+  on("back", "escape");
+  await until(() => titles(d).length === 2);
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await until(() => editing() === null);
+  expect(lines()).toContain("The profile of Person C.");
+  expect(d.route()).toMatchObject({ name: "admin_profile" });
+  d.cleanup();
+});
+
+test("a person's profile: another admin signing in sees neither it nor the edit, and a save that answers late tells them nothing", async () => {
+  let reply!: (r: unknown) => void;
+  const { d, on, lines, editing, press } = await withPersonProfile((op) => (op === "admin_put_profile" ? new Promise((r) => (reply = r)) : undefined));
+  on("edit", "e");
+  editor(d, "admin_profile").type("Changed.");
+  on("save", "ctrl+s");
+  await until(() => reply !== undefined);
+  on("back", "escape");
+  await until(() => d.open());
+  d.send(state({ account: OTHER_ADMIN }));
+  expect(d.open()).toBe(false);
+  expect(editing()).toBeNull();
+  await until(() => lines().includes("Open a profile from the People screen."));
+  expect(lines().join("\n")).not.toContain("Person C");
+  expect(on("edit", "e")).toBe(false);
+  // Their own edit is open when the earlier save answers, and stays.
+  on("back", "escape");
+  press("refresh", "r");
+  await until(() => marked(d, "admin_people").length > 0);
+  press("down", "down");
+  press("profile", "p");
+  await until(() => lines().includes("Same."));
+  on("edit", "e");
+  reply({ ok: true, output: PROFILE_C });
+  await settle();
+  expect(editing()).not.toBeNull();
+  expect(d.shown.toasts).toEqual([]);
+  expect(count(d, "admin_profile")).toBe(2);
+  d.cleanup();
+});
+
+test("a person's profile: a reply for the person opened before is dropped, and an unsaved edit is kept when another person is opened", async () => {
+  const replies: Array<() => void> = [];
+  let hold = false;
+  const { d, on, lines, editing, press } = await withPersonProfile((op, input) => {
+    if (op !== "admin_profile") return undefined;
+    const answer = { ok: true, output: { ...PROFILE_C, body: input.id === 2 ? "Own." : "Same." } };
+    return hold ? new Promise((r) => replies.push(() => r(answer))) : answer;
+  });
+  hold = true;
+  on("refresh", "r");
+  await until(() => replies.length === 1);
+  on("back", "escape");
+  press("up", "up");
+  press("profile", "p");
+  await until(() => replies.length === 2);
+  expect(lines().join("\n")).not.toContain("Same.");
+  replies[1]!();
+  await until(() => lines().includes("Own."));
+  replies[0]!();
+  await settle();
+  expect(lines()).toContain("The profile of Person B.");
+  expect(lines()).toContain("Own.");
+  hold = false;
+  // An edit left unsaved through the palette comes back, whoever is opened.
+  on("edit", "e");
+  editor(d, "admin_profile").type("Changed.");
+  d.command("irl.admin");
+  d.key("irl.admin.open", "1");
+  await until(() => marked(d, "admin_people").length > 0);
+  press("down", "down");
+  press("profile", "p");
+  expect(editing()).toBe("Edit the profile of Person B");
+  expect(editor(d, "admin_profile").initial).toBe("Changed.");
+  expect(d.shown.toasts).toEqual([{ message: "Your changes to the profile of Person B are not saved yet. Save or discard them first.", variant: "error" }]);
+  // With nothing changed in it, it gives way.
+  editor(d, "admin_profile").type("Own.");
+  d.command("irl.admin");
+  d.key("irl.admin.open", "1");
+  await until(() => marked(d, "admin_people").length > 0);
+  press("down", "down");
+  press("profile", "p");
+  expect(editing()).toBeNull();
+  await until(() => lines().includes("Same."));
+  expect(lines()).toContain("The profile of Person C.");
+  d.cleanup();
+});
+
+test("a person's profile that cannot be read says why, and e edits nothing", async () => {
+  let down = false;
+  const { d, on, lines } = await withPersonProfile((op) => (down && op === "admin_profile" ? { ok: false, code: "not_found", message: "Account not found." } : undefined));
+  down = true;
+  on("back", "escape");
+  d.key("irl.admin_people.profile", "p");
+  await until(() => lines().includes("Account not found."));
+  expect(lines().join("\n")).not.toContain("Same.");
+  expect(on("edit", "e")).toBe(false);
+  d.cleanup();
+});
+
+test("a person's profile: e opens no editor under a dialog", async () => {
+  const { d, on, editing } = await withPersonProfile();
+  d.send(state({ account: ADMIN_B, status: CARD() }));
+  expect(d.open()).toBe(true);
+  expect(on("edit", "e")).toBe(false);
+  expect(editing()).toBeNull();
+  d.cleanup();
+});
+
+test("a person's profile: a save that answers after its edit was discarded shows the saved text", async () => {
+  let reply!: () => void;
+  let body = "Same.";
+  const { d, on, lines, editing } = await withPersonProfile((op, input) => {
+    if (op === "admin_profile") return { ok: true, output: { ...PROFILE_C, body } };
+    if (op === "admin_put_profile") return new Promise((r) => (reply = () => ((body = input.body), r({ ok: true, output: PROFILE_C }))));
+    return undefined;
+  });
+  on("edit", "e");
+  editor(d, "admin_profile").type("Changed.");
+  on("save", "ctrl+s");
+  await until(() => reply !== undefined);
+  on("back", "escape");
+  await until(() => d.open());
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await until(() => editing() === null);
+  reply();
+  await until(() => lines().includes("Changed."));
+  expect(d.shown.toasts).toEqual([{ message: `Saved. ${ASKED}`, variant: "success" }]);
+  d.cleanup();
+});
+
+test("People: a card that opens between the steps of adding a person is not replaced, and adds nobody", async () => {
+  const { d, press } = await withPeople();
+  for (let step = 0; step < 2; step++) {
+    const n = d.shown.prompts.length;
+    press("add", "a");
+    await until(() => d.shown.prompts.length === n + 1);
+    d.pick("Person E");
+    if (step === 1) {
+      await until(() => d.shown.prompts.length === n + 2);
+      d.pick("0000001");
+    }
+    d.send(state({ account: ADMIN_B, status: CARD() }));
+    await settle();
+    expect([step, d.open(), d.shown.prompts.length, d.shown.selects.length]).toEqual([step, true, n + 1 + step, 0]);
+    d.send(state({ account: ADMIN_B }));
+    if (d.open()) d.escape();
+    await settle();
+  }
+  expect(d.shown.calls).not.toContain("admin_create_user");
+  d.cleanup();
+});
+
+test("People: a read of which one half fails keeps the list and says why", async () => {
+  let down = "";
+  const { d, press, text } = await withPeople((op) => (op === down ? { ok: false, code: "forbidden", message: `No ${op}.` } : undefined));
+  for (down of ["admin_users", "admin_devices"]) {
+    press("refresh", "r");
+    await until(() => text().includes(`No ${down}.`));
+    expect(marked(d, "admin_people")).toEqual(["> Person B (you) admin active 1 2026-12-14 no"]);
+  }
+  d.cleanup();
+});
+
+test("/profile: a save that answers after another account signed in closes no edit of theirs and tells them nothing", async () => {
+  let reply!: (r: unknown) => void;
+  const d = await drive({
+    answer: (op) =>
+      op === "save_profile" ? new Promise((r) => (reply = r)) : op === "profile" ? { ok: true, output: { accepted: ACCEPTED, current: CURRENT } } : undefined,
+  });
+  for (const answer of [{ ok: true, output: CURRENT }, { ok: false, code: "invalid_state", message: "No." }]) {
+    d.send(state());
+    d.command("irl.profile");
+    await settle();
+    d.key("irl.profile.edit", "e");
+    editor(d).type("Changed.");
+    d.key("irl.profile.save", "ctrl+s");
+    await settle();
+    d.send(state({ account: OTHER }));
+    await settle();
+    d.key("irl.profile.edit", "e");
+    const reads = count(d, "profile");
+    reply(answer);
+    await settle();
+    expect(screenLines(d)).toBeNull();
+    expect(d.shown.toasts).toEqual([]);
+    expect(count(d, "profile")).toBe(reads);
+  }
+  d.cleanup();
+});
+
+test("/profile and a person's profile read again after the editor is left or saved, and Enter starts a new line", async () => {
+  const own = (await withProfile({ accepted: ACCEPTED, current: CURRENT })).d;
+  own.command("irl.profile");
+  await settle();
+  const { d, on } = await withPersonProfile();
+  const screens = [
+    { d: own, name: "profile", op: "profile", key: (id: string, k: string) => own.key(`irl.profile.${id}`, k) },
+    { d, name: "admin_profile", op: "admin_profile", key: on },
+  ];
+  for (const s of screens) {
+    let reads = count(s.d, s.op);
+    s.key("edit", "e");
+    const e = editor(s.d, s.name);
+    let lines = 0;
+    e.area.newLine = () => void lines++;
+    const view = s.d.screen(s.name);
+    const area = find(view.props.children(() => view.props.when), (x) => x.type === "textarea")!;
+    area.props.ref(e.area);
+    area.props.onSubmit();
+    expect(lines).toBe(1);
+    s.key("back", "escape");
+    await settle();
+    expect([s.name, count(s.d, s.op)]).toEqual([s.name, ++reads]);
+    s.key("edit", "e");
+    editor(s.d, s.name).type("Changed.");
+    s.key("save", "ctrl+s");
+    await settle();
+    expect([s.name, count(s.d, s.op)]).toEqual([s.name, ++reads]);
+    s.d.cleanup();
   }
 });

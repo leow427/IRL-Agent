@@ -35,5 +35,13 @@ test("an admin list keeps its selected row on screen, whole, whatever changes bu
     heights: [7, 8, 9, 10, 11, 12, 13, 14].map((height) => [height, "> Row 111.", height < 9 ? "Header" : "Heading", "> Row 101."]),
     // Back on the first row, its heading is on screen too.
     heading: ["Heading", "> Row 101.", "more 101."],
+    // The text area in place of a list: its draft outlives the route, and a save brings the list back.
+    read: ["Profile", "Body", "Up and Down: scroll · e: edit · r: refresh · Escape: back"],
+    typed: ["Edit it", "A note.", "Ctrl+S: save · Escape: stop editing", "New Body"],
+    left: [],
+    back: ["Edit it", "A note.", "Ctrl+S: save · Escape: stop editing", "New Body"],
+    saved: [["New Body"], ["Profile", "Body", "Up and Down: scroll · e: edit · r: refresh · Escape: back"]],
+    long: ["Edit it", "A note.", "Ctrl+S: save · Escape: stop editing", "Line 1"],
+    longEnd: ["Edit it", "A note.", "Ctrl+S: save · Escape: stop editing", "Line 69", "EndLine 70"],
   });
 }, 30_000);

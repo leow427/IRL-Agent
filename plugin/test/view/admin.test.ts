@@ -27,6 +27,12 @@ test("/admin for a staff account explains and calls no admin route", async () =>
     ["admin_remove_device", { user_id: s.b.user.id, id: s.b.device.id }],
     ["admin_audit", {}],
     ["admin_verify_audit", {}],
+    ["admin_create_user", { user_id: s.b.user.id, display_name: "Person C", student_id: "0000001", role: "admin" }],
+    ["admin_update_user", { user_id: s.b.user.id, id: s.b.user.id, role: "admin" }],
+    ["admin_disable_user", { user_id: s.b.user.id, id: s.b.user.id }],
+    ["admin_issue_code", { user_id: s.b.user.id, id: s.b.user.id }],
+    ["admin_profile", { id: s.b.user.id }],
+    ["admin_put_profile", { user_id: s.b.user.id, id: s.b.user.id, body: "Text.", base_digest: "0" }],
   ] as const) {
     expect(await w.call(op, input)).toEqual({ ok: false, code: "forbidden", message: ADMIN_ONLY });
   }

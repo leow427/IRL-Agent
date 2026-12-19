@@ -327,6 +327,24 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       run: forAdmin(({ user_id: _, id, ...body }) => api.adminUpdateProject(id, body)),
     };
     ops.admin_users = { input: z.object({}), run: forAdmin(() => api.adminUsers()) };
+    // The service checks the name and the student ID, and its refusals never quote the ID.
+    const role = z.enum(["staff", "admin"]);
+    const target = z.object({ user_id: userId, id: userId });
+    ops.admin_create_user = {
+      input: z.object({ user_id: userId, display_name: z.string(), student_id: z.string(), role }),
+      run: forAdmin(({ user_id: _, ...body }) => api.adminCreateUser(body)),
+    };
+    ops.admin_update_user = {
+      input: target.extend({ display_name: z.string().optional(), role: role.optional() }),
+      run: forAdmin(({ user_id: _, id, ...body }) => api.adminUpdateUser(id, body)),
+    };
+    ops.admin_disable_user = { input: target, run: forAdmin((i) => api.adminDisableUser(i.id)) };
+    ops.admin_issue_code = { input: target, run: forAdmin((i) => api.adminIssueCode(i.id)) };
+    ops.admin_profile = { input: z.object({ id: userId }), run: forAdmin((i: { user_id?: number; id: number }) => api.adminProfile(i.id)) };
+    ops.admin_put_profile = {
+      input: target.extend({ body: z.string(), base_digest: z.string() }),
+      run: forAdmin((i) => api.adminPutProfile(i.id, i.body, i.base_digest)),
+    };
     /** This client's device. The service names it on /api/client, which refuses a client too old, unlike /api/admin. */
     const ownDevice = () =>
       api.me().then(

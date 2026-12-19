@@ -1,4 +1,4 @@
-import type { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core";
+import type { ScrollBoxRenderable } from "@opentui/core";
 import type { ProfileResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import { useTerminalDimensions } from "@opentui/solid";
@@ -6,11 +6,12 @@ import { createSignal, For, Show } from "solid-js";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
 import type { CardText } from "../view/cards";
-import { acceptanceText, DISCARD_TEXT, PROFILE_EDITOR, PROFILE_LIMIT, profileScreen, profileWaits, tooLong } from "../view/profile";
+import { acceptanceText, PROFILE_EDITOR, profileScreen, profileWaits } from "../view/profile";
 import { CardView } from "./card";
 import type { Choice, ChoiceSpec } from "./choice";
 import type { IrlClient } from "./client";
 import { registerScreen } from "./screen";
+import { createTextEditor } from "./text-editor";
 
 /**
  * Shows a question as a custom dialog, with the keys of `choiceKeyLayer`. `closed` runs when the dialog closes. `fit`,
@@ -49,13 +50,7 @@ type ProfileAsk = { accepted: string | null; profile: ProfileResponse };
 export function createProfileScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, state: () => ClientState | null) {
   const [shown, setShown] = createSignal<Shown | null>(null);
   const [failure, setFailure] = createSignal<string | null>(null);
-  /** The copy being edited, whose digest the save sends as `base_digest`, or null on the screen. */
-  const [editing, setEditing] = createSignal<{ body: string; digest: string } | null>(null);
   let scroll: ScrollBoxRenderable | undefined;
-  let textarea: TextareaRenderable | undefined;
-  /** The text being edited, kept here so it survives the route being left and drawn again. */
-  let draft = "";
-  let saving = false;
   /** The account the screen shows, so another account never sees or accepts this one's profile. */
   let account: number | null | undefined;
   /** Whether a dialog this screen opened is on screen, closed when another account signs in. */
@@ -76,18 +71,13 @@ export function createProfileScreen(ctx: Plugin.Context, irl: IrlClient, choice:
     if (r.ok) setShown(r.output as Shown);
   }
 
-  const text = () => (textarea && !textarea.isDestroyed ? textarea.plainText : draft);
-  /** Back to the screen, which reads the profile again, so a copy changed elsewhere is not edited again. */
-  function closeEditor(): void {
-    setEditing(null);
-    draft = "";
-    void load();
-  }
-
   function show(spec: ChoiceSpec, size: "medium" | "large", closed = () => {}, fit?: (rows: number) => CardText): void {
     dialog = true;
     showChoice(ctx, choice, spec, size, () => ((dialog = false), closed()), fit);
   }
+
+  const editor = createTextEditor(ctx, (spec) => show(spec, "medium"));
+  const { editing } = editor;
 
   /** Section 9.7: shows the change and asks the person to accept it. "Not now" is selected first. */
   function review(ask: ProfileAsk, done?: () => void, accepted = () => {}): void {
@@ -109,35 +99,21 @@ export function createProfileScreen(ctx: Plugin.Context, irl: IrlClient, choice:
   function startEditing(): void {
     const current = shown()?.current;
     if (!current) return;
-    draft = current.body;
-    setEditing({ body: current.body, digest: current.digest });
-  }
-
-  async function save(): Promise<void> {
-    const e = editing();
-    if (e === null || saving) return;
-    const body = text();
-    if (body.length > PROFILE_LIMIT) return error(tooLong(body.length));
-    saving = true;
-    const r = await irl.call("save_profile", { body, base_digest: e.digest }).finally(() => void (saving = false));
-    if (!r.ok) {
-      error(r.message);
-      // The screen behind the editor shows the service's copy again, for `e` after Escape.
-      return void load();
-    }
-    ctx.ui.toast.show({ message: PROFILE_EDITOR.saved, variant: "success" });
-    closeEditor();
-  }
-
-  /** Escape while editing returns to the screen, after asking when there are unsaved changes. */
-  function stopEditing(): boolean {
-    const e = editing();
-    if (e === null) return false;
-    if (text() === e.body) return closeEditor(), true;
-    show({ text: DISCARD_TEXT, initial: 1, choose: (button) => void (button === 0 && closeEditor()) }, "medium");
-    // Keys go to the dialog. The host gives the text area its focus back when the dialog closes.
-    if (textarea && !textarea.isDestroyed) textarea.blur();
-    return true;
+    const at = account;
+    editor.open({
+      title: PROFILE_EDITOR.title,
+      body: current.body,
+      async onSave(body) {
+        const r = await irl.call("save_profile", { body, base_digest: current.digest });
+        if (account !== at) return null;
+        // Saved or refused, the screen behind the editor shows the service's copy again, so `e` starts from it.
+        void load();
+        if (!r.ok) return r.message;
+        ctx.ui.toast.show({ message: PROFILE_EDITOR.saved, variant: "success" });
+        return null;
+      },
+      onClose: () => void load(),
+    });
   }
 
   // A key that does not apply returns false, so the text area still receives it.
@@ -164,7 +140,7 @@ export function createProfileScreen(ctx: Plugin.Context, irl: IrlClient, choice:
         startEditing();
       },
     },
-    { id: "irl.profile.save", title: "Save the profile", bind: "ctrl+s", run: () => (editing() === null ? false : void save()) },
+    { id: "irl.profile.save", title: "Save the profile", bind: "ctrl+s", run: () => (editing() === null ? false : void editor.save()) },
     { id: "irl.profile.down", bind: "down", run: () => (editing() === null ? scroll?.scrollBy(1) : false) },
     { id: "irl.profile.up", bind: "up", run: () => (editing() === null ? scroll?.scrollBy(-1) : false) },
     { id: "irl.profile.page_down", bind: "pagedown", run: () => (editing() === null ? scroll?.scrollBy(1, "viewport") : false) },
@@ -188,28 +164,10 @@ export function createProfileScreen(ctx: Plugin.Context, irl: IrlClient, choice:
         </scrollbox>
       }
     >
-      {(e) => (
-        <box flexDirection="column" flexGrow={1} paddingLeft={2} paddingRight={2} paddingTop={1}>
-          <text>{PROFILE_EDITOR.title}</text>
-          <text>{PROFILE_EDITOR.keys}</text>
-          <text> </text>
-          <textarea
-            flexGrow={1}
-            initialValue={draft}
-            ref={(r: TextareaRenderable) => {
-              textarea = r;
-              // The host focuses its own field as a route opens, so the text area takes focus a moment later.
-              setTimeout(() => !r.isDestroyed && r.focus(), 1);
-            }}
-            onContentChange={() => void (textarea && (draft = textarea.plainText))}
-            // Enter starts a new line: the host's Enter submits a text area.
-            onSubmit={() => void textarea?.newLine()}
-          />
-        </box>
-      )}
+      {(e) => editor.render(e)}
     </Show>
   );
-  const screen = registerScreen(ctx, "profile", render, keys, stopEditing);
+  const screen = registerScreen(ctx, "profile", render, keys, editor.escape);
 
   return {
     open() {
@@ -236,8 +194,7 @@ export function createProfileScreen(ctx: Plugin.Context, irl: IrlClient, choice:
       if (userId === account) return;
       account = userId;
       if (dialog) ctx.ui.dialog.clear();
-      setEditing(null);
-      draft = "";
+      editor.drop();
       setShown(null);
       setFailure(null);
       if (isOpen()) void load();

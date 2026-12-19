@@ -1,4 +1,6 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import { call, seedDevice, seedUser } from "../../../service/test/support/harness";
 import { flush } from "../../../service/test/support/wait";
@@ -128,4 +130,100 @@ test("admin_verify_audit answers whether the log is intact", async () => {
   expect(r).toEqual({ ok: true, output: { ok: true, checked: expect.any(Number) } });
   s.t.ctx.db.run("DELETE FROM audit_log WHERE id = 1");
   expect(await w.call("admin_verify_audit", {})).toEqual({ ok: true, output: { ok: false, broken_at_id: 2 } });
+});
+
+/** Everything the plugin keeps or tells: its state, its events, the files of its data folder and what it logs. */
+function recorder(s: Awaited<ReturnType<typeof adminWindow>>["s"], w: Awaited<ReturnType<typeof adminWindow>>["w"]) {
+  const logged: unknown[] = [];
+  for (const m of ["log", "info", "warn", "error", "debug"] as const) {
+    const spy = spyOn(console, m).mockImplementation((...args: unknown[]) => void logged.push(args));
+    cleanups.push(() => spy.mockRestore());
+  }
+  return async () => {
+    const files = readdirSync(s.dataDir, { recursive: true }).map((f) => join(s.dataDir, String(f))).filter((f) => statSync(f).isFile());
+    expect(files.length).toBeGreaterThan(0);
+    return JSON.stringify([await w.snapshot(), w.host.rpcEvents(), logged, files.map((f) => readFileSync(f, "utf8"))]);
+  };
+}
+
+test("PA-219: adding a person sends the student ID once, and it appears in no state, event, storage or console output", async () => {
+  const { s, w, admin } = await adminWindow();
+  const kept = recorder(s, w);
+  const before = s.sent.length;
+  const person = { user_id: admin.id, display_name: "Person C", student_id: "0000001", role: "staff" };
+  const added = await w.call("admin_create_user", person);
+  expect(added).toMatchObject({ ok: true, output: { user: { display_name: "Person C", role: "staff", status: "active", device_count: 0 } } });
+  expect(s.sent.slice(before).filter((r) => r.path.startsWith("/api/admin/")).map((r) => [r.method, r.path])).toEqual([["POST", "/api/admin/users"]]);
+  // The refusals do not repeat it either.
+  const again = await w.call("admin_create_user", person);
+  expect(again).toEqual({ ok: false, code: "student_id_in_use", message: "An active account already has this student ID." });
+  const malformed = await w.call("admin_create_user", { ...person, student_id: "0000001x" });
+  expect(malformed).toEqual({ ok: false, code: "invalid_request", message: "Student ID must be 5 to 12 digits." });
+  expect(JSON.stringify([added, again, malformed]) + (await kept())).not.toContain("0000001");
+});
+
+test("a code is returned once, with its expiry, and kept nowhere", async () => {
+  const { s, w, admin } = await adminWindow();
+  const kept = recorder(s, w);
+  const r = await w.call("admin_issue_code", { user_id: admin.id, id: s.b.user.id });
+  expect(r).toEqual({ ok: true, output: { code: expect.any(String), expires_at: new Date(s.t.clock.now() + 600_000).toISOString() } });
+  expect(await kept()).not.toContain(r.output.code);
+  // It is the person's own, not the admin's.
+  expect(s.t.ctx.db.all<{ user_id: number }>("SELECT user_id FROM enrollment_codes")).toEqual([{ user_id: s.b.user.id }]);
+});
+
+test("admin_update_user renames a person and changes a role", async () => {
+  const { s, w, admin } = await adminWindow();
+  const id = s.b.user.id;
+  expect(await w.call("admin_update_user", { user_id: admin.id, id, display_name: "Person D" })).toMatchObject({ ok: true, output: { user: { id, display_name: "Person D", role: "staff", device_count: 1 } } });
+  expect(await w.call("admin_update_user", { user_id: admin.id, id, role: "admin" })).toMatchObject({ ok: true, output: { user: { id, display_name: "Person D", role: "admin", device_count: 0 } } });
+});
+
+test("admin_disable_user disables the person, and every change of a person names the admin whose screen sent it", async () => {
+  const { s, w, admin } = await adminWindow();
+  const id = s.b.user.id;
+  for (const [op, input] of [
+    ["admin_create_user", { display_name: "Person C", student_id: "0000001", role: "staff" }],
+    ["admin_update_user", { id, display_name: "Person D" }],
+    ["admin_disable_user", { id }],
+    ["admin_issue_code", { id }],
+    ["admin_put_profile", { id, body: "Text.", base_digest: "0" }],
+  ] as const) {
+    expect([op, await w.call(op, { ...input, user_id: id })]).toMatchObject([op, { ok: false, code: "invalid_state" }]);
+    // Without the admin's account it is not even tried.
+    expect([op, await w.call(op, input)]).toMatchObject([op, { ok: false, code: "invalid_request" }]);
+  }
+  expect((await w.call("admin_users", {})).output.users.map((u: { display_name: string; status: string }) => [u.display_name, u.status])).toEqual([
+    ["Person B", "active"],
+    ["Person A", "active"],
+  ]);
+  expect(await w.call("admin_disable_user", { user_id: admin.id, id })).toMatchObject({ ok: true, output: { user: { id, status: "disabled", device_count: 0 } } });
+  expect(await w.call("admin_profile", { id })).toEqual({ ok: false, code: "not_found", message: "Account not found." });
+});
+
+test("Review Focus 5: demoting oneself or one of the last two admins shows the service's refusal", async () => {
+  const { s, w, admin } = await adminWindow();
+  const second = seedUser(s.t.ctx, { role: "admin", displayName: "Person C", studentId: "0000008" });
+  const own = { ok: false, code: "admin_minimum", message: "You cannot remove your own admin role or disable your own account." };
+  const last = { ok: false, code: "admin_minimum", message: "At least two admin accounts must remain." };
+  expect(await w.call("admin_update_user", { user_id: admin.id, id: admin.id, role: "staff" })).toEqual(own);
+  expect(await w.call("admin_disable_user", { user_id: admin.id, id: admin.id })).toEqual(own);
+  expect(await w.call("admin_update_user", { user_id: admin.id, id: second.id, role: "staff" })).toEqual(last);
+  expect(await w.call("admin_disable_user", { user_id: admin.id, id: second.id })).toEqual(last);
+});
+
+test("Review Focus 3: an admin's save over a newer profile is refused with profile_changed", async () => {
+  const { s, w, admin } = await adminWindow();
+  // Person A, whose profile the admin screen shows, edits it meanwhile.
+  const read = await w.call("admin_profile", { id: admin.id });
+  expect(read).toMatchObject({ ok: true, output: { body: "", updated_by: null } });
+  const edited = await w.call("save_profile", { body: "Mine." });
+  const stale = { user_id: admin.id, id: admin.id, body: "The admin's.", base_digest: read.output.digest };
+  expect(await w.call("admin_put_profile", stale)).toEqual({ ok: false, code: "invalid_state", message: "The profile changed since it was read.", details: { reason: "profile_changed" } });
+  expect((await w.call("admin_profile", { id: admin.id })).output).toEqual(edited.output);
+  // From the copy it shows, the save is the admin's, also for another person.
+  expect(await w.call("admin_put_profile", { ...stale, base_digest: edited.output.digest })).toMatchObject({ ok: true, output: { body: "The admin's.", updated_by: "admin" } });
+  const other = await w.call("admin_profile", { id: s.b.user.id });
+  expect(await w.call("admin_put_profile", { user_id: admin.id, id: s.b.user.id, body: "For B.", base_digest: other.output.digest })).toMatchObject({ ok: true, output: { body: "For B." } });
+  expect((await w.call("admin_profile", { id: s.b.user.id })).output.body).toBe("For B.");
 });

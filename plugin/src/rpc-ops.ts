@@ -5,6 +5,7 @@ import type { AcceptedProfile } from "./view/profile";
 import type {
   AdminDeviceListResponse,
   AdminUserListResponse,
+  AdminUserResponse,
   AuditListQuery,
   AuditListResponse,
   AuditVerifyResponse,
@@ -13,6 +14,7 @@ import type {
   CalendarResponse,
   CodeResponse,
   CreateBookingRequest,
+  CreateUserRequest,
   HereResponse,
   NoticeResponse,
   OwnBookingsResponse,
@@ -24,6 +26,7 @@ import type {
   ReleaseResponse,
   RequireCodeResponse,
   StillHereResponse,
+  UpdateUserRequest,
   UsageResponse,
 } from "@irl/shared";
 
@@ -98,6 +101,15 @@ export type RpcOps = {
   admin_update_project: { input: { user_id: number; id: number; name?: string; active?: boolean }; output: ProjectResponse };
   /** Section 10.2's admin screens, for an admin account only: `user_id` is the admin, and `id` what is changed. */
   admin_users: { input: Record<string, never>; output: AdminUserListResponse };
+  /** The student ID crosses here once, and is kept nowhere (PA-219). */
+  admin_create_user: { input: CreateUserRequest & { user_id: number }; output: AdminUserResponse };
+  admin_update_user: { input: UpdateUserRequest & { user_id: number; id: number }; output: AdminUserResponse };
+  admin_disable_user: { input: { user_id: number; id: number }; output: AdminUserResponse };
+  /** Section 5.3: a one-time code for the person `id`, which crosses here once, back to the dialog that shows it. */
+  admin_issue_code: { input: { user_id: number; id: number }; output: CodeResponse };
+  admin_profile: { input: { id: number }; output: ProfileResponse };
+  /** PA-221: refused with the reason `profile_changed` when `base_digest` is not the stored profile's. */
+  admin_put_profile: { input: { user_id: number; id: number; body: string; base_digest: string }; output: ProfileResponse };
   /** Every device, and this client's own: null when the client is too old for the service to name it. */
   admin_devices: { input: Record<string, never>; output: AdminDeviceListResponse & { current_device_id: number | null } };
   /** `signed_out`: the device was this client's own, which is signed out when the operation answers. */

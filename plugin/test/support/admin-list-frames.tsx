@@ -6,6 +6,7 @@
 import { testRender } from "@opentui/solid";
 import { createSignal, Show } from "solid-js";
 import { adminListScreen } from "../../src/tui/admin-list";
+import { createTextEditor } from "../../src/tui/text-editor";
 
 const [route, setRoute] = createSignal<{ type: string; name?: string }>({ type: "home" });
 const [person, setPerson] = createSignal<string | null>(null);
@@ -120,5 +121,45 @@ for (let height = 7; height <= 14; height++) {
 }
 out.heading = await seen(1);
 t.renderer.destroy();
+
+// A list with a text area, which takes its place while it edits, is drawn again with the text typed, and gives way.
+const editor = createTextEditor(ctx as never, () => {});
+const saved: string[] = [];
+let body = "Body";
+const profile = adminListScreen<string, number>(ctx as never, { account: () => 2 } as never, {
+  name: "admin_edit",
+  title: "Profile",
+  load: async () => ({ ok: true, value: body }),
+  view: () => ({ header: ["Body"], rows: [] }),
+  editor,
+  actions: [{ id: "edit", key: "e", label: "edit", run: () => editor.open({ title: "Edit it", note: "A note.", body, onSave: async (b) => (saved.push(b), null), onClose() {} }) }],
+});
+const p = await testRender(() => <Show when={route().name === "admin_edit"}>{render({})}</Show>, { width: 80, height: 12 });
+const frame = async () => {
+  await Bun.sleep(5);
+  for (let i = 0; i < 3; i++) await p.renderOnce();
+  return p.captureCharFrame().split("\n").map((l) => l.trim()).filter(Boolean);
+};
+profile.open();
+out.read = await frame();
+press("e");
+await frame();
+await p.mockInput.typeText("New ");
+out.typed = await frame();
+setRoute({ type: "home" });
+out.left = await frame();
+setRoute({ type: "plugin", name: "admin_edit" });
+out.back = await frame();
+press("ctrl+s");
+out.saved = [[...saved], await frame()];
+// A text longer than the screen leaves the lines above it in place, also after typing on its last line.
+body = Array.from({ length: 70 }, (_, i) => `Line ${i + 1}`).join("\n");
+press("e");
+out.long = (await frame()).slice(0, 4);
+for (let i = 0; i < 80; i++) p.mockInput.pressArrow("down");
+await p.mockInput.typeText("End");
+const ended = await frame();
+out.longEnd = [...ended.slice(0, 3), ...ended.slice(-2)];
+p.renderer.destroy();
 console.log(JSON.stringify(out));
 process.exit(0);

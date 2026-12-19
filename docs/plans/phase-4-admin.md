@@ -810,7 +810,7 @@ test("admin_audit passes the order, cursor and filters through", async () => { /
 **Interfaces:**
 - Consumes: `AdminUser`, `AdminDevice`, `CodeResponse`, `ProfileResponse`, `adminListScreen`, the full-screen text area of PA-97.
 - Produces:
-  - `peopleView(users: AdminUser[], devices: AdminDevice[], o: { selfUserId: number, tz: string }): { header: string[], rows: AdminListRow<number>[], detail(id: number): string[] }`, keyed by user id. Columns: name, role, status, devices, last used (the newest `last_used_at` of the person's devices, or `never`), and whether a one-time code is needed to enroll (`yes` or `no`). Active people come first by name, then disabled people by the day they were disabled, newest first (PA-220). The admin's own row ends with `(you)`. The detail lines give the day the person was added and, for a disabled person, the day they were disabled.
+  - `peopleView(users: AdminUser[], devices: AdminDevice[], o: { selfUserId: number | null, tz: string | null }): { header: string[], rows: AdminListRow<number>[], detail(id: number): string[] }`, keyed by user id. Columns: name, role, status, devices, last used (the newest `last_used_at` of the person's devices, or `never`), and whether a one-time code is needed to enroll (`yes` or `no`). Active people come first by name, then disabled people by the day they were disabled, newest first (PA-220). The admin's own row ends with `(you)`. The detail lines give the day the person was added and, for a disabled person, the day they were disabled.
   - Copy, each a function returning the dialog text:
     - `disableConfirm(name)`: `Disable {name}? This cannot be undone. Their devices, their profile and their stored student ID are deleted, and their future bookings are cancelled. Their records stay for the retention periods. To give them access again, add them as a new person.` The dialog's buttons are `Keep {name}` (selected first) and `Disable {name}`.
     - `roleConfirm(name, to: "admin" | "staff")`: to admin, `Make {name} an admin? Their devices are removed and their unused codes are cancelled. They enroll again with a one-time code.` To staff, `Make {name} staff? They keep their devices and lose the admin screens.`
@@ -819,11 +819,11 @@ test("admin_audit passes the order, cursor and filters through", async () => { /
     - `adminProfileNote(name)`: `{name} is asked to accept your change before their agent uses it.`
   - `IrlApi`: `adminCreateUser(body)`, `adminUpdateUser(id, body)`, `adminDisableUser(id)`, `adminIssueCode(id)`, `adminProfile(id)`, `adminPutProfile(id, body, baseDigest)`.
   - RPC operations: `admin_create_user` (input `{ display_name, student_id, role }`), `admin_update_user`, `admin_disable_user`, `admin_issue_code`, `admin_profile`, `admin_put_profile` (input `{ user_id, id, body, base_digest }`, where `user_id` is the admin and `id` the person).
-  - `TextEditor` in `plugin/src/tui/text-editor.tsx` with props `{ title: string, note?: string, body: string, onSave(body: string): Promise<string | null>, onClose(): void }`, where `onSave` returns an error message or null. `/profile` keeps its behaviour and its Phase 3 tests pass unchanged: the focus one millisecond after the screen draws, Enter as a new line, the draft kept through `onContentChange`, the blur when a dialog opens, Ctrl+S, and the question before discarding.
+  - `createTextEditor(ctx, ask)` in `plugin/src/tui/text-editor.tsx`, a factory, because the draft outlives the route and Ctrl+S and Escape belong to the screen's key layer. `ask` shows the question before discarding. It returns `editing`, `open(edit)`, `changed`, `drop`, `save`, `escape` and `render`. An edit is `{ title: string, note?: string, body: string, onSave(body: string): Promise<string | null>, onClose(): void }`, where `onSave` returns an error message, or null, which closes the editor, and `onClose` runs when the editor is left without a save. `adminListScreen` takes it as the optional `editor`, drawn in place of the list. `/profile` keeps its behaviour and its Phase 3 tests pass unchanged: the focus one millisecond after the screen draws, Enter as a new line, the draft kept through `onContentChange`, the blur when a dialog opens, Ctrl+S, and the question before discarding.
 
-Keys of the People screen are in the Design section. `a` asks for the display name, the student ID and the role in three dialogs, then sends one request, then shows `afterAddPrompt`. `p` sets the person in a signal exported from `plugin/src/tui/admin-profile.tsx` and opens `admin_profile`, which reads it, shows the profile read-only until `e`, which opens the text area with `adminProfileNote` and saves with the shown digest as `base_digest`. A refused save shows the service's message, and the text area keeps the admin's text until the admin leaves it. `n` renames with a prompt prefilled with the current name.
+Keys of the People screen are in the Design section. `a` asks for the display name, the student ID and the role in three dialogs, then sends one request, then shows `afterAddPrompt`. `p` calls `open(person)` of the screen in `plugin/src/tui/admin-profile.tsx`, with the person's id and name, which opens `admin_profile`, reads the profile, shows the profile read-only until `e`, which opens the text area with `adminProfileNote` and saves with the shown digest as `base_digest`. A refused save shows the service's message, and the text area keeps the admin's text until the admin leaves it. `n` renames with a prompt prefilled with the current name.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // plugin/test/view/people.test.ts
@@ -849,15 +849,15 @@ test("Review Focus 3: an admin's save over a newer profile is refused with profi
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test plugin/test/view/people.test.ts plugin/test/server/admin-ops.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test plugin/test/view/people.test.ts plugin/test/server/admin-ops.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** the view, the copy and the operations, then move the text area, then the People and profile screens, registered as `admin_people` and `admin_profile`.
+- [x] **Step 3: Implement** the view, the copy and the operations, then move the text area, then the People and profile screens, registered as `admin_people` and `admin_profile`.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then `bun test plugin` and `bun run typecheck`. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then `bun test plugin` and `bun run typecheck`. Expected: PASS.
 
-- [ ] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(plugin): add the admin People screen with profile editing`.
+- [x] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(plugin): add the admin People screen with profile editing`.
 
 ### Task 7: The Bookings screen
 

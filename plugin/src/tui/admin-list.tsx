@@ -1,6 +1,6 @@
 import type { ScrollBoxRenderable } from "@opentui/core";
 import type { Plugin } from "@opencode/plugin/tui";
-import { createEffect, createMemo, createSignal, For, on } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import type { RpcOps } from "../rpc-ops";
 import { SCREEN_TEXT_WIDTH } from "../view/profile";
 import { type AdminListRow, keyLines } from "../view/table";
@@ -9,6 +9,7 @@ import type { Scope } from "./booking-scope";
 import type { IrlClient } from "./client";
 import { modal, type Shown } from "./read-screen";
 import { registerScreen } from "./screen";
+import type { TextEditor } from "./text-editor";
 
 type Read<T> = { ok: true; value: T } | { ok: false; message: string };
 
@@ -59,6 +60,8 @@ export function adminListScreen<T, K extends number | string | object>(
     view(data: T, selected: K | null): { header: string[]; rows: AdminListRow<K>[]; detail?: string[] };
     actions: ListAction<T, K>[];
     enter?: Pick<ListAction<T, K>, "label" | "run">;
+    /** Drawn in place of the list while it edits. The list's keys pass on to it meanwhile. */
+    editor?: TextEditor;
   },
 ) {
   const [shown, setShown] = createSignal<Shown<T> | null>(null);
@@ -155,7 +158,8 @@ export function adminListScreen<T, K extends number | string | object>(
   };
 
   const id = (action: string) => `irl.${spec.name}.${action}`;
-  const keys: Plugin.KeymapCommand[] = [
+  const { editor } = spec;
+  const listKeys: Plugin.KeymapCommand[] = [
     { id: id("down"), bind: "down", run: () => move(1, () => scroll?.scrollBy(1)) },
     { id: id("up"), bind: "up", run: () => move(-1, () => scroll?.scrollBy(-1)) },
     { id: id("page_down"), bind: "pagedown", run: () => move(PAGE, () => scroll?.scrollBy(1, "viewport")) },
@@ -164,6 +168,13 @@ export function adminListScreen<T, K extends number | string | object>(
     { id: id("refresh"), title: "refresh", bind: "r", run: () => void load() },
     ...spec.actions.map((a) => ({ id: id(a.id), title: a.label, bind: a.key, run: () => run(a) })),
   ];
+  const keys: Plugin.KeymapCommand[] =
+    editor === undefined
+      ? listKeys
+      : [
+          ...listKeys.map((k) => ({ ...k, run: () => (editor.editing() === null ? k.run() : false) })),
+          { id: id("save"), title: "save", bind: "ctrl+s", run: () => (editor.editing() === null ? false : void editor.save()) },
+        ];
 
   /** The lines above the scrolling area, those in it before, of and after the selected row's box, and those below it. */
   const draw = () => {
@@ -189,7 +200,7 @@ export function adminListScreen<T, K extends number | string | object>(
     const foot = [...(c?.detail?.length ? ["", ...c.detail] : []), ...(m === null ? [] : ["", ...wrapText(m, SCREEN_TEXT_WIDTH)]), "", ...keyLines(hints)];
     return { top: hasRow ? header : [], before, headings, selected, after, foot, key: c?.selected };
   };
-  const render = () => {
+  const renderList = () => {
     // Built once per change and read by every row.
     const drawn = createMemo(draw);
     // A filter or a refresh can move the selected row, change its lines or select another. Only that scrolls, so a status
@@ -223,7 +234,15 @@ export function adminListScreen<T, K extends number | string | object>(
       </box>
     );
   };
-  const screen = registerScreen(ctx, spec.name, render, keys);
+  const render = () =>
+    editor === undefined ? (
+      renderList()
+    ) : (
+      <Show when={editor.editing()} fallback={renderList()}>
+        {(e) => editor.render(e)}
+      </Show>
+    );
+  const screen = registerScreen(ctx, spec.name, render, keys, editor?.escape);
   const reset = () => (setShown(null), setMessage(null), setPicked(null));
   return {
     open() {
@@ -233,6 +252,7 @@ export function adminListScreen<T, K extends number | string | object>(
     },
     /** A change of account drops what was read and reads again, if the screen is on screen. */
     account() {
+      editor?.drop();
       reset();
       if (isOpen()) void load();
     },
