@@ -32,6 +32,13 @@ test("localDay uses the given time zone", () => {
   expect(localDay(Date.UTC(2026, 0, 1, 0, 0), "Asia/Tokyo")).toBe("2026-01-01");
 });
 
+test("a request record stores busy_ms", () => {
+  const { id } = seedUser(t.ctx);
+  recordRequest(t.ctx, base(id, { busyMs: 640 }));
+  recordRequest(t.ctx, base(id, { busyMs: 0, outcome: "refused", errorCode: "machine_busy", httpStatus: 409 }));
+  expect(t.ctx.db.all("SELECT busy_ms FROM requests ORDER BY id")).toEqual([{ busy_ms: 640 }, { busy_ms: 0 }]);
+});
+
 test("one row per model request, including refusals, with daily totals in the lab's local day", () => {
   const { id } = seedUser(t.ctx);
   // 2026-12-02T03:30Z is 2026-12-01 in America/Chicago.
@@ -59,6 +66,7 @@ test("one row per model request, including refusals, with daily totals in the la
     http_status: 200,
     client_version: "1.0.0",
     project_id: null,
+    busy_ms: 800,
   });
   expect(rows[2]).toMatchObject({ turn_id: null, outcome: "refused", error_code: "machine_busy", prompt_tokens: null });
 

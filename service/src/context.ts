@@ -7,6 +7,7 @@ import type { Logger } from "./log";
 import type { Sharing } from "./scheduler/index";
 import type { TurnEngine } from "./scheduler/turns";
 import type { Settings } from "./settings";
+import type { Telemetry } from "./telemetry/index";
 
 export interface ServiceContext {
   config: ServiceConfig;
@@ -23,10 +24,18 @@ export interface ServiceContext {
   upstreamSlot: UpstreamSlot;
   /** Installed by the running service and the test harness, never by the setup command (installSharing). */
   sharing?: Sharing;
+  /** Installed beside sharing (installTelemetry). */
+  telemetry?: Telemetry;
 }
 
 /** For Phase 2 routes, which exist only where sharing is installed. */
 export function sharingOf(ctx: ServiceContext): Sharing {
   if (!ctx.sharing) throw new Error("sharing is not installed");
   return ctx.sharing;
+}
+
+/** For Phase 4 routes, which exist only where telemetry is installed. */
+export function telemetryOf(ctx: ServiceContext): Telemetry {
+  if (!ctx.telemetry) throw new Error("telemetry is not installed");
+  return ctx.telemetry;
 }

@@ -199,6 +199,22 @@ CREATE TABLE daily_project_totals (
   PRIMARY KEY (day, user_id, project_id)
 );
 `,
+  // 0006: machine time per request (PA-205), and hardware readings as numbers only (PA-202, PA-204).
+  // at is epoch milliseconds, and hour is that of its UTC hour's start.
+  `
+ALTER TABLE requests ADD COLUMN busy_ms INTEGER;
+CREATE INDEX requests_started_at ON requests (started_at);
+CREATE TABLE hardware_samples (
+  at INTEGER PRIMARY KEY,
+  gpu_util_pct REAL, vram_used_mib REAL, vram_total_mib REAL, gpu_temp_c REAL, gpu_power_w REAL
+);
+CREATE TABLE hardware_hourly (
+  hour INTEGER PRIMARY KEY,
+  samples INTEGER NOT NULL,
+  gpu_util_avg REAL, gpu_util_max REAL, vram_used_avg REAL, vram_used_max REAL, vram_total_mib REAL,
+  gpu_temp_avg REAL, gpu_temp_max REAL, gpu_power_avg REAL, gpu_power_max REAL
+);
+`,
 ];
 
 export function migrate(db: Db): void {

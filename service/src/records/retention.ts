@@ -1,6 +1,7 @@
 import type { ServiceContext } from "../context";
 import { DEVICE_IDLE_EXPIRY_MS } from "../identity/devices";
 import type { SettingKey } from "../settings";
+import { rollUpHours } from "../telemetry/samples";
 import { pruneAudit } from "./audit";
 import { localDay } from "./requests";
 
@@ -25,20 +26,25 @@ export interface RetentionReport {
   bookings: number;
   outages: number;
   maintenanceBlocks: number;
+  hardwareSamples: number;
+  hardwareHours: number;
 }
 
 /**
- * Deletes rows past their retention period (section 11.5) in one transaction, then truncates the WAL so deleted pages
- * do not linger in it. Nothing references devices or codes by foreign key, and the open turn has ended_at NULL, so no
- * deletion here can fail on a reference or touch the turn engine's state.
+ * Rolls up the complete hours of hardware samples and deletes rows past their retention period (section 11.5) in one
+ * transaction, then truncates the WAL so deleted pages do not linger in it. Nothing references devices or codes by
+ * foreign key, and the open turn has ended_at NULL, so no deletion here can fail on a reference or touch the turn
+ * engine's state.
  */
 export function runRetention(ctx: ServiceContext): RetentionReport {
   const { db, settings } = ctx;
   const now = ctx.clock.now();
   const before = (key: Extract<SettingKey, `retention.${string}`>) => now - settings.get(key) * DAY_MS;
   const dailyCutoff = localDay(before("retention.daily_totals_days"), ctx.config.lab_time_zone);
-  const report = db.transaction(
-    (): RetentionReport => ({
+  const report = db.transaction((): RetentionReport => {
+    // First, so no fine sample is deleted before its hour has a row (PA-204).
+    rollUpHours(db, now);
+    return {
       requests: db.run("DELETE FROM requests WHERE started_at < ?", before("retention.requests_days")).changes,
       // Daily totals are kept by the lab's local day, so the cutoff is a day too.
       dailyTotals: db.run("DELETE FROM daily_totals WHERE day < ?", dailyCutoff).changes,
@@ -61,8 +67,10 @@ export function runRetention(ctx: ServiceContext): RetentionReport {
       outages: db.run("DELETE FROM outages WHERE ended_at IS NOT NULL AND ended_at < ?", before("retention.bookings_days")).changes,
       // A block ends at its end or at its removal, whichever comes first.
       maintenanceBlocks: db.run("DELETE FROM maintenance_blocks WHERE MIN(end_at, COALESCE(removed_at, end_at)) < ?", before("retention.bookings_days")).changes,
-    }),
-  );
+      hardwareSamples: db.run("DELETE FROM hardware_samples WHERE at < ?", before("retention.hardware_fine_days")).changes,
+      hardwareHours: db.run("DELETE FROM hardware_hourly WHERE hour < ?", before("retention.hardware_hourly_days")).changes,
+    };
+  });
   try {
     db.checkpoint();
   } catch {

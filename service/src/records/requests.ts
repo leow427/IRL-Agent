@@ -13,7 +13,7 @@ export interface RequestRecord {
   startedAt: number;
   /** From arrival to the end of the reply: the person's wait included. */
   durationMs: number;
-  /** Machine time, from dispatch to the engine until the reply ended or was aborted; 0 if it never reached the engine. Not a column: it feeds daily_totals.busy_ms. */
+  /** Machine time, from dispatch to the engine until the reply ended or was aborted; 0 if it never reached the engine. */
   busyMs: number;
   ttftMs: number | null;
   promptTokens: number | null;
@@ -43,8 +43,8 @@ export function recordRequest(ctx: ServiceContext, r: RequestRecord): void {
   const day = localDay(r.startedAt, ctx.config.lab_time_zone);
   ctx.db.transaction(() => {
     ctx.db.run(
-      `INSERT INTO requests (user_id, turn_id, started_at, duration_ms, ttft_ms, prompt_tokens, completion_tokens, stream, outcome, error_code, http_status, client_version, project_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO requests (user_id, turn_id, started_at, duration_ms, ttft_ms, prompt_tokens, completion_tokens, stream, outcome, error_code, http_status, client_version, project_id, busy_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.userId,
       r.turnId,
       r.startedAt,
@@ -58,6 +58,7 @@ export function recordRequest(ctx: ServiceContext, r: RequestRecord): void {
       r.httpStatus,
       r.clientVersion,
       r.projectId,
+      r.busyMs,
     );
     ctx.db.run(
       `INSERT INTO daily_totals (day, user_id, request_count, refused_count, error_count, prompt_tokens, completion_tokens, busy_ms)

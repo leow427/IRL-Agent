@@ -7,8 +7,9 @@ import { createEngineKeyFile, createStudentIdKeyFile, STUDENT_ID_KEY_FILE } from
 import * as sqlite from "../src/db/sqlite";
 import { openDb, type Db } from "../src/db/sqlite";
 import { MODEL_PROBE_INTERVAL_MS } from "../src/scheduler/model-monitor";
+import { HARDWARE_SAMPLE_INTERVAL_MS } from "../src/telemetry/index";
 import { FakeClock } from "./support/fake-clock";
-import { createFakeProbe } from "./support/harness";
+import { createFakeProbe, createFakeEngineStatus } from "./support/harness";
 import { flush } from "./support/wait";
 
 // A fake model probe, so no test reaches the real engine on the workstation.
@@ -112,6 +113,61 @@ test("startService runs retention at startup and stop() cancels the daily run", 
     logged.mockRestore();
     setTimer.mockRestore();
     clearTimer.mockRestore();
+  }
+});
+
+test("startService with an injected probe and no status reader never reads the real engine status", async () => {
+  const configPath = writeConfig();
+  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
+  createEngineKeyFile(join(dir, "engine.key"));
+  const logged = spyOn(console, "log").mockImplementation(() => {});
+  const fetched = spyOn(globalThis, "fetch");
+  try {
+    const clock = new FakeClock();
+    const svc = await startService(configPath, { clock, probe: createFakeProbe().probe });
+    stop = svc.stop;
+    await flush();
+    clock.advance(HARDWARE_SAMPLE_INTERVAL_MS);
+    await flush();
+    expect(fetched).not.toHaveBeenCalled();
+    const events = logged.mock.calls.map((c) => JSON.parse(String(c[0]))).filter((l) => l.event.startsWith("telemetry."));
+    expect(events).toEqual([expect.objectContaining({ level: "warn", event: "telemetry.read_failed" })]);
+  } finally {
+    fetched.mockRestore();
+    logged.mockRestore();
+  }
+});
+
+test("startService samples the injected status reader in the background until it stops", async () => {
+  const configPath = writeConfig();
+  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
+  createEngineKeyFile(join(dir, "engine.key"));
+  const logged = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    const clock = new FakeClock();
+    const status = createFakeEngineStatus();
+    const svc = await startService(configPath, { clock, probe: createFakeProbe().probe, readStatus: status.read });
+    stop = svc.stop;
+    await flush();
+    clock.advance(HARDWARE_SAMPLE_INTERVAL_MS);
+    await flush();
+    expect(status.reads()).toBe(2);
+    // A read under way when the service stops must not touch the closed database.
+    clock.advance(HARDWARE_SAMPLE_INTERVAL_MS);
+    svc.stop();
+    stop = () => {};
+    await flush();
+    clock.advance(HARDWARE_SAMPLE_INTERVAL_MS);
+    expect(status.reads()).toBe(3);
+    expect(logged.mock.calls.map((c) => JSON.parse(String(c[0])).event).filter((e) => e.startsWith("telemetry."))).toEqual([]);
+    const db = openDb(join(dir, "irl.db"));
+    try {
+      expect(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM hardware_samples")!.n).toBe(2);
+    } finally {
+      db.close();
+    }
+  } finally {
+    logged.mockRestore();
   }
 });
 

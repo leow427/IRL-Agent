@@ -14,6 +14,8 @@ import { installSharing } from "../../src/scheduler/index";
 import type { Probe, Wake } from "../../src/scheduler/model-monitor";
 import { installTurns } from "../../src/scheduler/turns";
 import { createSettings } from "../../src/settings";
+import type { EngineReading, EngineStatusReader } from "../../src/telemetry/engine-status";
+import { installTelemetry } from "../../src/telemetry/index";
 import { FakeClock } from "./fake-clock";
 import { openTestDb } from "./test-db";
 
@@ -34,8 +36,8 @@ export const TEST_STUDENT_ID_KEY = new Uint8Array(32).fill(1);
 
 /**
  * A service context on a fresh test database (or the given one, for a restart), a FakeClock and an in-memory log, with
- * sharing installed and started as startService does, on a fake model probe. `background` (off by default) starts the
- * heartbeat and the model monitor.
+ * sharing and telemetry installed and started as startService does, on a fake model probe and a fake engine status.
+ * `background` (off by default) starts the heartbeat, the model monitor and the hardware sampler.
  */
 export function createTestContext(
   overrides?: Partial<ServiceConfig>,
@@ -46,6 +48,7 @@ export function createTestContext(
   logLines: string[];
   app: Hono<AppEnv>;
   probe: FakeProbe;
+  engineStatus: FakeEngineStatus;
   cleanup(): void;
 } {
   const { db, dir, cleanup } = opts?.testDb ?? openTestDb();
@@ -68,13 +71,18 @@ export function createTestContext(
   const probe = createFakeProbe();
   const sharing = installSharing(ctx, { probe: probe.probe, wake: opts?.wake, background: opts?.background ?? false });
   sharing.start();
+  const engineStatus = createFakeEngineStatus();
+  const telemetry = installTelemetry(ctx, { read: engineStatus.read, background: opts?.background ?? false });
+  telemetry.start();
   return {
     ctx,
     clock,
     logLines,
     app: createApp(ctx),
     probe,
+    engineStatus,
     cleanup() {
+      telemetry.stop();
       sharing.stop();
       cleanup();
     },
@@ -164,5 +172,41 @@ export function createFakeProbe(): FakeProbe {
     },
     setUp: (value) => void (up = value),
     calls: () => calls,
+  };
+}
+
+/** The reading createFakeEngineStatus answers until the test sets another. */
+export const TEST_ENGINE_READING: EngineReading = {
+  gpuName: "Test GPU",
+  gpuUtilPct: 40,
+  vramUsedMib: 20_000,
+  vramTotalMib: 24_576,
+  gpuTempC: 60,
+  gpuPowerW: 250,
+  ramUsedGib: 30,
+  ramTotalGib: 64,
+  engineUptimeS: 3600,
+  engineVersion: "0.0.0-test",
+};
+
+/** An engine status the test controls. "hang" settles only when the read is aborted. */
+export interface FakeEngineStatus {
+  read: EngineStatusReader;
+  set(r: EngineReading | "fail" | "hang"): void;
+  reads(): number;
+}
+
+export function createFakeEngineStatus(): FakeEngineStatus {
+  let next: EngineReading | "fail" | "hang" = TEST_ENGINE_READING;
+  let reads = 0;
+  return {
+    read: async (signal) => {
+      reads++;
+      if (next === "hang") return new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
+      if (next === "fail") throw new Error("no engine status");
+      return next;
+    },
+    set: (r) => void (next = r),
+    reads: () => reads,
   };
 }

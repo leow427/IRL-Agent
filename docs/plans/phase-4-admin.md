@@ -490,7 +490,7 @@ Every new admin route sits under `/api/admin/*`, so the existing body limit, `re
 
 - [x] **Step 1: Check the prerequisites.** Done on 2026-12-19 against `292dded`. Every mechanism exists. The names that differ are corrected in the tables and tasks of this plan and listed in Gaps item 14. Phase 3's last migration is `0005`.
 
-- [ ] **Step 2: Write the failing tests.**
+- [x] **Step 2: Write the failing tests.**
 
 ```ts
 // service/test/telemetry/engine-status.test.ts
@@ -538,15 +538,15 @@ test("startService with an injected probe and no status reader never reads the r
 
 Also update `service/test/settings.test.ts` (the list of keys and the range table, which every numeric key needs), `service/test/privacy/no-content.test.ts`'s list of request columns with `busy_ms`, and add `service/src/telemetry` to the folders that `service/test/scheduler/no-real-clock.test.ts` scans.
 
-- [ ] **Step 3: Run the tests to verify they fail.** Run: `bun test service/test/telemetry service/test/db/migration-0006.test.ts service/test/records service/test/privacy service/test/settings.test.ts service/test/main.test.ts service/test/scheduler/no-real-clock.test.ts`. Expected: FAIL.
+- [x] **Step 3: Run the tests to verify they fail.** Run: `bun test service/test/telemetry service/test/db/migration-0006.test.ts service/test/records service/test/privacy service/test/settings.test.ts service/test/main.test.ts service/test/scheduler/no-real-clock.test.ts`. Expected: FAIL.
 
-- [ ] **Step 4: Implement.** Append migration `0006` as in the Data model. Add the two retention settings. `recordRequest` writes `busy_ms`. `runRetention` calls `rollUpHours(db, start of the current UTC hour)` first, then deletes `hardware_samples` older than `retention.hardware_fine_days` and `hardware_hourly` rows older than `retention.hardware_hourly_days`, inside its transaction, and reports both counts. The sampler schedules itself with `clock.setTimeout`. Wire `installTelemetry` into `startService` and the harness as the Interfaces block says, and stop it before the database closes.
+- [x] **Step 4: Implement.** Append migration `0006` as in the Data model. Add the two retention settings. `recordRequest` writes `busy_ms`. `runRetention` calls `rollUpHours(db, start of the current UTC hour)` first, then deletes `hardware_samples` older than `retention.hardware_fine_days` and `hardware_hourly` rows older than `retention.hardware_hourly_days`, inside its transaction, and reports both counts. The sampler schedules itself with `clock.setTimeout`. Wire `installTelemetry` into `startService` and the harness as the Interfaces block says, and stop it before the database closes.
 
-- [ ] **Step 5: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS.
+- [x] **Step 5: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS.
 
-- [ ] **Step 6: Review.** Follow WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 6: Review.** Follow WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 7: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(service): add hardware readings from the engine status`.
+- [x] **Step 7: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(service): add hardware readings from the engine status`.
 
 ### Task 2: Usage statistics on the service
 

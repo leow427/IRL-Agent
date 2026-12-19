@@ -16,13 +16,15 @@ import { createEngineProbe, createEngineWake, type Probe } from "./scheduler/mod
 import { installTurns } from "./scheduler/turns";
 import { readEngineApiKey, readStudentIdKey, STUDENT_ID_KEY_FILE } from "./secrets";
 import { createSettings } from "./settings";
+import { createEngineStatusReader, type EngineStatusReader } from "./telemetry/engine-status";
+import { installTelemetry } from "./telemetry/index";
 
 /** The database file inside `data_dir`. */
 export const DB_FILE = "irl.db";
 
 export async function startService(
   configPath: string,
-  opts?: { clock?: Clock; probe?: Probe; db?: OpenDbTestOptions },
+  opts?: { clock?: Clock; probe?: Probe; db?: OpenDbTestOptions; readStatus?: EngineStatusReader },
 ): Promise<{ hostname: string; port: number; stop(): void }> {
   const clock = opts?.clock ?? systemClock;
   const config = loadConfig(configPath);
@@ -50,6 +52,13 @@ export async function startService(
     wake: opts?.probe ? undefined : createEngineWake({ baseUrl: config.engine.base_url, apiKey: engineApiKey, model: config.engine.upstream_model }),
     background: true,
   });
+  const telemetry = installTelemetry(ctx, {
+    read:
+      opts?.readStatus ??
+      // Likewise: an injected probe without a status reader gets one that always fails.
+      (opts?.probe ? () => Promise.reject(new Error("no engine in this test")) : createEngineStatusReader({ baseUrl: config.engine.base_url, apiKey: engineApiKey })),
+    background: true,
+  });
   const server = Bun.serve({
     hostname: config.listen.host,
     port: config.listen.port,
@@ -62,6 +71,7 @@ export async function startService(
   });
   // After Bun.serve, which can throw, and before the first request, which waits for this synchronous code to finish.
   sharing.start();
+  telemetry.start();
   log.info("service.started", { host: server.hostname ?? config.listen.host, port: server.port ?? 0, version });
   const stopRetention = scheduleRetention(ctx);
   // A second stop would write the final heartbeat to a closed database.
@@ -73,6 +83,7 @@ export async function startService(
       if (stopped) return;
       stopped = true;
       stopRetention();
+      telemetry.stop();
       sharing.stop({ graceful: true });
       server.stop(true);
       db.close();

@@ -64,6 +64,9 @@ export const SETTINGS = {
   "machine.capacity": setting(z.literal(1), 1),
   // PA-49.
   "retention.bookings_days": setting(int(1, 3650), 365),
+  // PA-204.
+  "retention.hardware_fine_days": setting(int(1, 30), 2),
+  "retention.hardware_hourly_days": setting(int(1, 3650), 365),
 };
 
 export type SettingKey = keyof typeof SETTINGS;

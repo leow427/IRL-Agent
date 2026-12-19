@@ -9,10 +9,10 @@ import type { UserRow } from "../../src/identity/users";
 import type { Sharing } from "../../src/scheduler/index";
 import type { Wake } from "../../src/scheduler/model-monitor";
 import type { TurnEngine } from "../../src/scheduler/turns";
-import { sharingOf } from "../../src/context";
+import { sharingOf, telemetryOf } from "../../src/context";
 import type { SettingKey } from "../../src/settings";
 import { FakeClock } from "./fake-clock";
-import { call, createTestContext, seedDevice, seedUser, type FakeProbe } from "./harness";
+import { call, createTestContext, seedDevice, seedUser, type FakeEngineStatus, type FakeProbe } from "./harness";
 import { openTestDb, reopenTestDb } from "./test-db";
 
 export interface SharingTestContext {
@@ -22,6 +22,7 @@ export interface SharingTestContext {
   sharing: Sharing;
   engine: TurnEngine;
   probe: FakeProbe;
+  engineStatus: FakeEngineStatus;
   logLines: string[];
   /** An active staff account with one device; student IDs come from a counter. */
   user(name: string): { user: UserRow; key: string; device: DeviceRow };
@@ -69,6 +70,7 @@ function build(opts: Opts, testDb: ReturnType<typeof openTestDb>, clock: FakeClo
     sharing,
     engine: ctx.turns,
     probe: base.probe,
+    engineStatus: base.engineStatus,
     logLines: base.logLines,
     user(name) {
       const user = seedUser(ctx, { displayName: name, studentId: String(shared.n++).padStart(7, "0") });
@@ -79,6 +81,7 @@ function build(opts: Opts, testDb: ReturnType<typeof openTestDb>, clock: FakeClo
     abortedReplies: () => aborted,
     events: (userId) => sent.filter((s) => s.userId === userId).map((s) => s.event),
     restart(r) {
+      telemetryOf(ctx).stop();
       sharing.stop({ graceful: r?.graceful ?? false });
       // The service is down: nothing runs, so no timer fires.
       clock.jump(r?.downMs ?? 0);

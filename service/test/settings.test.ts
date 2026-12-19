@@ -25,7 +25,7 @@ test("get returns the default when unset", () => {
   expect(settings.get("client.min_version")).toBeNull();
 });
 
-test("the registry holds the Phase 1 to Phase 3 keys and defaults", () => {
+test("the registry holds the Phase 1 to Phase 4 keys and defaults", () => {
   expect(Object.fromEntries(Object.entries(SETTINGS).map(([k, v]) => [k, v.default]))).toEqual({
     "enroll.window_minutes": 15,
     "enroll.id_max_failures": 5,
@@ -62,6 +62,9 @@ test("the registry holds the Phase 1 to Phase 3 keys and defaults", () => {
     "client.recommended_version": null,
     "notice.recorded_text": NOTICE_DEFAULT,
     "notice.usage_rules_text": USAGE_RULES_DEFAULT,
+    // Phase 4: PA-204.
+    "retention.hardware_fine_days": 2,
+    "retention.hardware_hourly_days": 365,
   });
   // Every default passes its own schema.
   for (const s of Object.values(SETTINGS)) expect(s.schema.safeParse(s.default).success).toBe(true);
@@ -198,6 +201,8 @@ const RANGES: Array<[SettingKey, number, number]> = [
   ["enroll.window_minutes", 1, 1440],
   ["enroll.id_max_failures", 1, 1000],
   ["enroll.service_max_failures", 1, 10000],
+  ["retention.hardware_fine_days", 1, 30],
+  ["retention.hardware_hourly_days", 1, 3650],
   ["gateway.max_body_bytes", 65536, 67108864],
   ["gateway.stall_timeout_seconds", 1, 3600],
   ["gateway.first_byte_timeout_seconds", 1, 3600],

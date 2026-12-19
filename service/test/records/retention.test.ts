@@ -9,7 +9,8 @@ import { appendAudit, verifyAuditChain } from "../../src/records/audit";
 import { localDay, recordRequest, type RequestRecord } from "../../src/records/requests";
 import { runRetention, scheduleRetention } from "../../src/records/retention";
 import { recordSecurityEvent } from "../../src/records/security-events";
-import { createTestContext, seedDevice, seedUser } from "../support/harness";
+import { insertSample } from "../../src/telemetry/samples";
+import { createTestContext, seedDevice, seedUser, TEST_ENGINE_READING } from "../support/harness";
 
 const DAY = 86_400_000;
 let t: ReturnType<typeof createTestContext>;
@@ -37,7 +38,7 @@ const request = (userId: number, startedAt: number): RequestRecord => ({
   projectId: null,
 });
 
-const empty = { requests: 0, dailyTotals: 0, dailyProjectTotals: 0, turns: 0, securityEvents: 0, audit: 0, expiredDevices: 0, codes: 0, namesRemoved: 0, bookings: 0, outages: 0, maintenanceBlocks: 0 };
+const empty = { requests: 0, dailyTotals: 0, dailyProjectTotals: 0, turns: 0, securityEvents: 0, audit: 0, expiredDevices: 0, codes: 0, namesRemoved: 0, bookings: 0, outages: 0, maintenanceBlocks: 0, hardwareSamples: 0, hardwareHours: 0 };
 
 test("deletes request rows after 90 days and keeps daily totals until one year", () => {
   const { id } = seedUser(t.ctx);
@@ -193,6 +194,24 @@ test("logs one retention.ran line with the report and nothing else", () => {
   expect(typeof ts).toBe("string");
   expect(fields).toEqual({ ...report });
   expect(report.requests).toBe(1);
+});
+
+test("11.2: fine hardware samples go after 2 days and hourly rows after 365, after the rollup", () => {
+  const now = t.clock.now();
+  const HOUR = 3_600_000;
+  const ats = (table: string, column: string) => t.ctx.db.all<{ at: number }>(`SELECT ${column} AS at FROM ${table} ORDER BY 1`).map((r) => r.at);
+  t.ctx.db.run("INSERT INTO hardware_hourly (hour, samples) VALUES (?, 1), (?, 1)", now - 365 * DAY - HOUR, now - 365 * DAY);
+  // The service was down since 3 days ago, so no hour of these has its hourly row yet.
+  for (const at of [now - 3 * DAY, now - 3 * DAY + 1000, now - 2 * DAY - 1, now - 2 * DAY, now]) insertSample(t.ctx.db, at, TEST_ENGINE_READING);
+  expect(runRetention(t.ctx)).toEqual({ ...empty, hardwareSamples: 3, hardwareHours: 1 });
+  expect(ats("hardware_samples", "at")).toEqual([now - 2 * DAY, now]);
+  // The hour under way has no row yet.
+  expect(ats("hardware_hourly", "hour")).toEqual([now - 365 * DAY, now - 3 * DAY, now - 2 * DAY - HOUR, now - 2 * DAY]);
+  expect(t.ctx.db.get<{ samples: number }>("SELECT samples FROM hardware_hourly WHERE hour = ?", now - 3 * DAY)!.samples).toBe(2);
+
+  t.ctx.settings.set("retention.hardware_fine_days", 1, { kind: "setup" });
+  t.ctx.settings.set("retention.hardware_hourly_days", 2, { kind: "setup" });
+  expect(runRetention(t.ctx)).toEqual({ ...empty, hardwareSamples: 1, hardwareHours: 3 });
 });
 
 test("ends with a TRUNCATE checkpoint, so the WAL file is empty afterwards", () => {
