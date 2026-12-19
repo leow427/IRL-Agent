@@ -1,6 +1,6 @@
 # Managers' Web Dashboard: Design
 
-- **Status:** Draft for the owner's approval. Items marked Confirmed were decided by the owner on 2026-12-19. Everything else is Proposed.
+- **Status:** Approved by the owner on 2026-12-19. Items marked Confirmed were decided by the owner. Everything else is Proposed: it may be built, and the owner may change it later.
 - **Last updated:** 2026-12-19
 - **Phase:** 4 (it was phase 6, see D-58 in `ARCHITECTURE.md`)
 

@@ -24,7 +24,7 @@
 - **Copy.** Messages a person reads are full sentences in plain English, with no contractions. Times are lab-local, from `lab_time_zone`. Commands that people type use PowerShell's `Stop-Service`, `Start-Service` and `Restart-Service` for the service, and `sc.exe config irl-agent start= auto` or `start= disabled` for its start type.
 - **Repository text** contains no personal names, emails, home directory paths, real hostnames or internal addresses. The example student ID is `0000000` and the test person is "Person A". The service's public address is written `https://<host>`.
 - **No attribution lines** in commits, files or pull requests.
-- **Numbering.** Plan assumptions start at PA-301. Phase 5 adds two migrations, the next free numbers after Phase 4's, expected to be `0007` (Task 9) and `0008` (Task 11).
+- **Numbering.** Plan assumptions start at PA-301. Phase 5 adds two migrations, the next free numbers after Phase 4's, expected to be `0009` (Task 9) and `0010` (Task 11).
 - **Test sketches.** A test whose body below is `/* ... */` is specified by its name and its task's Interfaces block: the worker writes the arrange, act and assert steps that prove the name, and the reviewer checks that they do.
 
 ## Review Focus
@@ -64,7 +64,7 @@ The Phase 3 and Phase 4 plans may change during their builds. This plan relies o
 | The Devices screen's removal of any device | Phase 4 Task 4 | 10 (runbook) |
 | `AUDIT_ACTIONS` and `SECURITY_EVENT_TYPES` as constant lists in `shared` (PA-214) | Phase 4 Task 5 | 9, 10, 11 |
 | `IrlApi`, the RPC operations and their naming rule (`admin_` plus the method name in snake case) | Phase 3 Task 5, Phase 4 | 9, 12 |
-| Migration `0006` | Phase 4 | 9 |
+| Migrations `0006` to `0008` | Phase 4 | 9 |
 
 ## Owner Prerequisites
 
@@ -73,7 +73,7 @@ These are out of scope. This plan decides none of them. Each blocks the step nam
 | Item | Open question or check | Blocks |
 |---|---|---|
 | The network path from makerspace Wi-Fi to the workstation | V-01, Q-01, Q-15 | Staff use. Until it exists, laptops reach the service through the loopback port forward of the Phase 3 runbook (PA-86). |
-| The hostname and the certificate | Q-04, V-09, Q-05 | `public_url` with `https`, and the System screen's certificate line, which stays "not set up yet" |
+| The hostname and the certificate | Q-04, V-09, Q-05 | `public_url` with `https`, and the System screen's certificate line, which stays "not set up yet". The reverse proxy that holds the certificate must pass `Host` on unchanged, and must log neither paths nor `Referer` headers under `/dashboard/open/`, because the path holds a viewer's link (Phase 4 plan, Gaps item 19). |
 | The usage rules text | Q-18 | Staff rollout |
 | Opening hours for maintenance | Q-12 | The time of the nightly backup (PA-323 proposes 3:00 AM) and the update window in the upgrade runbook |
 | Owners of accounts and keys | Q-17 | The two release signing keys (PA-312) and who keeps them |
@@ -87,7 +87,7 @@ These are out of scope. This plan decides none of them. Each blocks the step nam
 
 In scope: the Phase 5 configuration, graceful stop, the version flag and log retention (Task 1), the detailed health check (Task 2), the watchdog (Task 3), the release manifest and its signature check (Task 4), the client installer for releases and for Windows with `irl-update` (Task 5), distribution through the service with the bootstraps (Task 6), the release build and signing procedure (Task 7), the Windows service install (Task 8), nightly encrypted backups (Task 9), restore, the backup check and the drill (Task 10), alerts on the service (Task 11) and in the client (Task 12), and the end-to-end tests with the upgrade and acceptance runbooks (Task 13).
 
-Out of scope: everything under Owner Prerequisites, the reverse proxy and its V-15 repeat (they follow the network path), the DNS mismatch alert of section 13.5 (it needs the hostname), certificate expiry (it needs the certificate), a code-signing certificate for Windows and macOS (Gaps item 6), and restarting a hung control service (PA-311).
+Out of scope: everything under Owner Prerequisites, the reverse proxy and its V-15 repeat (they follow the network path; what the proxy must do for the managers' dashboard is under Owner Prerequisites), the DNS mismatch alert of section 13.5 (it needs the hostname), certificate expiry (it needs the certificate), a code-signing certificate for Windows and macOS (Gaps item 6), and restarting a hung control service (PA-311).
 
 ### Coverage
 
@@ -349,7 +349,7 @@ docs/runbooks/
 ### Data model
 
 ```sql
--- 0007 (Task 9)
+-- 0009 (Task 9)
 CREATE TABLE backup_runs (
   id INTEGER PRIMARY KEY,
   started_at INTEGER NOT NULL,
@@ -360,7 +360,7 @@ CREATE TABLE backup_runs (
   error TEXT CHECK (error IN ('snapshot_failed', 'check_failed', 'destination_unavailable', 'encrypt_failed'))
 );
 
--- 0008 (Task 11)
+-- 0010 (Task 11)
 CREATE TABLE alerts (
   id INTEGER PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('model_down', 'backup', 'disk_full', 'enroll_failures')),
@@ -1071,7 +1071,7 @@ test("openReadOnly neither migrates nor writes, and does not trust the schema", 
 
 **Files:**
 - Create: `service/src/backup/backup.ts`, `service/src/backup/rotation.ts`, `service/src/backup/schedule.ts`
-- Modify: `service/src/db/migrations.ts` (`0007`), `service/src/main.ts`, `service/src/stats/system.ts`, `service/src/http/routes/admin-stats.ts` (or the file serving `GET /api/admin/system`), `shared/src/api/admin-stats.ts`, `shared/src/errors.ts` (`InvalidStateReason` gains `backup_running` and `backup_not_set_up`), the shared `AUDIT_ACTIONS` list, `plugin/src/view/system.ts`, `plugin/src/tui/admin-system.tsx`, `plugin/src/core/api.ts`, `plugin/src/server/ops.ts`, `plugin/src/rpc-ops.ts`
+- Modify: `service/src/db/migrations.ts` (`0009`), `service/src/main.ts`, `service/src/stats/system.ts`, `service/src/http/routes/admin-stats.ts` (or the file serving `GET /api/admin/system`), `shared/src/api/admin-stats.ts`, `shared/src/errors.ts` (`InvalidStateReason` gains `backup_running` and `backup_not_set_up`), the shared `AUDIT_ACTIONS` list, `plugin/src/view/system.ts`, `plugin/src/tui/admin-system.tsx`, `plugin/src/core/api.ts`, `plugin/src/server/ops.ts`, `plugin/src/rpc-ops.ts`
 - Test: `service/test/backup/backup.test.ts`, `service/test/backup/rotation.test.ts`, `service/test/backup/schedule.test.ts`, `service/test/stats/system.test.ts`, `plugin/test/view/system.test.ts`, `plugin/test/server/admin-ops.test.ts`
 
 **Interfaces:**
@@ -1238,7 +1238,7 @@ test("Review Focus 1: a junction at data_dir is refused by restore", async () =>
 
 **Files:**
 - Create: `service/src/alerts/alerts.ts`, `service/src/alerts/channels.ts`, `shared/src/api/admin-alerts.ts`, `service/src/http/routes/admin-alerts.ts`
-- Modify: `service/src/db/migrations.ts` (`0008`), `shared/src/api/client.ts`, `service/src/scheduler/status.ts`, `service/src/main.ts`, `service/src/records/retention.ts`, the shared `AUDIT_ACTIONS` list, `service/src/stats/system.ts` (exporting its disk reading as `diskUsage` if Phase 4 kept it private)
+- Modify: `service/src/db/migrations.ts` (`0010`), `shared/src/api/client.ts`, `service/src/scheduler/status.ts`, `service/src/main.ts`, `service/src/records/retention.ts`, the shared `AUDIT_ACTIONS` list, `service/src/stats/system.ts` (exporting its disk reading as `diskUsage` if Phase 4 kept it private)
 - Test: `service/test/alerts/alerts.test.ts`, `service/test/alerts/channels.test.ts`, `service/test/http/admin-alerts.test.ts`, `service/test/scheduler/status.test.ts`
 
 **Interfaces:**
