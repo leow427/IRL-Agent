@@ -114,7 +114,20 @@ export const SecurityEventListResponse = z.object({
 });
 export type SecurityEventListResponse = z.infer<typeof SecurityEventListResponse>;
 
-export const SettingsResponse = z.object({ settings: z.record(z.string(), z.unknown()) });
+/** A setting in words, with its value, its default and the JSON Schema of what it can be (PA-215). */
+export const SettingInfo = z.object({
+  key: z.string(),
+  group: z.string(),
+  label: z.string(),
+  unit: z.string().nullable(),
+  value: z.unknown(),
+  default: z.unknown(),
+  schema: z.record(z.string(), z.unknown()),
+});
+export type SettingInfo = z.infer<typeof SettingInfo>;
+
+/** The values by key, and the same settings in the order of the Settings screen. */
+export const SettingsResponse = z.object({ settings: z.record(z.string(), z.unknown()), catalog: z.array(SettingInfo) });
 export type SettingsResponse = z.infer<typeof SettingsResponse>;
 
 export const SetSettingRequest = z.object({ value: z.unknown() });

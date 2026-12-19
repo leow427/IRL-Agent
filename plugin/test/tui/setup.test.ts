@@ -4,6 +4,8 @@ import { createTestRenderer } from "@opentui/core/testing";
 import { getOwner } from "solid-js";
 import { noticeText, UPDATE_DIALOG, updateToast } from "../../src/view/greeting";
 import type { ClientState } from "../../src/core/store";
+import { SETTINGS, type SettingKey } from "../../../service/src/settings";
+import { settingsCatalog } from "../../../service/src/settings-info";
 import { DISCARD_TEXT, dialogTextRows, PROFILE_EDITOR, SCROLL_HINT, tooLong } from "../../src/view/profile";
 import type { BookingInfo } from "@irl/shared";
 import { labDay, labInstant } from "../../src/view/time";
@@ -1724,8 +1726,10 @@ test("the /admin menu opens the selected screen with Enter, and any screen with 
   expect(lines(d, "admin")).toContain("> 1  People");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 1  People");
-  for (let i = 0; i < 4; i++) d.key("irl.admin.open", "down");
+  for (let i = 0; i < 5; i++) d.key("irl.admin.open", "down");
   expect(lines(d, "admin")).toContain("> 8  Audit log");
+  d.key("irl.admin.open", "up");
+  expect(lines(d, "admin")).toContain("> 7  Settings");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 4  Projects");
   d.key("irl.admin.open", "return");
@@ -2748,8 +2752,14 @@ test("Review Focus 3: a refused save shows the service's message and keeps the a
   d.key("irl.choice.press", "return");
   await settle();
   expect(editing()).not.toBeNull();
+  // Escape on the question discards nothing either.
   on("back", "escape");
   await until(() => titles(d).length === 2);
+  d.escape();
+  await settle();
+  expect(editing()).not.toBeNull();
+  on("back", "escape");
+  await until(() => titles(d).length === 3);
   d.key("irl.choice.left", "left");
   d.key("irl.choice.press", "return");
   await until(() => editing() === null);
@@ -3428,5 +3438,345 @@ test("Bookings: a refused block shows only the service's words", async () => {
   await until(() => count(d, "admin_maintenance") === reads + 1);
   await settle();
   expect(d.shown.toasts).toEqual([{ message: PAST.message, variant: "error" }]);
+  d.cleanup();
+});
+
+/** Person B, an admin, on the Settings screen. A change answers as the service does, and `answer` goes first. */
+async function withSettings(answer: (op: string, input: any) => unknown = () => undefined) {
+  const values = Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.default])) as Record<SettingKey, unknown>;
+  const output = () => ({ settings: { ...values }, catalog: JSON.parse(JSON.stringify(settingsCatalog(values))), client_version: "0.3.0" });
+  const { d } = await withRecords("admin", (op, input) => {
+    const first = answer(op, input);
+    if (first !== undefined) return first;
+    if (op === "admin_settings") return { ok: true, output: output() };
+    if (op === "admin_set_setting") return (values[input.key as SettingKey] = input.value), { ok: true, output: output() };
+    return undefined;
+  });
+  d.command("irl.admin");
+  d.key("irl.admin.open", "7");
+  await until(() => marked(d, "admin_settings").length > 0);
+  const press = (id: string, key: string) => d.key(`irl.admin_settings.${id}`, key);
+  return {
+    d,
+    values,
+    press,
+    text: () => listLines(d, "admin_settings").join("\n"),
+    select(key: SettingKey) {
+      for (let i = 0; i < 5; i++) press("page_up", "pageup");
+      while (!listLines(d, "admin_settings").includes(key)) {
+        const before = marked(d, "admin_settings")[0];
+        press("down", "down");
+        if (marked(d, "admin_settings")[0] === before) throw new Error(`no setting ${key}`);
+      }
+    },
+    /** Answers the prompt on screen once the `n`th has opened. */
+    async type(n: number, text: string) {
+      await until(() => d.shown.prompts.length === n && d.open());
+      d.pick(text);
+    },
+    sent: () => inputs(d, "admin_set_setting"),
+    question: () => d.shown.renders.at(-1)!().props.text() as { title: string; lines: string[]; buttons: string[] },
+    editing: () => d.screen("admin_settings").props.when?.title ?? null,
+  };
+}
+
+test("Settings: Enter edits the selected setting from its current value, and d restores the default", async () => {
+  const { d, press, type, sent, text } = await withSettings();
+  expect(marked(d, "admin_settings")).toEqual(["> Daily booking cap 300 minutes (default)"]);
+  expect(text()).toContain("Enter: edit · d: restore the default");
+  press("enter", "return");
+  expect(d.shown.prompts[0]).toMatchObject({ title: "Daily booking cap", description: "From 15 to 1,440 minutes.", value: "300" });
+  await type(1, "240");
+  await until(() => marked(d, "admin_settings")[0] === "> Daily booking cap 240 minutes");
+  expect(sent()).toEqual([{ user_id: 2, key: "booking.daily_cap_minutes", value: 240 }]);
+  // The same value again, or a closed prompt, sends nothing.
+  press("enter", "return");
+  await type(2, "240");
+  await settle();
+  press("enter", "return");
+  await until(() => d.open());
+  d.escape();
+  await settle();
+  expect(sent()).toHaveLength(1);
+  press("default", "d");
+  await until(() => marked(d, "admin_settings")[0] === "> Daily booking cap 300 minutes (default)");
+  expect(sent()[1]).toEqual({ user_id: 2, key: "booking.daily_cap_minutes", value: 300 });
+  expect(press("default", "d")).toBe(false);
+  expect([d.shown.toasts, titles(d)]).toEqual([[], []]);
+  d.cleanup();
+});
+
+test("Settings: a refused value or a wrong format is explained, and asked for again from what was typed", async () => {
+  let details: object = { constraint: "step_divides_cap" };
+  let refuse = true;
+  const { d, press, type, sent } = await withSettings((op) => (refuse && op === "admin_set_setting" ? { ok: false, code: "invalid_request", message: "Refused.", details } : undefined));
+  press("enter", "return");
+  await type(1, "5 hours");
+  await until(() => d.shown.prompts.length === 2);
+  expect(d.shown.prompts[1]).toMatchObject({ title: "Daily booking cap", description: "Write a whole number, such as 300.", value: "5 hours" });
+  expect(sent()).toEqual([]);
+  const reads = count(d, "admin_settings");
+  await type(2, "100");
+  await until(() => d.shown.prompts.length === 3);
+  // One read for the question, and one more that brings the list up to date after the refusal.
+  expect(count(d, "admin_settings")).toBe(reads + 2);
+  const rule = "The daily cap must be a whole number of booking steps.";
+  expect(d.shown.prompts[2]).toMatchObject({ description: rule, value: "100" });
+  details = { key: "booking.daily_cap_minutes" };
+  await type(3, "5");
+  await until(() => d.shown.prompts.length === 4);
+  expect(d.shown.prompts[3]).toMatchObject({ description: "Refused. From 15 to 1,440 minutes.", value: "5" });
+  expect(d.shown.toasts.map((t: any) => t.message)).toEqual(["Write a whole number, such as 300.", rule, "Refused. From 15 to 1,440 minutes."]);
+  refuse = false;
+  // The same value again is sent again: what refused it may have changed.
+  await type(4, "5");
+  await until(() => marked(d, "admin_settings")[0] === "> Daily booking cap 5 minutes");
+  // d has nothing typed to keep, and says why it was refused.
+  refuse = true;
+  details = { constraint: "step_divides_cap" };
+  press("default", "d");
+  await until(() => d.shown.toasts.length === 4);
+  expect(d.shown.toasts[3]).toEqual({ message: rule, variant: "error" });
+  await settle();
+  expect(d.shown.prompts).toHaveLength(4);
+  d.cleanup();
+});
+
+test("Settings: a change that cannot be undone asks first with Keep it selected, about the value as it is now", async () => {
+  const { d, values, press, select, type, sent, question } = await withSettings();
+  select("retention.requests_days");
+  // Another admin keeps them for longer since the list was read.
+  values["retention.requests_days"] = 365;
+  press("enter", "return");
+  await type(1, "100");
+  await until(() => titles(d).length === 1);
+  expect(asked(question())).toStartWith("Keep request records for 100 days instead of 365?");
+  expect(question()).toMatchObject({ title: "Change this setting?", buttons: ["Change it", "Keep it"] });
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(sent()).toEqual([]);
+  press("enter", "return");
+  await type(2, "100");
+  await until(() => titles(d).length === 2);
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await until(() => sent().length === 1);
+  expect(sent()).toEqual([{ user_id: 2, key: "retention.requests_days", value: 100 }]);
+  // The default is asked about by the same rules.
+  await until(() => marked(d, "admin_settings")[0]!.endsWith("100 days"));
+  press("default", "d");
+  await until(() => titles(d).length === 3);
+  expect(asked(question())).toStartWith("Keep request records for 90 days instead of 100?");
+  d.escape();
+  // Review Focus 5: the client's own version comes from the server part.
+  select("client.min_version");
+  await settle();
+  press("enter", "return");
+  expect(d.shown.prompts.at(-1)).toMatchObject({ value: "" });
+  await type(3, "0.4.0");
+  await until(() => titles(d).length === 4);
+  expect(asked(question())).toContain("This client is version 0.3.0.");
+  d.cleanup();
+});
+
+test("Settings: an emptied prompt sets no value, and one left as it was changes nothing, whatever is set since", async () => {
+  const { d, values, press, select, type, sent } = await withSettings();
+  values["client.min_version"] = "0.4.0";
+  press("refresh", "r");
+  await settle();
+  select("client.min_version");
+  press("enter", "return");
+  expect(d.shown.prompts[0]).toMatchObject({ value: "0.4.0" });
+  await type(1, "");
+  await until(() => marked(d, "admin_settings")[0]!.endsWith("none (default)"));
+  expect(sent()).toEqual([{ user_id: 2, key: "client.min_version", value: null }]);
+  expect(titles(d)).toEqual([]);
+  // Another admin set 240 while this list still shows 300.
+  select("booking.daily_cap_minutes");
+  values["booking.daily_cap_minutes"] = 240;
+  press("enter", "return");
+  await type(2, "300");
+  await until(() => marked(d, "admin_settings")[0] === "> Daily booking cap 240 minutes");
+  expect(sent()).toHaveLength(1);
+  d.cleanup();
+});
+
+test("Review Focus 3: a text that another admin changed since it was opened is replaced only by a second save", async () => {
+  const { d, values, press, select, sent, editing, text } = await withSettings();
+  const key = "notice.usage_rules_text";
+  select(key);
+  press("enter", "return");
+  const area = editor(d, "admin_settings");
+  const save = async (toasts: number) => {
+    press("save", "ctrl+s");
+    await settle();
+    expect(d.shown.toasts).toEqual(Array(toasts).fill({ message: "Another admin changed this text since you opened it. Save again to replace it with yours, or press Escape to leave yours and see it.", variant: "error" }));
+  };
+  area.type("Mine.");
+  values[key] = "Theirs.";
+  await save(1);
+  expect([sent(), editing()]).toEqual([[], "Usage rules"]);
+  // Changed once more: the second save knows nothing of that text either.
+  values[key] = "Theirs again.";
+  await save(2);
+  expect([sent(), editing()]).toEqual([[], "Usage rules"]);
+  await save(2);
+  expect([sent(), editing()]).toEqual([[{ user_id: 2, key, value: "Mine." }], null]);
+  // Saved as it was opened, it leaves the other admin's text and shows it.
+  press("enter", "return");
+  editor(d, "admin_settings");
+  values[key] = "Newer.";
+  await save(2);
+  expect([sent().length, editing()]).toEqual([1, null]);
+  expect(text()).toContain("6 characters: Newer.");
+  d.cleanup();
+});
+
+test("Settings: a text opens in the text area, which keeps it until it is saved", async () => {
+  let refuse = true;
+  const { d, press, select, sent, editing, text } = await withSettings((op) => (refuse && op === "admin_set_setting" ? { ok: false, code: "invalid_request", message: "Invalid setting value.", details: { key: "notice.usage_rules_text" } } : undefined));
+  select("notice.usage_rules_text");
+  press("enter", "return");
+  expect(editing()).toBe("Usage rules");
+  const area = editor(d, "admin_settings");
+  expect(area.initial).toBe(SETTINGS["notice.usage_rules_text"].default);
+  expect(press("default", "d")).toBe(false);
+  area.type(" ");
+  press("save", "ctrl+s");
+  await until(() => d.shown.toasts.length === 1);
+  area.type("x".repeat(8001));
+  press("save", "ctrl+s");
+  await until(() => d.shown.toasts.length === 2);
+  expect(d.shown.toasts.map((t: any) => t.message)).toEqual(["Write a text. It cannot be empty.", "Invalid setting value. Up to 4,000 characters."]);
+  expect(editing()).not.toBeNull();
+  refuse = false;
+  area.type("Two\nlines, 1,000 words.");
+  press("save", "ctrl+s");
+  await until(() => editing() === null);
+  expect(sent().at(-1)).toEqual({ user_id: 2, key: "notice.usage_rules_text", value: "Two\nlines, 1,000 words." });
+  await until(() => text().includes("23 characters: Two"));
+  // No copy of it is kept, so d asks first.
+  press("default", "d");
+  await until(() => titles(d).length === 1);
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(sent()).toHaveLength(2);
+  expect(d.shown.prompts).toEqual([]);
+  d.cleanup();
+});
+
+test("Settings: a reply that arrives after another account signed in is dropped, and says and asks nothing", async () => {
+  for (const held of ["admin_settings", "admin_set_setting"]) {
+    let reply: ((r: unknown) => void) | undefined;
+    let hold = false;
+    const { d, press, type } = await withSettings((op) => (hold && op === held ? new Promise((r) => (reply = r)) : undefined));
+    press("enter", "return");
+    hold = true;
+    await type(1, "100");
+    await until(() => reply !== undefined);
+    hold = false;
+    // A second press while the change runs does nothing.
+    expect([press("enter", "return"), press("default", "d")]).toEqual([false, false]);
+    d.send(state({ account: OTHER_ADMIN }));
+    await until(() => marked(d, "admin_settings").length > 0);
+    const reads = count(d, "admin_settings");
+    // The other admin's own keys do not wait for it.
+    press("enter", "return");
+    expect([held, d.shown.prompts.length]).toEqual([held, 2]);
+    reply!({ ok: false, code: "invalid_request", message: "No." });
+    await settle();
+    expect([held, d.open(), d.shown.prompts.length, d.shown.toasts, count(d, "admin_settings")]).toEqual([held, true, 2, [], reads]);
+    d.cleanup();
+  }
+});
+
+test("Settings: a refusal that arrives after the screen was left, or under a card, is a toast and opens no prompt", async () => {
+  for (const leave of [true, false]) {
+    let reply: ((r: unknown) => void) | undefined;
+    const { d, press, type } = await withSettings((op) => (op === "admin_set_setting" ? new Promise((r) => (reply = r)) : undefined));
+    press("enter", "return");
+    await type(1, "100");
+    await until(() => reply !== undefined);
+    if (leave) press("back", "escape");
+    else d.send(state({ account: ADMIN_B, status: CARD() }));
+    const dialogs = d.shown.dialogs;
+    reply!({ ok: false, code: "invalid_request", message: "No." });
+    await until(() => d.shown.toasts.length === 1);
+    await settle();
+    expect([leave, d.shown.toasts, d.shown.prompts.length, d.shown.dialogs]).toEqual([leave, [{ message: "No.", variant: "error" }], 1, dialogs]);
+    d.cleanup();
+  }
+});
+
+test("Settings: a question that cannot be shown changes nothing and says so", async () => {
+  for (const leave of [true, false]) {
+    let reply: (() => void) | undefined;
+    let hold = false;
+    const { d, press, select, type, sent } = await withSettings((op) => {
+      if (!hold || op !== "admin_settings") return undefined;
+      hold = false;
+      return new Promise((r) => (reply = () => r({ ok: true, output: { settings: {}, catalog: JSON.parse(JSON.stringify(settingsCatalog(Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.default])) as Record<SettingKey, unknown>))), client_version: "0.3.0" } })));
+    });
+    select("retention.requests_days");
+    press("enter", "return");
+    hold = true;
+    await type(1, "30");
+    await until(() => reply !== undefined);
+    if (leave) press("back", "escape");
+    else d.send(state({ account: ADMIN_B, status: CARD() }));
+    reply!();
+    await until(() => d.shown.toasts.length === 1);
+    expect((d.shown.toasts[0] as { message: string }).message).toStartWith("The setting was not changed");
+    expect([sent(), d.shown.prompts.length]).toEqual([[], 1]);
+    d.cleanup();
+  }
+});
+
+test("Settings: a value that another admin has set already is not sent again", async () => {
+  const { d, values, press, type, sent } = await withSettings();
+  values["booking.daily_cap_minutes"] = 240;
+  press("enter", "return");
+  await type(1, "240");
+  await until(() => marked(d, "admin_settings")[0] === "> Daily booking cap 240 minutes");
+  expect(sent()).toEqual([]);
+  d.cleanup();
+});
+
+test("Settings: a text is kept when the read before its save fails, and the failure is shown", async () => {
+  const message = "The IRL service cannot be reached.";
+  let down = false;
+  const { d, press, select, sent, editing } = await withSettings((op) => (down && op === "admin_settings" ? { ok: false, code: "network", message } : undefined));
+  select("notice.usage_rules_text");
+  press("enter", "return");
+  editor(d, "admin_settings").type("Mine.");
+  down = true;
+  press("save", "ctrl+s");
+  await settle();
+  expect([sent(), editing(), d.shown.toasts]).toEqual([[], "Usage rules", [{ message, variant: "error" }]]);
+  expect(editor(d, "admin_settings").initial).toBe("Mine.");
+  d.cleanup();
+});
+
+test("Review Focus 3: a text given up after another admin changed it shows theirs, and Escape on the question keeps it", async () => {
+  const { d, values, press, select, editing, text } = await withSettings();
+  select("notice.usage_rules_text");
+  press("enter", "return");
+  editor(d, "admin_settings").type("Mine.");
+  values["notice.usage_rules_text"] = "Theirs.";
+  press("save", "ctrl+s");
+  await settle();
+  press("back", "escape");
+  await until(() => titles(d).length === 1);
+  d.escape();
+  await settle();
+  expect(editing()).toBe("Usage rules");
+  expect(editor(d, "admin_settings").initial).toBe("Mine.");
+  press("back", "escape");
+  await until(() => titles(d).length === 2);
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(editing()).toBeNull();
+  expect(text()).toContain("7 characters: Theirs.");
   d.cleanup();
 });

@@ -2,6 +2,7 @@ import type { ProfileResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import type { ClientState } from "../core/store";
 import { adminProfileNote, PEOPLE_COPY, profileLines } from "../view/people";
+import { PROFILE_LIMIT, tooLong } from "../view/profile";
 import { adminListScreen, read } from "./admin-list";
 import { ask } from "./book";
 import type { Scope } from "./booking-scope";
@@ -45,6 +46,7 @@ export function createAdminProfileScreen(ctx: Plugin.Context, irl: IrlClient, ch
             note: adminProfileNote(p.name),
             body: profile.body,
             async onSave(body) {
+              if (body.length > PROFILE_LIMIT) return tooLong(body.length);
               // An unchanged profile asks the person nothing.
               if (body === profile.body) return null;
               const r = await irl.call("admin_put_profile", { user_id: c.at, id: p.id, body, base_digest: profile.digest });

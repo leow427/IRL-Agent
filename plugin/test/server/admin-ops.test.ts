@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { SettingsResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { call, seedDevice, seedUser } from "../../../service/test/support/harness";
 import { seedBooking } from "../../../service/test/support/sharing-harness";
@@ -110,7 +111,7 @@ test("admin_audit passes the order, cursor and filters through", async () => {
   await w.call("admin_remove_device", { user_id: admin.id, id: s.b.device.id });
   const ids = async (input: object) => {
     const r = await w.call("admin_audit", input);
-    expect(r).toMatchObject({ ok: true, output: { labels: {} } });
+    expect(r.ok).toBe(true);
     return { ids: r.output.entries.map((e: { id: number }) => e.id), actions: r.output.entries.map((e: { action: string }) => e.action), before: r.output.next_before_id };
   };
   const all = (await ids({ order: "desc" })).ids;
@@ -308,4 +309,54 @@ test("every change of the Bookings screen names the admin whose screen sent it",
   }
   expect(s.t.engine.current()?.id).toBe(turn_id);
   expect((await w.call("admin_maintenance", {})).output).toEqual({ mode: false, blocks: [block] });
+});
+
+test("admin_settings returns the catalog and this client's version", async () => {
+  const { w } = await adminWindow();
+  const r = await w.call("admin_settings", {});
+  expect(r).toMatchObject({ ok: true, output: { client_version: "0.3.0" } });
+  expect(SettingsResponse.parse(r.output).catalog.length).toBeGreaterThan(30);
+});
+
+test("admin_set_setting returns the service's constraint refusal with its id", async () => {
+  const { s, w, admin } = await adminWindow();
+  const set = (key: string, value: unknown) => w.call("admin_set_setting", { user_id: admin.id, key, value });
+  expect(await set("booking.step_minutes", 7)).toEqual({ ok: false, code: "invalid_request", message: expect.any(String), details: { constraint: "step_divides_day" } });
+  expect(await set("booking.step_minutes", 0)).toEqual({ ok: false, code: "invalid_request", message: "Invalid setting value.", details: { key: "booking.step_minutes" } });
+  // A key is one part of the path, whatever it holds.
+  expect(await set("../maintenance/mode", 1)).toMatchObject({ ok: false, code: "not_found" });
+  expect(s.t.ctx.settings.get("booking.step_minutes")).toBe(15);
+});
+
+test("a successful admin_set_setting returns the updated catalog, and names the admin whose screen sent it", async () => {
+  const { s, w, admin } = await adminWindow();
+  const r = await w.call("admin_set_setting", { user_id: admin.id, key: "walk_up.booking_warning_minutes", value: [10, 2] });
+  expect(SettingsResponse.parse(r.output).catalog.find((x) => x.key === "walk_up.booking_warning_minutes")!.value).toEqual([10, 2]);
+  expect(await w.call("admin_set_setting", { user_id: s.b.user.id, key: "client.min_version", value: "9.0.0" })).toMatchObject({ ok: false, code: "invalid_state" });
+  expect(s.t.ctx.settings.get("client.min_version")).toBeNull();
+});
+
+test("Review Focus 5: an admin whose client fell below the minimum can lower it again, and gets the lab back", async () => {
+  const { s, w, admin } = await adminWindow();
+  const set = (value: string | null) => w.call("admin_set_setting", { user_id: admin.id, key: "client.min_version", value });
+  expect((await set("9.0.0")).ok).toBe(true);
+  expect(await w.call("own_bookings", {})).toMatchObject({ ok: false, code: "client_too_old" });
+  while ((await w.snapshot()).service !== "client_too_old") await Bun.sleep(1);
+  expect((await w.call("admin_settings", {})).ok).toBe(true);
+  // A minimum that this client still does not meet changes nothing for it.
+  expect((await set("8.0.0")).ok).toBe(true);
+  expect((await w.snapshot()).service).toBe("client_too_old");
+  expect((await set(null)).ok).toBe(true);
+  while ((await w.snapshot()).service !== "ok") await Bun.sleep(1);
+  expect((await w.snapshot()).account).toMatchObject({ userId: admin.id });
+});
+
+test("admin_audit returns setting labels from the catalog, and the entries alone when it cannot be read", async () => {
+  const { s, w, admin } = await adminWindow();
+  await w.call("admin_set_setting", { user_id: admin.id, key: "booking.daily_cap_minutes", value: 240 });
+  const r = await w.call("admin_audit", { order: "desc", limit: 1 });
+  expect(r.output.entries[0]).toMatchObject({ action: "setting.changed", target_id: "booking.daily_cap_minutes" });
+  expect(r.output.labels["booking.daily_cap_minutes"]).toBe("Daily booking cap");
+  s.net.down.add("/api/admin/settings");
+  expect(await w.call("admin_audit", { order: "desc", limit: 1 })).toEqual({ ok: true, output: { ...r.output, labels: {} } });
 });

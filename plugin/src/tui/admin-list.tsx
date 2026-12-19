@@ -256,6 +256,8 @@ export function adminListScreen<T, K extends number | string | object>(
       reset();
       if (isOpen()) void load();
     },
+    /** Whether the screen is on screen. */
+    isOpen,
     /** Reads again for a timer: only on screen, and never over a read that has not answered, so its failure is shown. */
     refresh: () => void (isOpen() && reading === 0 && load()),
     unregister: screen.unregister,

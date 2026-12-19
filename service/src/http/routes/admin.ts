@@ -15,6 +15,7 @@ import {
   type ProfileResponse,
   type ProjectListResponse,
   type ProjectResponse,
+  type SettingsResponse,
 } from "@irl/shared";
 import type { Context, Hono } from "hono";
 import type { ServiceContext } from "../../context";
@@ -27,6 +28,7 @@ import { createProject, listProjects, toProjectInfo, updateProject } from "../..
 import { listAudit, verifyAuditChain, type AuditActor, type AuditRow } from "../../records/audit";
 import { listSecurityEvents } from "../../records/security-events";
 import type { SettingKey } from "../../settings";
+import { settingsCatalog } from "../../settings-info";
 import type { AppEnv } from "../app";
 import { iso, parseBody, parseId, parseQuery, toAccountInfo, toDeviceInfo } from "./device";
 
@@ -137,12 +139,16 @@ export function registerAdmin(app: Hono<AppEnv>, ctx: ServiceContext): void {
     return c.json({ events: listSecurityEvents(ctx.db, { limit }).map((e) => ({ ...e, at: iso(e.at) })) });
   });
 
-  app.get("/api/admin/settings", (c) => c.json({ settings: ctx.settings.all() }));
+  const settingsResponse = () => {
+    const settings = ctx.settings.all();
+    return { settings, catalog: settingsCatalog(settings) } satisfies SettingsResponse;
+  };
+  app.get("/api/admin/settings", (c) => c.json(settingsResponse()));
 
   app.put("/api/admin/settings/:key", async (c) => {
     const { value } = await parseBody(c, SetSettingRequest);
     // Settings.set refuses an unknown key with not_found and validates the value.
     ctx.settings.set(c.req.param("key") as SettingKey, value, actor(c));
-    return c.json({ settings: ctx.settings.all() });
+    return c.json(settingsResponse());
   });
 }

@@ -33,6 +33,7 @@ import type {
   QueueLeaveResponse,
   ReleaseResponse,
   RequireCodeResponse,
+  SettingsResponse,
   StillHereResponse,
   UpdateUserRequest,
   UsageResponse,
@@ -122,9 +123,12 @@ export type RpcOps = {
   admin_devices: { input: Record<string, never>; output: AdminDeviceListResponse & { current_device_id: number | null } };
   /** `signed_out`: the device was this client's own, which is signed out when the operation answers. */
   admin_remove_device: { input: { user_id: number; id: number }; output: { signed_out: boolean } };
-  /** A page of the audit log. `id` is the person filtered by. `labels` names the settings in words, by key. */
+  /** A page of the audit log. `id` is the person filtered by. `labels` names the settings in words, by key, and is empty when they cannot be read. */
   admin_audit: { input: Partial<Omit<AuditListQuery, "user_id">> & { id?: number }; output: AuditListResponse & { labels: Record<string, string> } };
   admin_verify_audit: { input: Record<string, never>; output: AuditVerifyResponse };
+  /** Every setting, and this client's own version, which a minimum can be above. */
+  admin_settings: { input: Record<string, never>; output: SettingsResponse & { client_version: string } };
+  admin_set_setting: { input: { user_id: number; key: string; value: unknown }; output: SettingsResponse };
   /** Every booking that overlaps the time, in every state. */
   admin_bookings: { input: AdminBookingListQuery; output: AdminBookingListResponse };
   admin_cancel_booking: { input: { user_id: number; id: number }; output: AdminBookingResponse };

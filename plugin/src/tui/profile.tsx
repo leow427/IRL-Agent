@@ -6,7 +6,7 @@ import { createSignal, For, Show } from "solid-js";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
 import type { CardText } from "../view/cards";
-import { acceptanceText, PROFILE_EDITOR, profileScreen, profileWaits } from "../view/profile";
+import { acceptanceText, PROFILE_EDITOR, PROFILE_LIMIT, profileScreen, profileWaits, tooLong } from "../view/profile";
 import { CardView } from "./card";
 import type { Choice, ChoiceSpec } from "./choice";
 import type { IrlClient } from "./client";
@@ -104,6 +104,7 @@ export function createProfileScreen(ctx: Plugin.Context, irl: IrlClient, choice:
       title: PROFILE_EDITOR.title,
       body: current.body,
       async onSave(body) {
+        if (body.length > PROFILE_LIMIT) return tooLong(body.length);
         const r = await irl.call("save_profile", { body, base_digest: current.digest });
         if (account !== at) return null;
         // Saved or refused, the screen behind the editor shows the service's copy again, so `e` starts from it.

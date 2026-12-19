@@ -374,9 +374,24 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     const positive = z.number().int().positive().optional();
     ops.admin_audit = {
       input: z.object({ order: z.enum(["asc", "desc"]).optional(), after_id: z.number().int().min(0).optional(), before_id: positive, limit: positive, action: z.string().optional(), id: positive }),
-      run: forAdmin(async ({ id, ...q }) => ({ ...(await api.adminAudit({ ...q, user_id: id })), labels: {} })),
+      run: forAdmin(async ({ id, ...q }) => {
+        // Without its label a setting is shown by its key, so a page does not fail for them.
+        const named = api.adminSettings().then((r) => Object.fromEntries(r.catalog.map((s) => [s.key, s.label])), () => ({}));
+        const [page, labels] = await Promise.all([api.adminAudit({ ...q, user_id: id }), named]);
+        return { ...page, labels };
+      }),
     };
     ops.admin_verify_audit = { input: z.object({}), run: forAdmin(() => api.adminVerifyAudit()) };
+    ops.admin_settings = { input: z.object({}), run: forAdmin(async () => ({ ...(await api.adminSettings()), client_version: options.clientVersion })) };
+    ops.admin_set_setting = {
+      input: z.object({ user_id: userId, key: z.string(), value: z.unknown() }),
+      run: forAdmin(async (i) => {
+        const r = await api.adminSetSetting(i.key, i.value);
+        // The live status stopped when the version was refused. A key that works again starts it, as after a removal.
+        if (store.get().service === "client_too_old") await account.refused("account_disabled");
+        return r;
+      }),
+    };
     ops.admin_bookings = { input: AdminBookingListQuery, run: forAdmin((q: AdminBookingListQuery & { user_id?: number }) => api.adminBookings(q.from, q.to)) };
     ops.admin_cancel_booking = { input: target, run: forAdmin((i) => api.adminCancelBooking(i.id)) };
     ops.admin_current_turn = { input: z.object({}), run: forAdmin(() => api.adminCurrentTurn()) };

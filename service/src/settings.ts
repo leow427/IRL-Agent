@@ -54,7 +54,9 @@ export const SETTINGS = {
   "walk_up.queue_turn_minutes": setting(int(1, 1440), 15),
   "walk_up.quiet_minutes": setting(int(1, 1440), 10),
   "walk_up.booking_warning_minutes": setting(
-    z.array(int(1, 60)).max(3).refine((a) => a.every((m, i) => i === 0 || m < a[i - 1]!), "strictly descending"),
+    z.array(int(1, 60)).max(3).refine((a) => a.every((m, i) => i === 0 || m < a[i - 1]!), "strictly descending")
+      // JSON Schema cannot hold that rule, so the Settings screen shows this sentence.
+      .describe("Write the largest first."),
     [5, 1],
   ),
   "turn.handover_grace_seconds": setting(int(1, 3600), 60),

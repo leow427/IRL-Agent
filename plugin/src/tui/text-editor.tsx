@@ -1,11 +1,11 @@
 import type { TextareaRenderable } from "@opentui/core";
 import type { Plugin } from "@opencode/plugin/tui";
 import { createSignal, For } from "solid-js";
-import { DISCARD_TEXT, PROFILE_EDITOR, PROFILE_LIMIT, SCREEN_TEXT_WIDTH, tooLong } from "../view/profile";
+import { DISCARD_TEXT, PROFILE_EDITOR, SCREEN_TEXT_WIDTH } from "../view/profile";
 import { wrapText } from "../view/width";
 import type { ChoiceSpec } from "./choice";
 
-/** One edit of a profile. `onSave` returns why the text was not saved, or null, which closes the editor. `onClose` runs when it is left without a save. */
+/** One edit of a profile or of a setting's text. `onSave` returns why the text was not saved, or null, which closes the editor. `onClose` runs when it is left without a save. */
 export interface TextEdit {
   title: string;
   note?: string;
@@ -15,7 +15,7 @@ export interface TextEdit {
 }
 
 /**
- * The full-screen text area of a screen (PA-97, PA-221): Ctrl+S saves, and Escape asks before discarding changes. The
+ * The full-screen text area of a screen (PA-97, PA-217, PA-221): Ctrl+S saves, and Escape asks before discarding changes. The
  * screen draws `render` while `editing` is not null, gives its keys `save` and `escape`, and lets its own keys pass on.
  * `ask` shows the question. The edit outlives the screen's route, which may be left and drawn again.
  */
@@ -52,14 +52,12 @@ export function createTextEditor(ctx: Plugin.Context, ask: (spec: ChoiceSpec) =>
       const e = editing();
       if (e === null || saving === e) return;
       const body = text();
-      const error = (message: string) => ctx.ui.toast.show({ message, variant: "error" });
-      if (body.length > PROFILE_LIMIT) return error(tooLong(body.length));
       saving = e;
       const refusal = await e.onSave(body).finally(() => void (saving === e && (saving = null)));
       // Left or dropped while its save was open: another edit may be in its place.
       if (editing() !== e) return;
       if (refusal === null) drop();
-      else error(refusal);
+      else ctx.ui.toast.show({ message: refusal, variant: "error" });
     },
     /** Escape while editing closes the editor, after asking when there are unsaved changes. */
     escape(): boolean {

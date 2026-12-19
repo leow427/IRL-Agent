@@ -159,4 +159,4 @@ export const PROFILE_EDITOR = {
 } as const;
 
 /** Escape in the editor with unsaved changes. "Keep editing" is selected first, so a stray Enter loses nothing. */
-export const DISCARD_TEXT: CardText = { title: "Discard your changes?", lines: ["Your changes to the profile are not saved."], buttons: ["Discard", "Keep editing"] };
+export const DISCARD_TEXT: CardText = { title: "Discard your changes?", lines: ["Your changes are not saved."], buttons: ["Discard", "Keep editing"] };
