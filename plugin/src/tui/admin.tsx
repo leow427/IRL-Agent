@@ -6,6 +6,7 @@ import { ADMIN_SCREENS, type AdminScreenId, adminMenu, PROJECT_NAME_MAX, PROJECT
 import { createAdminAuditScreen } from "./admin-audit";
 import { createAdminBookingsScreen } from "./admin-bookings";
 import { createAdminDevicesScreen } from "./admin-devices";
+import { createAdminHardwareScreen } from "./admin-hardware";
 import { createAdminPeopleScreen } from "./admin-people";
 import { createAdminSettingsScreen } from "./admin-settings";
 import { createAdminUsageScreen } from "./admin-usage";
@@ -106,6 +107,7 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
     bookings: createAdminBookingsScreen(ctx, irl, choice, scope, state),
     projects,
     usage: createAdminUsageScreen(ctx, irl, scope),
+    hardware: createAdminHardwareScreen(ctx, irl, scope),
     settings: createAdminSettingsScreen(ctx, irl, choice, scope),
     audit: createAdminAuditScreen(ctx, irl, scope, state),
   };

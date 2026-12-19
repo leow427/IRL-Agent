@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, setSystemTime, test } from "bun:test";
+import { afterEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { BoxRenderable, TextRenderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { getOwner } from "solid-js";
@@ -1726,10 +1726,12 @@ test("the /admin menu opens the selected screen with Enter, and any screen with 
   expect(lines(d, "admin")).toContain("> 1  People");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 1  People");
-  for (let i = 0; i < 6; i++) d.key("irl.admin.open", "down");
+  for (let i = 0; i < 7; i++) d.key("irl.admin.open", "down");
   expect(lines(d, "admin")).toContain("> 8  Audit log");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 7  Settings");
+  d.key("irl.admin.open", "up");
+  expect(lines(d, "admin")).toContain("> 6  Hardware");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 5  Usage");
   d.key("irl.admin.open", "up");
@@ -3854,6 +3856,105 @@ test("Usage: another account or a new visit starts on 30 days, and drops the ans
     expect(days()).toBeUndefined();
     data.held[1]!();
     await until(() => days() === "30");
+    d.cleanup();
+  }
+});
+
+/** Person B, an admin, on the Hardware screen, with no reading in any window. `tick` runs its 15-second timer. */
+async function withAdminHardware() {
+  const data = { down: false, held: null as Array<() => void> | null };
+  const started = spyOn(globalThis, "setInterval");
+  const { d } = await withRecords("admin", (op, input) => {
+    if (op !== "admin_hardware") return undefined;
+    if (data.down) return { ok: false, code: "network", message: "Gone." };
+    const none = Array(72).fill(null);
+    const gpu = { avg: none, max: none };
+    const output = {
+      window: input.window, from: at(-60 * MIN), to: at(0), bucket_ms: 50_000, time_zone: LAB, requests_kept_days: 90, service_started_at: at(-60 * MIN), current: null, failing_since: null,
+      series: { gpu_util_pct: gpu, vram_used_mib: gpu, gpu_temp_c: gpu, gpu_power_w: gpu, tokens_per_s: none, ttft_ms: none, requests: none, errors: none },
+      vram_total_mib: null, errors_by_code: [], outages: [],
+    };
+    const { held } = data;
+    return held === null ? { ok: true, output } : new Promise((r) => held.push(() => r({ ok: true, output })));
+  });
+  const i = started.mock.calls.findIndex(([, ms]) => ms === 15_000);
+  const tick = started.mock.calls[i]![0] as () => void;
+  const timer = started.mock.results[i]!.value as ReturnType<typeof setInterval>;
+  started.mockRestore();
+  d.command("irl.admin");
+  d.key("irl.admin.open", "6");
+  const text = () => listLines(d, "admin_hardware").join("\n");
+  const window = () => /Last (.+), to /.exec(text())?.[1];
+  const asked = () => inputs(d, "admin_hardware").map((x) => x.window);
+  await until(() => window() === "24 hours");
+  return { d, data, tick, timer, text, window, asked, press: (id: string, key: string) => d.key(`irl.admin_hardware.${id}`, key) };
+}
+
+test("Hardware: it opens on 24 hours, and w goes through the windows and around", async () => {
+  const { d, window, asked, press } = await withAdminHardware();
+  expect(listLines(d, "admin_hardware").at(-1)).toBe("Up and Down: scroll · w: next window · r: refresh · Escape: back");
+  for (const next of ["7 days", "30 days", "365 days", "hour", "24 hours"]) {
+    press("window", "w");
+    await until(() => window() === next);
+  }
+  expect(asked()).toEqual(["24h", "7d", "30d", "365d", "1h", "24h"]);
+  d.cleanup();
+});
+
+test("PA-223: the Hardware timer reads the window shown, only on screen, never over a read, and stops with the plugin", async () => {
+  const { d, data, tick, timer, window, asked, press } = await withAdminHardware();
+  press("window", "w");
+  await until(() => window() === "7 days");
+  data.held = [];
+  tick();
+  tick();
+  expect(asked()).toEqual(["24h", "7d", "7d"]);
+  data.held[0]!();
+  await settle();
+  press("back", "escape");
+  tick();
+  expect(asked()).toHaveLength(3);
+  const cleared = spyOn(globalThis, "clearInterval");
+  d.cleanup();
+  expect(cleared.mock.calls.map(([t]) => t)).toContain(timer);
+  cleared.mockRestore();
+});
+
+test("Hardware: a failed refresh keeps the older answer with its time, and the next one clears the reason", async () => {
+  const { d, data, tick, text, window } = await withAdminHardware();
+  data.down = true;
+  tick();
+  await until(() => text().includes("Could not reach the lab service. Press r to try again."));
+  expect(window()).toBe("24 hours");
+  data.down = false;
+  tick();
+  await until(() => !text().includes("Could not reach"));
+  d.cleanup();
+});
+
+test("Hardware: a timer's late answer for the previous window is dropped", async () => {
+  const { d, data, tick, window, press } = await withAdminHardware();
+  data.held = [];
+  tick();
+  press("window", "w");
+  await until(() => data.held!.length === 2);
+  data.held[1]!();
+  await until(() => window() === "7 days");
+  data.held[0]!();
+  await settle();
+  expect(window()).toBe("7 days");
+  d.cleanup();
+});
+
+test("Hardware: another account or a new visit starts on 24 hours", async () => {
+  for (const again of ["account", "visit"]) {
+    const { d, window, asked, press } = await withAdminHardware();
+    press("window", "w");
+    await until(() => window() === "7 days");
+    if (again === "account") d.send(state({ account: OTHER_ADMIN }));
+    else (press("back", "escape"), d.key("irl.admin.open", "6"));
+    await until(() => window() === "24 hours");
+    expect(asked()).toEqual(["24h", "7d", "24h"]);
     d.cleanup();
   }
 });

@@ -43,6 +43,6 @@ test("an admin list keeps its selected row on screen, whole, whatever changes bu
     saved: [["New Body"], ["Profile", "Body", "Up and Down: scroll · e: edit · r: refresh · Escape: back"]],
     long: ["Edit it", "A note.", "Ctrl+S: save · Escape: stop editing", "Line 1"],
     longEnd: ["Edit it", "A note.", "Ctrl+S: save · Escape: stop editing", "Line 69", "EndLine 70"],
-    figures: ["Figures", "30 days, line 8", "30 days, line 8", "Figures"],
+    figures: ["Figures", "30 days, line 8, read 1", "30 days, line 8, read 2", "30 days, line 8, read 3", "Figures"],
   });
 }, 30_000);

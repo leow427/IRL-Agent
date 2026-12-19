@@ -9,6 +9,7 @@ import type {
   AdminCurrentTurnResponse,
   AdminDeviceListResponse,
   AdminEndTurnResponse,
+  AdminHardwareResponse,
   AdminUsageResponse,
   AdminUserListResponse,
   AdminUserResponse,
@@ -23,6 +24,7 @@ import type {
   CreateBlockResponse,
   CreateBookingRequest,
   CreateUserRequest,
+  HardwareWindow,
   HereResponse,
   MaintenanceResponse,
   NoticeResponse,
@@ -130,6 +132,8 @@ export type RpcOps = {
   admin_verify_audit: { input: Record<string, never>; output: AuditVerifyResponse };
   /** The usage figures of the last `days` lab days (PA-206). */
   admin_usage: { input: { days: UsageDays }; output: AdminUsageResponse };
+  /** The machine's readings, request timings and outages of the window ending now (PA-208). */
+  admin_hardware: { input: { window: HardwareWindow }; output: AdminHardwareResponse };
   /** Every setting, and this client's own version, which a minimum can be above. */
   admin_settings: { input: Record<string, never>; output: SettingsResponse & { client_version: string } };
   admin_set_setting: { input: { user_id: number; key: string; value: unknown }; output: SettingsResponse };

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
-- **Status:** Tasks 1 to 9 are built and committed, and the build continues with Task 10. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed, and the build may start. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The build may start before that review, because every assumption is cheap to change at this stage. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
+- **Status:** Tasks 1 to 10 are built and committed, and the build continues with Task 11. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed, and the build may start. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The build may start before that review, because every assumption is cheap to change at this stage. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
 - **Last updated:** 2026-12-19. Based on main at commit `292dded` (Phases 0 to 3 built and merged). The plan was first written against `0adbf5a`. Gaps item 14 records what differed. The facts about Basalt's status endpoint were checked on the workstation on 2026-12-12.
 
 **Goal:** Build section 19's phase 4: the admin screens of section 10.2 that Phase 3 does not build (People, Devices, Bookings, Usage, Hardware, Settings, Audit log and System), the usage and hardware views of section 10.3, and the service changes they need, so that the service is run from the admin screens. Build the read-only web dashboard for the lab's managers (D-58), with its personal links, its Viewers screen in `/admin` and the staff notice that names the managers.
@@ -1042,25 +1042,26 @@ test("admin_usage passes the window and validates the answer", async () => { /* 
 
 **Files:**
 - Create: `plugin/src/view/hardware.ts`, `plugin/src/tui/admin-hardware.tsx`
-- Modify: `plugin/src/view/chart.ts`, `plugin/src/view/admin.ts`, `plugin/src/core/api.ts`, `plugin/src/server/setup.ts`, `plugin/src/rpc-ops.ts`
-- Test: `plugin/test/view/hardware.test.ts`, `plugin/test/view/chart.test.ts`, `plugin/test/server/admin-ops.test.ts`
+- Modify: `plugin/src/view/chart.ts`, `plugin/src/view/time.ts` (`formatDuration` writes a day or more in days and hours), `plugin/src/tui/admin.tsx`, `plugin/src/core/api.ts`, `plugin/src/server/setup.ts`, `plugin/src/rpc-ops.ts`
+- Test: `plugin/test/view/hardware.test.ts`, `plugin/test/view/chart.test.ts`, `plugin/test/view/time.test.ts`, `plugin/test/view/admin.test.ts`, `plugin/test/server/admin-ops.test.ts`, `plugin/test/tui/setup.test.ts`, `plugin/test/tui/admin-list-frames.test.ts`
 
 **Interfaces:**
-- Consumes: `AdminHardwareResponse`, `sparkline`, `formatLocalTime`, `formatMonthDay`, `formatMonthYear`.
+- Consumes: `AdminHardwareResponse`, `adminListScreen`, `sparkline`, `formatLocalTime`, `formatMonthDay`, `formatMonthYear`, `formatStamp`, `formatDuration`.
 - Produces:
-  - `timeAxis(from: number, to: number, window: HardwareWindow, tz: string, width = 72): string` in `chart.ts`: the start label at the left and the end label at the right, as in the Design section.
-  - `hardwareView(h: AdminHardwareResponse): string[]`, in this order, with every age counted from `h.to`, the service's time:
-    - The current reading: `Now ({age} ago): {gpu}, load {n} percent, video memory {u} of {t} GiB, {c} degrees C, {w} W. System memory {u} of {t} GiB.` With no reading: `No reading from the engine yet.` While reads fail: `No reading from the engine since {time}. It may be down or loading the model.`
-    - `Blank columns mean no reading.`
-    - For each of GPU load, video memory, GPU temperature and GPU power: the caption, the 72-column sparkline of the averages and the time axis. Captions: `GPU load: now {n} percent, average {a}, highest {m}.`, `Video memory: now {u} of {t} GiB, highest {m}.`, `GPU temperature: now {n} degrees C, highest {m}.`, `GPU power: now {n} W, average {a}, highest {m}.` A window with no reading has the caption `{metric}: no reading in this window.` and no chart.
-    - Tokens per second and time to first token, with `latest` in place of `now`: `Tokens per second: latest {n}, average {a}.`, `Time to first token: latest {s} s, average {a} s, highest {m} s.` For a window longer than `requests_kept_days`: `Request timings are kept for {n} days.`
-    - `Requests: {n} in this window, {e} errors.`, the request sparkline, and `Errors: {n} {code in words}, ...` with each code's underscores read as spaces.
-    - `Engine up {duration}.` from the current reading, `Service up since {day} {time}.`, and for each outage kind `Model down {n} times in this window, {duration} in total.`, `The model has been down since {time}.` for an open one, or `No outages in this window.`
+  - `timeAxis(from: number, to: number, window: HardwareWindow, tz: string): string` in `chart.ts`, 72 columns wide: the start label at the left and the end label at the right, as in the Design section.
+  - `hardwareView(h: AdminHardwareResponse): string[]`, in this order, with every age counted from `h.to`, the service's time, and every time since when written with `formatStamp` (`2026-12-14 9:00 AM`):
+    - `Last {window}, to {time} lab time`, so an answer kept after a failed refresh shows how old it is.
+    - The current reading: `Now ({age} ago): {gpu}, load {n} percent, video memory {u} of {t} GiB, {c} degrees C, {w} W. System memory {u} of {t} GiB.` With no reading: `No reading from the engine yet.` While reads fail: `No reading from the engine since {time}. It may be down or loading the model.`, then the last reading, if any, as `Last reading ({age} ago): ...`. A figure missing from the reading is left out.
+    - `Each column covers {duration}. Blank columns mean no reading. Averages are the mean of the columns.`
+    - For each of GPU load, video memory, GPU temperature and GPU power: the caption, the 72-column sparkline of the averages and the time axis. Captions: `GPU load: now {n} percent, average {a}, highest {m}.`, `Video memory: now {u} of {t} GiB, highest {m}.`, `GPU temperature: now {n} degrees C, highest {m}.`, `GPU power: now {n} W, average {a}, highest {m}.` While reads fail, `last` replaces `now`. A window with no reading has the caption `{metric}: no reading in this window.` and no chart.
+    - Tokens per second and time to first token, with `latest` in place of `now`, and `by column`, since the service gives one value per column: `Tokens per second, by column: latest {n}, average {a}.`, `Time to first token, by column: latest {s} s, average {a} s, highest {m} s.` Before them, for a window longer than `requests_kept_days`: `Requests and their timings are kept for {n} days. Older columns are blank.`
+    - `Requests: {n} in this window, {e} errors. Refused requests are not counted.`, with `in the columns below that are not blank` for a window longer than `requests_kept_days`, the request sparkline, and `Errors: {n} {code in words}, ...` with each code's underscores read as spaces.
+    - `Engine up {duration}.` from the current reading, left out while reads fail, `Service up since {time}.`, and for each outage kind `Model down {n} times in this window, {duration} in total.`, `The model has been down since {time}.` for an open one, or `No outages recorded in this window.`
   - `IrlApi.adminHardware(window)`, RPC operation `admin_hardware`.
 
 `w` moves to the next window (1 hour, 24 hours, 7 days, 30 days, 365 days, then 1 hour). The screen opens on 24 hours, and a timer calls the list's `refresh()` every 15 seconds, which reads only while the screen is open.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // plugin/test/view/hardware.test.ts
@@ -1081,15 +1082,15 @@ test("each window's axis uses times, month and day, or month and year", () => { 
 test("admin_hardware passes the window and validates the answer", async () => { /* ... */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test plugin/test/view/hardware.test.ts plugin/test/view/chart.test.ts plugin/test/server/admin-ops.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test plugin/test/view/hardware.test.ts plugin/test/view/chart.test.ts plugin/test/server/admin-ops.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** the axis, the view and the operation, then the screen, registered as `admin_hardware`.
+- [x] **Step 3: Implement** the axis, the view and the operation, then the screen, registered as `admin_hardware`.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS.
 
-- [ ] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(plugin): add the admin Hardware screen`.
+- [x] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(plugin): add the admin Hardware screen`.
 
 ### Task 11: The System screen
 

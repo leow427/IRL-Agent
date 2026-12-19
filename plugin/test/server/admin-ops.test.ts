@@ -1,8 +1,9 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { AdminUsageResponse, SettingsResponse } from "@irl/shared";
+import { AdminHardwareResponse, AdminUsageResponse, HARDWARE_WINDOWS, SettingsResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
+import { telemetryOf } from "../../../service/src/context";
 import { call, seedDevice, seedUser } from "../../../service/test/support/harness";
 import { seedBooking } from "../../../service/test/support/sharing-harness";
 import { flush } from "../../../service/test/support/wait";
@@ -374,4 +375,19 @@ test("admin_usage passes the window and validates the answer", async () => {
   expect(s.sent.slice(before)).toEqual([]);
   spyOn(s.t.app, "fetch").mockResolvedValueOnce(Response.json({ days: 7 }) as never);
   expect(await w.call("admin_usage", { days: 7 })).toMatchObject({ ok: false });
+});
+
+test("admin_hardware passes the window and validates the answer", async () => {
+  const { s, w } = await adminWindow();
+  await telemetryOf(s.t.ctx).sampleOnce();
+  for (const window of HARDWARE_WINDOWS) {
+    const r = await w.call("admin_hardware", { window });
+    expect(r).toMatchObject({ ok: true, output: { window, current: { gpu_name: "Test GPU" } } });
+    expect(AdminHardwareResponse.parse(r.output)).toEqual(r.output);
+  }
+  const before = s.sent.length;
+  expect(await w.call("admin_hardware", { window: "2h" })).toMatchObject({ ok: false });
+  expect(s.sent.slice(before)).toEqual([]);
+  spyOn(s.t.app, "fetch").mockResolvedValueOnce(Response.json({ window: "1h" }) as never);
+  expect(await w.call("admin_hardware", { window: "1h" })).toMatchObject({ ok: false });
 });

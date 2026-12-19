@@ -26,3 +26,15 @@ test("a duration is written in words, to the minute", () => {
     "2 hours 1 minute",
   ]);
 });
+
+test("a duration of a day or more is written in days and hours, to the hour", () => {
+  const HOUR = 60 * MIN;
+  expect([24 * HOUR - 1, 24 * HOUR + 29 * MIN, 25 * HOUR, 240 * HOUR, 48 * HOUR - 1, 8760 * HOUR].map(formatDuration)).toEqual([
+    "1 day",
+    "1 day",
+    "1 day 1 hour",
+    "10 days",
+    "2 days",
+    "365 days",
+  ]);
+});

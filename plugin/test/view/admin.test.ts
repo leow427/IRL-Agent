@@ -43,6 +43,7 @@ test("/admin for a staff account explains and calls no admin route", async () =>
     ["admin_remove_block", { user_id: s.b.user.id, id: 1 }],
     ["admin_settings", {}],
     ["admin_usage", { days: 30 }],
+    ["admin_hardware", { window: "24h" }],
     ["admin_set_setting", { user_id: s.b.user.id, key: "client.min_version", value: null }],
   ] as const) {
     expect(await w.call(op, input)).toEqual({ ok: false, code: "forbidden", message: ADMIN_ONLY });

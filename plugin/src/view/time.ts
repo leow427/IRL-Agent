@@ -82,12 +82,13 @@ export const plural = (n: number, word: string): string => `${formatCount(n)} ${
 export const formatTokens = (n: number): string =>
   new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n).replace(/[A-Z]$/, " $&");
 
-/** "3 minutes", "1 hour 5 minutes", to the nearest minute. */
+/** "3 minutes", "1 hour 5 minutes", to the nearest minute, and from a day on "10 days 3 hours", to the nearest hour. */
 export function formatDuration(ms: number): string {
   if (ms < 60_000) return "less than a minute";
   const min = Math.round(ms / 60_000);
-  const [h, m] = [Math.floor(min / 60), min % 60];
-  return [...(h > 0 ? [plural(h, "hour")] : []), ...(m > 0 ? [plural(m, "minute")] : [])].join(" ");
+  const hours = Math.round(min / 60);
+  const parts: Array<[number, string]> = min < 1440 ? [[Math.floor(min / 60), "hour"], [min % 60, "minute"]] : [[Math.floor(hours / 24), "day"], [hours % 24, "hour"]];
+  return parts.filter(([n]) => n > 0).map(([n, word]) => plural(n, word)).join(" ");
 }
 
 /** PA-108: "3:00 PM" on the lab's current day (at `now`), "Fri 18, 3:00 PM" on any other day. */

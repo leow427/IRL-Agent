@@ -164,11 +164,13 @@ p.renderer.destroy();
 
 // A view without rows scrolls whole: another window starts at its first line, and a refresh stays where it was.
 let days = 30;
+let reads = 0;
 const figures = adminListScreen<number, number>(ctx as never, { account: () => 2 } as never, {
   name: "admin_figures",
   title: "Figures",
-  load: async () => ({ ok: true, value: days }),
-  view: (n) => ({ header: Array.from({ length: 40 }, (_, i) => `${n} days, line ${i + 1}`), rows: [] }),
+  load: async () => ({ ok: true, value: (reads++, days) }),
+  // Every line changes at each read, as a chart's may.
+  view: (n) => ({ header: Array.from({ length: 40 }, (_, i) => `${n} days, line ${i + 1}, read ${reads}`), rows: [] }),
   actions: [{ id: "window", key: "w", label: "next window", run: (c) => ((days = 90), void c.reload({ top: true })) }],
 });
 const f = await testRender(() => <Show when={route().name === "admin_figures"}>{render({})}</Show>, { width: 80, height: 12 });
@@ -182,6 +184,9 @@ out.figures = [await firstLine()];
 press("pagedown");
 (out.figures as unknown[]).push(await firstLine());
 press("r");
+(out.figures as unknown[]).push(await firstLine());
+// As a timer does.
+figures.refresh();
 (out.figures as unknown[]).push(await firstLine());
 press("w");
 (out.figures as unknown[]).push(await firstLine());

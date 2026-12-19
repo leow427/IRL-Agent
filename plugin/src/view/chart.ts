@@ -1,4 +1,6 @@
+import type { HardwareWindow } from "@irl/shared";
 import { hourLabel } from "./calendar";
+import { formatLocalTime, formatMonthDay, formatMonthYear } from "./time";
 
 const BLOCKS = "▁▂▃▄▅▆▇█";
 
@@ -12,4 +14,12 @@ export function sparkline(values: Array<number | null>, max = Math.max(0, ...val
 export function hourChart(heldMs: number[]): string[] {
   const axis = [0, 6, 12, 18].map((h) => hourLabel(h).padEnd(12)).join("").trimEnd();
   return [sparkline(heldMs.flatMap((ms) => [ms, ms])), axis];
+}
+
+/** The line below a Hardware chart: the window's start at the left and its end at the right, on the lab's clock (PA-209). */
+export function timeAxis(from: number, to: number, window: HardwareWindow, tz: string): string {
+  const label = { "1h": formatLocalTime, "24h": formatLocalTime, "7d": formatMonthDay, "30d": formatMonthDay, "365d": formatMonthYear }[window];
+  const end = label(to, tz);
+  // As wide as the chart: the service's 72 points (PA-208).
+  return label(from, tz).padEnd(72 - end.length) + end;
 }
