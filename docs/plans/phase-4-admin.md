@@ -569,7 +569,7 @@ Also update `service/test/settings.test.ts` (the list of keys and the range tabl
     - `usageStats(ctx: ServiceContext, days: UsageDays): AdminUsageResponse`, which is `usageBetween` over `usageWindow`.
   - `registerAdminStatsRoutes(app, ctx)` in `service/src/http/routes/admin-stats.ts` with `GET /api/admin/usage`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/stats/usage.test.ts (createSharingTestContext, lab time zone America/Chicago)
@@ -602,15 +602,15 @@ test("GET /api/admin/usage answers each window and refuses another value", async
 test("GET /api/admin/usage validates against AdminUsageResponse", async () => { /* ... */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/stats/usage.test.ts service/test/http/admin-stats.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/stats/usage.test.ts service/test/http/admin-stats.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** the functions with the definitions of the Design section, in TypeScript over a few `SELECT`s bounded by the window, and the route.
+- [x] **Step 3: Implement** the functions with the definitions of the Design section, in TypeScript over a few `SELECT`s bounded by the window, and the route.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS.
 
-- [ ] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(service): add usage statistics for admins`.
+- [x] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(service): add usage statistics for admins`.
 
 ### Task 3: Hardware statistics on the service
 
@@ -1237,7 +1237,7 @@ test("each period starts at a lab-local midnight", () => {
   /* at 2026-12-19T18:00Z: this-month from 2026-12-01T06:00Z, last-month 2026-11-01T05:00Z (CDT) to 2026-12-01T06:00Z */
 });
 test("90 and 365 days give the same figures as the Usage screen", () => {
-  /* held time, people, projects, waits, hours, no-shows and tokens equal usageStats(ctx, "90") and "365" */
+  /* held time, people, projects, waits, hours, no-shows and tokens equal usageStats(ctx, 90) and usageStats(ctx, 365) */
 });
 test("the period before has the same length, and is left out when the records do not cover it", () => {
   /* this-month on the 19th -> before.days 19 rounded from 18.5; first account created 10 days ago -> null;

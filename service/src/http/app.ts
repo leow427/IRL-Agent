@@ -9,6 +9,7 @@ import { requireAdmin, requireDevice } from "./auth";
 import { errorResponse, installErrorHandling } from "./errors";
 import { registerAdmin } from "./routes/admin";
 import { registerAdminSharingRoutes } from "./routes/admin-sharing";
+import { registerAdminStatsRoutes } from "./routes/admin-stats";
 import { registerClient } from "./routes/client";
 import { registerDevice } from "./routes/device";
 import { registerEvents } from "./routes/events";
@@ -63,6 +64,7 @@ export function createApp(ctx: ServiceContext): Hono<AppEnv> {
   registerSharingRoutes(app, ctx);
   registerAdmin(app, ctx);
   registerAdminSharingRoutes(app, ctx);
+  registerAdminStatsRoutes(app, ctx);
   registerModelsRoute(app, ctx);
   registerChatRoute(app, ctx);
   installErrorHandling(app, ctx.log);
