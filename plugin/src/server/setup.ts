@@ -1,7 +1,7 @@
 import { appendFile, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest, HARDWARE_WINDOWS, type HardwareWindow, USAGE_DAYS, type UsageDays } from "@irl/shared";
+import { AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest, HARDWARE_WINDOWS, type HardwareWindow, USAGE_DAYS, type UsageDays, type ViewerLinkResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { z } from "zod";
 import { createIrlApi, IrlApiError } from "../core/api";
@@ -26,6 +26,7 @@ import { ADMIN_ONLY, ADMIN_SIGNED_OUT } from "../view/admin";
 import { UPDATE_DIALOG } from "../view/greeting";
 import { waitLine } from "../view/status-line";
 import { usageFileName } from "../view/usage";
+import { viewerNames } from "../view/viewers";
 import { callOp, type Ops } from "./ops";
 import { readOptions } from "./options";
 
@@ -377,8 +378,10 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       run: forAdmin(async ({ id, ...q }) => {
         // Without its label a setting is shown by its key, so a page does not fail for them.
         const named = api.adminSettings().then((r) => Object.fromEntries(r.catalog.map((s) => [s.key, s.label])), () => ({}));
-        const [page, labels] = await Promise.all([api.adminAudit({ ...q, user_id: id }), named]);
-        return { ...page, labels };
+        // Without its label a viewer is shown by the id, as after the removal (PA-241).
+        const viewers = api.adminViewers().then((r) => Object.fromEntries([...viewerNames(r.viewers)].map(([v, name]) => [`viewer:${v}`, name])), () => ({}));
+        const [page, settings, people] = await Promise.all([api.adminAudit({ ...q, user_id: id }), named, viewers]);
+        return { ...page, labels: { ...settings, ...people } };
       }),
     };
     ops.admin_verify_audit = { input: z.object({}), run: forAdmin(() => api.adminVerifyAudit()) };
@@ -407,6 +410,12 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     ops.admin_set_maintenance_mode = { input: z.object({ user_id: userId, on: z.boolean() }), run: forAdmin((i) => api.adminSetMaintenanceMode(i.on)) };
     ops.admin_add_block = { input: CreateBlockRequest.extend({ user_id: userId }), run: forAdmin((i) => api.adminAddBlock(i.start_at, i.end_at)) };
     ops.admin_remove_block = { input: target, run: forAdmin(async (i) => (await api.adminRemoveBlock(i.id), {})) };
+    ops.admin_viewers = { input: z.object({}), run: forAdmin(() => api.adminViewers()) };
+    /** The service returns only the link's path. It is opened on the address this client uses (PA-237). */
+    const whole = ({ path, ...r }: ViewerLinkResponse) => ({ ...r, link: new URL(path, options.serviceUrl).href });
+    ops.admin_create_viewer = { input: z.object({ user_id: userId, name: z.string() }), run: forAdmin(async (i) => whole(await api.adminCreateViewer({ name: i.name }))) };
+    ops.admin_issue_viewer_link = { input: target, run: forAdmin(async (i) => whole(await api.adminIssueViewerLink(i.id))) };
+    ops.admin_remove_viewer = { input: target, run: forAdmin(async (i) => (await api.adminRemoveViewer(i.id), {})) };
 
     /** A refused key signs out, and a refused client version pauses the lab's model, from any reply. */
     function refuse(code: Refusal): void {

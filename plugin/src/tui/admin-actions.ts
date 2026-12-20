@@ -1,6 +1,7 @@
 import type { Plugin } from "@opencode/plugin/tui";
 import type { RpcOps } from "../rpc-ops";
 import { CHOICE_TEXT_WIDTH } from "../view/booking";
+import { DISPLAY_NAME_MAX, PEOPLE_COPY } from "../view/people";
 import { wrapText } from "../view/width";
 import type { ListCtx } from "./admin-list";
 import { ask } from "./book";
@@ -15,6 +16,22 @@ type Ctx = ListCtx<any, any>;
 export function createListActions(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope) {
   let running: object | null = null;
   const busy = () => running !== null || modal(ctx);
+
+  /** What was typed, or undefined when the prompt was closed, left empty or the account changed. */
+  async function typed(c: Ctx, prompt: { title: string; description: string; value?: string }): Promise<string | undefined> {
+    if (modal(ctx)) return undefined;
+    const text = (await scope.dialog(() => ctx.ui.dialog.prompt(prompt)))?.trim();
+    return text && scope.account() === c.at ? text : undefined;
+  }
+
+  /** A display name that was typed, as `typed`. One too long is refused with a toast. */
+  async function name(c: Ctx, prompt: { title: string; description: string; value?: string }): Promise<string | undefined> {
+    const text = await typed(c, prompt);
+    // The service answers a name too long only with "Invalid request.".
+    if (text !== undefined && text.length > DISPLAY_NAME_MAX) return void c.say(PEOPLE_COPY.tooLong);
+    return text;
+  }
+
   return {
     /** Whether an action runs or a dialog is open, so that no other action may start. */
     busy,
@@ -38,6 +55,8 @@ export function createListActions(ctx: Plugin.Context, irl: IrlClient, choice: C
       const pressed = await ask(ctx, choice, scope, { title, lines, buttons }, 1 - yes);
       return pressed === yes && scope.account() === c.at;
     },
+    typed,
+    name,
     /** Another account does not wait for the action of the one before. */
     reset: () => void (running = null),
   };

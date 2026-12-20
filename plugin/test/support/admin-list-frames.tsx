@@ -6,6 +6,7 @@
 import { testRender } from "@opentui/solid";
 import { createSignal, Show } from "solid-js";
 import { adminListScreen } from "../../src/tui/admin-list";
+import { CardView } from "../../src/tui/card";
 import { createTextEditor } from "../../src/tui/text-editor";
 
 const [route, setRoute] = createSignal<{ type: string; name?: string }>({ type: "home" });
@@ -191,5 +192,15 @@ figures.refresh();
 press("w");
 (out.figures as unknown[]).push(await firstLine());
 f.renderer.destroy();
+
+/** A viewer's link longer than its dialog is wide, as a drag of the mouse over its rows copies it. */
+const link = `https://${"laboratory.".repeat(5)}example.edu/dashboard/open/AbC-dEf_GhIjKlMnOpQrSt`;
+const l = await testRender(() => <CardView text={() => ({ title: "Link", lines: ["Before.", "", link, "", "After."], buttons: ["Close"] })} selected={() => 0} />, { width: 60, height: 20 });
+await l.renderOnce();
+const drawn = l.captureCharFrame().split("\n").map((row) => row.trimEnd());
+const [from, to] = [drawn.findIndex((row) => row.includes("https://")), drawn.indexOf("  After.") - 2];
+await l.mockMouse.drag(2, from, drawn[to]!.length, to);
+out.link = { rows: to - from + 1, whole: l.renderer.getSelection()?.getSelectedText() === link };
+l.renderer.destroy();
 console.log(JSON.stringify(out));
 process.exit(0);

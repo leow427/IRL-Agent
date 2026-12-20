@@ -21,13 +21,13 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const modal = (ctx: Plugin.Context) => ctx.keymap.mode.current() === "modal";
 
 /** Asks one question with buttons: the button pressed, or undefined when the dialog closed without one or a dialog was already open. */
-export async function ask(ctx: Plugin.Context, choice: Choice, scope: Scope, text: CardText, initial: number): Promise<number | undefined> {
+export async function ask(ctx: Plugin.Context, choice: Choice, scope: Scope, text: CardText, initial: number, size: "medium" | "large" = "medium"): Promise<number | undefined> {
   if (modal(ctx)) return undefined;
   return scope.dialog(
     () =>
       new Promise((resolve) =>
         // A press closes the dialog before it chooses, so the close answers only when no choice follows at once.
-        showChoice(ctx, choice, { text, initial, choose: resolve }, "medium", () => queueMicrotask(() => resolve(undefined))),
+        showChoice(ctx, choice, { text, initial, choose: resolve }, size, () => queueMicrotask(() => resolve(undefined))),
       ),
   );
 }

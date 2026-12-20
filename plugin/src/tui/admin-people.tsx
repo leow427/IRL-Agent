@@ -3,7 +3,7 @@ import type { Plugin } from "@opencode/plugin/tui";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
 import { accountNames } from "../view/admin";
-import { afterAddPrompt, codeShown, disableConfirm, DISPLAY_NAME_MAX, PEOPLE_COPY, peopleView, QUESTION_NAME_WIDTH, roleConfirm } from "../view/people";
+import { afterAddPrompt, codeShown, disableConfirm, PEOPLE_COPY, peopleView, QUESTION_NAME_WIDTH, roleConfirm } from "../view/people";
 import { createListActions } from "./admin-actions";
 import { adminListScreen, type ListAction, type ListCtx, read } from "./admin-list";
 import { createAdminProfileScreen, type Person } from "./admin-profile";
@@ -26,21 +26,7 @@ const namesOf = (users: AdminUser[]) => accountNames(users.map((u) => [u.id, u.d
 export function createAdminPeopleScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope, state: () => ClientState | null) {
   const profile = createAdminProfileScreen(ctx, irl, choice, scope, state);
   const tz = () => state()?.status?.time_zone ?? null;
-  const { busy, once, change, confirmed, reset } = createListActions(ctx, irl, choice, scope);
-
-  /** What was typed, or undefined when the prompt was closed, left empty or the account changed. */
-  async function typed(c: Ctx, prompt: { title: string; description: string; value?: string }): Promise<string | undefined> {
-    if (modal(ctx)) return undefined;
-    const text = (await scope.dialog(() => ctx.ui.dialog.prompt(prompt)))?.trim();
-    return text && scope.account() === c.at ? text : undefined;
-  }
-
-  async function name(c: Ctx, prompt: { title: string; description: string; value?: string }): Promise<string | undefined> {
-    const text = await typed(c, prompt);
-    // The service answers a name too long only with "Invalid request.".
-    if (text !== undefined && text.length > DISPLAY_NAME_MAX) return void c.say(PEOPLE_COPY.tooLong);
-    return text;
-  }
+  const { busy, once, change, confirmed, typed, name, reset } = createListActions(ctx, irl, choice, scope);
 
   async function issueCode(c: Ctx, p: Person): Promise<void> {
     const r = await change(c, "admin_issue_code", { user_id: c.at, id: p.id });

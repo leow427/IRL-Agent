@@ -14,6 +14,7 @@ import type {
   AdminUsageResponse,
   AdminUserListResponse,
   AdminUserResponse,
+  AdminViewersResponse,
   AuditListQuery,
   AuditListResponse,
   AuditVerifyResponse,
@@ -25,6 +26,7 @@ import type {
   CreateBlockResponse,
   CreateBookingRequest,
   CreateUserRequest,
+  CreateViewerRequest,
   HardwareWindow,
   HereResponse,
   MaintenanceResponse,
@@ -43,7 +45,11 @@ import type {
   UpdateUserRequest,
   UsageDays,
   UsageResponse,
+  ViewerLinkResponse,
 } from "@irl/shared";
+
+/** A viewer's link, whole, on this client's own service address. It crosses here once, back to the dialog that shows it. */
+type ViewerLink = Omit<ViewerLinkResponse, "path"> & { link: string };
 
 /**
  * The input and output of every operation of the RPC method `call` (PA-88). The TUI part imports this with `import type`
@@ -129,7 +135,7 @@ export type RpcOps = {
   admin_devices: { input: Record<string, never>; output: AdminDeviceListResponse & { current_device_id: number | null } };
   /** `signed_out`: the device was this client's own, which is signed out when the operation answers. */
   admin_remove_device: { input: { user_id: number; id: number }; output: { signed_out: boolean } };
-  /** A page of the audit log. `id` is the person filtered by. `labels` names the settings in words, by key, and is empty when they cannot be read. */
+  /** A page of the audit log. `id` is the person filtered by. `labels` names the settings in words, by key, and the viewers, by `viewer:{id}`, and lacks those that cannot be read. */
   admin_audit: { input: Partial<Omit<AuditListQuery, "user_id">> & { id?: number }; output: AuditListResponse & { labels: Record<string, string> } };
   admin_verify_audit: { input: Record<string, never>; output: AuditVerifyResponse };
   /** The usage figures of the last `days` lab days (PA-206). */
@@ -155,6 +161,12 @@ export type RpcOps = {
   /** A `start_at` of `now` is the service's own current minute. */
   admin_add_block: { input: CreateBlockRequest & { user_id: number }; output: CreateBlockResponse };
   admin_remove_block: { input: { user_id: number; id: number }; output: Record<string, never> };
+  /** Who may open the managers' dashboard, and whether the staff notice is the default text (PA-237, PA-238). */
+  admin_viewers: { input: Record<string, never>; output: AdminViewersResponse };
+  admin_create_viewer: { input: CreateViewerRequest & { user_id: number }; output: ViewerLink };
+  /** Ends the viewer's earlier unused link. */
+  admin_issue_viewer_link: { input: { user_id: number; id: number }; output: ViewerLink };
+  admin_remove_viewer: { input: { user_id: number; id: number }; output: Record<string, never> };
 };
 
 /** The output of the RPC method `call`. `details` are the service's own, such as the `reason` of a refusal. */

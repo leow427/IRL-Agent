@@ -46,6 +46,10 @@ test("/admin for a staff account explains and calls no admin route", async () =>
     ["admin_hardware", { window: "24h" }],
     ["admin_system", {}],
     ["admin_security_events", { limit: 10 }],
+    ["admin_viewers", {}],
+    ["admin_create_viewer", { user_id: s.b.user.id, name: "Person C" }],
+    ["admin_issue_viewer_link", { user_id: s.b.user.id, id: 1 }],
+    ["admin_remove_viewer", { user_id: s.b.user.id, id: 1 }],
     ["admin_set_setting", { user_id: s.b.user.id, key: "client.min_version", value: null }],
   ] as const) {
     expect(await w.call(op, input)).toEqual({ ok: false, code: "forbidden", message: ADMIN_ONLY });

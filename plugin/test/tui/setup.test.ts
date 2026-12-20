@@ -403,6 +403,11 @@ function find(node: any, pred: (e: El) => boolean): El | undefined {
 }
 type Driven = Awaited<ReturnType<typeof drive>>;
 const REVIEW = "Your profile has changed";
+/** The words of the button that Enter presses in the question on screen. */
+const chosen = (d: Driven): string => {
+  const { text, selected } = d.shown.renders.at(-1)!().props;
+  return text().buttons[selected()];
+};
 /** The titles of the choice dialogs shown so far. */
 const titles = (d: Driven) => d.shown.renders.map((r) => r().props.text?.()?.title).filter((t) => t !== undefined);
 /** The lines of `/profile`, or null while the editor is drawn. */
@@ -1085,11 +1090,12 @@ test("/book: the day, start, end and project are chosen, the confirmation books 
   await until(() => lines(d, "book").some((l) => l.startsWith(">")));
   d.key("irl.book.cancel", "c");
   expect(titles(d).at(-1)).toBe("Cancel this booking?");
-  expect(d.shown.renders.at(-1)!().props.selected()).toBe(1);
+  expect(chosen(d)).toBe("Keep it");
   d.key("irl.choice.press", "return");
   await Promise.resolve();
   d.key("irl.book.cancel", "c");
   d.key("irl.choice.left", "left");
+  expect(chosen(d)).toBe("Cancel the booking");
   d.key("irl.choice.press", "return");
   await until(() => inputs(d, "cancel_booking").length === 1);
   expect(inputs(d, "cancel_booking")).toEqual([{ user_id: 2, id: 5 }]);
@@ -1388,13 +1394,14 @@ test("/devices: d asks with Keep it selected and removes for the account shown, 
   d.key("irl.devices.remove", "d");
   await until(() => titles(d).length === 1);
   expect(titles(d)).toEqual(["Remove this device?"]);
-  expect(d.shown.renders.at(-1)!().props.selected()).toBe(1);
+  expect(chosen(d)).toBe("Keep it");
   d.key("irl.choice.press", "return");
   await settle();
   expect(d.shown.calls).not.toContain("remove_device");
   d.key("irl.devices.remove", "d");
   await until(() => titles(d).length === 2);
   d.key("irl.choice.left", "left");
+  expect(chosen(d)).toBe("Remove");
   d.key("irl.choice.press", "return");
   await until(() => d.shown.calls.includes("remove_device"));
   expect(inputs(d, "remove_device")).toEqual([{ user_id: 2, id: 2 }]);
@@ -1726,7 +1733,9 @@ test("the /admin menu opens the selected screen with Enter, and any screen with 
   expect(lines(d, "admin")).toContain("> 1  People");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 1  People");
-  for (let i = 0; i < 8; i++) d.key("irl.admin.open", "down");
+  for (let i = 0; i < 10; i++) d.key("irl.admin.open", "down");
+  expect(lines(d, "admin")).toContain("> 0  Viewers");
+  d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 9  System");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 8  Audit log");
@@ -1851,7 +1860,7 @@ test("Devices: x asks with Keep it selected and removes for the account shown, a
   await until(() => titles(d).length === 1);
   const text = () => d.shown.renders.at(-1)!().props.text();
   expect(text().lines.join(" ")).toBe("This is the device you are using. Removing it signs you out here, and you must enroll it again.");
-  expect(d.shown.renders.at(-1)!().props.selected()).toBe(1);
+  expect(chosen(d)).toBe("Keep it");
   d.key("irl.choice.press", "return");
   await settle();
   expect(d.shown.calls).not.toContain("admin_remove_device");
@@ -1864,6 +1873,7 @@ test("Devices: x asks with Keep it selected and removes for the account shown, a
   await until(() => titles(d).length === 2);
   expect(text().lines.join(" ")).toBe("Remove Laptop C of Person C? It stops working at once, and Person C must enroll it again to use it.");
   d.key("irl.choice.left", "left");
+  expect(chosen(d)).toBe("Remove");
   d.key("irl.choice.press", "return");
   await until(() => count(d, "admin_devices") === 2);
   expect(inputs(d, "admin_remove_device")).toEqual([{ user_id: 2, id: 2 }]);
@@ -2527,12 +2537,12 @@ test("People: n renames from the current name, and o and x ask first with the ha
   d.pick(" Person F ");
   await until(() => count(d, "admin_users") === 2);
   expect(inputs(d, "admin_update_user")).toEqual([{ user_id: 2, id: 3, display_name: "Person F" }]);
-  // Enter on the first button changes nothing.
-  for (const [id, key, title] of [["role", "o", "Change the role?"], ["disable", "x", "Disable this person?"]] as const) {
+  // Enter on the button selected first changes nothing.
+  for (const [id, key, title, keep] of [["role", "o", "Change the role?", "Keep it"], ["disable", "x", "Disable this person?", "Keep Person C"]] as const) {
     const n = titles(d).length;
     press(id, key);
     await until(() => titles(d).length === n + 1);
-    expect(question().title).toBe(title);
+    expect([question().title, chosen(d)]).toEqual([title, keep]);
     d.key("irl.choice.press", "return");
     await settle();
   }
@@ -2543,6 +2553,7 @@ test("People: n renames from the current name, and o and x ask first with the ha
   await until(() => titles(d).length === 3);
   expect(asked(question())).toBe("Make Person C an admin? Their devices are removed and their unused codes are cancelled. They enroll again with a one-time code.");
   d.key("irl.choice.left", "left");
+  expect(chosen(d)).toBe("Change it");
   d.key("irl.choice.press", "return");
   await until(() => count(d, "admin_update_user") === 2);
   expect(inputs(d, "admin_update_user")[1]).toEqual({ user_id: 2, id: 3, role: "admin" });
@@ -2554,6 +2565,7 @@ test("People: n renames from the current name, and o and x ask first with the ha
   await until(() => titles(d).length === 4);
   expect(asked(question())).toStartWith("Disable Person C? This cannot be undone.");
   d.key("irl.choice.right", "right");
+  expect(chosen(d)).toBe("Disable Person C");
   d.key("irl.choice.press", "return");
   await until(() => count(d, "admin_users") === reads + 1);
   expect(inputs(d, "admin_disable_user")).toEqual([{ user_id: 2, id: 3 }]);
@@ -3022,7 +3034,12 @@ async function withAdminBookings(answer: (op: string, input: any) => unknown = (
     text: () => listLines(d, "admin_bookings").join("\n"),
     question: () => d.shown.renders.at(-1)!().props.text() as { title: string; lines: string[]; buttons: string[] },
     /** Presses the first button, which is not the one selected. */
-    yes: () => (d.key("irl.choice.left", "left"), d.key("irl.choice.press", "return")),
+    yes: () => {
+      expect(chosen(d)).toMatch(/^(Keep it|Not now)$/);
+      d.key("irl.choice.left", "left");
+      expect(chosen(d)).not.toMatch(/^(Keep it|Not now)$/);
+      d.key("irl.choice.press", "return");
+    },
     changes: () => d.shown.inputs.filter((i) => /admin_(cancel|end|set|add|remove)_/.test(i.op)),
   };
 }
@@ -4019,4 +4036,256 @@ test("PA-223: a System summary that cannot be read keeps the last one and says w
   const first = await withAdminSystem(["admin_system"]);
   expect(first.text()).not.toContain("Versions");
   first.d.cleanup();
+});
+
+const VIEWER = (id: number, name: string, over: object = {}) => ({ id, name, created_at: at(-60 * MIN), last_visit_at: null, browsers: 0, link_expires_at: null, ...over });
+const LINK = "https://workstation.robotics-laboratory.engineering.example.edu/dashboard/open/AbC-dEf_GhIjKlMnOpQrSt";
+const LINKED = (id: number, name: string) => ({ ok: true, output: { viewer: VIEWER(id, name, { link_expires_at: at(10 * MIN) }), link: LINK, expires_at: at(10 * MIN) } });
+
+/** Person B, an admin, on the Viewers screen, opened with 0, with Person C and Person D. `answer` goes first. */
+async function withViewers(answer: (op: string, input: any) => unknown = () => undefined) {
+  const data = { viewers: [VIEWER(3, "Person C"), VIEWER(4, "Person D", { browsers: 2, link_expires_at: at(10 * MIN) })], fail: null as unknown };
+  const { d } = await withRecords("admin", (op, input) => {
+    const first = answer(op, input);
+    if (first !== undefined) return first;
+    if (op === "admin_viewers") return data.fail ?? { ok: true, output: { viewers: [...data.viewers], notice_is_default: true } };
+    if (op === "admin_create_viewer") return LINKED(9, input.name);
+    if (op === "admin_issue_viewer_link") return LINKED(input.id, data.viewers.find((v) => v.id === input.id)!.name);
+    return undefined;
+  });
+  d.command("irl.admin");
+  d.key("irl.admin.open", "0");
+  await until(() => marked(d, "admin_viewers").length > 0);
+  return {
+    d,
+    data,
+    press: (id: string, key: string) => d.key(`irl.admin_viewers.${id}`, key),
+    text: () => listLines(d, "admin_viewers").join("\n"),
+    question: () => d.shown.renders.at(-1)!().props.text() as { title: string; lines: string[]; buttons: string[] } | null,
+  };
+}
+const linkDialogs = (d: Driven) => titles(d).filter((t) => t === "Dashboard link").length;
+
+test("0 opens the Viewers screen from /admin", async () => {
+  const { d, text } = await withViewers();
+  expect(d.route()).toMatchObject({ name: "admin_viewers" });
+  expect(marked(d, "admin_viewers")).toEqual(["> Person C never 0 none"]);
+  expect(text()).toContain("a: add · c: new link · x: remove");
+  d.cleanup();
+});
+
+test("Viewers: a asks for the name, sends one request and shows the link, which is gone once the dialog closes", async () => {
+  const { d, press, text, question } = await withViewers();
+  press("add", "a");
+  expect(press("add", "a")).toBe(false);
+  await until(() => d.shown.prompts.length === 1);
+  d.pick("  Person D ");
+  await until(() => linkDialogs(d) === 1);
+  expect(inputs(d, "admin_create_viewer")).toEqual([{ user_id: 2, name: "Person D" }]);
+  expect(question()).toEqual({
+    title: "Dashboard link",
+    // A name that another viewer has carries the id here too.
+    lines: ["Link for Person D (viewer 9). It works once, until 2026-12-14 1:55 PM.", "Send it only to them.", "", LINK, "", "It is not shown again."],
+    buttons: ["Close"],
+  });
+  expect(d.shown.sizes.at(-1)).toBe("large");
+  expect(count(d, "admin_viewers")).toBe(2);
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(d.open()).toBe(false);
+  expect(text() + JSON.stringify([d.shown.toasts, d.shown.alerts, d.route()])).not.toContain("AbC-dEf");
+  d.cleanup();
+});
+
+test("the dialog draws a link with a host of at least 40 characters as one text run", async () => {
+  const { d, press } = await withViewers();
+  press("new_link", "c");
+  await until(() => linkDialogs(d) === 1);
+  const card = d.shown.renders.at(-1)!();
+  const view = card.type(card.props);
+  const each = find(view, (e) => Array.isArray(e.props.each) && e.props.each.includes(LINK))!;
+  expect(each.props.each.filter((l: string) => l.includes("AbC") || l.includes("example"))).toEqual([LINK]);
+  expect((each.props.children as (l: string) => any)(LINK)).toMatchObject({ type: "text", props: { children: LINK } });
+  d.cleanup();
+});
+
+test("Viewers: an empty name, one too long or another account signing in adds nobody", async () => {
+  const { d, press } = await withViewers();
+  for (const [n, name] of [[1, "  "], [2, "W".repeat(81)]] as const) {
+    press("add", "a");
+    await until(() => d.shown.prompts.length === n);
+    d.pick(name);
+    await settle();
+  }
+  expect(d.shown.toasts).toEqual([{ message: "A name holds at most 80 characters.", variant: "error" }]);
+  press("add", "a");
+  await until(() => d.shown.prompts.length === 3);
+  d.pick("Person E");
+  d.send(state({ account: OTHER_ADMIN }));
+  await settle();
+  expect(count(d, "admin_create_viewer")).toBe(0);
+  d.cleanup();
+});
+
+test("Viewers: Enter's menu makes a new link, which names the one of two viewers it is for and the unused link it ends", async () => {
+  const { d, data, press, question } = await withViewers();
+  data.viewers = [VIEWER(3, "Person C"), VIEWER(12, "Person C", { link_expires_at: at(10 * MIN) })];
+  press("refresh", "r");
+  await until(() => listLines(d, "admin_viewers").join("\n").includes("(viewer 12)"));
+  press("down", "down");
+  press("enter", "return");
+  await until(() => d.shown.selects.length === 1);
+  expect(d.shown.selects[0]!.options.map((o: any) => o.title)).toEqual(["c: new link", "x: remove"]);
+  d.pick(d.shown.selects[0]!.options[0]!.value);
+  await until(() => titles(d).length === 1);
+  expect(asked(question()!)).toBe("Make a new link for Person C (viewer 12)? The earlier unused link stops working.");
+  d.key("irl.choice.left", "left");
+  d.key("irl.choice.press", "return");
+  await until(() => linkDialogs(d) === 1);
+  expect(question()!.lines[0]).toStartWith("Link for Person C (viewer 12).");
+  expect(inputs(d, "admin_issue_viewer_link")).toEqual([{ user_id: 2, id: 12 }]);
+  d.cleanup();
+});
+
+test("Viewers: an account that signs in while c reads the viewers is asked nothing, and its keys work at once", async () => {
+  let hold = false;
+  let release!: (r: unknown) => void;
+  const { d, press } = await withViewers((op) => {
+    if (!hold || op !== "admin_viewers") return undefined;
+    hold = false;
+    return new Promise((r) => (release = r));
+  });
+  hold = true;
+  press("new_link", "c");
+  await until(() => release !== undefined);
+  d.send(state({ account: OTHER_ADMIN }));
+  await until(() => marked(d, "admin_viewers").length > 0);
+  press("remove", "x");
+  await until(() => titles(d).length === 1);
+  d.escape();
+  await settle();
+  release({ ok: true, output: { viewers: [VIEWER(3, "Person C", { browsers: 1 })], notice_is_default: true } });
+  await settle();
+  expect([titles(d), d.open(), d.shown.toasts]).toEqual([["Remove this viewer?"], false, []]);
+  expect(count(d, "admin_issue_viewer_link")).toBe(0);
+  d.cleanup();
+});
+
+test("Viewers: c asks nothing for a viewer with no link and no browser, and else asks first, about the viewer as it is now", async () => {
+  const { d, data, press, question } = await withViewers();
+  press("new_link", "c");
+  await until(() => linkDialogs(d) === 1);
+  expect(titles(d)).toEqual(["Dashboard link"]);
+  expect(inputs(d, "admin_issue_viewer_link")).toEqual([{ user_id: 2, id: 3 }]);
+  d.escape();
+  await settle();
+  // The link was used since the list was read, perhaps by someone else.
+  data.viewers = [VIEWER(3, "Person C", { browsers: 1 }), VIEWER(4, "Person D")];
+  press("new_link", "c");
+  await until(() => titles(d).length === 2);
+  expect(asked(question()!)).toStartWith("Make a new link for Person C? Browsers that are signed in stay signed in. If Person C says the last link did not work,");
+  expect(chosen(d)).toBe("Not now");
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(count(d, "admin_issue_viewer_link")).toBe(1);
+  press("new_link", "c");
+  await until(() => titles(d).length === 3);
+  d.key("irl.choice.left", "left");
+  expect(chosen(d)).toBe("Make a new link");
+  d.key("irl.choice.press", "return");
+  await until(() => linkDialogs(d) === 2);
+  expect(count(d, "admin_issue_viewer_link")).toBe(2);
+  d.cleanup();
+});
+
+test("Viewers: c makes no link when the viewers cannot be read again", async () => {
+  const { d, data, press } = await withViewers();
+  data.fail = { ok: false, code: "internal_error", message: "No answer." };
+  press("new_link", "c");
+  await until(() => d.shown.toasts.length === 1);
+  expect(d.shown.toasts).toEqual([{ message: "No answer.", variant: "error" }]);
+  expect(count(d, "admin_issue_viewer_link")).toBe(0);
+  d.cleanup();
+});
+
+test("Viewers: x asks with Keep selected, and two viewers with one name are told apart", async () => {
+  const { d, data, press, question } = await withViewers();
+  data.viewers = [VIEWER(3, "Person C"), VIEWER(12, "Person C")];
+  press("refresh", "r");
+  await until(() => listLines(d, "admin_viewers").join("\n").includes("(viewer 12)"));
+  press("down", "down");
+  press("remove", "x");
+  await until(() => titles(d).length === 1);
+  expect(asked(question()!)).toBe("Remove Person C (viewer 12)? Every browser of theirs is signed out at once, and any unused link stops working.");
+  expect(question()!.buttons).toEqual(["Keep Person C", "Remove Person C"]);
+  expect(chosen(d)).toBe("Keep Person C");
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(count(d, "admin_remove_viewer")).toBe(0);
+  press("remove", "x");
+  await until(() => titles(d).length === 2);
+  d.key("irl.choice.right", "right");
+  expect(chosen(d)).toBe("Remove Person C");
+  d.key("irl.choice.press", "return");
+  await until(() => count(d, "admin_remove_viewer") === 1);
+  expect(inputs(d, "admin_remove_viewer")).toEqual([{ user_id: 2, id: 12 }]);
+  d.cleanup();
+});
+
+test("Viewers: a viewer removed by another admin is said in the service's words, and the list is read again", async () => {
+  const gone = { ok: false, code: "not_found", message: "Viewer not found." };
+  const { d, data, press } = await withViewers((op) => (op === "admin_issue_viewer_link" ? gone : undefined));
+  data.viewers = [VIEWER(4, "Person D")];
+  press("new_link", "c");
+  await until(() => marked(d, "admin_viewers")[0]!.includes("Person D"));
+  expect(d.shown.toasts).toEqual([{ message: "Viewer not found.", variant: "error" }]);
+  expect(linkDialogs(d)).toBe(0);
+  d.cleanup();
+});
+
+test("Viewers: a second c makes no second link, and a link that answers late is shown, or said to be lost, or dropped for another account", async () => {
+  const replies: Array<(r: unknown) => void> = [];
+  const { d, press } = await withViewers((op) => (op === "admin_issue_viewer_link" ? new Promise((r) => replies.push(r)) : undefined));
+  press("new_link", "c");
+  expect([press("new_link", "c"), press("add", "a"), press("remove", "x")]).toEqual([false, false, false]);
+  await until(() => replies.length === 1);
+  await settle();
+  expect(replies.length).toBe(1);
+  // The admin left the screen meanwhile: the link is shown all the same, since it is shown once.
+  d.key("irl.admin_viewers.back", "escape");
+  replies[0]!(LINKED(3, "Person C"));
+  await until(() => linkDialogs(d) === 1);
+  d.escape();
+  await settle();
+  // A card that opened meanwhile stays, and the link is said to be lost, without its text.
+  d.key("irl.admin.open", "0");
+  await until(() => marked(d, "admin_viewers").length > 0);
+  press("new_link", "c");
+  await until(() => replies.length === 2);
+  d.send(state({ account: { userId: 2, displayName: "Person B", role: "admin", limitedUntil: null }, status: CARD() }));
+  expect(d.open()).toBe(true);
+  replies[1]!(LINKED(3, "Person C"));
+  await until(() => d.shown.toasts.length === 1);
+  expect(d.shown.toasts).toEqual([{ message: "The link was not shown, because another dialog is open. Press c to make a new one.", variant: "error" }]);
+  expect(linkDialogs(d)).toBe(1);
+  d.cleanup();
+});
+
+test("Viewers: another account closes the link's dialog, and sees no link that answers after it signed in", async () => {
+  const replies: Array<(r: unknown) => void> = [];
+  const { d, press, question } = await withViewers((op) => (op === "admin_issue_viewer_link" ? new Promise((r) => replies.push(r)) : undefined));
+  press("new_link", "c");
+  await until(() => replies.length === 1);
+  replies[0]!(LINKED(3, "Person C"));
+  await until(() => linkDialogs(d) === 1);
+  d.send(state({ account: OTHER_ADMIN }));
+  expect(d.open()).toBe(false);
+  await until(() => marked(d, "admin_viewers").length > 0);
+  press("new_link", "c");
+  await until(() => replies.length === 2);
+  d.send(state({ account: { userId: 2, displayName: "Person B", role: "admin", limitedUntil: null } }));
+  replies[1]!(LINKED(3, "Person C"));
+  await settle();
+  expect([linkDialogs(d), d.open(), d.shown.toasts]).toEqual([1, false, []]);
+  d.cleanup();
 });

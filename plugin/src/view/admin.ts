@@ -43,16 +43,16 @@ const REMOVED_NAME = "Removed account";
 
 /**
  * The accounts' names by id, at most `max` columns wide. A name that several accounts share, or that replaces a removed
- * one, carries the account's id, which is never cut off.
+ * one, carries the account's id, which is never cut off. `noun` is what the id is of.
  */
-export function accountNames(people: Iterable<readonly [number, string]>, max = Infinity): Map<number, string> {
+export function accountNames(people: Iterable<readonly [number, string]>, max = Infinity, noun = "account"): Map<number, string> {
   const cut = [...people].map(([id, name]) => ({ id, name, shown: cutName(name, max) }));
   const count = new Map<string, number>();
   for (const p of cut) count.set(p.shown, (count.get(p.shown) ?? 0) + 1);
   return new Map(
     cut.map(({ id, name, shown }) => {
       if (count.get(shown) === 1 && name !== REMOVED_NAME) return [id, shown];
-      const suffix = ` (account ${id})`;
+      const suffix = ` (${noun} ${id})`;
       return [id, cutName(name, max - widthOf(suffix)) + suffix];
     }),
   );

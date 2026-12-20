@@ -412,3 +412,61 @@ test("admin_system and admin_security_events validate their answers", async () =
   spyOn(s.t.app, "fetch").mockResolvedValueOnce(Response.json({ events: [{ id: 1 }] }) as never);
   expect(await w.call("admin_security_events", { limit: 10 })).toMatchObject({ ok: false });
 });
+
+test("a viewer's link is returned once, on this client's service address, and kept nowhere", async () => {
+  const { s, w, admin } = await adminWindow();
+  const kept = recorder(s, w);
+  const before = s.sent.length;
+  const added = await w.call("admin_create_viewer", { user_id: admin.id, name: " Person C " });
+  const expires_at = new Date(s.t.clock.now() + 7 * 86_400_000).toISOString();
+  expect(added).toEqual({ ok: true, output: { viewer: expect.objectContaining({ name: "Person C", browsers: 0, link_expires_at: expires_at }), link: expect.any(String), expires_at } });
+  const { id } = added.output.viewer;
+  const opens = async (link: string) => (await s.t.app.fetch(new Request(link))).status;
+  expect(added.output.link).toStartWith(`${BASE}/dashboard/open/`);
+  expect(await opens(added.output.link)).toBe(200);
+  const again = await w.call("admin_issue_viewer_link", { user_id: admin.id, id });
+  expect(again).toMatchObject({ ok: true, output: { viewer: { id }, expires_at } });
+  expect([await opens(added.output.link), await opens(again.output.link)]).toEqual([404, 200]);
+  const list = await w.call("admin_viewers", {});
+  expect(list).toEqual({ ok: true, output: { viewers: [again.output.viewer], notice_is_default: true } });
+  const rest = JSON.stringify(list) + (await kept());
+  for (const { link } of [added.output, again.output]) expect(rest).not.toContain(link.split("/").at(-1));
+  expect(s.sent.slice(before).filter((r) => r.path.startsWith("/api/admin/")).map((r) => `${r.method} ${r.path}`)).toEqual([
+    "POST /api/admin/viewers",
+    `POST /api/admin/viewers/${id}/link`,
+    "GET /api/admin/viewers",
+  ]);
+  expect(await w.call("admin_remove_viewer", { user_id: admin.id, id })).toEqual({ ok: true, output: {} });
+  expect(await opens(again.output.link)).toBe(404);
+  // Removed by another admin meanwhile: the service's own words.
+  for (const op of ["admin_issue_viewer_link", "admin_remove_viewer"]) expect(await w.call(op, { user_id: admin.id, id })).toEqual({ ok: false, code: "not_found", message: "Viewer not found." });
+});
+
+test("every change of the Viewers screen names the admin whose screen sent it", async () => {
+  const { s, w, admin } = await adminWindow();
+  const { id } = (await w.call("admin_create_viewer", { user_id: admin.id, name: "Person C" })).output.viewer;
+  for (const [op, input] of [["admin_create_viewer", { name: "Person D" }], ["admin_issue_viewer_link", { id }], ["admin_remove_viewer", { id }]] as const) {
+    expect([op, await w.call(op, { ...input, user_id: s.b.user.id })]).toMatchObject([op, { ok: false, code: "invalid_state" }]);
+    expect([op, await w.call(op, input)]).toMatchObject([op, { ok: false, code: "invalid_request" }]);
+  }
+  expect((await w.call("admin_viewers", {})).output.viewers).toHaveLength(1);
+});
+
+test("admin_audit names a viewer, and shows the id once the viewer is removed", async () => {
+  const { s, w, admin } = await adminWindow();
+  const add = async () => (await w.call("admin_create_viewer", { user_id: admin.id, name: "Person C" })).output.viewer.id as number;
+  const [first, second] = [await add(), await add()];
+  const viewers = async () => {
+    const r = await w.call("admin_audit", { action: "viewer." });
+    expect(r).toMatchObject({ ok: true, output: { labels: { "booking.daily_cap_minutes": "Daily booking cap" } } });
+    expect(r.output.entries.length).toBeGreaterThanOrEqual(4);
+    return Object.fromEntries(Object.entries(r.output.labels).filter(([k]) => k.startsWith("viewer:")));
+  };
+  // Two of one name are told apart.
+  expect(await viewers()).toEqual({ [`viewer:${first}`]: `Person C (viewer ${first})`, [`viewer:${second}`]: `Person C (viewer ${second})` });
+  await w.call("admin_remove_viewer", { user_id: admin.id, id: first });
+  expect(await viewers()).toEqual({ [`viewer:${second}`]: "Person C" });
+  // The page and the settings' labels do not depend on the viewers.
+  s.net.down.add("/api/admin/viewers");
+  expect(await viewers()).toEqual({});
+});

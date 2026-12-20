@@ -11,6 +11,7 @@ import { createAdminPeopleScreen } from "./admin-people";
 import { createAdminSettingsScreen } from "./admin-settings";
 import { createAdminSystemScreen } from "./admin-system";
 import { createAdminUsageScreen } from "./admin-usage";
+import { createAdminViewersScreen } from "./admin-viewers";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
@@ -112,6 +113,7 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
     settings: createAdminSettingsScreen(ctx, irl, choice, scope),
     audit: createAdminAuditScreen(ctx, irl, scope, state),
     system: createAdminSystemScreen(ctx, irl, scope),
+    viewers: createAdminViewersScreen(ctx, irl, choice, scope, state),
   };
   const listed = ADMIN_SCREENS.filter((s) => screens[s.id]);
   const registered = new Set(listed.map((s) => s.id));
