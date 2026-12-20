@@ -1,5 +1,5 @@
 {
-  "listen": { "host": "127.0.0.1", "port": 8787 },
+  "listen": { "host": "127.0.0.1", "port": 8787, "health_port": 8788 },
   "data_dir": "<data-dir>",
   "secrets_dir": "<secrets-dir>",
   "lab_time_zone": "America/Chicago",

@@ -9,7 +9,7 @@ import { createEngineClient, createUpstreamSlot } from "./gateway/upstream";
 import { createApp } from "./http/app";
 import { errorResponse } from "./http/errors";
 import { createEnrollmentLimiter } from "./identity/enrollment";
-import { createLogger } from "./log";
+import { createLogger, type Logger } from "./log";
 import { scheduleRetention } from "./records/retention";
 import { installSharing } from "./scheduler/index";
 import { createEngineProbe, createEngineWake, type Probe } from "./scheduler/model-monitor";
@@ -100,11 +100,31 @@ export function configPathFromArgs(args: string[]): string | undefined {
   }
 }
 
+/** PA-304: the first signal stops the service once and exits 0. Ctrl+C from WinSW arrives as SIGINT. */
+export function installSignalHandlers(
+  proc: { on(signal: string, fn: () => void): unknown },
+  stop: () => void,
+  exit: (code: number) => void,
+  log: Logger,
+): void {
+  let stopping = false;
+  for (const signal of ["SIGINT", "SIGTERM", "SIGBREAK"])
+    proc.on(signal, () => {
+      if (stopping) return;
+      stopping = true;
+      log.info("service.stopping", { signal });
+      stop();
+      log.info("service.stopped");
+      exit(0);
+    });
+}
+
 if (import.meta.main) {
   const configPath = configPathFromArgs(process.argv.slice(2));
   if (!configPath) {
     console.error("usage: bun run start -- --config <path>");
     process.exit(2);
   }
-  await startService(configPath);
+  const { stop } = await startService(configPath);
+  installSignalHandlers(process, stop, process.exit, createLogger((line) => console.log(line), systemClock));
 }

@@ -467,7 +467,7 @@ Replace `<run start>` with the time recorded in Step 4. Expected: `ok : True` an
 
 - **Repeated notifications after a restart.** Notification records are kept in memory only. After any restart of the service, `booking_ready`, a card that is due, and warnings that have passed are sent once more to open streams. This is accepted.
 - **A request while the model reloads.** A request sent during a reload waits up to 300 s for its first byte (`gateway.first_byte_timeout_seconds`). If the reload takes longer, it fails with `model_unavailable`, and sending it again once `/health` shows `loaded : True` succeeds (PA-46). The request still starts or keeps the turn, and the timers stay paused until the probe succeeds.
-- **Stopping the service.** Ctrl+C in Window S ends the process at once: the service has no signal handler and writes no final heartbeat. The next start counts the outage from the last periodic heartbeat, at most 5 s before the stop.
+- **Stopping the service.** Ctrl+C in Window S stops the service cleanly: it writes a final heartbeat, logs `service.stopping` and `service.stopped`, and exits. The next start counts the outage from that heartbeat.
 
 ## Results
 

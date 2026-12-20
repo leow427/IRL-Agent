@@ -1,6 +1,7 @@
 import type { ServiceContext } from "../context";
 import { DEVICE_IDLE_EXPIRY_MS } from "../identity/devices";
 import { VIEWER_SESSION_TTL_MS } from "../identity/viewers";
+import { pruneLogs } from "../ops/logs";
 import type { SettingKey } from "../settings";
 import { rollUpHours } from "../telemetry/samples";
 import { pruneAudit } from "./audit";
@@ -100,6 +101,7 @@ export function scheduleRetention(ctx: ServiceContext): () => void {
       // The name only: a message could quote a row.
       ctx.log.error("retention.failed", { error_name: e instanceof Error ? e.name : typeof e });
     }
+    pruneLogs(ctx);
     timer = ctx.clock.setTimeout(tick, RETENTION_INTERVAL_MS);
   };
   tick();
