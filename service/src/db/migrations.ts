@@ -251,6 +251,31 @@ CREATE TABLE viewer_sessions (
   last_visit_at INTEGER NOT NULL
 );
 `,
+  // 0009: the runs of the nightly backup (PA-322). `file` is a name, never a path.
+  `
+CREATE TABLE backup_runs (
+  id INTEGER PRIMARY KEY,
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER NOT NULL,
+  ok INTEGER NOT NULL CHECK (ok IN (0, 1)),
+  file TEXT,
+  bytes INTEGER,
+  error TEXT CHECK (error IN ('snapshot_failed', 'check_failed', 'destination_unavailable', 'encrypt_failed'))
+);
+`,
+  // 0010: the service's alerts (PA-328), with at most one open alert of each kind. `details` holds numbers and codes only.
+  `
+CREATE TABLE alerts (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('model_down', 'backup', 'disk_full', 'enroll_failures')),
+  raised_at INTEGER NOT NULL,
+  cleared_at INTEGER,
+  acknowledged_at INTEGER,
+  acknowledged_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  details TEXT NOT NULL
+);
+CREATE UNIQUE INDEX alerts_open_kind ON alerts(kind) WHERE cleared_at IS NULL;
+`,
 ];
 
 export function migrate(db: Db): void {

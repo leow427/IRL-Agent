@@ -28,6 +28,7 @@ const phase2 = () => ({
   now: new Date(t.clock.now()).toISOString(),
   // Phase 3: the default booking rules (Task 1).
   rules: { step_minutes: 15, lead_minutes: 30, horizon_days: 7, daily_cap_minutes: 300, quiet_release_minutes: 30, still_there_lead_minutes: 5 },
+  alerts: null,
 });
 
 const status = async (key: string) => {

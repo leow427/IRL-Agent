@@ -38,6 +38,7 @@ export function status(over: Partial<Omit<StatusResponse, "machine">> & { machin
     time_zone: TZ,
     now: at(0),
     rules: { step_minutes: 15, lead_minutes: 0, horizon_days: 14, daily_cap_minutes: 300, quiet_release_minutes: 30, still_there_lead_minutes: 5 },
+    alerts: null,
     ...rest,
   };
 }

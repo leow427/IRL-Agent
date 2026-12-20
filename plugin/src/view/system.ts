@@ -1,4 +1,4 @@
-import type { AdminSystemResponse, SecurityEventListResponse, SecurityEventType } from "@irl/shared";
+import type { AdminBackupState, AdminSystemResponse, SecurityEventListResponse, SecurityEventType } from "@irl/shared";
 import { line, stampedLines } from "./audit";
 import { formatStamp } from "./devices";
 import { gib, noReading, tenths } from "./hardware";
@@ -27,6 +27,27 @@ function eventSentence(e: Events[number], names: ReadonlyMap<number, string> | n
 function size(bytes: number): string {
   const mib = bytes / 2 ** 20;
   return mib < 1024 ? `${tenths(mib)} MiB` : `${gib(mib)} GiB`;
+}
+
+export const BACKUP_REASONS: Record<Extract<AdminBackupState, { state: "failing" }>["error"], string> = {
+  snapshot_failed: "the database copy could not be made",
+  check_failed: "the database copy failed its check",
+  destination_unavailable: "the backup folder could not be written",
+  encrypt_failed: "the encryption tool failed",
+  overdue: "no backup has run",
+};
+
+function backupLine(b: AdminBackupState, stamp: (iso: string) => string): string {
+  switch (b.state) {
+    case "not_set_up":
+      return "Last backup: not set up yet.";
+    case "pending":
+      return "Last backup: none yet. The first one runs after 3:00 AM.";
+    case "ok":
+      return `Last backup: ${stamp(b.at)}, ${b.file}.`;
+    case "failing":
+      return `Backups are failing since ${stamp(b.since)}: ${BACKUP_REASONS[b.error]}. Last good backup: ${b.last_ok_at === null ? "none" : stamp(b.last_ok_at)}.`;
+  }
 }
 
 /**
@@ -65,7 +86,7 @@ export function systemView(s: AdminSystemResponse, events: Events | string, name
     "",
     "Certificate and backup",
     "Certificate expiry: not set up yet.",
-    "Last backup: not set up yet.",
+    ...wrap(backupLine(s.backup, stamp)),
     "",
     "Security events",
     `${formatCount(s.security_events.last_24h)} in the last 24 hours, ${formatCount(s.security_events.last_30d)} in the last 30 days.`,

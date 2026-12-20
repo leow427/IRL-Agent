@@ -1,6 +1,8 @@
+import { statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { version } from "../package.json" with { type: "json" };
 import { parseArgs } from "node:util";
+import { spawnRun, type Run } from "@irl/shared";
 import { systemClock, type Clock } from "./clock";
 import { loadConfig } from "./config";
 import type { ServiceContext } from "./context";
@@ -10,6 +12,8 @@ import { createApp } from "./http/app";
 import { errorResponse } from "./http/errors";
 import { createEnrollmentLimiter } from "./identity/enrollment";
 import { createLogger, type Logger } from "./log";
+import { installAlerts, type ReadDisk } from "./ops/alerts";
+import { installBackups } from "./ops/backup";
 import { createHealthDetail } from "./ops/health-detail";
 import { scheduleRetention } from "./records/retention";
 import { installSharing } from "./scheduler/index";
@@ -25,7 +29,7 @@ export const DB_FILE = "irl.db";
 
 export async function startService(
   configPath: string,
-  opts?: { clock?: Clock; probe?: Probe; db?: OpenDbTestOptions; readStatus?: EngineStatusReader },
+  opts?: { clock?: Clock; probe?: Probe; db?: OpenDbTestOptions; readStatus?: EngineStatusReader; run?: Run; readDisk?: ReadDisk },
 ): Promise<{ hostname: string; port: number; healthPort: number; stop(): void }> {
   const clock = opts?.clock ?? systemClock;
   const config = loadConfig(configPath);
@@ -60,6 +64,14 @@ export async function startService(
       (opts?.probe ? () => Promise.reject(new Error("no engine in this test")) : createEngineStatusReader({ baseUrl: config.engine.base_url, apiKey: engineApiKey })),
     background: true,
   });
+  // Likewise: with an injected probe, no program of this machine runs and its disk is not read.
+  const run = opts?.run ?? (opts?.probe ? async () => ({ status: 127, stdout: "", stderr: "" }) : spawnRun);
+  const backups = installBackups(ctx, { run });
+  const alerts = installAlerts(ctx, {
+    run,
+    readDisk: opts?.readDisk ?? (opts?.probe ? async () => ({ bavail: 1, blocks: 1 }) : statfs),
+    windows: process.platform === "win32",
+  });
   let server: Bun.Server<undefined> | undefined;
   let health: Bun.Server<undefined>;
   try {
@@ -91,6 +103,8 @@ export async function startService(
   telemetry.start();
   log.info("service.started", { host: server.hostname ?? config.listen.host, port: server.port ?? 0, health_port: health.port ?? 0, version });
   const stopRetention = scheduleRetention(ctx);
+  backups.start();
+  alerts.start();
   // A second stop would write the final heartbeat to a closed database.
   let stopped = false;
   return {
@@ -101,6 +115,8 @@ export async function startService(
       if (stopped) return;
       stopped = true;
       stopRetention();
+      alerts.stop();
+      backups.stop();
       telemetry.stop();
       sharing.stop({ graceful: true });
       server.stop(true);

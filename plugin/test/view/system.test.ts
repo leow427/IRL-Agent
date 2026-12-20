@@ -1,7 +1,7 @@
 import { SECURITY_EVENT_TYPES, type AdminSystemResponse, type SecurityEventListResponse } from "@irl/shared";
 import { expect, test } from "bun:test";
 import { accountNames } from "../../src/view/admin";
-import { SECURITY_EVENT_TEXT, systemView } from "../../src/view/system";
+import { BACKUP_REASONS, SECURITY_EVENT_TEXT, systemView } from "../../src/view/system";
 import { widthOf } from "../../src/view/width";
 
 type Events = SecurityEventListResponse["events"];
@@ -74,6 +74,30 @@ test("before the first engine reading, the engine is unknown and no age is made 
   expect(shown).toContain("Engine unknown, model irl");
   expect(shown).toContain("No reading from the engine yet.");
   expect(shown).not.toContain("Engine reading:");
+});
+
+test("the four states of the backup are each said in words", () => {
+  const said = (backup: AdminSystemResponse["backup"]) => {
+    const lines = view({ backup });
+    for (const l of lines) expect(widthOf(l)).toBeLessThanOrEqual(75);
+    return lines.slice(lines.indexOf("Certificate and backup") + 2, lines.indexOf("Security events") - 1).join(" ");
+  };
+  const at = "2020-12-20T09:05:00.000Z";
+  const file = "irl-backup-2020-12-20-0305-0a1b2c3d.db.age";
+  expect(said({ state: "not_set_up" })).toBe("Last backup: not set up yet.");
+  expect(said({ state: "pending" })).toBe("Last backup: none yet. The first one runs after 3:00 AM.");
+  expect(said({ state: "ok", at, file })).toBe(`Last backup: 2020-12-20 3:05 AM, ${file}.`);
+  const failing = (error: keyof typeof BACKUP_REASONS, last_ok_at: string | null) => said({ state: "failing", since: at, error, last_ok_at });
+  for (const [error, reason] of Object.entries({
+    snapshot_failed: "the database copy could not be made",
+    check_failed: "the database copy failed its check",
+    destination_unavailable: "the backup folder could not be written",
+    encrypt_failed: "the encryption tool failed",
+    overdue: "no backup has run",
+  })) {
+    expect(failing(error as keyof typeof BACKUP_REASONS, null)).toBe(`Backups are failing since 2020-12-20 3:05 AM: ${reason}. Last good backup: none.`);
+  }
+  expect(failing("overdue", "2020-12-18T21:05:00.000Z")).toEndWith("Last good backup: 2020-12-18 3:05 PM.");
 });
 
 test("the disk warning is written in words at 80 percent", () => {

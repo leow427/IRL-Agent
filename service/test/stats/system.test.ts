@@ -87,7 +87,7 @@ test("the database size is page count times page size", () => {
   expect(bytes).toBe(pragma("page_count") * pragma("page_size"));
 });
 
-test("certificate and backup read not set up until Phase 5", () => {
+test("certificate and backup read not set up where neither is", () => {
   expect(systemSummary(t.ctx)).toMatchObject({ certificate: { state: "not_set_up" }, backup: { state: "not_set_up" } });
 });
 

@@ -36,6 +36,8 @@ export interface ListAction<T, K> {
   key: string;
   label: string;
   row?: true;
+  /** Whether the action applies to what was read. Without it, its key is not shown and passes on. */
+  when?(data: T): boolean;
   run(c: ListCtx<T, K>): void | false;
 }
 
@@ -141,9 +143,9 @@ export function adminListScreen<T, K extends number | string | object>(
     const c = current();
     return c && { data: c.data, at: c.at, selected: c.selected, reload: load, say: (m) => ctx.ui.toast.show({ message: m, variant: "error" }) };
   };
-  const run = (action: Pick<ListAction<T, K>, "run">) => {
+  const run = (action: Pick<ListAction<T, K>, "run" | "when">) => {
     const c = listCtx();
-    return c === null ? false : action.run(c);
+    return c === null || action.when?.(c.data) === false ? false : action.run(c);
   };
   /** The menu acts on the row it was opened for, whatever is read meanwhile. */
   async function menu(c: ListCtx<T, K>): Promise<void> {
@@ -195,7 +197,7 @@ export function adminListScreen<T, K extends number | string | object>(
     const hints = [
       ...(c === null ? [] : [hasRow ? "Up and Down: select" : "Up and Down: scroll"]),
       ...(hasRow && (spec.enter || rowActions.length > 0) ? [`Enter: ${enter.label}`] : []),
-      ...(c === null ? [] : spec.actions.filter((a) => hasRow || !a.row).map((a) => `${a.key}: ${a.label}`)),
+      ...(c === null ? [] : spec.actions.filter((a) => (hasRow || !a.row) && a.when?.(c.data) !== false).map((a) => `${a.key}: ${a.label}`)),
       "r: refresh",
       "Escape: back",
     ];

@@ -14,13 +14,15 @@ type Statfs = (path: string) => { bavail: number; bsize: number; blocks: number 
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
+/** Cut, not rounded, so 80 is shown exactly when the warning is, and 100 only with no space left. */
+export const usedPctOf = (s: { bavail: number; blocks: number }): number => Math.floor(((s.blocks - s.bavail) * 100) / s.blocks);
+
 /** The disk that holds `path`, or null when its size cannot be read. The error is dropped, since it names the path. */
 function diskOf(path: string, statfs: Statfs): AdminSystemResponse["disk"] {
   try {
     const { bavail, bsize, blocks } = statfs(path);
     if (!(blocks > 0)) return null;
-    // Cut, not rounded, so 80 is shown exactly when the warning is, and 100 only with no space left.
-    const usedPct = Math.floor(((blocks - bavail) * 100) / blocks);
+    const usedPct = usedPctOf({ bavail, blocks });
     return { free_bytes: bavail * bsize, total_bytes: blocks * bsize, used_pct: usedPct, warn: usedPct >= DISK_WARN_USED_PCT };
   } catch {
     return null;
@@ -62,7 +64,7 @@ export function systemSummary(ctx: ServiceContext, o: { statfs?: Statfs } = {}):
     disk: diskOf(config.data_dir, o.statfs ?? ((path) => statfsSync(path))),
     database_bytes: pragma("page_count") * pragma("page_size"),
     certificate: { state: "not_set_up" },
-    backup: { state: "not_set_up" },
+    backup: ctx.backups?.state() ?? { state: "not_set_up" },
     security_events: { last_24h: events(1), last_30d: events(30) },
   };
 }

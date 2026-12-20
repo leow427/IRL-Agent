@@ -24,6 +24,25 @@ export interface OpenDbTestOptions {
   synchronous: "NORMAL";
 }
 
+/**
+ * Opens a database file for reading, without migrating it. Its schema is not trusted: another account may have written
+ * the file.
+ */
+export function openReadOnly(path: string): Pick<Db, "get" | "all" | "close"> {
+  const sqlite = new Database(path, { readonly: true, strict: true });
+  try {
+    sqlite.run("PRAGMA trusted_schema = OFF");
+  } catch (e) {
+    sqlite.close();
+    throw e;
+  }
+  return {
+    get: <T>(sql: string, ...params: SqlValue[]) => (sqlite.query(sql).get(...params) as T | null) ?? undefined,
+    all: <T>(sql: string, ...params: SqlValue[]) => sqlite.query(sql).all(...params) as T[],
+    close: () => sqlite.close(),
+  };
+}
+
 export function openDb(path: string, testOnly?: OpenDbTestOptions): Db {
   const sqlite = new Database(path, { create: true, strict: true });
   let depth = 0;

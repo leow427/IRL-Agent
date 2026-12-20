@@ -68,6 +68,8 @@ const CASES: Record<AuditAction, [Partial<AuditEntry>, string]> = {
   "viewer.link_issued": [{ target_kind: "viewer", target_id: "3" }, "Person A made a dashboard link for Person C."],
   "viewer.link_used": [{ actor_kind: "system", actor_user_id: null, target_kind: "viewer", target_id: "3" }, "A browser signed in to the web dashboard with the link of Person C."],
   "viewer.removed": [{ target_kind: "viewer", target_id: "3" }, "Person A removed Person C from the viewers of the web dashboard."],
+  "backup.requested": [{ target_kind: null, target_id: null }, "Person A started a backup."],
+  "alert.acknowledged": [{ target_kind: "alert", target_id: "3", details: { kind: "disk_full" } }, "Person A marked alert 3 as read."],
 };
 
 test("every audit action has a sentence in words, with names resolved at view time", () => {

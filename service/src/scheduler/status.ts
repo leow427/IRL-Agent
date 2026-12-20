@@ -1,5 +1,6 @@
 import type { BookingRules, Card, StatusResponse } from "@irl/shared";
 import { sharingOf, type ServiceContext } from "../context";
+import { unreadAlerts } from "../ops/alerts";
 import type { Settings } from "../settings";
 import { getUser } from "../identity/users";
 import { deadlines, expectedFreeAt, reservedBooking, stillHere } from "./machine";
@@ -92,5 +93,6 @@ export function buildStatus(ctx: ServiceContext, userId: number): StatusResponse
     time_zone: ctx.config.lab_time_zone,
     now: iso(v.now),
     rules: bookingRules(ctx.settings),
+    alerts: getUser(ctx.db, userId)?.role === "admin" ? unreadAlerts(ctx.db) : null,
   };
 }

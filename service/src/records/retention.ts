@@ -8,6 +8,7 @@ import { pruneAudit } from "./audit";
 import { localDay } from "./requests";
 
 const DAY_MS = 86_400_000;
+const ALERTS_KEPT_MS = 90 * DAY_MS;
 
 /** PA-17: the "nightly" job runs at startup and then every 24 hours. */
 export const RETENTION_INTERVAL_MS = DAY_MS;
@@ -33,6 +34,7 @@ export interface RetentionReport {
   hardwareHours: number;
   viewerLinks: number;
   viewerSessions: number;
+  alerts: number;
 }
 
 /**
@@ -79,6 +81,7 @@ export function runRetention(ctx: ServiceContext): RetentionReport {
       // The same tests linkWorks and visit use, so only what no longer works is removed.
       viewerLinks: db.run("DELETE FROM viewer_links WHERE expires_at <= ?", now).changes,
       viewerSessions: db.run("DELETE FROM viewer_sessions WHERE last_visit_at <= ?", now - VIEWER_SESSION_TTL_MS).changes,
+      alerts: db.run("DELETE FROM alerts WHERE cleared_at < ?", now - ALERTS_KEPT_MS).changes,
     };
   });
   try {
