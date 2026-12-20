@@ -4,11 +4,14 @@ import { type AdminListRow, ROW_TEXT_WIDTH, table } from "./table";
 import { fitLine, widthOf, wrapText } from "./width";
 
 /** The parts of a setting's JSON Schema that the screen reads. */
-type Schema = { type?: string; const?: unknown; minimum?: number; maximum?: number; maxLength?: number; maxItems?: number; items?: Schema; description?: string };
+type Schema = { type?: string; const?: unknown; minimum?: number; maximum?: number; maxLength?: number; maxItems?: number; items?: Schema; anyOf?: Schema[]; description?: string };
 
 const num = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
 /** "1 minute", "300 minutes", or the number alone. */
 const withUnit = (n: number, unit: string | null) => (unit === null ? num(n) : `${num(n)} ${n === 1 ? unit.replace(/s$/, "") : unit}`);
+
+/** Every decimal a number has, and never an exponent, so a small price does not read as zero. */
+const decimals = (n: number, options?: Intl.NumberFormatOptions) => n.toLocaleString("en-US", { maximumFractionDigits: 100, ...options });
 
 function bytes(n: number): string {
   const [size, unit] = n >= 1024 * 1024 ? [n / 1024 / 1024, "MiB"] : [n / 1024, "KiB"];
@@ -17,7 +20,7 @@ function bytes(n: number): string {
 
 /** A setting's value in words, on one line. A text starts with its length, which a cut keeps. */
 export function formatSettingValue({ value, unit, schema }: SettingInfo): string {
-  if (value === null) return "none";
+  if (value === null) return unit === "dollars" ? "not set" : "none";
   if ("const" in schema) return `${value} (fixed)`;
   if (Array.isArray(value)) {
     if (value.length < 2) return value.length === 0 ? "none" : withUnit(value[0], unit);
@@ -25,6 +28,7 @@ export function formatSettingValue({ value, unit, schema }: SettingInfo): string
   }
   if (unit === "text") return `${withUnit(String(value).length, "characters")}: ${String(value).split("\n")[0]}`;
   if (typeof value !== "number") return String(value);
+  if (unit === "dollars") return `$${decimals(value, { minimumFractionDigits: 2 })}`;
   return unit === "bytes" ? bytes(value) : withUnit(value, unit);
 }
 
@@ -33,6 +37,10 @@ export function allowedRange({ unit, schema }: SettingInfo): string | null {
   const s = schema as Schema;
   const range = (r: Schema) => `${num(r.minimum!)} to ${withUnit(r.maximum!, unit)}`;
   if (unit === "version") return "A version such as 0.3.0, or empty for none.";
+  if (unit === "dollars") {
+    const price = s.anyOf!.find((r) => r.type === "number")!;
+    return `From $${num(price.minimum!)} to $${num(price.maximum!)}, or empty for not set.`;
+  }
   if (s.const !== undefined) return `Fixed at ${s.const}.`;
   if (s.maxLength !== undefined) return `Up to ${num(s.maxLength)} characters.`;
   if (s.items !== undefined) return [`Up to ${s.maxItems} values, each from ${range(s.items)}.`, s.description].filter(Boolean).join(" ");
@@ -40,7 +48,11 @@ export function allowedRange({ unit, schema }: SettingInfo): string | null {
 }
 
 /** A setting's value as the admin edits it, which `parseSettingInput` reads back unchanged. */
-export const settingInput = ({ value }: SettingInfo): string => (value === null ? "" : Array.isArray(value) ? value.join(", ") : String(value));
+export function settingInput({ value }: SettingInfo): string {
+  if (value === null) return "";
+  if (typeof value === "number") return decimals(value, { useGrouping: false });
+  return Array.isArray(value) ? value.join(", ") : String(value);
+}
 
 /** Reads what the admin wrote. Only its format is checked: the ranges and the rules between settings are the service's. */
 export function parseSettingInput({ unit, schema }: SettingInfo, text: string): { ok: true; value: unknown } | { ok: false; message: string } {
@@ -49,6 +61,12 @@ export function parseSettingInput({ unit, schema }: SettingInfo, text: string): 
   if (unit === "version") {
     if (typed === "") return { ok: true, value: null };
     return /^\d+\.\d+\.\d+$/.test(typed) ? { ok: true, value: typed } : { ok: false, message: "Write a version such as 0.3.0, or leave it empty for none." };
+  }
+  if (unit === "dollars") {
+    if (typed === "") return { ok: true, value: null };
+    // No commas: "0,145" may mean a decimal. The digits are bounded, because JSON carries Infinity as null, "not set".
+    if (/^\d{1,9}(\.\d+)?$/.test(typed)) return { ok: true, value: Number(typed) };
+    return { ok: false, message: "Write a price in dollars such as 0.50, or leave it empty for not set." };
   }
   if (schema.type === "array") {
     const parts = typed === "" ? [] : typed.split(",").map((p) => p.trim());

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
-- **Status:** Tasks 1 to 12 are built and committed, and the build continues with Task 13. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed, and the build may start. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The build may start before that review, because every assumption is cheap to change at this stage. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
+- **Status:** Tasks 1 to 13 are built and committed, and the build continues with Task 14. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed, and the build may start. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The build may start before that review, because every assumption is cheap to change at this stage. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
 - **Last updated:** 2026-12-19. Based on main at commit `292dded` (Phases 0 to 3 built and merged). The plan was first written against `0adbf5a`. Gaps item 14 records what differed. The facts about Basalt's status endpoint were checked on the workstation on 2026-12-12.
 
 **Goal:** Build section 19's phase 4: the admin screens of section 10.2 that Phase 3 does not build (People, Devices, Bookings, Usage, Hardware, Settings, Audit log and System), the usage and hardware views of section 10.3, and the service changes they need, so that the service is run from the admin screens. Build the read-only web dashboard for the lab's managers (D-58), with its personal links, its Viewers screen in `/admin` and the staff notice that names the managers.
@@ -275,7 +275,7 @@ Weeks run Monday to Sunday in lab time and are clipped to the period. The turn l
 **Figures (PA-230 to PA-232).** Use, totals by person and by project, waits, busiest hours, no-shows and tokens come from `usageBetween`. Requests and errors come from `requestCounts`, and time offline from the pause ledger's `overlap`, which counts a moment inside two outages once.
 
 - The failed share is errors over requests that were not refused, from the later of the period's start and `now` minus `retention.requests_days`.
-- Electricity is the average power of each hourly row times its samples times 15 seconds, plus the fine samples of the hours not yet rolled up. Gaps add nothing. The page says what share of the period the readings cover when it is under 95 percent.
+- Electricity is the average power of each hourly row times its samples times 15 seconds, plus the fine samples of the hours not yet rolled up. Gaps add nothing. The page says what share of the period the readings cover when it is under 95 percent. Limit: an hourly row holds one sample count for all metrics, so an hour that mixes samples with and without a power value counts its average power for all its samples.
 - The cost of the same work on a paid service is prompt and completion tokens together, per million, times the admin's price. The electricity cost is kilowatt-hours times the admin's price. A price that is not set leaves its figure out. A price of zero is a price, and shows `$0.00`.
 
 **Links and sessions (PA-233, PA-234).**
@@ -1207,8 +1207,8 @@ test("each turn in a person's records names its projects, archived ones included
 **Interfaces:**
 - Consumes: `usageBetween`, `heldTime`, `usageWindow` (Task 2), `requestCounts` (Task 3), `projectsOfTurns` (Task 12), `sharingOf(ctx).ledger.overlap`, `ctx.turns.current()`, `localMidnight`, `localDayOf`.
 - Produces:
-  - The settings `dashboard.price_per_million_tokens` and `dashboard.price_per_kwh`, as in the Settings table. `SETTING_GROUPS` gains `"Dashboard"` at the end and `SETTING_INFO` the unit `"dollars"`. Labels: `Paid service, price per million tokens` and `Electricity, price per kilowatt-hour`.
-  - In `plugin/src/view/settings.ts`: a dollar value reads `$0.50`, and null reads `not set`. `parseSettingInput` accepts decimals such as `0.145` where the schema's type is a number and not an integer, and an empty input as null. `allowedRange` reads `From $0 to $1,000, or empty for not set.`
+  - The settings `dashboard.price_per_million_tokens` and `dashboard.price_per_kwh`, as in the Settings table. `SETTING_GROUPS` gains `"Dashboard"` at the end and `SETTING_INFO` the unit `"dollars"`. Labels: `Paid service, price per 1M tokens` (36 characters at most, so that the widest value of the Settings screen still fits beside it) and `Electricity, price per kilowatt-hour`.
+  - In `plugin/src/view/settings.ts`: a dollar value reads `$0.50`, and null reads `not set`. For the unit `dollars`, `parseSettingInput` accepts decimals such as `0.145` and an empty input as null. It refuses commas, because `0,145` may mean a decimal, and more than nine digits before the point. `settingInput` writes a number without an exponent, so every value reads back. `allowedRange` reads `From $0 to $1,000, or empty for not set.`
   - `gpuEnergy(db: Db, from: number, to: number): { wh: number, coveredMs: number }` in `service/src/stats/hardware.ts`, as in the Design section. An hourly row belongs to the span that holds its hour's start.
   - `DASHBOARD_PERIODS = ["this-month", "last-month", "90d", "365d"] as const` and `DashboardPeriod`.
   - `dashboardData(ctx: ServiceContext, q: { period: DashboardPeriod, week: string | null }): DashboardData`. `week` is any lab-local day, `YYYY-MM-DD`, and selects the week that holds it. Null, a malformed day, or one outside the period selects the period's latest week.
@@ -1235,7 +1235,7 @@ interface DashboardData {
 
   `next` is the earliest booking in state `scheduled` that starts after now. `current` and `next` do not depend on the period. `countedFrom` is set when the request retention starts later than the period, and `requests` is 0 when nothing of the period is left.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/stats/dashboard.test.ts (createSharingTestContext, lab time zone America/Chicago)
@@ -1274,15 +1274,15 @@ test("energy adds hourly rows and the fine samples after them, and a gap adds no
 test("a price is written in dollars, accepts decimals, and empty means not set", () => { /* ... */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/stats service/test/settings.test.ts plugin/test/view/settings.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/stats service/test/settings.test.ts plugin/test/view/settings.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** the settings, `gpuEnergy`, then `dashboardData` over the functions it consumes. No figure is computed a second time here.
+- [x] **Step 3: Implement** the settings, `gpuEnergy`, then `dashboardData` over the functions it consumes. No figure is computed a second time here.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then `bun test service/test/http/admin-settings.test.ts` and `bun run typecheck`. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then `bun test service/test/http/admin-settings.test.ts` and `bun run typecheck`. Expected: PASS.
 
-- [ ] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(service): add the dashboard figures and the two price settings`.
+- [x] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(service): add the dashboard figures and the two price settings`.
 
 ### Task 14: Viewers, personal links and the browser session
 
@@ -1478,6 +1478,13 @@ The worker loads the `frontend-design` and `dataviz` skills before it designs an
   - `weekChart(weeks, tz)` and `hourChart(hours)` in `charts.ts`, each an SVG with `role="img"` and a label in words that names no person. Beside the week chart, its numbers are in a table, so nothing depends on color or on seeing the chart.
   - Worth: `The same work on a paid service: about $X` and `Electricity of the graphics card: about $Y`, each followed by how it is estimated. The second says that it counts all day, whether the machine is used or not, and `Power was recorded for {p} percent of this period.` under 95 percent. Without both prices the section says `No prices are set. An admin can set them on the Settings screen.`
   - Reliability: `{p} percent of {n} requests failed.`, `No requests in this period.`, or, with `countedFrom`, `Requests are kept for a limited time. This counts those since {day}.` and `The machine was offline for {duration}.`
+  - What Task 13's figures mean, for the texts above:
+    - `week.previous` and `week.next` are the first day of that week inside the period, not always a Monday. The links use them as they are.
+    - With `coveredPct` 0, `kwh` and `electricityCost` are unknown. The page says `No power readings in this period`, never `$0.00` and never `No prices are set`.
+    - `countedFrom` and `recordsFrom` can be later than the period's end. Nothing of the period is then left or recorded.
+    - `byPerson` and `byProject` leave out rows of zero, such as a person with only a no-show.
+    - `enough.hours` is in milliseconds.
+    - A turn that has ended while its first reply still runs reads `not_used` until that reply is recorded.
   - The style sheet: readable at 320 pixels without sideways scrolling, visible focus, text contrast of at least 4.5 to 1, and the print rules of the Design section.
 
 - [ ] **Step 1: Write the failing tests.**

@@ -37,7 +37,7 @@ test("values are written with their units, and a default is marked", () => {
   expect(v.row("notice.recorded_text")).toEndWith("… (default)");
   expect(v.row("gateway.max_body_bytes")).toEndWith("16,777,216 bytes (16 MiB) (default)");
   expect(v.rows[0]).toEqual({ key: null, lines: ["Booking"] });
-  expect(v.rows.filter((r) => r.key === null).slice(1).map((r) => r.lines)).toEqual(["Walk-up and queue", "Enrollment", "Requests", "Client", "Notice", "Retention", "Machine"].map((g) => ["", g]));
+  expect(v.rows.filter((r) => r.key === null).slice(1).map((r) => r.lines)).toEqual(["Walk-up and queue", "Enrollment", "Requests", "Client", "Notice", "Retention", "Machine", "Dashboard"].map((g) => ["", g]));
   expect(v.detail).toEqual(["booking.daily_cap_minutes", "From 15 to 1,440 minutes.", "Default: 300 minutes."]);
   expect(settingsView([], null)).toEqual({ header: [], rows: [], detail: [] });
 });
@@ -112,9 +112,28 @@ test("input is checked for format only, and a value out of range goes to the ser
   expect(parseSettingInput(notice, " \n")).toEqual({ ok: false, message: "Write a text. It cannot be empty." });
 });
 
+test("a price is written in dollars, accepts decimals, and empty means not set", () => {
+  const price = (value: unknown) => setting("dashboard.price_per_million_tokens", value);
+  for (const [value, text] of [[null, "not set"], [0, "$0.00"], [0.5, "$0.50"], [0.145, "$0.145"], [0.00001, "$0.00001"], [12, "$12.00"], [1000, "$1,000.00"]] as const) {
+    expect(formatSettingValue(price(value))).toBe(text);
+  }
+  expect(allowedRange(price(null))).toBe("From $0 to $1,000, or empty for not set.");
+  expect(allowedRange(setting("dashboard.price_per_kwh"))).toBe("From $0 to $10, or empty for not set.");
+  for (const [text, value] of [["0.145", 0.145], [" 3 ", 3], ["0", 0], ["5000", 5000], ["", null], ["  ", null]] as const) expect(parseSettingInput(price(1), text)).toEqual({ ok: true, value });
+  // A comma may be meant as a decimal point, so "0,145" must not become 145.
+  for (const text of ["0,145", "1,000", "-1", ".5", "5.", "1e3", "$1", "free", "9".repeat(400)]) {
+    expect([text, parseSettingInput(price(1), text)]).toEqual([text, { ok: false, message: "Write a price in dollars such as 0.50, or leave it empty for not set." }]);
+  }
+  const v = view(catalog({ "dashboard.price_per_kwh": 0.145 }), "dashboard.price_per_kwh");
+  expect(v.row("dashboard.price_per_kwh")).toBe("Electricity, price per kilowatt-hour  $0.145");
+  expect(v.row("dashboard.price_per_million_tokens")).toBe("Paid service, price per 1M tokens  not set (default)");
+  expect(v.detail).toEqual(["dashboard.price_per_kwh", "From $0 to $10, or empty for not set.", "Default: not set."]);
+});
+
 test("every prefilled value reads back unchanged", () => {
-  const changed = { "client.min_version": "0.3.0", "walk_up.booking_warning_minutes": [], "notice.recorded_text": " Two\nlines, 1,000 words. ", "retention.audit_days": 3650 };
-  for (const s of [...catalog(), ...catalog(changed)]) expect([s.key, parseSettingInput(s, settingInput(s))]).toEqual([s.key, { ok: true, value: s.value }]);
+  const changed = { "client.min_version": "0.3.0", "walk_up.booking_warning_minutes": [], "notice.recorded_text": " Two\nlines, 1,000 words. ", "retention.audit_days": 3650, "dashboard.price_per_million_tokens": 0.0000001, "dashboard.price_per_kwh": 0 };
+  const prices = [0.145, 1000, 0.1 + 0.2].map((p) => setting("dashboard.price_per_million_tokens", p));
+  for (const s of [...catalog(), ...catalog(changed), ...prices]) expect([s.key, parseSettingInput(s, settingInput(s))]).toEqual([s.key, { ok: true, value: s.value }]);
 });
 
 test("no settings line is wider than 75 columns", () => {

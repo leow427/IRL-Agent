@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { HARDWARE_POINTS, HARDWARE_WINDOWS, type HardwareWindow } from "@irl/shared";
 import { telemetryOf } from "../../src/context";
 import { recordRequest, type RequestRecord } from "../../src/records/requests";
-import { hardwareStats, requestCounts } from "../../src/stats/hardware";
+import { gpuEnergy, hardwareStats, requestCounts } from "../../src/stats/hardware";
 import { insertSample } from "../../src/telemetry/samples";
 import { TEST_ENGINE_READING } from "../support/harness";
 import { createSharingTestContext, type SharingTestContext } from "../support/sharing-harness";
@@ -171,6 +171,28 @@ test("requestCounts splits any span into equal parts, one included", () => {
   // Parts of 33 and a third.
   expect(requestCounts(t.ctx.db, 100, 200, 3).map((p) => p.requests)).toEqual([2, 2, 1]);
   expect(requestCounts(t.ctx.db, 300, 300, 1)).toEqual([{ requests: 0, errors: 0 }]);
+});
+
+test("energy adds hourly rows and the fine samples after them, and a gap adds nothing", () => {
+  const { db } = t.ctx;
+  const power = (hour: number, samples: number, watts: number | null) => {
+    hourly(hour, samples, 10, 30);
+    db.run("UPDATE hardware_hourly SET gpu_power_avg = ? WHERE hour = ?", watts, hour);
+  };
+  expect(gpuEnergy(db, now - DAY, now)).toEqual({ wh: 0, coveredMs: 0 });
+  power(now - 3 * HOUR, 240, 300);
+  for (let i = 0; i < 120; i++) sample(now - HOUR + i * 15_000, 50, { gpuPowerW: 200 });
+  const all = { wh: 400, coveredMs: 5_400_000 };
+  expect(gpuEnergy(db, now - DAY, now)).toEqual(all);
+  // Rows without a power reading, a sample whose hour is rolled up, and a sample at the span's end add nothing.
+  power(now - 2 * HOUR, 240, null);
+  sample(now - 10 * MIN, 50, { gpuPowerW: null });
+  sample(now - 3 * HOUR + 1, 50, { gpuPowerW: 900 });
+  sample(now, 50, { gpuPowerW: 900 });
+  expect(gpuEnergy(db, now - DAY, now)).toEqual(all);
+  // An hourly row belongs to the span that holds its hour's start.
+  expect(gpuEnergy(db, now - 3 * HOUR, now - 3 * HOUR + 1)).toEqual({ wh: 300, coveredMs: HOUR });
+  expect(gpuEnergy(db, now - 3 * HOUR + 1, now - 2 * HOUR)).toEqual({ wh: 0, coveredMs: 0 });
 });
 
 test("outages that overlap the window are listed, an open one with no end", () => {

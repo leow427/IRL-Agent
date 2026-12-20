@@ -9,6 +9,8 @@ const setting = <S extends z.ZodType>(schema: S, def: z.infer<S>, auditValue?: (
 const int = (min: number, max: number) => z.number().int().min(min).max(max);
 // MAJOR.MINOR.PATCH, which is what the client version check compares.
 const version = z.string().regex(/^\d{1,9}\.\d{1,9}\.\d{1,9}$/).nullable();
+// PA-232: in dollars, null for not set. Zero is a price.
+const price = (max: number) => setting(z.number().min(0).max(max).nullable(), null);
 // PA-80: the audit log keeps the length of a notice text, never the text.
 const text = (def: string) => setting(z.string().min(1).max(4000), def, (v) => `${v.length} characters`);
 
@@ -69,6 +71,8 @@ export const SETTINGS = {
   // PA-204.
   "retention.hardware_fine_days": setting(int(1, 30), 2),
   "retention.hardware_hourly_days": setting(int(1, 3650), 365),
+  "dashboard.price_per_million_tokens": price(1000),
+  "dashboard.price_per_kwh": price(10),
 };
 
 export type SettingKey = keyof typeof SETTINGS;

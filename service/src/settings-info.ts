@@ -3,9 +3,9 @@ import { z } from "zod";
 import { SETTINGS, type SettingKey } from "./settings";
 
 /** The groups of the Settings screen, in its order. */
-export const SETTING_GROUPS = ["Booking", "Walk-up and queue", "Enrollment", "Requests", "Client", "Notice", "Retention", "Machine"] as const;
+export const SETTING_GROUPS = ["Booking", "Walk-up and queue", "Enrollment", "Requests", "Client", "Notice", "Retention", "Machine", "Dashboard"] as const;
 export type SettingGroup = (typeof SETTING_GROUPS)[number];
-type Unit = "minutes" | "seconds" | "days" | "bytes" | "attempts" | "version" | "text" | null;
+type Unit = "minutes" | "seconds" | "days" | "bytes" | "attempts" | "version" | "text" | "dollars" | null;
 
 const info =
   (group: SettingGroup) =>
@@ -18,6 +18,7 @@ const client = info("Client");
 const notice = info("Notice");
 const retention = info("Retention");
 const machine = info("Machine");
+const dashboard = info("Dashboard");
 
 /** PA-215: each setting in words, of at most 40 characters. The type makes a setting without an entry an error. */
 export const SETTING_INFO: Record<SettingKey, ReturnType<ReturnType<typeof info>>> = {
@@ -56,6 +57,8 @@ export const SETTING_INFO: Record<SettingKey, ReturnType<ReturnType<typeof info>
   "retention.hardware_fine_days": retention("Detailed hardware readings kept", "days"),
   "retention.hardware_hourly_days": retention("Hourly hardware readings kept", "days"),
   "machine.capacity": machine("People who can hold it at once", null),
+  "dashboard.price_per_million_tokens": dashboard("Paid service, price per 1M tokens", "dollars"),
+  "dashboard.price_per_kwh": dashboard("Electricity, price per kilowatt-hour", "dollars"),
 };
 
 /** PA-215: every setting with its value, default and JSON Schema, in group order and then the registry's. */

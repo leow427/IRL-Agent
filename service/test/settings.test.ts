@@ -65,6 +65,9 @@ test("the registry holds the Phase 1 to Phase 4 keys and defaults", () => {
     // Phase 4: PA-204.
     "retention.hardware_fine_days": 2,
     "retention.hardware_hourly_days": 365,
+    // PA-232.
+    "dashboard.price_per_million_tokens": null,
+    "dashboard.price_per_kwh": null,
   });
   // Every default passes its own schema.
   for (const s of Object.values(SETTINGS)) expect(s.schema.safeParse(s.default).success).toBe(true);
@@ -100,6 +103,16 @@ test("client.min_version accepts a version or null", () => {
     { old: "null", new: '"1.2.3"' },
     { old: '"1.2.3"', new: "null" },
   ]);
+});
+
+test("a price takes decimals and null, and no text", () => {
+  for (const key of ["dashboard.price_per_million_tokens", "dashboard.price_per_kwh"] as const) {
+    expect(settings.set(key, 0.145, admin)).toBe(0.145);
+    expect(settings.get(key)).toBe(0.145);
+    expect(() => settings.set(key, "0.145", admin)).toThrow(ApiError);
+    expect(settings.set(key, null, admin)).toBeNull();
+    expect(settings.get(key)).toBeNull();
+  }
 });
 
 test("set with an invalid value throws ApiError invalid_request and stores nothing", () => {
@@ -226,6 +239,8 @@ const RANGES: Array<[SettingKey, number, number]> = [
   ["queue.claim_minutes", 1, 60],
   ["queue.contact_timeout_minutes", 1, 60],
   ["retention.bookings_days", 1, 3650],
+  ["dashboard.price_per_million_tokens", 0, 1000],
+  ["dashboard.price_per_kwh", 0, 10],
 ];
 
 // Not ranges: an array (setting-constraints.test.ts), the literal 1 (S-21), versions (client-versions.test.ts) and texts (notice.test.ts).

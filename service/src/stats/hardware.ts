@@ -1,6 +1,7 @@
 import { HARDWARE_POINTS, type AdminHardwareResponse, type HardwareWindow } from "@irl/shared";
 import { sharingOf, telemetryOf, type ServiceContext } from "../context";
 import type { Db } from "../db/sqlite";
+import { HARDWARE_SAMPLE_INTERVAL_MS } from "../telemetry/index";
 import { HOUR_MS } from "../telemetry/samples";
 
 const DAY_MS = 24 * HOUR_MS;
@@ -40,6 +41,20 @@ const FINE_ROWS = `SELECT at, 1 AS samples, gpu_util_pct AS gpu_util_avg, gpu_ut
 const HOURLY_ROWS = `SELECT hour AS at, samples, gpu_util_avg, gpu_util_max, vram_used_avg, vram_used_max,
   vram_total_mib, gpu_temp_avg, gpu_temp_max, gpu_power_avg, gpu_power_max FROM hardware_hourly
   UNION ALL ${FINE_ROWS} WHERE at >= (SELECT COALESCE(MAX(hour) + ${HOUR_MS}, 0) FROM hardware_hourly)`;
+
+/**
+ * The graphics card's energy in [from, to), and the time its power readings cover (PA-231). Each reading stands for one
+ * sampling interval, and a gap adds nothing. An hourly row belongs to the span that holds its hour's start.
+ */
+export function gpuEnergy(db: Db, from: number, to: number): { wh: number; coveredMs: number } {
+  const sum = db.get<{ watts: number; samples: number }>(
+    `SELECT COALESCE(SUM(gpu_power_avg * samples), 0) AS watts, COALESCE(SUM(samples), 0) AS samples
+     FROM (${HOURLY_ROWS}) WHERE at >= ? AND at < ? AND gpu_power_avg IS NOT NULL`,
+    from,
+    to,
+  )!;
+  return { wh: (sum.watts * HARDWARE_SAMPLE_INTERVAL_MS) / HOUR_MS, coveredMs: sum.samples * HARDWARE_SAMPLE_INTERVAL_MS };
+}
 
 /** The GPU series over FINE_ROWS or HOURLY_ROWS (PA-208). */
 function gpuSeries(db: Db, from: number, to: number, source: string) {
