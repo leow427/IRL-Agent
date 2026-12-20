@@ -52,7 +52,7 @@ function fixture(overrides: Partial<SetupDeps> = {}, answer = "", homeName = "ir
     fetch: async (req) => (fetched.push(req.url), new Response(ARCHIVE)),
     run: async (cmd, cwd, env) => {
       commands.push(env ? { cmd, cwd, env } : { cmd, cwd });
-      if (cmd.join(" ") === "bun run build") {
+      if (cmd.join(" ") === "bun scripts/build.ts") {
         mkdirSync(join(pluginDir, "dist"), { recursive: true });
         writeFileSync(join(pluginDir, "dist/server.js"), "// bundle\n");
       }
@@ -99,7 +99,7 @@ test("setup lays out the plugin with server.js, tui.tsx, rpc.ts and src/, and no
   const bin = join(f.home, "opencode/2.5.1");
   expect(f.commands).toContainEqual({ cmd: ["unzip", "-o", "-q", join(f.home, "opencode/opencode-darwin-arm64.zip"), "-d", join(f.home, "opencode/.new")], cwd: undefined });
   expect(tree(join(f.home, "opencode"))).toEqual(["2.5.1", "2.5.1/opencode"]);
-  expect(f.commands).toContainEqual({ cmd: ["bun", "run", "build"], cwd: f.pluginDir });
+  expect(f.commands).toContainEqual({ cmd: ["bun", "scripts/build.ts"], cwd: f.pluginDir });
 
   const config = JSON.parse(readFileSync(join(f.home, "config/opencode.jsonc"), "utf8"));
   expect(config.plugins[0]).toEqual({
@@ -289,7 +289,7 @@ function withVscode(f: ReturnType<typeof fixture>, codeExit = 0) {
   const run = f.deps.run;
   f.deps.run = async (cmd, cwd) => {
     if (cmd[0] === CODE) return (f.commands.push({ cmd, cwd }), codeExit);
-    if (cwd === dir && cmd.join(" ") === "bun run build") {
+    if (cwd === dir && cmd.join(" ") === "bun scripts/build.ts") {
       f.commands.push({ cmd, cwd });
       mkdirSync(join(dir, "dist"), { recursive: true });
       writeFileSync(join(dir, "dist/extension.js"), "// extension\n");
@@ -317,7 +317,7 @@ test("--vscode builds the extension, packs a VSIX in IRL_HOME and installs it wi
   const dir = withVscode(f);
   const before = tree(f.root);
   await runSetup(f.deps);
-  expect(f.commands).toContainEqual({ cmd: ["bun", "run", "build"], cwd: dir });
+  expect(f.commands).toContainEqual({ cmd: ["bun", "scripts/build.ts"], cwd: dir });
   expect(f.questions).toEqual([VSCODE_QUESTION]);
   expect(VSCODE_QUESTION).toBe("Install the IRL Agent extension into VS Code? [y/N]");
   const vsix = join(f.home, VSIX);

@@ -33,6 +33,10 @@
         "solid-js": "1.9.17",
       },
     },
+    "release": {
+      "name": "@irl/release",
+      "version": "0.0.0",
+    },
     "service": {
       "name": "@irl/service",
       "version": "0.3.0",
@@ -112,6 +116,8 @@
     "@irl/client": ["@irl/client@workspace:client"],
 
     "@irl/plugin": ["@irl/plugin@workspace:plugin"],
+
+    "@irl/release": ["@irl/release@workspace:release"],
 
     "@irl/service": ["@irl/service@workspace:service"],
 

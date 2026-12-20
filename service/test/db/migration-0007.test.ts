@@ -18,6 +18,8 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 /** A database at schema version 6, as Phase 4 Task 1 left it, with the ended turn 1 and the open turn 2. */
 function v6(): Database {
   const db = new Database(path, { create: true, strict: true });
+  // Each statement is a commit of its own, and none of them has to wait for a slow disk.
+  db.run("PRAGMA synchronous = OFF");
   for (const m of MIGRATIONS.slice(0, 6)) db.run(m);
   db.run("PRAGMA user_version = 6");
   db.run("INSERT INTO users (id, display_name, role, status, created_at) VALUES (1, 'Person A', 'staff', 'active', 0)");
@@ -64,6 +66,7 @@ test("migration 0007 that fails while filling leaves version 6, and runs whole a
   expect(() => openDb(path, TEST_DB)).toThrow("integer overflow");
 
   const failed = new Database(path, { strict: true });
+  failed.run("PRAGMA synchronous = OFF");
   expect(failed.query("PRAGMA user_version").get()).toEqual({ user_version: 6 });
   expect(failed.query("SELECT name FROM sqlite_master WHERE name = 'turn_projects'").get()).toBeNull();
   failed.run("UPDATE requests SET duration_ms = 10");

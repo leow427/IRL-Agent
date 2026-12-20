@@ -140,7 +140,7 @@ test("the manifest names IRL Agent, three irl commands and no OpenCode icon", ()
     name: "irl-agent",
     displayName: "IRL Agent",
     publisher: "irl",
-    version: "0.3.0",
+    version: expect.stringMatching(/^\d+\.\d+\.\d+$/),
     license: "MIT",
     engines: { vscode: "^1.94.0" },
     main: "./dist/extension.js",

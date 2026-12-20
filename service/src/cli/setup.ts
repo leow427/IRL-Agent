@@ -4,7 +4,7 @@ import type { Readable, Writable } from "node:stream";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { systemClock, type Clock } from "../clock";
-import { isInside, loadConfig, type ServiceConfig } from "../config";
+import { loadConfig, type ServiceConfig } from "../config";
 import type { ServiceContext } from "../context";
 import { openDb } from "../db/sqlite";
 import { ApiError } from "../errors";
@@ -62,9 +62,6 @@ const COMMANDS: Record<string, { required: Flag[]; optional: Flag[]; files: numb
   "install-release": { required: ["config", "release-dir"], optional: ["allow-older"], files: 0 },
 };
 
-/** Three directories above service/src/cli/. */
-const REPO_ROOT = resolve(import.meta.dirname, "../../..");
-
 /** A service context for setup on the configured database. The caller closes ctx.db. */
 export function openContext(config: ServiceConfig, clock: Clock): ServiceContext {
   const keyPath = join(config.secrets_dir, STUDENT_ID_KEY_FILE);
@@ -97,16 +94,24 @@ function withContext<T>(config: ServiceConfig, clock: Clock, fn: (ctx: ServiceCo
   }
 }
 
-/** Resolves symbolic links where the path exists. */
+/**
+ * Whether the file lies in a Git working tree, or in a copy of this repository without Git, as on the workstation. Not
+ * asked of this program's own path, which is virtual once compiled.
+ */
 function insideRepository(file: string): boolean {
-  const real = (p: string) => {
-    try {
-      return realpathSync(p);
-    } catch {
-      return path.resolve(p);
-    }
-  };
-  return isInside(real(REPO_ROOT), real(file));
+  let at = file;
+  try {
+    // A link is followed to the file that is read.
+    at = realpathSync(file);
+  } catch {
+    // A file that does not exist is judged by its name.
+  }
+  for (;;) {
+    const parent = dirname(at);
+    if (parent === at) return false;
+    if ([".git", "bun.lock"].some((name) => existsSync(join(parent, name)))) return true;
+    at = parent;
+  }
 }
 
 const codeText = (userId: number, c: { code: string; expiresAt: number }) =>
