@@ -32,7 +32,7 @@ import { settingsCatalog } from "../../settings-info";
 import type { AppEnv } from "../app";
 import { iso, parseBody, parseId, parseQuery, toAccountInfo, toDeviceInfo } from "./device";
 
-const actor = (c: Context<AppEnv>): AuditActor => ({ kind: "user", userId: c.var.user.id, deviceId: c.var.device.id });
+export const actor = (c: Context<AppEnv>): AuditActor => ({ kind: "user", userId: c.var.user.id, deviceId: c.var.device.id });
 
 const toAdminUser = (u: UserRow & { device_count: number }): AdminUser => ({
   id: u.id,

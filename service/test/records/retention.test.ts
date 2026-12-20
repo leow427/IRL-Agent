@@ -5,6 +5,7 @@ import { consumeCode, issueCode } from "../../src/identity/codes";
 import { authenticateDeviceKey, DEVICE_IDLE_EXPIRY_MS, pendingDeviceNotices } from "../../src/identity/devices";
 import { normalizeOneTimeCode } from "../../src/identity/tokens";
 import { disableUser, getUser } from "../../src/identity/users";
+import { createViewer, linkWorks, openLink, signedIn, VIEWER_LINK_TTL_MS, VIEWER_SESSION_TTL_MS } from "../../src/identity/viewers";
 import { appendAudit, verifyAuditChain } from "../../src/records/audit";
 import { localDay, recordRequest, type RequestRecord } from "../../src/records/requests";
 import { runRetention, scheduleRetention } from "../../src/records/retention";
@@ -38,7 +39,7 @@ const request = (userId: number, startedAt: number): RequestRecord => ({
   projectId: null,
 });
 
-const empty = { requests: 0, dailyTotals: 0, dailyProjectTotals: 0, turns: 0, turnProjects: 0, securityEvents: 0, audit: 0, expiredDevices: 0, codes: 0, namesRemoved: 0, bookings: 0, outages: 0, maintenanceBlocks: 0, hardwareSamples: 0, hardwareHours: 0 };
+const empty = { requests: 0, dailyTotals: 0, dailyProjectTotals: 0, turns: 0, turnProjects: 0, securityEvents: 0, audit: 0, expiredDevices: 0, codes: 0, namesRemoved: 0, bookings: 0, outages: 0, maintenanceBlocks: 0, hardwareSamples: 0, hardwareHours: 0, viewerLinks: 0, viewerSessions: 0 };
 
 test("deletes request rows after 90 days and keeps daily totals until one year", () => {
   const { id } = seedUser(t.ctx);
@@ -181,6 +182,22 @@ test("a code is deleted at its expires_at", () => {
   expect(runRetention(t.ctx).codes).toBe(0);
   t.clock.advance(1);
   expect(runRetention(t.ctx).codes).toBe(1);
+});
+
+test("expired links and browser sessions are deleted", () => {
+  const add = () => createViewer(t.ctx, "Person A", { kind: "setup" });
+  const idle = openLink(t.ctx, add().token, null)!;
+  t.clock.advance(1);
+  const kept = openLink(t.ctx, add().token, null)!;
+  t.clock.advance(VIEWER_SESSION_TTL_MS - VIEWER_LINK_TTL_MS - 1);
+  add();
+  t.clock.advance(1);
+  const unused = add();
+  t.clock.advance(VIEWER_LINK_TTL_MS - 1);
+  expect(runRetention(t.ctx)).toMatchObject({ viewerLinks: 1, viewerSessions: 1 });
+  expect([count("viewer_links"), count("viewer_sessions"), count("viewers")]).toEqual([1, 1, 4]);
+  expect(linkWorks(t.ctx, unused.token)).toBe(true);
+  expect([idle, kept].map((s) => signedIn(t.ctx, s))).toEqual([false, true]);
 });
 
 test("replaces a disabled account's name one year after disabling", () => {

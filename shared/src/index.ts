@@ -9,3 +9,4 @@ export * from "./api/sharing";
 export * from "./api/profile";
 export * from "./api/projects";
 export * from "./api/admin-stats";
+export * from "./api/admin-viewers";

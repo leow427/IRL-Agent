@@ -24,7 +24,10 @@ const NAMES = new Map([
   [1, "Person A"],
   [2, "Person B"],
 ]);
-const LABELS = new Map([["booking.daily_cap_minutes", "Daily booking limit"]]);
+const LABELS = new Map([
+  ["booking.daily_cap_minutes", "Daily booking limit"],
+  ["viewer:3", "Person C"],
+]);
 const say = (e: AuditEntry, names = NAMES) => auditSentence(e, names, LABELS, TZ);
 
 /** An entry of each action as the service writes it, and its sentence. */
@@ -61,6 +64,10 @@ const CASES: Record<AuditAction, [Partial<AuditEntry>, string]> = {
   "profile.changed": [{ details: { by: "admin" } }, "Person A changed Person B's profile."],
   "project.created": [{ target_id: "3" }, "Person A created project 3."],
   "project.updated": [{ target_id: "3", details: { name_changed: true, active: false } }, "Person A renamed and archived project 3."],
+  "viewer.created": [{ target_kind: "viewer", target_id: "3" }, "Person A added Person C to the viewers of the web dashboard."],
+  "viewer.link_issued": [{ target_kind: "viewer", target_id: "3" }, "Person A made a dashboard link for Person C."],
+  "viewer.link_used": [{ actor_kind: "system", actor_user_id: null, target_kind: "viewer", target_id: "3" }, "A browser signed in to the web dashboard with the link of Person C."],
+  "viewer.removed": [{ target_kind: "viewer", target_id: "3" }, "Person A removed Person C from the viewers of the web dashboard."],
 };
 
 test("every audit action has a sentence in words, with names resolved at view time", () => {
@@ -94,6 +101,10 @@ test("the other values of an action's details have words too", () => {
 test("an action this client does not know still shows, by its name and details", () => {
   expect(say(entry("viewer.added", { details: { viewer_id: 3, ok: true } }))).toBe("viewer.added viewer_id 3, ok true");
   expect(say(entry("constructor"))).toBe("constructor");
+});
+
+test("a viewer who was removed reads as viewer and the id", () => {
+  expect(say(entry("viewer.removed", { target_kind: "viewer", target_id: "4" }))).toBe("Person A removed viewer 4 from the viewers of the web dashboard.");
 });
 
 test("an entry for an account with no known name reads as account and its id", () => {

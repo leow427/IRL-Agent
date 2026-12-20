@@ -16,6 +16,7 @@ export const AUDIT_GROUPS: Array<{ label: string; prefix: string }> = [
   { label: "Turns", prefix: "turn." },
   { label: "Maintenance", prefix: "maintenance." },
   { label: "Settings", prefix: "setting." },
+  { label: "Dashboard viewers", prefix: "viewer." },
   { label: "Setup", prefix: "setup." },
   { label: "Audit log", prefix: "audit." },
 ];
@@ -36,6 +37,8 @@ interface Words {
   whose(id: Value | undefined): string;
   time(key: string): string;
   label(key: string): string;
+  /** The target viewer of the web dashboard, whose name goes with the removal. */
+  viewer: string;
 }
 
 const plural = (n: string, one: string) => `${n} ${one}${n === "1" ? "" : "s"}`;
@@ -77,11 +80,15 @@ const AUDIT_SENTENCES: Record<AuditAction, (w: Words, e: AuditEntry) => string> 
     const done = [...(w.details.name_changed ? ["renamed"] : []), ...("active" in w.details ? [w.details.active ? "restored" : "archived"] : [])];
     return done.length === 0 ? `${w.who} saved project ${w.id} with no change.` : `${w.who} ${done.join(" and ")} project ${w.id}.`;
   },
+  "viewer.created": (w) => `${w.who} added ${w.viewer} to the viewers of the web dashboard.`,
+  "viewer.link_issued": (w) => `${w.who} made a dashboard link for ${w.viewer}.`,
+  "viewer.link_used": (w) => `A browser signed in to the web dashboard with the link of ${w.viewer}.`,
+  "viewer.removed": (w) => `${w.who} removed ${w.viewer} from the viewers of the web dashboard.`,
 };
 
 /**
  * An entry in words, on one line. The log holds ids only, so `names` are the accounts' names of today, and `labels` the
- * settings' names by key. An action this client does not know reads as its name and details.
+ * settings' names by key and the viewers' by `viewer:{id}`. An action this client does not know reads as its name and details.
  */
 export function auditSentence(e: AuditEntry, names: ReadonlyMap<number, string>, labels: ReadonlyMap<string, string>, tz: string): string {
   const sentence = Object.hasOwn(AUDIT_SENTENCES, e.action) ? AUDIT_SENTENCES[e.action as AuditAction] : undefined;
@@ -103,6 +110,7 @@ export function auditSentence(e: AuditEntry, names: ReadonlyMap<number, string>,
           return Number.isNaN(ms) ? "an unknown time" : formatStamp(ms, tz);
         },
         label: (key) => labels.get(key) ?? key,
+        viewer: labels.get(`viewer:${e.target_id}`) ?? `viewer ${e.target_id ?? "unknown"}`,
       },
       e,
     ),

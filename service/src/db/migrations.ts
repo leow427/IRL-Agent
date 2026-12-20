@@ -231,6 +231,26 @@ INSERT INTO turn_projects (turn_id, project_id, request_count, busy_ms)
   FROM requests WHERE outcome <> 'refused' AND turn_id IN (SELECT id FROM turns)
   GROUP BY turn_id, COALESCE(project_id, 0);
 `,
+  // 0008: the viewers of the web dashboard (D-58), each with at most one unused link, and their browser sessions.
+  // Links and sessions are stored as hashes only. AUTOINCREMENT never reuses an id, so the audit log stays unambiguous.
+  `
+CREATE TABLE viewers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_visit_at INTEGER
+);
+CREATE TABLE viewer_links (
+  viewer_id INTEGER PRIMARY KEY REFERENCES viewers(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE viewer_sessions (
+  token_hash TEXT PRIMARY KEY,
+  viewer_id INTEGER NOT NULL REFERENCES viewers(id) ON DELETE CASCADE,
+  last_visit_at INTEGER NOT NULL
+);
+`,
 ];
 
 export function migrate(db: Db): void {

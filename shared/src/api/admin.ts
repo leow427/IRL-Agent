@@ -3,7 +3,7 @@ import { AccountInfo, DeviceInfo } from "./device";
 import { BookingInfo } from "./sharing";
 
 const Role = z.enum(["staff", "admin"]);
-const DisplayName = z.string().trim().min(1).max(80);
+export const DisplayName = z.string().trim().min(1).max(80);
 const Limit = z.coerce.number().int().min(1).max(500).default(100);
 
 export const AdminUser = z.object({
@@ -63,6 +63,10 @@ export const AUDIT_ACTIONS = [
   "profile.changed",
   "project.created",
   "project.updated",
+  "viewer.created",
+  "viewer.link_issued",
+  "viewer.link_used",
+  "viewer.removed",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

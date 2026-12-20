@@ -1,5 +1,6 @@
 import type { ServiceContext } from "../context";
 import { DEVICE_IDLE_EXPIRY_MS } from "../identity/devices";
+import { VIEWER_SESSION_TTL_MS } from "../identity/viewers";
 import type { SettingKey } from "../settings";
 import { rollUpHours } from "../telemetry/samples";
 import { pruneAudit } from "./audit";
@@ -29,6 +30,8 @@ export interface RetentionReport {
   maintenanceBlocks: number;
   hardwareSamples: number;
   hardwareHours: number;
+  viewerLinks: number;
+  viewerSessions: number;
 }
 
 /**
@@ -72,6 +75,9 @@ export function runRetention(ctx: ServiceContext): RetentionReport {
       maintenanceBlocks: db.run("DELETE FROM maintenance_blocks WHERE MIN(end_at, COALESCE(removed_at, end_at)) < ?", before("retention.bookings_days")).changes,
       hardwareSamples: db.run("DELETE FROM hardware_samples WHERE at < ?", before("retention.hardware_fine_days")).changes,
       hardwareHours: db.run("DELETE FROM hardware_hourly WHERE hour < ?", before("retention.hardware_hourly_days")).changes,
+      // The same tests linkWorks and visit use, so only what no longer works is removed.
+      viewerLinks: db.run("DELETE FROM viewer_links WHERE expires_at <= ?", now).changes,
+      viewerSessions: db.run("DELETE FROM viewer_sessions WHERE last_visit_at <= ?", now - VIEWER_SESSION_TTL_MS).changes,
     };
   });
   try {

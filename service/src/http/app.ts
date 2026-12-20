@@ -10,7 +10,9 @@ import { errorResponse, installErrorHandling } from "./errors";
 import { registerAdmin } from "./routes/admin";
 import { registerAdminSharingRoutes } from "./routes/admin-sharing";
 import { registerAdminStatsRoutes } from "./routes/admin-stats";
+import { registerAdminViewersRoutes } from "./routes/admin-viewers";
 import { registerClient } from "./routes/client";
+import { dashboardHeaders, registerDashboardRoutes } from "./routes/dashboard";
 import { registerDevice } from "./routes/device";
 import { registerEvents } from "./routes/events";
 import { registerHealth } from "./routes/health";
@@ -25,6 +27,8 @@ export const API_BODY_LIMIT_BYTES = 65_536;
 
 export function createApp(ctx: ServiceContext): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
+  // First, so it also covers what the next middleware answers for a thrown non-Error. The pattern matches /dashboard too.
+  app.use("/dashboard/*", dashboardHeaders);
   app.use(async (c, next) => {
     const start = ctx.clock.now();
     c.set("ctx", ctx);
@@ -45,7 +49,7 @@ export function createApp(ctx: ServiceContext): Hono<AppEnv> {
   });
   // Registration order is run order: the body limit first, and the version check before the key check (plan Task 5).
   const limit = bodyLimit({ maxSize: API_BODY_LIMIT_BYTES, onError: () => errorResponse("request_too_large", "The request body is too large.") });
-  for (const group of ["/api/client/*", "/api/admin/*", "/api/device/*"]) app.use(group, limit);
+  for (const group of ["/api/client/*", "/api/admin/*", "/api/device/*", "/dashboard/*"]) app.use(group, limit);
   for (const group of ["/v1/*", "/api/client/*", "/api/device/*"]) app.use(group, checkClientVersion);
   // The whole body before the key check, so a request held open cannot outlast a promotion, removal or disable.
   // Hono serves the handler's later c.req.json() from its cache. /v1 re-checks the key after its body instead (Task 10).
@@ -65,6 +69,8 @@ export function createApp(ctx: ServiceContext): Hono<AppEnv> {
   registerAdmin(app, ctx);
   registerAdminSharingRoutes(app, ctx);
   registerAdminStatsRoutes(app, ctx);
+  registerAdminViewersRoutes(app, ctx);
+  registerDashboardRoutes(app, ctx);
   registerModelsRoute(app, ctx);
   registerChatRoute(app, ctx);
   installErrorHandling(app, ctx.log);
