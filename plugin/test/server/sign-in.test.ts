@@ -159,7 +159,7 @@ test("a code is sent only when one was typed", async () => {
   expect(bodies.every((b) => !("code" in b) || b.code === "ABC123")).toBe(true);
 });
 
-test("the notice and the usage rules follow the first greeting on the first device only", async () => {
+test("only an account's first device is greeted as new, and the notice and the usage rules can be read", async () => {
   const s = service();
   const first = await window(s, tempDir());
   expect((await first.call("sign_in", { student_id: STUDENT_ID })).output).toEqual({ display_name: "Person C", first_device: true });

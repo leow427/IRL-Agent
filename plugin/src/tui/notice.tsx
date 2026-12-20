@@ -1,7 +1,6 @@
-import type { NoticeResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import { createSignal } from "solid-js";
-import { noticeText } from "../view/greeting";
+import type { CardText } from "../view/cards";
 import { CardView } from "./card";
 
 /**
@@ -10,18 +9,27 @@ import { CardView } from "./card";
  */
 export function createNoticeDialog(ctx: Plugin.Context) {
   const [open, setOpen] = createSignal(false);
+  let confirm = () => {};
   const close = () => {
     if (!open()) return;
     setOpen(false);
     ctx.ui.dialog.clear();
   };
   return {
-    show(n: NoticeResponse) {
+    /** `ok` runs when the person presses OK, and `closed` once the dialog has closed for any reason. */
+    show(text: CardText, ok: () => void, closed: () => void) {
+      confirm = ok;
       setOpen(true);
-      ctx.ui.dialog.show(() => <CardView text={() => noticeText(n)} selected={() => 0} />, () => setOpen(false));
+      ctx.ui.dialog.show(() => <CardView text={() => text} selected={() => 0} />, () => (setOpen(false), closed()));
       ctx.ui.dialog.set({ size: "medium" });
     },
-    layer: (): Plugin.KeymapLayer => ({ mode: "modal", enabled: open, priority: 100, commands: [{ id: "irl.notice.ok", bind: "return", run: close }] }),
-    dispose: close,
+    /** Closes the dialog if it is open, which confirms nothing. */
+    close,
+    layer: (): Plugin.KeymapLayer => ({
+      mode: "modal",
+      enabled: open,
+      priority: 100,
+      commands: [{ id: "irl.notice.ok", bind: "return", run: () => (close(), confirm()) }],
+    }),
   };
 }

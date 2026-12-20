@@ -3,6 +3,7 @@ import { greetingText } from "../view/greeting";
 import { IrlApiError, type IrlApi } from "./api";
 import type { Clock, TimerId } from "./clock";
 import type { ClientStorage } from "./file-storage";
+import { createNotice } from "./notice";
 import type { Store } from "./store";
 
 /** While signed out, the state file is read this often, so a sign-in in another window is adopted (PA-67). */
@@ -46,6 +47,7 @@ const isAccount = (v: unknown): v is StoredAccount =>
  */
 export function createAccount(d: AccountDeps) {
   const { api, storage, store, clock } = d;
+  const notice = createNotice({ api, storage, store });
   /** The key this window uses, the one a refusal names. */
   let key: string | null = null;
   /** The greeting is "Hello, " (PA-78), and has ended at the run's first IRL request (PA-90). */
@@ -87,7 +89,7 @@ export function createAccount(d: AccountDeps) {
     // A key this window already uses keeps its stream, which a start leaves alone, so its state stays as it is. Another
     // key may be another person's: nothing of the earlier account is shown, as at a sign-out, until the service names
     // the key's account and its stream sends its status and notices.
-    if (key !== k) store.update({ service: "connecting", status: null, account: null, greeting: null, deviceNotices: [] });
+    if (key !== k) store.update({ service: "connecting", status: null, account: null, greeting: null, deviceNotices: [], noticeDue: false });
     key = k;
     stopPolling();
     start();
@@ -155,7 +157,7 @@ export function createAccount(d: AccountDeps) {
     }
     d.stop();
     key = null;
-    store.update({ service: "signed_out", status: null, account: null, greeting: null, deviceNotices: [] });
+    store.update({ service: "signed_out", status: null, account: null, greeting: null, deviceNotices: [], noticeDue: false });
     watch();
   }
 
@@ -210,16 +212,18 @@ export function createAccount(d: AccountDeps) {
       return { display_name: res.user.display_name, first_device: isFirst };
     },
 
-    /** GET /api/client/me and the device notices, at each stream opening. A refusal is thrown to the caller. */
+    /** GET /api/client/me, the staff notice (PA-238) and the device notices, at each stream opening. A refusal is thrown to the caller. */
     async refresh(): Promise<void> {
       const me = await api.me();
       await remember(me.user, me.device.limited_until);
       const v = me.client.recommended_version;
       if (v !== null && isNewer(v, d.clientVersion)) store.update({ updateAvailable: v });
+      await notice.refresh(me.user.id);
       addNotices((await api.deviceNotices()).notices);
     },
 
     addNotices,
+    notice,
 
     /**
      * Whether `stored`, the key just read from the state file, replaces this window's key, as when another window signed

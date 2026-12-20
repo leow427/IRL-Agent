@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
-- **Status:** Tasks 1 to 15 are built and committed, and the build continues with Task 16. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed, and the build may start. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The build may start before that review, because every assumption is cheap to change at this stage. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
+- **Status:** Tasks 1 to 16 are built and committed, and the build continues with Task 17. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed, and the build may start. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The build may start before that review, because every assumption is cheap to change at this stage. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
 - **Last updated:** 2026-12-19. Based on main at commit `292dded` (Phases 0 to 3 built and merged). The plan was first written against `0adbf5a`. Gaps item 14 records what differed. The facts about Basalt's status endpoint were checked on the workstation on 2026-12-12.
 
 **Goal:** Build section 19's phase 4: the admin screens of section 10.2 that Phase 3 does not build (People, Devices, Bookings, Usage, Hardware, Settings, Audit log and System), the usage and hardware views of section 10.3, and the service changes they need, so that the service is run from the admin screens. Build the read-only web dashboard for the lab's managers (D-58), with its personal links, its Viewers screen in `/admin` and the staff notice that names the managers.
@@ -1420,18 +1420,23 @@ test("the dialog draws a link with a host of at least 40 characters as one text 
   - `plugin/test/support/status-fixtures.ts`: `state()` builds a full `ClientState` and gains `noticeDue: false`.
   - `plugin/test/tui/setup.test.ts`: "D-16: a first sign-in is followed by the notice dialog..." and "a question waits while the notice dialog is on screen" depend on the removed timer, and send a state with `noticeDue: true` instead. Their other checks stay. "a sign-in that is not the account's first shows no notice" contradicts PA-238 and becomes "a sign-in that is not the account's first shows the notice under its own title", with a second case that shows nothing while `noticeDue` is false.
   - `plugin/test/server/sign-in.test.ts`: "the notice and the usage rules follow the first greeting on the first device only" becomes "only an account's first device is greeted as new, and the notice and the usage rules can be read". Its checks stay.
+  - `plugin/test/server/admin-ops.test.ts`: the helper `adminWindow` waits for the read of the device notices, the last request of an opening. The opening sends one more request now, and a stand-in reply meant for a test's own request reached that one instead. No check changes.
 
 **Interfaces:**
 - Consumes: `IrlApi.notice`, the plugin storage, `createQuestions`, `calm`, `createNoticeDialog`.
 - Produces:
   - `NOTICE_DEFAULT` with the text of the Design section.
-  - `ClientState.noticeDue: boolean`, false until the service has answered. At each opening of the live status, after the account is read and before the device notices are asked for, the server part reads the notice and compares the SHA-256 of its `notice` text with the value stored under `notice:{userId}`. A different or missing value makes it true. A failed read changes nothing, and a sign-out makes it false. The order matters to two tests in `plugin/test/server/sign-in.test.ts` ("client_too_old shows the update dialog and stops sending" and PA-79), which take the read of the device notices as the last request of an opening. The state is used, not the `ask` event, because an event that the TUI part misses at start is lost.
+  - `ClientState.noticeDue: boolean`, false until the service has answered. At each opening of the live status, after the account is read and before the device notices are asked for, the server part reads the notice and compares the SHA-256 of its `notice` text with the value stored under `notice:{userId}`. A different or missing value makes it true. A failed read changes nothing, and a sign-out makes it false. The device notices stay the last request of an opening, because tests wait for them as its end: "client_too_old shows the update dialog and stops sending" and PA-79 in `plugin/test/server/sign-in.test.ts`, and `adminWindow`. No test fails when the two reads change places, but a late read of the notice could then fall among a test's own requests. The state is used, not the `ask` event, because an event that the TUI part misses at start is lost.
   - RPC operation `notice_seen`, input `{ user_id, notice: string }`, sent when the person presses OK: it stores the digest of that text and sets `noticeDue` to false. Escape closes the dialog and stores nothing, so the notice comes back at the next start. Neither blocks any work (D-16).
   - One way to show the notice: the TUI part puts it in the question queue when `noticeDue` becomes true, once per account in a run, ready when `calm()` holds and the greeting has been typed out. This replaces the timer after a first sign-in. The title is `Welcome to IRL Agent` after an account's first sign-in ever, and `What IRL Agent records` otherwise.
 
+  - Added while building: the dialog reads the notice with `notice` and the input `{ asking: true }`, and the answer then has `due` too. A second window that still waits to show the notice skips it when the first window has confirmed it. `/notice` sends no `asking` and gets the same answer as before.
+
+Limits, accepted: when two windows already show the notice, OK in one closes the other's only at its next reconnect. When they show different texts and the older one is confirmed last, the notice shows once more. A dialog whose read fails, and a text that changes after the notice was shown in a run, wait for the next start.
+
 A consequence: a person who signs in on a second laptop sees the notice once there.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/settings.test.ts (extended)
@@ -1450,15 +1455,15 @@ test("the notice shows once after a first sign-in, with the welcome title", asyn
 test("a person who saw the old text sees the new one under its own title, and not over a request or a typed prompt", async () => { /* ... */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/settings.test.ts plugin/test/server/notice.test.ts plugin/test/tui plugin/test/view/greeting.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/settings.test.ts plugin/test/server/notice.test.ts plugin/test/tui plugin/test/view/greeting.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** the text, the digest, the operation and the question.
+- [x] **Step 3: Implement** the text, the digest, the operation and the question.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then `bun test plugin` and `bun run typecheck`. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then `bun test plugin` and `bun run typecheck`. Expected: PASS.
 
-- [ ] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat: name the managers in the notice and show a changed notice once`.
+- [x] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat: name the managers in the notice and show a changed notice once`.
 
 ### Task 17: The dashboard page and its print version
 

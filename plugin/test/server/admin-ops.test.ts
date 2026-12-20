@@ -23,7 +23,10 @@ async function adminWindow() {
   const { key, device } = seedDevice(s.t.ctx, admin.id, { withCode: true });
   await s.storage.set("device", key);
   await s.storage.set("account", { userId: admin.id, displayName: "Person A", role: "admin" });
-  return { s, w: await pluginWindow(s, cleanups), admin, device };
+  const w = await pluginWindow(s, cleanups);
+  // The last request of the stream's opening, so none of them lands among the test's own.
+  while (!s.sent.some((r) => r.path === "/api/client/device-notices")) await Bun.sleep(1);
+  return { s, w, admin, device };
 }
 
 test("admin_users lists every person", async () => {

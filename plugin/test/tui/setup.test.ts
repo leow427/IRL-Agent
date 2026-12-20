@@ -2,7 +2,7 @@ import { afterEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { BoxRenderable, TextRenderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { getOwner } from "solid-js";
-import { noticeText, UPDATE_DIALOG, updateToast } from "../../src/view/greeting";
+import { noticeText, RECORDS_TITLE, UPDATE_DIALOG, updateToast } from "../../src/view/greeting";
 import type { ClientState } from "../../src/core/store";
 import { SETTINGS, type SettingKey } from "../../../service/src/settings";
 import { settingsCatalog } from "../../../service/src/settings-info";
@@ -267,6 +267,8 @@ test("PA-111: the sign-in dialog opens once when signed out with the IRL model e
   d.cleanup();
 });
 
+/** The account that `drive` signs in. */
+const SIGNED_IN = { userId: 2, displayName: "Person A", role: "staff" as const, limitedUntil: null };
 const signedOut = () => state({ service: "signed_out", account: null, status: null });
 
 test("D-16: a first sign-in is followed by the notice dialog, and closing the plugin closes it", async () => {
@@ -279,6 +281,7 @@ test("D-16: a first sign-in is followed by the notice dialog, and closing the pl
   await form.enter(0);
   await form.enter(1);
   expect(d.shown.calls).toEqual(["sign_in"]);
+  d.send(state({ account: SIGNED_IN, noticeDue: true }));
   await Bun.sleep(10);
   expect(d.shown.calls).toEqual(["sign_in", "notice"]);
   expect(d.shown.dialogs).toBe(2);
@@ -311,17 +314,218 @@ test("PA-112: the device notice opens large on Open /devices, so Enter acknowled
   d.cleanup();
 });
 
-test("a sign-in that is not the account's first shows no notice", async () => {
-  const d = await drive({ firstDevice: false });
+test("a sign-in that is not the account's first shows the notice under its own title", async () => {
+  for (const noticeDue of [true, false]) {
+    const d = await drive({ firstDevice: false });
+    await signIn(d);
+    d.send(state({ account: SIGNED_IN, noticeDue }));
+    await Bun.sleep(10);
+    expect(d.shown.calls).toEqual(noticeDue ? ["sign_in", "notice"] : ["sign_in"]);
+    expect(titles(d)).toEqual(noticeDue ? [RECORDS_TITLE] : []);
+    d.cleanup();
+  }
+});
+
+test("another account after a first sign-in gets the notice under its own title", async () => {
+  const d = await drive();
+  await signIn(d);
+  d.send(state({ account: OTHER, noticeDue: true }));
+  await settle();
+  expect(titles(d)).toEqual([RECORDS_TITLE]);
+  d.cleanup();
+});
+
+test("a notice due again after OK is not shown again in the same run", async () => {
+  const d = await drive();
+  d.send(state({ noticeDue: true }));
+  await settle();
+  d.key("irl.notice.ok", "return");
+  d.send(state());
+  await settle();
+  d.send(state({ noticeDue: true }));
+  await settle();
+  expect(titles(d)).toEqual([RECORDS_TITLE]);
+  expect(d.open()).toBe(false);
+  d.cleanup();
+});
+
+/** A driven TUI part whose first read of the notice waits until `release`. */
+async function withHeldNotice() {
+  let release!: () => void;
+  let held: Promise<void> | null = new Promise<void>((r) => (release = r));
+  const d = await drive({
+    answer: (op) => {
+      if (op !== "notice" || held === null) return undefined;
+      const wait = held;
+      held = null;
+      return wait.then(() => ({ ok: true, output: { notice: "Recorded.", usage_rules: "Rules." } }));
+    },
+  });
+  d.send(state({ noticeDue: true }));
+  expect(d.shown.calls).toEqual(["notice"]);
+  return { d, release };
+}
+
+test("a card that opens while the notice is read stays, and the notice follows once it has closed", async () => {
+  const { d, release } = await withHeldNotice();
+  const card = state({ noticeDue: true, status: status({ cards: [{ type: "still_there", release_at: at(5 * MIN) }] }) });
+  d.send(card);
+  expect(d.shown.dialogs).toBe(1);
+  release();
+  await settle();
+  d.send(card);
+  await settle();
+  expect(d.shown.dialogs).toBe(1);
+  expect(titles(d)).not.toContain(RECORDS_TITLE);
+  d.send(state({ noticeDue: true }));
+  await settle();
+  d.send(state({ noticeDue: true }));
+  await settle();
+  expect(d.shown.dialogs).toBe(2);
+  expect(titles(d).at(-1)).toBe(RECORDS_TITLE);
+  d.cleanup();
+});
+
+test("a sign-out while the notice is read shows nothing, and the next account confirms its own", async () => {
+  const { d, release } = await withHeldNotice();
+  d.send(signedOut());
+  release();
+  await settle();
+  expect(d.shown.dialogs).toBe(0);
+  d.send(state({ account: OTHER, noticeDue: true }));
+  await settle();
+  expect(titles(d)).toEqual([RECORDS_TITLE]);
+  d.key("irl.notice.ok", "return");
+  expect(d.shown.inputs.filter((i) => i.op === "notice_seen")).toEqual([{ op: "notice_seen", input: { user_id: 99, notice: "Recorded." } }]);
+  d.cleanup();
+});
+
+/** Signs in through the dialog of a signed-out client. */
+async function signIn(d: Driven) {
   d.select({ providerID: "irl", modelID: "irl" });
   d.send(signedOut());
   const form = d.shown.renders[0]!().props.form;
   form.input(0, "0000000");
   await form.enter(0);
   await form.enter(1);
-  await Bun.sleep(10);
-  expect(d.shown.calls).toEqual(["sign_in"]);
+}
+
+test("the notice shows once after a first sign-in, with the welcome title", async () => {
+  const d = await drive();
+  await signIn(d);
+  const greeted = state({ account: SIGNED_IN, noticeDue: true, greeting: { text: "Hello, Person A", typing: true } });
+  d.send(greeted);
+  await settle();
+  // The greeting is typed out first.
+  expect(titles(d)).toEqual([]);
+  await until(() => titles(d).length === 1);
+  d.send(greeted);
+  await settle();
+  expect(d.shown.renders.at(-1)!().props.text().title).toBe("Welcome to IRL Agent");
+  d.key("irl.notice.ok", "return");
+  expect(d.open()).toBe(false);
+  d.send(greeted);
+  await settle();
+  d.send(state({ account: SIGNED_IN }));
+  await settle();
+  expect(titles(d)).toEqual(["Welcome to IRL Agent"]);
+  expect(d.shown.inputs.filter((i) => i.op === "notice_seen")).toEqual([{ op: "notice_seen", input: { user_id: 2, notice: "Recorded." } }]);
   d.cleanup();
+});
+
+test("a person who saw the old text sees the new one under its own title, and not over a request or a typed prompt", async () => {
+  const d = await drive();
+  const due = (over: Partial<ClientState> = {}) => d.send(state({ noticeDue: true, ...over }));
+  due({ hold: { mode: "waiting", count: 1 } });
+  await settle();
+  d.session("running");
+  due();
+  await settle();
+  d.session("idle", "half a prompt");
+  due();
+  await settle();
+  d.session("idle");
+  // Nor while the service cannot be reached.
+  due({ service: "unreachable" });
+  await settle();
+  expect(d.shown.calls).toEqual([]);
+  due();
+  await settle();
+  expect(titles(d)).toEqual([RECORDS_TITLE]);
+  // Escape confirms nothing, and the notice does not come back in this run.
+  d.escape();
+  due();
+  await settle();
+  expect(titles(d)).toEqual([RECORDS_TITLE]);
+  expect(d.shown.calls).toEqual(["notice"]);
+  d.cleanup();
+});
+
+test("a prompt typed while the notice is read keeps it waiting, and it then shows once", async () => {
+  let release!: () => void;
+  let held: Promise<void> | null = new Promise<void>((r) => (release = r));
+  const d = await drive({ answer: (op) => (op === "notice" && held ? held.then(() => ({ ok: true, output: { notice: "Recorded.", usage_rules: "Rules." } })) : undefined) });
+  d.send(state({ noticeDue: true }));
+  d.session("idle", "half a prompt");
+  release();
+  held = null;
+  await settle();
+  expect(titles(d)).toEqual([]);
+  d.session("idle");
+  for (let i = 0; i < 3; i++) (d.send(state({ noticeDue: true })), await settle());
+  d.escape();
+  for (let i = 0; i < 3; i++) (d.send(state({ noticeDue: true })), await settle());
+  expect(titles(d)).toEqual([RECORDS_TITLE]);
+  d.cleanup();
+});
+
+test("a card that opens over the notice brings it back once the card has closed", async () => {
+  const d = await drive();
+  d.send(state({ noticeDue: true }));
+  await settle();
+  d.send(state({ noticeDue: true, status: status({ cards: [{ type: "still_there", release_at: at(5 * MIN) }] }) }));
+  await settle();
+  expect(d.shown.calls).not.toContain("notice_seen");
+  d.send(state({ noticeDue: true }));
+  await settle();
+  d.send(state({ noticeDue: true }));
+  await settle();
+  expect(d.shown.renders.at(-1)!().props.text().title).toBe(RECORDS_TITLE);
+  expect(d.open()).toBe(true);
+  d.cleanup();
+});
+
+test("the notice closes when the account changes or another window confirmed it, and the next account gets its own", async () => {
+  const d = await drive();
+  d.send(state({ noticeDue: true }));
+  await settle();
+  expect(d.open()).toBe(true);
+  // As a new key does: no account until the service names it.
+  d.send(state({ service: "connecting", account: null, status: null }));
+  expect(d.open()).toBe(false);
+  d.send(state({ account: OTHER, noticeDue: true }));
+  await settle();
+  expect(d.open()).toBe(true);
+  expect(titles(d)).toEqual([RECORDS_TITLE, RECORDS_TITLE]);
+  d.send(state({ account: OTHER }));
+  expect(d.open()).toBe(false);
+  expect(d.shown.calls).toEqual(["notice", "notice"]);
+  d.cleanup();
+});
+
+test("a notice confirmed in another window since it became due, or one that cannot be read, is not shown", async () => {
+  for (const answer of [{ ok: true, output: { notice: "Recorded.", usage_rules: "Rules.", due: false } }, { ok: false, code: "network", message: "No answer." }]) {
+    const d = await drive({ answer: (op) => (op === "notice" ? answer : undefined) });
+    d.send(state({ noticeDue: true }));
+    await settle();
+    expect(d.shown.inputs).toEqual([{ op: "notice", input: { asking: true } }]);
+    expect(d.shown.dialogs).toBe(0);
+    // It holds no other question back.
+    d.ask("project", { directory: "/work/project" });
+    await settle();
+    expect(d.shown.selects).toHaveLength(1);
+    d.cleanup();
+  }
 });
 
 test("a sign-in dialog closed by Escape is not opened again by the same signed-out state", async () => {
@@ -533,6 +737,7 @@ test("a question waits while the notice dialog is on screen", async () => {
   form.input(0, "0000000");
   await form.enter(0);
   await form.enter(1);
+  d.send(state({ noticeDue: true }));
   await Bun.sleep(10);
   expect(d.shown.calls).toEqual(["sign_in", "notice"]);
   d.ask("project", { directory: "/work/project" });

@@ -1,9 +1,9 @@
-import type { NoticeResponse } from "@irl/shared";
 import { Plugin } from "@opencode/plugin/tui";
 import { createRoot, createSignal } from "solid-js";
 import { systemClock } from "../core/clock";
 import type { ClientState } from "../core/store";
-import { UPDATE_DIALOG } from "../view/greeting";
+import type { RpcOps } from "../rpc-ops";
+import { NOTICE_TITLE, noticeText, RECORDS_TITLE, UPDATE_DIALOG } from "../view/greeting";
 import { statusLine } from "../view/status-line";
 import { createAdminScreens } from "./admin";
 import { createBookScreen } from "./book";
@@ -73,21 +73,14 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   const greetingVisible = () => state()?.greeting != null && modelIsIrl();
 
   const notice = createNoticeDialog(ctx);
-  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Who signed in here for the first time ever, whose notice welcomes them. The sign-in's answer names no account ID. */
+  let welcome: string | null = null;
   const form = createSignInForm({
     createSignal,
     submit: (input) => irl.call("sign_in", input),
     done: (output) => {
+      welcome = output.first_device ? output.display_name : null;
       ctx.ui.dialog.clear();
-      if (!output.first_device) return;
-      // D-16: the notice follows the first greeting, once it is typed out.
-      noticeTimer = setTimeout(
-        async () => {
-          const result = await irl.call("notice", {});
-          if (result.ok) notice.show(result.output as NoticeResponse);
-        },
-        state()?.greeting?.typing ? 1000 : 0,
-      );
     },
   });
   asks.sign_in = () => showSignIn(ctx, form);
@@ -107,6 +100,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     if (bookings.set(userId())) (book.account(), calendar.account());
     if (records.set(userId())) (usage.account(), devices.account(), noticeScreen.account(), admin.account());
     cards.update();
+    noticeNow();
     // A question that found another dialog on screen opens once it has closed.
     questions.retry();
   };
@@ -186,6 +180,37 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     }, ready);
   };
   asks.profile = () => askProfile(calm);
+  // PA-238: the notice is asked about when it becomes due, and shown once per account in a run.
+  const noticed = new Set<number>();
+  let noticeFor: number | null = null;
+  const noticeNow = () => {
+    const at = state()?.noticeDue ? userId() : null;
+    if (at === noticeFor) return;
+    noticeFor = at;
+    // Another account signed in, or another window confirmed it.
+    notice.close();
+    if (at !== null && !noticed.has(at)) askNotice(at);
+  };
+  let latestNotice: object;
+  const askNotice = (at: number) => {
+    const mine = (latestNotice = {});
+    const stale = () => latestNotice !== mine || noticeFor !== at || events.signal.aborted;
+    // D-16: the notice follows the greeting, once it is typed out.
+    const ready = () => stale() || (state()?.service === "ok" && !greeting.typing() && calm());
+    questions.ask(async (done) => {
+      if (stale()) return done();
+      const result = await irl.call("notice", { asking: true });
+      // A notice that cannot be read comes back at the next start. A dialog that opened meanwhile stays, and the queue
+      // keeps the question.
+      if (stale() || !result.ok || dialogOpen()) return done();
+      const n = result.output as RpcOps["notice"]["output"];
+      if (n.due === false) return done();
+      if (!ready()) return askNotice(at), done();
+      noticed.add(at);
+      const title = welcome !== null && welcome === state()?.account?.displayName ? NOTICE_TITLE : RECORDS_TITLE;
+      notice.show(noticeText(n, title), () => void irl.call("notice_seen", { user_id: at, notice: n.notice }), done);
+    }, ready);
+  };
   // PA-84: the server part asks about the folder of a request, the palette command about the TUI's own folder. The
   // command opens at once, and a question still waiting for its folder is dropped.
   const offered = new Set<string>();
@@ -230,8 +255,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     cards.dispose();
     ctx.renderer.keyInput.off("keypress", finishGreeting);
     greeting.dispose();
-    clearTimeout(noticeTimer);
-    notice.dispose();
+    notice.close();
     questions.dispose();
     if (form.isOpen() || choice.spec() !== null || questions.isOpen() || memory.isDialogOpen() || bookings.isDialogOpen() || records.isDialogOpen())
       ctx.ui.dialog.clear();

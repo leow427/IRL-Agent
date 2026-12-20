@@ -16,6 +16,8 @@ export type ClientState = {
   rules: CalendarResponse["rules"] | null;
   deviceNotices: DeviceInfo[];
   memoryEnabled: boolean;
+  /** PA-238: the notice differs from the one the account last confirmed here. False until the service has answered. */
+  noticeDue: boolean;
 };
 
 export interface Store {
@@ -37,6 +39,7 @@ export function createStore(): Store {
     rules: null,
     deviceNotices: [],
     memoryEnabled: false,
+    noticeDue: false,
   };
   const listeners = new Set<(s: ClientState) => void>();
   return {

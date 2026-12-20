@@ -22,10 +22,13 @@ export const updateToast = (version: string): ToastEvent => ({ message: `IRL Age
 /** The dialog for `client_too_old`. */
 export const UPDATE_DIALOG = { title: "IRL Agent needs an update", message: "Run the installer again to update. The lab's model is paused until then." } as const;
 
+/** The notice's title after an account's first sign-in ever. */
 export const NOTICE_TITLE = "Welcome to IRL Agent";
+/** Its title otherwise: on another laptop, or when the text changed (PA-238). */
+export const RECORDS_TITLE = "What IRL Agent records";
 
-/** D-16: the notice and the usage rules in one dialog with one button, after the first greeting on the first device. */
-export const noticeText = (n: NoticeResponse): CardText => ({ title: NOTICE_TITLE, lines: [n.notice, "", n.usage_rules], buttons: ["OK"] });
+/** D-16: the notice and the usage rules in one dialog with one button. */
+export const noticeText = (n: NoticeResponse, title = NOTICE_TITLE): CardText => ({ title, lines: [n.notice, "", n.usage_rules], buttons: ["OK"] });
 
 /** `/notice` (section 11.4): the notice and the usage rules again, and where the memory notes are kept. */
 export const noticeScreen = (n: NoticeResponse): string[] => [

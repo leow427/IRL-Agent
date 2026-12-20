@@ -55,6 +55,7 @@ export function state(over: Partial<ClientState> = {}): ClientState {
     rules: null,
     deviceNotices: [],
     memoryEnabled: false,
+    noticeDue: false,
     ...over,
   };
 }

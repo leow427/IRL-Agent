@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { AdminViewersResponse, ViewerLinkResponse } from "@irl/shared";
 import { verifyAuditChain } from "../../src/records/audit";
+import { NOTICE_DEFAULT } from "../../src/settings";
 import { call, createTestContext, seedDevice, seedUser } from "../support/harness";
 
 const DAY = 86_400_000;
@@ -93,6 +94,16 @@ test("notice_is_default is false once an admin changed the notice", async () => 
   expect((await list()).notice_is_default).toBe(true);
   await call(t.app, "PUT", "/api/admin/settings/notice.recorded_text", { key, body: { value: "Another text." } });
   expect((await list()).notice_is_default).toBe(false);
+});
+
+test("PA-238: the earlier default, stored as a value, is kept and counts as not the default", async () => {
+  const earlier =
+    "IRL Agent records when you use the lab's model, for how long, and for which project. Admins can see these records. The service also stores your profile file, which admins can read and edit. The IRL service never stores your prompts, replies or code. Work you send to another model goes to that provider and is handled under its terms. Type /records to see everything the service holds about you.";
+  t.ctx.settings.set("notice.recorded_text", earlier, { kind: "setup" });
+  expect((await list()).notice_is_default).toBe(false);
+  expect(t.ctx.settings.get("notice.recorded_text")).toBe(earlier);
+  t.ctx.settings.set("notice.recorded_text", NOTICE_DEFAULT, { kind: "setup" });
+  expect((await list()).notice_is_default).toBe(true);
 });
 
 test("adding, issuing, use and removal are in the audit log, and the chain verifies", async () => {

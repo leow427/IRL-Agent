@@ -68,8 +68,13 @@ export type RpcOps = {
   here: { input: Record<string, never>; output: HereResponse };
   /** D-51: enrolls the laptop, or adopts a key another window stored. The key never crosses the RPC. */
   sign_in: { input: { student_id: string; code?: string }; output: { display_name: string; first_device: boolean } };
-  /** D-16: the notice and the usage rules. */
-  notice: { input: Record<string, never>; output: NoticeResponse };
+  /**
+   * D-16: the notice and the usage rules. `asking` marks the read of the notice dialog, whose answer says whether the
+   * notice is still due, since another window may have confirmed it.
+   */
+  notice: { input: { asking?: boolean }; output: NoticeResponse & { due?: boolean } };
+  /** PA-238: OK on the dialog that showed this `notice` text. */
+  notice_seen: { input: { user_id: number; notice: string }; output: Record<string, never> };
   /** "It was me" on the device notice card: acknowledges the device it names, the oldest notice (PA-111). */
   ack_device_notices: { input: Record<string, never>; output: Record<string, never> };
   /**

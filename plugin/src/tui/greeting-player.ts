@@ -25,6 +25,8 @@ export function createGreetingPlayer(clock: Clock, createSignal: SignalFactory) 
   return {
     /** The line as drawn now. */
     line: () => shown() + (typing() ? "▌" : ""),
+    /** Whether the line is still being typed. */
+    typing,
     play(text: string, animate: boolean) {
       if (text === played) return;
       stop();

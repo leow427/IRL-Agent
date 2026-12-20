@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { DeviceInfo } from "@irl/shared";
 import { cardText } from "../../src/view/cards";
-import { greetingText, NOTICE_TITLE, SIGN_IN, noticeScreen, noticeText, typingFrames, UPDATE_DIALOG, updateToast } from "../../src/view/greeting";
+import { greetingText, NOTICE_TITLE, RECORDS_TITLE, SIGN_IN, noticeScreen, noticeText, typingFrames, UPDATE_DIALOG, updateToast } from "../../src/view/greeting";
 import { widthOf } from "../../src/view/width";
 import { at, NOW, TZ } from "../support/status-fixtures";
 
@@ -55,6 +55,9 @@ test("D-51, PA-79 and D-16: the sign-in lines, the update toast and dialog, and 
   expect(SIGN_IN).toEqual({ studentId: "Enter student ID for IRL Agent", code: "One-time code, if your account needs one (Enter to skip)" });
   expect(UPDATE_DIALOG).toEqual({ title: "IRL Agent needs an update", message: "Run the installer again to update. The lab's model is paused until then." });
   expect(noticeText({ notice: "Recorded.", usage_rules: "Rules." })).toEqual({ title: NOTICE_TITLE, lines: ["Recorded.", "", "Rules."], buttons: ["OK"] });
+  // PA-238: the welcome is for an account's first sign-in ever.
+  expect(noticeText({ notice: "Recorded.", usage_rules: "Rules." }, RECORDS_TITLE).title).toBe("What IRL Agent records");
+  expect(NOTICE_TITLE).toBe("Welcome to IRL Agent");
 });
 
 test("/notice shows the notice, the usage rules and where the memory notes are, within 80 columns", () => {

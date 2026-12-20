@@ -276,7 +276,16 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     // `/records`, `/devices`, `/notice` and `/admin` (section 10.1), scoped as the booking screens are. Nothing reaches the
     // service while signed out.
     const forRecords = scoped(RECORDS_SIGNED_OUT);
-    ops.notice = { input: z.object({}), run: scoped(NOTICE_SIGNED_OUT)(() => api.notice()) };
+    const forNotice = scoped(NOTICE_SIGNED_OUT);
+    ops.notice = {
+      input: z.object({ asking: z.boolean().optional() }),
+      run: forNotice(async (i: { user_id?: number; asking?: boolean }) => {
+        const reader = store.get().account!.userId;
+        const n = await api.notice();
+        return i.asking ? { ...n, due: await account.notice.check(reader, n.notice) } : n;
+      }),
+    };
+    ops.notice_seen = { input: z.object({ user_id: userId, notice: z.string() }), run: forNotice(async (i) => (await account.notice.seen(i.user_id, i.notice), {})) };
     ops.usage = { input: z.object({}), run: forRecords(() => api.usage()) };
     // PA-96: the whole UsageResponse, in a new file only, named for the lab's day.
     ops.save_usage = {
