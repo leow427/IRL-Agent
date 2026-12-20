@@ -11,3 +11,16 @@ export async function writeEvent(run: Run, e: { id: number; type: "INFORMATION" 
   const args = ["/L", "APPLICATION", "/SO", EVENT_SOURCE, "/ID", String(e.id), "/T", e.type, "/D", e.text];
   return (await run(system32("eventcreate.exe"), args, { signal })).status === 0;
 }
+
+/**
+ * Runs one Windows PowerShell 5.1 command and returns its output lines. Values reach it in `env`, never in its text. The
+ * module path is Windows' own: PowerShell 7 hands its modules down, and a profile folder comes first otherwise.
+ */
+export async function powershell(run: Run, command: string, env: Record<string, string> = {}): Promise<string[]> {
+  const text = `$ErrorActionPreference = 'Stop'; $env:PSModulePath = $PSHOME + '\\Modules'; ${command}`;
+  const r = await run(system32("WindowsPowerShell\\v1.0\\powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command", text], { env });
+  if (r.status !== 0) throw new Error(`A PowerShell command failed. ${r.stderr.trim()}`);
+  return r.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+}
+
+export const escapeXml = (s: string): string => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");

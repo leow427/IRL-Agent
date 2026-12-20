@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { MACHINE_BUSY_STATUS, StreamEvent, type StatusResponse } from "@irl/shared";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runSetup, type SetupIo } from "../../src/cli/setup";
@@ -79,7 +79,7 @@ async function openEvents(base: string, key: string) {
 test("Phase 2 end to end: queue, offer, booking, warning, I'm here, restart mid-booking, release, audit, logs", async () => {
   const engine = await startFakeEngine(sseCompletion("hello from the fake", { prompt_tokens: 11, completion_tokens: 7 }));
   cleanups.push(engine.stop);
-  const dir = mkdtempSync(join(tmpdir(), "irl-e2e2-"));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "irl-e2e2-")));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const secrets = join(dir, "secrets");
   const configPath = join(dir, "service.config.json");

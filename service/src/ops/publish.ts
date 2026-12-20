@@ -6,7 +6,7 @@ import { removeIfFree, rename, writeNew, writeWhole } from "../../../client/src/
 import { parseServiceUrl } from "../../../plugin/src/core/service-url";
 
 // Bytes that are not UTF-8 throw, and a byte order mark stays, so that the parsers refuse it.
-const decode = (data: Uint8Array) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
+export const decode = (data: Uint8Array) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
 
 /** Fills a bootstrap's placeholders. Both shells read the values inside quotes, so only plain characters are let in. */
 export function renderBootstrap(template: string, o: { publicUrl: string; signers: string }): string {
@@ -22,7 +22,8 @@ export function renderBootstrap(template: string, o: { publicUrl: string; signer
   });
 }
 
-function published(installDir: string): { version: string; manifest: Uint8Array } | null {
+/** The release that /install/ serves, or null when there is none that can be read. */
+export function published(installDir: string): { version: string; manifest: Uint8Array } | null {
   try {
     const manifest = readFileSync(join(installDir, "release.txt"));
     return { version: parseManifest(decode(manifest)).version, manifest };

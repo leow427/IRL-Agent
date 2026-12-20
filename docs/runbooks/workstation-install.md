@@ -1,0 +1,234 @@
+# Install the service on the workstation
+
+This runbook moves the control service from the window it has run in since Phase 1 to a Windows service under its own account, and installs a release. It is for an administrator of the workstation. `PA-nn` refers to `docs/plans/phase-5-rollout-engineering.md`.
+
+Later releases need only Parts 1 and 3. The rollback of a later release is in `docs/runbooks/upgrades.md`.
+
+## How to use this runbook
+
+- **Window A** is a Windows PowerShell 5.1 window opened with "Run as administrator". **Window S** is the elevated window in which the Phase 4 service runs.
+- Each command is one line. Replace every placeholder before pressing Enter.
+- Choose a time when nobody works or has a booking, because everyone loses the connection while the service is stopped.
+- Record the results in `docs/results/`, without paths inside a person's profile, keys or names.
+
+| Placeholder | Meaning |
+|---|---|
+| `<data-dir>`, `<secrets-dir>` | The folders of the service in use, from Step 4 of `docs/runbooks/phase-1-acceptance.md` |
+| `<config-dir>` | A new folder for the configuration, such as `C:\ProgramData\irl-agent\config`. It must not lie inside `<data-dir>` |
+| `<admin-dir>`, `<logs-dir>`, `<install-dir>` | Three folders that do **not** exist yet, such as `C:\ProgramData\irl-agent\admin`, `...\logs` and `...\install`. The command creates them |
+| `<release-dir>` | The folder of the release on the workstation, such as `C:\ProgramData\irl-agent-release\0.5.0` |
+| `<engine-task>` | The name of the scheduled task that runs Basalt |
+| `<public-url>` | The address that laptops use, `https://<host>`. Until the network path exists, the loopback address of the port forward, such as `http://127.0.0.1:8787` |
+| `<repo-dir>` | The repository copy that the Phase 4 service runs from. It is kept, because going back needs it |
+
+Write each folder with its full name. A short name such as `PROGRA~1`, a drive letter made with `subst`, and a link are refused.
+
+Choose folders below `C:\ProgramData`. The command refuses a folder when another account could rename, delete or take over a folder above it, which is normal for folders on other drives. If the command names such a folder, choose a place directly below `C:\ProgramData`, such as `C:\ProgramData\irl-agent-config`. If `<data-dir>` or `<secrets-dir>` lies below it, move that folder there while the service is stopped, change its path in the configuration, and repeat Step 8. Do not close `C:\ProgramData\irl-agent` itself with the command in Step 8, because the start script of the engine lies there.
+
+## Part 1: Check the release by hand
+
+The programs of a release run with administrator rights, and a program cannot vouch for itself. So the release is checked with Windows' own tools before anything in it is started.
+
+**Step 1. Make a folder that only administrators can write, and copy the release into it.** Window A.
+
+```powershell
+$parent = Split-Path "<release-dir>"; $a = New-Object Security.AccessControl.DirectorySecurity; $a.SetSecurityDescriptorSddlForm("O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"); [IO.Directory]::CreateDirectory($parent, $a) | Out-Null; "Owner: " + (Get-Acl $parent).Owner; icacls $parent
+```
+
+Expected: `Owner: BUILTIN\Administrators`, and `BUILTIN\Administrators` and `NT AUTHORITY\SYSTEM` with `(OI)(CI)(F)`, and nobody else. The command creates the folder already closed and does not change one that exists. **If the owner or the list differs, choose a new folder.** The owner of a folder can always change its permissions, and so replace a program in it.
+
+Then copy the complete release folder, with `release.txt.sig`, to `<release-dir>`.
+
+**Step 2. Create the folder for the configuration.** Window A. Only for the first install.
+
+```powershell
+if (Test-Path "<config-dir>") { "<config-dir> exists already: choose a new folder" } else { $a = New-Object Security.AccessControl.DirectorySecurity; $a.SetSecurityDescriptorSddlForm("O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"); [IO.Directory]::CreateDirectory("<config-dir>", $a) | Out-Null; "Owner: " + (Get-Acl "<config-dir>").Owner; icacls "<config-dir>" }
+```
+
+Expected: the same owner and the same two entries as in Step 1.
+
+**Step 3. Write the trust file.** Window A. Only for the first install. The two lines come from `release/allowed_signers` in a reviewed clone of the repository, **never from the release folder**. Each has three words: `irl-release`, `ssh-ed25519` and the key.
+
+```powershell
+[IO.File]::WriteAllText("<config-dir>\allowed_signers", (@("<first line>", "<second line>") -join "`n") + "`n"); Get-Content "<config-dir>\allowed_signers" | ForEach-Object { $_.Substring(12) | & "$env:SystemRoot\System32\OpenSSH\ssh-keygen.exe" -l -f - }
+```
+
+Expected: two lines that start with `256 SHA256:`. Compare both fingerprints with those the key holders gave. **If one differs, stop.**
+
+**Step 4. Check the signature.** Window A. `Start-Process` hands the file to the program as it is. The pipe of PowerShell 5.1 would change it.
+
+```powershell
+(Start-Process "$env:SystemRoot\System32\OpenSSH\ssh-keygen.exe" -ArgumentList '-Y verify -f "<config-dir>\allowed_signers" -I irl-release -n irl-release -s "<release-dir>\release.txt.sig"' -RedirectStandardInput "<release-dir>\release.txt" -NoNewWindow -Wait -PassThru).ExitCode
+```
+
+Expected: `Good "irl-release" signature for irl-release`, with one of the two fingerprints, and `0`.
+
+**Step 5. Check every file.** Window A.
+
+```powershell
+$dir = "<release-dir>"; $want = Get-Content "$dir\release.txt" | Where-Object { $_ -like "file *" } | ForEach-Object { $_.Substring(5) }; $have = Get-ChildItem $dir -Recurse -File -Force | ForEach-Object { $name = $_.FullName.Substring($dir.Length + 1).Replace("\", "/"); if ($name -notin "release.txt", "release.txt.sig") { (Get-FileHash -LiteralPath $_.FullName).Hash.ToLower() + " " + $name } }; $bad = Compare-Object $want $have; if ($bad) { $bad } else { "All $($want.Count) files match, and there is no other file" }
+```
+
+Expected: the line that starts with `All`. Any other line names a file that is missing, changed or not part of the release. **If a check fails, do not run anything from this folder.** Delete it and copy the release again.
+
+## Part 2: Move from the window to the service
+
+Do this once.
+
+**Step 6. Stop the service in Window S** with Ctrl+C. Nothing may use the database from here on. Expected, in Window A: no output from
+
+```powershell
+Get-NetTCPConnection -State Listen -LocalPort 8787,8788 -ErrorAction SilentlyContinue
+```
+
+**Step 7. Move the configuration out of the data folder.** Window A. The service account will be able to change `<data-dir>`, and the watchdog, which runs as SYSTEM, reads the configuration.
+
+```powershell
+Copy-Item "<data-dir>\service.config.json" "<config-dir>\service.config.json.pre-phase-5" -ErrorAction Stop; Move-Item "<data-dir>\service.config.json" "<config-dir>\service.config.json" -ErrorAction Stop; notepad "<config-dir>\service.config.json"
+```
+
+In Notepad, add these keys beside `data_dir`, and leave the others as they are. Write paths with forward slashes, because JSON requires a backslash to be doubled.
+
+```json
+"admin_dir": "<admin-dir>",
+"logs_dir": "<logs-dir>",
+"install_dir": "<install-dir>",
+"public_url": "<public-url>",
+"watchdog": { "engine_task_name": "<engine-task>" },
+"release": { "allowed_signers_file": "<config-dir>/allowed_signers" },
+```
+
+`engine.api_key_file` must lie in `<secrets-dir>`. If it points somewhere else, copy that file into `<secrets-dir>` and change the value. Do not add the `backup` section yet. It is described in `docs/runbooks/backup-and-restore.md`.
+
+**Step 8. Check the permissions of the three folders.** Window A.
+
+```powershell
+"<config-dir>", "<data-dir>", "<secrets-dir>" | ForEach-Object { "Owner: " + (Get-Acl $_).Owner; icacls $_ }
+```
+
+Expected: `BUILTIN\Administrators` or your own account as the owner, then `BUILTIN\Administrators` and `NT AUTHORITY\SYSTEM` with `(OI)(CI)(F)`, and nobody else. **If another account owns a folder, stop:** it could have changed what the folder holds. Find out whose account it is. If an administrator set up the folder with it and confirms that, run the command below for the folder, which makes Administrators the owner. Otherwise do not install: follow items 3 and 4 of "Going back to the foreground service", and have the contents of the folder examined first.
+
+The command refuses a folder that lets in anyone else. If a list is longer, run this for that folder and check it again. **Use it only before the first install.** Later it would, except on `<admin-dir>`, also remove the entry of the service account, and "Repairing a folder that is already set up" applies instead. `icacls` is not enough here, because it can keep an entry that the folder inherited.
+
+```powershell
+$a = New-Object Security.AccessControl.DirectorySecurity; $a.SetSecurityDescriptorSddlForm("O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)", "Owner, Access"); [IO.Directory]::SetAccessControl("<folder>", $a)
+```
+
+## Part 3: Install the release
+
+**Step 9. Run the command.** Window A.
+
+```powershell
+& "<release-dir>\service\irl-setup.exe" install-release --config "<config-dir>\service.config.json" --release-dir "<release-dir>"
+```
+
+Expected:
+
+```
+Release 0.5.0 is installed, and the service irl-agent is running.
+The database from before is kept for 30 days in <admin-dir>\pre-upgrade\irl-none-to-0.5.0-<time>.db.
+Laptops get release 0.5.0 of the client from <public-url>.
+```
+
+If it fails, it prints one sentence that starts with `Installation failed:` and says what to do. After the cause is corrected, the same command goes on where it stopped. Do not start the service by hand when the sentence says so.
+
+To apply a changed configuration later, run the same command again with the installed release. It stops the service for a moment and changes no permission of a folder that exists.
+
+**Step 10. Check the result.** Window A.
+
+```powershell
+Get-CimInstance Win32_Service -Filter "Name='irl-agent'" | Format-List State, StartMode, StartName, PathName; Invoke-RestMethod http://127.0.0.1:8788/health/detail; (Get-ScheduledTask "IRL Agent watchdog").State
+```
+
+Expected: `Running`, `Auto`, `NT SERVICE\irl-agent` and a path that ends in `winsw\irl-agent.exe`, then `status : ok` with a `started_at` of this start, then `Ready` or `Running`.
+
+```powershell
+"<config-dir>", "<data-dir>", "<secrets-dir>", "<admin-dir>", "<logs-dir>", "<install-dir>" | ForEach-Object { (Get-Acl $_).Owner; icacls $_ }; icacls "<data-dir>\irl.db"
+```
+
+Expected: `BUILTIN\Administrators` as every owner, and Administrators and SYSTEM with `(F)` on every folder. `NT SERVICE\irl-agent` has `(M)` on `<data-dir>` and `<logs-dir>`, `(R)` on `<config-dir>`, `<secrets-dir>` and `<install-dir>`, and no entry on `<admin-dir>`. No other account appears. `irl.db` shows the same three accounts as `<data-dir>`, with `(I)`.
+
+```powershell
+Get-ChildItem "<logs-dir>"; Get-WinEvent -FilterHashtable @{ LogName = "Application"; ProviderName = "IRL Agent" } -MaxEvents 5 | Format-List Id, Message
+```
+
+Expected: a file `irl-agent_<date>.out.log` that holds a `service.started` line, and an entry with ID 1 that names the release.
+
+**Step 11. Sign in on a laptop** and send one message. Then close Window S. Keep `<repo-dir>` and `service.config.json.pre-phase-5` until the new setup has proved itself.
+
+## Repairing a folder that is already set up
+
+Use this when `install-release` says that a folder must let in only certain accounts. It happens when someone opens a folder of the service in Explorer and confirms with **Continue**, which gives that person a lasting entry. If a path in the configuration was changed instead, put the old value back and leave the permissions alone.
+
+1. **Disable and stop the service.** Window A. Its account can write some of the folders, so a check of a folder counts only while the service is stopped.
+
+   ```powershell
+   sc.exe config irl-agent start= disabled; Stop-Service irl-agent; Get-Service irl-agent | Format-List Status, StartType; (Get-Item "<folder>" -Force).Attributes
+   ```
+
+   Expected: `Stopped`, `Disabled` and `Directory`. **If the last line also says `ReparsePoint`, stop:** the folder is a link, and the next command would change the folder that it leads to. When the first install stopped before it created the service, an error that says that the service does not exist is expected as well.
+
+2. **Set the whole list again.** Window A. The long number is the SID of `NT SERVICE\irl-agent`. Windows derives it from the name of the service, so it is the same on every computer.
+
+   ```powershell
+   $a = New-Object Security.AccessControl.DirectorySecurity; $a.SetSecurityDescriptorSddlForm("O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;<rights>;;;S-1-5-80-1896942392-1474332446-2322736157-2527784554-1449090472)", "Owner, Access"); [IO.Directory]::SetAccessControl("<folder>", $a); icacls "<folder>"
+   ```
+
+   | Folder | `<rights>` |
+   |---|---|
+   | `<data-dir>`, `<logs-dir>` and the backup folder | `0x1301bf` (Modify) |
+   | `<config-dir>`, `<secrets-dir>` and `<install-dir>` | `FR` (Read) |
+   | `<admin-dir>` | The service account has no entry. Use the command of Step 8 instead |
+
+   Expected: `BUILTIN\Administrators` and `NT AUTHORITY\SYSTEM` with `(OI)(CI)(F)`, the service account with `(OI)(CI)(M)` or `(OI)(CI)(R)`, and nobody else. `icacls /grant` is not used here, because it does not know the account when the first install stopped before it created the service.
+
+3. **Run the same `install-release` command again.** It checks every folder and starts the service.
+
+## Going back to the foreground service
+
+Use this when the first install does not work and the lab needs the model now. Everything recorded since Step 9 is lost: accounts, devices, projects, bookings, usage, settings and audit entries. If the release never started, nothing was recorded.
+
+1. **Disable and stop the service, then the watchdog.** Window A. A step that finds nothing to stop reports an error, which is expected when the install ended early.
+
+   ```powershell
+   sc.exe config irl-agent start= disabled; Stop-Service irl-agent; Disable-ScheduledTask "IRL Agent watchdog"; Get-Service irl-agent -ErrorAction SilentlyContinue | Format-List Status, StartType
+   ```
+
+   Expected: `Stopped` and `Disabled`, or no output when the service was never installed. The service must be disabled before anything below, because its account can write `<data-dir>`.
+
+2. **Restore the newest copy whose name starts with `irl-none-to-`.** It was made at the last move from the window to the service. The time in its name, in UTC, must be that of the move. Skip this when no copy has the time of this move, because the database was then not changed.
+
+   ```powershell
+   & "<release-dir>\service\irl-setup.exe" restore --config "<config-dir>\service.config.json" --from "<admin-dir>\pre-upgrade\<copy>"
+   ```
+
+   The restore ends every dashboard sign-in, so each manager needs a new link afterwards (PA-333). The checks after a restore in `docs/runbooks/backup-and-restore.md` apply.
+
+3. **Put the old configuration back.**
+
+   ```powershell
+   Copy-Item "<config-dir>\service.config.json.pre-phase-5" "<data-dir>\service.config.json" -ErrorAction Stop
+   ```
+
+4. **Start the Phase 4 service** in Window S.
+
+   ```powershell
+   Set-Location "<repo-dir>\service"; bun run start -- --config "<data-dir>\service.config.json"
+   ```
+
+   Expected: `service.started` on port 8787.
+
+The disabled service, its folders and `<config-dir>` stay.
+
+To try again later:
+
+1. Stop the service in Window S, and delete `<data-dir>\service.config.json`.
+2. Delete the file that says which release is installed. Without it, Step 9 always makes a new `irl-none-to-` copy. With it, the copy can be left out, and going back a second time would restore an old database.
+
+   ```powershell
+   Remove-Item "C:\Program Files\IRL Agent\winsw\irl-agent.xml"
+   ```
+
+3. Run Step 9, which also enables the watchdog again.
+
+Leave `<config-dir>\folders.json` where it is: the command needs it.

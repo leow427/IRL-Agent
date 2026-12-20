@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseConfig, type ServiceConfig } from "../../src/config";
@@ -127,7 +127,7 @@ const setupDirs = new Set<string>();
  * runSetup: elevated, a FakeClock, readLine answers taken from `answers`, written text collected.
  */
 export function createSetupFixture() {
-  const dir = mkdtempSync(join(tmpdir(), "irl-setup-"));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "irl-setup-")));
   setupDirs.add(dir);
   const configPath = join(dir, "config.json");
   const secrets = join(dir, "secrets");

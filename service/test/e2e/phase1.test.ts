@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { systemClock } from "../../src/clock";
@@ -18,7 +18,7 @@ afterEach(() => {
 test("Phase 1 end to end: setup, enroll, models, streamed chat, status, release, usage, audit, stop", async () => {
   const engine = await startFakeEngine(sseCompletion("hello from the fake", { prompt_tokens: 11, completion_tokens: 7 }));
   cleanups.push(engine.stop);
-  const dir = mkdtempSync(join(tmpdir(), "irl-e2e-"));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "irl-e2e-")));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const secrets = join(dir, "secrets");
   const configPath = join(dir, "service.config.json");

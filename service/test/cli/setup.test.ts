@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { join } from "node:path";
 import { EnrollResponse } from "@irl/shared";
 import { hasHighIntegrity, isElevated, type RunCommand } from "../../src/cli/elevation";
-import { openContext, readLineFrom, runSetup } from "../../src/cli/setup";
+import { openContext, readLineFrom, refuseLinkedDataDir, runSetup } from "../../src/cli/setup";
 import { loadConfig } from "../../src/config";
 import { createApp } from "../../src/http/app";
 import { listDevicesForUser, removeDevice } from "../../src/identity/devices";
@@ -271,4 +271,39 @@ test("isElevated elsewhere follows getuid and runs nothing", () => {
   expect(isElevated("linux", never, () => 1000)).toBe(false);
   // No getuid, as on a platform without one.
   expect(isElevated("linux", never, () => undefined)).toBe(false);
+});
+
+test("Review Focus 1: a link at data_dir or above it is refused, also before the folder exists", () => {
+  const { dir } = createSetupFixture();
+  mkdirSync(join(dir, "real"));
+  symlinkSync(join(dir, "real"), join(dir, "linked"), "junction");
+  symlinkSync(join(dir, "gone"), join(dir, "dangling"), "junction");
+  refuseLinkedDataDir(join(dir, "real"));
+  refuseLinkedDataDir(join(dir, "real", "new", "data"));
+  for (const name of ["linked", join("linked", "data"), "dangling", join("dangling", "data")]) expect(() => refuseLinkedDataDir(join(dir, name)), name).toThrow("may be a link");
+});
+
+test.skipIf(process.platform !== "win32")("every command that opens the database refuses a junction at data_dir on Windows", async () => {
+  const f = createSetupFixture();
+  const target = join(f.dir, "target");
+  mkdirSync(target);
+  symlinkSync(target, loadConfig(f.configPath).data_dir, "junction");
+  for (const argv of [["init"], ["create-admin", "--name", "Person A"], ["issue-code", "--user", "1"], ["import-roster", join(f.dir, "staff.csv")]]) {
+    f.clearOutput();
+    expect(await runSetup([argv[0]!, "--config", f.configPath, ...argv.slice(1)], f.io)).toBe(1);
+    expect(f.output()).toContain("may be a link");
+  }
+  expect(readdirSync(target)).toEqual([]);
+});
+
+test("install-release needs its options, and runs only where Windows is", async () => {
+  const f = createSetupFixture();
+  for (const argv of [["--config", f.configPath], ["--config", f.configPath, "--release-dir", "r", "more"], ["--config", f.configPath, "--release-dir", "r", "--dry-run"]]) {
+    f.clearOutput();
+    expect(await runSetup(["install-release", ...argv], f.io)).toBe(1);
+    expect(f.output()).toStartWith("usage:");
+  }
+  f.clearOutput();
+  expect(await runSetup(["install-release", "--config", f.configPath, "--release-dir", "r", "--allow-older"], f.io)).toBe(1);
+  expect(f.output()).toBe("install-release runs only on Windows.\n");
 });

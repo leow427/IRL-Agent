@@ -1,6 +1,6 @@
 import { expect, spyOn } from "bun:test";
 import type { Plugin } from "@opencode/plugin";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runSetup, type SetupIo } from "../../../service/src/cli/setup";
@@ -97,7 +97,7 @@ export type Laptop = Awaited<ReturnType<typeof startLaptop>>;
 export async function startLab(cleanups: Cleanups, o: { studentId: string; readStatus?: EngineStatusReader }) {
   const engine = await startFakeEngine(sseCompletion("hello from the fake"));
   cleanups.push(engine.stop);
-  const dir = mkdtempSync(join(tmpdir(), "irl-e2e-"));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "irl-e2e-")));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const secrets = join(dir, "secrets");
   const data = join(dir, "data");

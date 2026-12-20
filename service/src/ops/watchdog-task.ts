@@ -2,11 +2,9 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Run } from "@irl/shared";
 import { watchdogFolder } from "./watchdog";
-import { system32 } from "./windows";
+import { escapeXml, system32 } from "./windows";
 
 export const WATCHDOG_TASK = "IRL Agent watchdog";
-
-const escapeXml = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 /**
  * The scheduled task (PA-308). The time trigger lies in the past and repeats every minute without an end, so the task

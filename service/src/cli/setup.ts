@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path, { dirname, join, resolve } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { createInterface } from "node:readline/promises";
@@ -14,6 +14,8 @@ import { createEnrollmentLimiter } from "../identity/enrollment";
 import { createUser } from "../identity/users";
 import { createLogger } from "../log";
 import { DB_FILE } from "../main";
+import { type InstallDeps, installRelease, windowsInstallDeps } from "../ops/install-release";
+import { requireRealFolder } from "../ops/managed-folders";
 import { appendAudit } from "../records/audit";
 import { installTurns } from "../scheduler/turns";
 import { createEngineKeyFile, createStudentIdKeyFile, readStudentIdKey, STUDENT_ID_KEY_FILE } from "../secrets";
@@ -26,6 +28,8 @@ export interface SetupIo {
   write(text: string): void;
   isElevated(): boolean;
   clock: Clock;
+  /** Only on Windows, the one system that install-release knows. */
+  install?: InstallDeps;
 }
 
 const SETUP = { kind: "setup" } as const;
@@ -35,6 +39,7 @@ const USAGE = `usage:
   bun run setup create-admin --config <path> --name <display name>
   bun run setup issue-code --config <path> --user <account id>
   bun run setup import-roster --config <path> [--dry-run] <file>
+  irl-setup install-release --config <path> --release-dir <dir> [--allow-older]
 create-admin reads the student ID from standard input. It is never accepted as an argument.
 `;
 
@@ -43,6 +48,8 @@ const OPTIONS = {
   name: { type: "string" },
   user: { type: "string" },
   "dry-run": { type: "boolean" },
+  "release-dir": { type: "string" },
+  "allow-older": { type: "boolean" },
 } as const;
 
 type Flag = keyof typeof OPTIONS;
@@ -52,6 +59,7 @@ const COMMANDS: Record<string, { required: Flag[]; optional: Flag[]; files: numb
   "create-admin": { required: ["config", "name"], optional: [], files: 0 },
   "issue-code": { required: ["config", "user"], optional: [], files: 0 },
   "import-roster": { required: ["config"], optional: ["dry-run"], files: 1 },
+  "install-release": { required: ["config", "release-dir"], optional: ["allow-older"], files: 0 },
 };
 
 /** Three directories above service/src/cli/. */
@@ -103,6 +111,13 @@ function insideRepository(file: string): boolean {
 
 const codeText = (userId: number, c: { code: string; expiresAt: number }) =>
   `One-time code for account ${userId}: ${c.code}\nIt works once and expires at ${new Date(c.expiresAt).toISOString()} (UTC).\n`;
+
+/** Refuses a link at data_dir or above it, also while the folder does not exist: the service account can swap its data folder. */
+export function refuseLinkedDataDir(dataDir: string): void {
+  let at = resolve(dataDir);
+  while (!lstatSync(at, { throwIfNoEntry: false }) && dirname(at) !== at) at = dirname(at);
+  requireRealFolder("data_dir", at);
+}
 
 function init(config: ServiceConfig, io: SetupIo): number {
   mkdirSync(config.data_dir, { recursive: true });
@@ -225,8 +240,14 @@ export async function runSetup(argv: string[], io: SetupIo): Promise<number> {
     io.write(USAGE);
     return 1;
   }
+  if (sub === "install-release") {
+    if (io.install) return installRelease({ configPath: values.config!, releaseDir: values["release-dir"]!, allowOlder: values["allow-older"] ?? false }, io.install, io.write);
+    io.write("install-release runs only on Windows.\n");
+    return 1;
+  }
   try {
     const config = loadConfig(values.config!);
+    if (process.platform === "win32") refuseLinkedDataDir(config.data_dir);
     if (sub === "init") return init(config, io);
     if (sub === "create-admin") return await createAdmin(config, values.name!, io);
     if (sub === "issue-code") return issueCodeCommand(config, values.user!, io);
@@ -254,6 +275,7 @@ if (import.meta.main) {
     write: (text) => void process.stdout.write(text),
     isElevated,
     clock: systemClock,
+    install: process.platform === "win32" ? windowsInstallDeps : undefined,
   };
   process.exit(await runSetup(Bun.argv.slice(2), io));
 }
