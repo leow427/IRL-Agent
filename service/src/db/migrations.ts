@@ -251,6 +251,18 @@ CREATE TABLE viewer_sessions (
   last_visit_at INTEGER NOT NULL
 );
 `,
+  // 0009: the runs of the nightly backup (PA-322). `file` is a name, never a path.
+  `
+CREATE TABLE backup_runs (
+  id INTEGER PRIMARY KEY,
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER NOT NULL,
+  ok INTEGER NOT NULL CHECK (ok IN (0, 1)),
+  file TEXT,
+  bytes INTEGER,
+  error TEXT CHECK (error IN ('snapshot_failed', 'check_failed', 'destination_unavailable', 'encrypt_failed'))
+);
+`,
 ];
 
 export function migrate(db: Db): void {

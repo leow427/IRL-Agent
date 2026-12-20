@@ -67,6 +67,7 @@ export const AUDIT_ACTIONS = [
   "viewer.link_issued",
   "viewer.link_used",
   "viewer.removed",
+  "backup.requested",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

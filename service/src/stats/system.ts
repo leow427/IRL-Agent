@@ -62,7 +62,7 @@ export function systemSummary(ctx: ServiceContext, o: { statfs?: Statfs } = {}):
     disk: diskOf(config.data_dir, o.statfs ?? ((path) => statfsSync(path))),
     database_bytes: pragma("page_count") * pragma("page_size"),
     certificate: { state: "not_set_up" },
-    backup: { state: "not_set_up" },
+    backup: ctx.backups?.state() ?? { state: "not_set_up" },
     security_events: { last_24h: events(1), last_30d: events(30) },
   };
 }

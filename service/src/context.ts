@@ -6,6 +6,7 @@ import type { EnrollmentLimiter } from "./identity/enrollment";
 import type { Logger } from "./log";
 import type { Sharing } from "./scheduler/index";
 import type { TurnEngine } from "./scheduler/turns";
+import type { Backups } from "./ops/backup";
 import type { Settings } from "./settings";
 import type { Telemetry } from "./telemetry/index";
 
@@ -26,6 +27,8 @@ export interface ServiceContext {
   sharing?: Sharing;
   /** Installed beside sharing (installTelemetry). */
   telemetry?: Telemetry;
+  /** Installed by the running service (installBackups). */
+  backups?: Backups;
 }
 
 /** For Phase 2 routes, which exist only where sharing is installed. */

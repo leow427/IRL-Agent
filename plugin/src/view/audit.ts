@@ -17,6 +17,7 @@ export const AUDIT_GROUPS: Array<{ label: string; prefix: string }> = [
   { label: "Maintenance", prefix: "maintenance." },
   { label: "Settings", prefix: "setting." },
   { label: "Dashboard viewers", prefix: "viewer." },
+  { label: "Backups", prefix: "backup." },
   { label: "Setup", prefix: "setup." },
   { label: "Audit log", prefix: "audit." },
 ];
@@ -84,6 +85,7 @@ const AUDIT_SENTENCES: Record<AuditAction, (w: Words, e: AuditEntry) => string> 
   "viewer.link_issued": (w) => `${w.who} made a dashboard link for ${w.viewer}.`,
   "viewer.link_used": (w) => `A browser signed in to the web dashboard with the link of ${w.viewer}.`,
   "viewer.removed": (w) => `${w.who} removed ${w.viewer} from the viewers of the web dashboard.`,
+  "backup.requested": (w) => `${w.who} started a backup.`,
 };
 
 /**

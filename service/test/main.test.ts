@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configPathFromArgs, startService } from "../src/main";
@@ -11,7 +11,7 @@ import { MODEL_PROBE_INTERVAL_MS } from "../src/scheduler/model-monitor";
 import { HARDWARE_SAMPLE_INTERVAL_MS } from "../src/telemetry/index";
 import { FakeClock } from "./support/fake-clock";
 import { createFakeProbe, createFakeEngineStatus } from "./support/harness";
-import { flush } from "./support/wait";
+import { flush, until } from "./support/wait";
 
 // A fake model probe, so no test reaches the real engine on the workstation.
 const start = (configPath: string) => startService(configPath, { probe: createFakeProbe().probe });
@@ -223,6 +223,39 @@ test("startService serves the detailed health check on a loopback port of its ow
   } finally {
     serve.mockRestore();
     logged.mockRestore();
+  }
+});
+
+test("startService runs the nightly backup with the configured tool, and stop() ends one that is under way", async () => {
+  const configPath = writeConfig();
+  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
+  createEngineKeyFile(join(dir, "engine.key"));
+  // The configuration refuses a short name such as RUNNER~1.
+  const destination = realpathSync.native(mkdtempSync(join(tmpdir(), "irl-destination-")));
+  const config = JSON.parse(readFileSync(configPath, "utf8"));
+  writeFileSync(configPath, JSON.stringify({ ...config, backup: { destination_dir: destination, recipients: ["age1pq1qqqq"], age_path: "C:\\irl\\age.exe" } }));
+  const logged = spyOn(console, "log").mockImplementation(() => {});
+  const signals: AbortSignal[] = [];
+  try {
+    // 9:00 AM in the lab.
+    const clock = new FakeClock();
+    const svc = await startService(configPath, {
+      clock,
+      probe: createFakeProbe().probe,
+      run: (_cmd, _args, o) => new Promise((resolve) => (signals.push(o!.signal!), o!.signal!.addEventListener("abort", () => resolve({ status: 1, stdout: "", stderr: "" })))),
+    });
+    stop = svc.stop;
+    await until(() => signals.length === 1);
+    expect(signals[0]!.aborted).toBe(false);
+    svc.stop();
+    stop = () => {};
+    expect(signals.map((s) => s.aborted)).toEqual([true]);
+    await until(() => clock.pendingTimers() === 0);
+    await flush();
+    expect(logged.mock.calls.map((c) => JSON.parse(String(c[0])).event)).not.toContain("backup.not_recorded");
+  } finally {
+    logged.mockRestore();
+    rmSync(destination, { recursive: true, force: true });
   }
 });
 

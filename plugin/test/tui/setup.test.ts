@@ -4185,8 +4185,9 @@ test("Hardware: another account or a new visit starts on 24 hours", async () => 
 
 /** Person B, an admin, on the System screen. `data.failed` names the operations that fail. */
 async function withAdminSystem(failed: string[] = []) {
-  const data = { failed: new Set(failed), used: 54 };
+  const data = { failed: new Set(failed), used: 54, backup: { state: "not_set_up" } as object, ran: null as Promise<unknown> | null };
   const { d } = await withRecords("admin", (op) => {
+    if (op === "admin_run_backup") return data.ran;
     if (data.failed.has(op)) return { ok: false, code: "network", message: "Gone." };
     if (op === "admin_users") return { ok: true, output: { users: [{ id: 3, display_name: "Person C" }] } };
     if (op === "admin_security_events") return { ok: true, output: { events: [{ id: 1, at: at(-5 * MIN), type: "enroll_bad_code", user_id: 3, details: {} }] } };
@@ -4196,7 +4197,7 @@ async function withAdminSystem(failed: string[] = []) {
       versions: { service: "0.0.0", schema: 6, bun: "1.4.5", engine: null, model: "irl", upstream_model: "fake-model", client_min: null, client_recommended: null },
       health: { service_started_at: at(-60 * MIN), model_available: true, model_down_since: null, maintenance: false, engine_read_at: null, engine_failing_since: null },
       disk: { free_bytes: 2 ** 30, total_bytes: 2 ** 31, used_pct: data.used, warn: false },
-      database_bytes: 4096, certificate: { state: "not_set_up" }, backup: { state: "not_set_up" }, security_events: { last_24h: 1, last_30d: 1 },
+      database_bytes: 4096, certificate: { state: "not_set_up" }, backup: data.backup, security_events: { last_24h: 1, last_30d: 1 },
     };
     return { ok: true, output };
   });
@@ -4217,6 +4218,36 @@ test("System: 9 opens it, it reads its three sources, and r reads them again", a
   d.key("irl.admin_system.refresh", "r");
   await until(() => text().includes("61 percent used"));
   for (const op of ["admin_system", "admin_security_events", "admin_users"]) expect(count(d, op)).toBe(2);
+  d.cleanup();
+});
+
+test("System: b backs up once backups are set up, one at a time, and shows the answer", async () => {
+  const { d, data, text } = await withAdminSystem();
+  const press = () => d.key("irl.admin_system.backup", "b");
+  expect(press()).toBe(false);
+  data.backup = { state: "pending" };
+  d.key("irl.admin_system.refresh", "r");
+  await until(() => text().includes("none yet"));
+  expect(listLines(d, "admin_system").at(-1)).toBe("Up and Down: scroll · b: back up now · r: refresh · Escape: back");
+  let finish = (_: unknown) => {};
+  data.ran = new Promise((resolve) => (finish = resolve));
+  press();
+  expect(press()).toBe(false);
+  await until(() => d.shown.toasts.length === 1);
+  data.backup = { state: "ok", at: at(0), file: "irl-backup-2026-12-14-1345-0a1b2c3d.db.age" };
+  finish({ ok: true, output: { ok: true, file: "irl-backup-2026-12-14-1345-0a1b2c3d.db.age" } });
+  await until(() => text().includes("Last backup: 2026-12-14 1:45 PM, irl-backup-2026-12-14-1345-0a1b2c3d.db.age."));
+  expect(inputs(d, "admin_run_backup")).toEqual([{ user_id: 2 }]);
+  data.ran = Promise.resolve({ ok: true, output: { ok: false, error: "encrypt_failed" } });
+  press();
+  await until(() => d.shown.toasts.length === 4);
+  const running = { message: "The backup is running. This can take a few minutes.", variant: "info" };
+  expect(d.shown.toasts).toEqual([
+    running,
+    { message: "Backup finished: irl-backup-2026-12-14-1345-0a1b2c3d.db.age.", variant: "success" },
+    running,
+    { message: "The backup failed: the encryption tool failed.", variant: "error" },
+  ]);
   d.cleanup();
 });
 

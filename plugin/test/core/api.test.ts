@@ -185,6 +185,19 @@ test("a request that hangs fails with code network after the timeout on the inje
   expect((late as IrlApiError).code).toBe("network");
 });
 
+test("PA-339: running a backup waits longer than the service gives one", async () => {
+  const { api, clock } = hangingApi();
+  let result: unknown = "pending";
+  api.adminRunBackup().catch((e) => void (result = e));
+  await flush();
+  clock.advance(4 * 60_000);
+  await flush();
+  expect(result).toBe("pending");
+  clock.advance(30_000);
+  await flush();
+  expect((result as IrlApiError).code).toBe("network");
+});
+
 test("the timeout covers reading the body, and is cleared after a reply", async () => {
   const clock = new FakeClock();
   const body = new ReadableStream({ start: () => {} });

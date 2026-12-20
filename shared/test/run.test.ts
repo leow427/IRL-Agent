@@ -23,6 +23,21 @@ test("spawnRun feeds stdin and reports 127 for a program that does not exist", a
   expect((await spawnRun("irl-no-such-program", [])).status).toBe(127);
 });
 
+test("spawnRun sends tens of megabytes through stdin unchanged", async () => {
+  const bytes = new Uint8Array(40 * 2 ** 20).map((_, i) => i * 31 + (i >> 16));
+  const hash = evaluate("const h = new Bun.CryptoHasher('sha256'); for await (const c of Bun.stdin.stream()) h.update(c); process.stdout.write(h.digest('hex'))");
+  expect(await spawnRun(process.execPath, hash, { stdin: bytes })).toEqual({ status: 0, stdout: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"), stderr: "" });
+});
+
+test("spawnRun's signal ends the program", async () => {
+  const stop = new AbortController();
+  const r = spawnRun(process.execPath, evaluate("setInterval(() => {}, 1000)"), { signal: stop.signal });
+  stop.abort();
+  await r;
+  // One aborted before the start runs nothing.
+  expect((await spawnRun(process.execPath, evaluate("process.stdout.write('ran')"), { signal: stop.signal })).stdout).toBe("");
+});
+
 test("spawnRun's env adds to the process's environment", async () => {
   const r = await spawnRun(process.execPath, evaluate("process.stdout.write(JSON.stringify([process.env.IRL_PATH, process.env.PATH]))"), { env: { IRL_PATH: "x" } });
   expect(JSON.parse(r.stdout)).toEqual(["x", process.env.PATH!]);

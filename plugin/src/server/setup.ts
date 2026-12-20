@@ -397,6 +397,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     ops.admin_usage = { input: z.object({ days: z.literal(USAGE_DAYS) }), run: forAdmin((i: { user_id?: number; days: UsageDays }) => api.adminUsage(i.days)) };
     ops.admin_hardware = { input: z.object({ window: z.enum(HARDWARE_WINDOWS) }), run: forAdmin((i: { user_id?: number; window: HardwareWindow }) => api.adminHardware(i.window)) };
     ops.admin_system = { input: z.object({}), run: forAdmin(() => api.adminSystem()) };
+    ops.admin_run_backup = { input: z.object({ user_id: userId }), run: forAdmin(() => api.adminRunBackup()) };
     ops.admin_security_events = {
       input: z.object({ limit: z.number().int().positive() }),
       run: forAdmin((i: { user_id?: number; limit: number }) => api.adminSecurityEvents(i.limit)),

@@ -31,6 +31,7 @@ import {
   QueueJoinResponse,
   QueueLeaveResponse,
   ReleaseResponse,
+  RunBackupResponse,
   RequireCodeResponse,
   SecurityEventListResponse,
   SettingsResponse,
@@ -61,6 +62,8 @@ import type { Clock } from "./clock";
 
 const CLIENT_VERSION_HEADER = "X-IRL-Client-Version";
 const DEFAULT_TIMEOUT_MS = 15_000;
+/** PA-339: a backup answers when it ends, and the service gives one 4 minutes. Bun itself ends a silent request after 5. */
+const BACKUP_TIMEOUT_MS = 270_000;
 
 /** GET /v1/models: the one model the service publishes, with its limits (PA-14). */
 const ModelsResponse = z.object({
@@ -128,7 +131,7 @@ export function createIrlApi(o: IrlApiOptions) {
   }
 
   /** Runs `work` under the timeout on the injected clock. On expiry the request is aborted and the call fails. */
-  async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, outer?: AbortSignal): Promise<T> {
+  async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, outer?: AbortSignal, limitMs = timeoutMs): Promise<T> {
     const ac = new AbortController();
     const signal = outer ? AbortSignal.any([outer, ac.signal]) : ac.signal;
     let timer = 0;
@@ -136,7 +139,7 @@ export function createIrlApi(o: IrlApiOptions) {
       timer = o.clock.setTimeout(() => {
         ac.abort();
         reject(networkError());
-      }, timeoutMs);
+      }, limitMs);
     });
     try {
       return await Promise.race([work(signal), expired]);
@@ -145,13 +148,13 @@ export function createIrlApi(o: IrlApiOptions) {
     }
   }
 
-  function call<T>(schema: z.ZodType<T>, method: string, path: string, body?: unknown): Promise<T> {
+  function call<T>(schema: z.ZodType<T>, method: string, path: string, body?: unknown, limitMs?: number): Promise<T> {
     return withTimeout(async (signal) => {
       const res = await request(method, path, body, signal);
       const parsed = schema.safeParse(await readJson(res));
       if (!parsed.success) throw invalidResponse(res.status);
       return parsed.data;
-    });
+    }, undefined, limitMs);
   }
 
   /** A route that answers 204 No Content. */
@@ -212,6 +215,7 @@ export function createIrlApi(o: IrlApiOptions) {
     adminUsage: (days: UsageDays) => call(AdminUsageResponse, "GET", `/api/admin/usage?days=${days}`),
     adminHardware: (window: HardwareWindow) => call(AdminHardwareResponse, "GET", `/api/admin/hardware?window=${window}`),
     adminSystem: () => call(AdminSystemResponse, "GET", "/api/admin/system"),
+    adminRunBackup: () => call(RunBackupResponse, "POST", "/api/admin/backup/run", undefined, BACKUP_TIMEOUT_MS),
     adminSecurityEvents: (limit: number) => call(SecurityEventListResponse, "GET", `/api/admin/security-events?limit=${limit}`),
     adminSettings: () => call(SettingsResponse, "GET", "/api/admin/settings"),
     adminSetSetting: (key: string, value: unknown) => call(SettingsResponse, "PUT", `/api/admin/settings/${encodeURIComponent(key)}`, { value }),

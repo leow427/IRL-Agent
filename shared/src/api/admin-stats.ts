@@ -115,6 +115,23 @@ export const AdminHardwareResponse = z.object({
 });
 export type AdminHardwareResponse = z.infer<typeof AdminHardwareResponse>;
 
+/** Why a backup failed. `backup_runs.error` holds the same codes. */
+const BackupError = z.enum(["snapshot_failed", "check_failed", "destination_unavailable", "encrypt_failed"]);
+export type BackupError = z.infer<typeof BackupError>;
+
+/** The nightly backups (PA-323). `overdue`: no run has succeeded for 36 hours, and none has failed since. */
+const AdminBackupState = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("not_set_up") }),
+  z.object({ state: z.literal("pending") }),
+  z.object({ state: z.literal("ok"), at: iso, file: z.string() }),
+  z.object({ state: z.literal("failing"), since: iso, error: z.enum([...BackupError.options, "overdue"]), last_ok_at: iso.nullable() }),
+]);
+export type AdminBackupState = z.infer<typeof AdminBackupState>;
+
+/** POST /api/admin/backup/run, answered when the run ends. */
+export const RunBackupResponse = z.discriminatedUnion("ok", [z.object({ ok: z.literal(true), file: z.string() }), z.object({ ok: z.literal(false), error: BackupError })]);
+export type RunBackupResponse = z.infer<typeof RunBackupResponse>;
+
 /** GET /api/admin/system (PA-211). */
 export const AdminSystemResponse = z.object({
   now: iso,
@@ -141,9 +158,9 @@ export const AdminSystemResponse = z.object({
   /** The disk of the data folder, or null when the service could not read it. `used_pct` is a whole number, cut and not rounded. */
   disk: z.object({ free_bytes: z.number(), total_bytes: z.number(), used_pct: z.number(), warn: z.boolean() }).nullable(),
   database_bytes: z.number(),
-  /** Phase 5 sets both up (PA-212). */
+  /** Not set up before Q-04 (PA-212). */
   certificate: z.object({ state: z.literal("not_set_up") }),
-  backup: z.object({ state: z.literal("not_set_up") }),
+  backup: AdminBackupState,
   security_events: z.object({ last_24h: z.number(), last_30d: z.number() }),
 });
 export type AdminSystemResponse = z.infer<typeof AdminSystemResponse>;

@@ -39,6 +39,7 @@ import type {
   QueueLeaveResponse,
   ReleaseResponse,
   RequireCodeResponse,
+  RunBackupResponse,
   SecurityEventListResponse,
   SettingsResponse,
   StillHereResponse,
@@ -149,6 +150,8 @@ export type RpcOps = {
   admin_hardware: { input: { window: HardwareWindow }; output: AdminHardwareResponse };
   /** The versions, health, disk space and security event counts (PA-211). */
   admin_system: { input: Record<string, never>; output: AdminSystemResponse };
+  /** Runs a backup and answers when it ends, which can take minutes (PA-323). */
+  admin_run_backup: { input: { user_id: number }; output: RunBackupResponse };
   /** The newest security events, newest first. */
   admin_security_events: { input: { limit: number }; output: SecurityEventListResponse };
   /** Every setting, and this client's own version, which a minimum can be above. */

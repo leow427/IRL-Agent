@@ -314,6 +314,7 @@ const ADMIN_CALLS: { [M in AdminMethod]: { args: Parameters<IrlApi[M]>; input: R
   adminUsage: { args: [30], input: { days: 30 } },
   adminHardware: { args: ["24h"], input: { window: "24h" } },
   adminSystem: { args: [], input: {} },
+  adminRunBackup: { args: [], input: {} },
   adminSecurityEvents: { args: [10], input: { limit: 10 } },
   adminSettings: { args: [], input: {} },
   adminSetSetting: { args: ["client.min_version", null], input: { key: "client.min_version", value: null } },

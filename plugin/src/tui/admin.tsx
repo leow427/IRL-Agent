@@ -112,7 +112,7 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
     hardware: createAdminHardwareScreen(ctx, irl, scope),
     settings: createAdminSettingsScreen(ctx, irl, choice, scope),
     audit: createAdminAuditScreen(ctx, irl, scope, state),
-    system: createAdminSystemScreen(ctx, irl, scope),
+    system: createAdminSystemScreen(ctx, irl, choice, scope),
     viewers: createAdminViewersScreen(ctx, irl, choice, scope, state),
   };
   const listed = ADMIN_SCREENS.filter((s) => screens[s.id]);
