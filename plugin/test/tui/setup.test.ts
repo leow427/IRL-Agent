@@ -7,7 +7,7 @@ import type { ClientState } from "../../src/core/store";
 import { SETTINGS, type SettingKey } from "../../../service/src/settings";
 import { settingsCatalog } from "../../../service/src/settings-info";
 import { DISCARD_TEXT, dialogTextRows, PROFILE_EDITOR, SCROLL_HINT, tooLong } from "../../src/view/profile";
-import type { BookingInfo } from "@irl/shared";
+import type { Alert, BookingInfo } from "@irl/shared";
 import { labDay, labInstant } from "../../src/view/time";
 import { widthOf } from "../../src/view/width";
 import { at, booking, MIN, NOW, state, status } from "../support/status-fixtures";
@@ -2185,7 +2185,7 @@ test("an admin list skips headings, follows keys that are objects, scrolls the m
   let reads = 0;
   let gate: Promise<void> | undefined;
   let down = false;
-  const list = adminListScreen<number[], Key>(ctx as never, { account: () => 2 } as never, {
+  const list = adminListScreen<number[], Key>(ctx as never, { account: () => 2, banner: () => "" } as never, {
     name: "admin_test",
     title: "Test",
     load: async () => (reads++, await gate, down ? { ok: false, message: "Down." } : { ok: true, value: ids }),
@@ -4185,12 +4185,18 @@ test("Hardware: another account or a new visit starts on 24 hours", async () => 
 
 /** Person B, an admin, on the System screen. `data.failed` names the operations that fail. */
 async function withAdminSystem(failed: string[] = []) {
-  const data = { failed: new Set(failed), used: 54, backup: { state: "not_set_up" } as object, ran: null as Promise<unknown> | null };
-  const { d } = await withRecords("admin", (op) => {
+  const data = { failed: new Set(failed), used: 54, backup: { state: "not_set_up" } as object, ran: null as Promise<unknown> | null, alerts: [] as Alert[], refuse: null as object | null };
+  const { d } = await withRecords("admin", (op, input) => {
     if (op === "admin_run_backup") return data.ran;
+    if (op === "admin_ack_alerts" && data.refuse) return data.refuse;
+    if (op === "admin_ack_alerts") {
+      data.alerts = data.alerts.map((a) => (input.ids.includes(a.id) ? { ...a, acknowledged_at: at(0), acknowledged_by: "Person B" } : a));
+      return { ok: true, output: { acknowledged: input.ids.length } };
+    }
     if (data.failed.has(op)) return { ok: false, code: "network", message: "Gone." };
     if (op === "admin_users") return { ok: true, output: { users: [{ id: 3, display_name: "Person C" }] } };
     if (op === "admin_security_events") return { ok: true, output: { events: [{ id: 1, at: at(-5 * MIN), type: "enroll_bad_code", user_id: 3, details: {} }] } };
+    if (op === "admin_alerts") return { ok: true, output: { alerts: data.alerts } };
     if (op !== "admin_system") return undefined;
     const output = {
       now: at(0), time_zone: LAB,
@@ -4208,7 +4214,7 @@ async function withAdminSystem(failed: string[] = []) {
   return { d, data, text };
 }
 
-test("System: 9 opens it, it reads its three sources, and r reads them again", async () => {
+test("System: 9 opens it, it reads its four sources, and r reads them again", async () => {
   const { d, data, text } = await withAdminSystem();
   expect(d.route()).toMatchObject({ name: "admin_system" });
   expect(text()).toContain("Sign-in refused for Person C: wrong or expired one-time code.");
@@ -4217,7 +4223,7 @@ test("System: 9 opens it, it reads its three sources, and r reads them again", a
   data.used = 61;
   d.key("irl.admin_system.refresh", "r");
   await until(() => text().includes("61 percent used"));
-  for (const op of ["admin_system", "admin_security_events", "admin_users"]) expect(count(d, op)).toBe(2);
+  for (const op of ["admin_system", "admin_security_events", "admin_users", "admin_alerts"]) expect(count(d, op)).toBe(2);
   d.cleanup();
 });
 
@@ -4260,6 +4266,113 @@ test("System: events or names that cannot be read leave the rest on screen, and 
   expect(names.text()).toContain("Names could not be read, so accounts are shown by number.");
   expect(names.text()).toContain("Sign-in refused for account 3:");
   names.d.cleanup();
+});
+
+const ALERT = (id: number, text: string, over: Partial<Alert> = {}): Alert => ({ id, kind: "disk_full", text, raised_at: at(-5 * MIN), cleared_at: null, acknowledged_at: null, acknowledged_by: null, ...over });
+const withAlerts = (alerts: number, account: ClientState["account"] = ADMIN_B) => state({ account, status: status({ alerts }) });
+
+test("System: a marks read the open, unread alerts on screen, and one raised since then stays unread", async () => {
+  const { d, data, text } = await withAdminSystem();
+  const press = () => d.key("irl.admin_system.read", "a");
+  const refresh = async (shown: string) => (d.key("irl.admin_system.refresh", "r"), await until(() => text().includes(shown)));
+  expect(text()).toContain("Alerts No alerts.");
+  expect(press()).toBe(false);
+  data.alerts = [
+    ALERT(7, "The disk is 81 percent full."),
+    ALERT(6, "Backups are failing: the encryption tool failed.", { acknowledged_at: at(0), acknowledged_by: "Person C" }),
+    ALERT(5, "The disk is 80 percent full.", { cleared_at: at(0) }),
+  ];
+  await refresh("81 percent full.");
+  expect(listLines(d, "admin_system").at(-1)).toBe("Up and Down: scroll · a: mark alerts read · r: refresh · Escape: back");
+  data.alerts = [ALERT(8, "The model has been down."), ...data.alerts];
+  press();
+  await until(() => text().includes("The disk is 81 percent full. (read by Person B)"));
+  expect(inputs(d, "admin_ack_alerts")).toEqual([{ user_id: 2, ids: [7] }]);
+  expect(text()).toContain("The model has been down. 2026");
+  // The newer one takes its own press, and a refusal is said.
+  data.refuse = { ok: false, code: "forbidden", message: "Refused." };
+  press();
+  await until(() => d.shown.toasts.length === 1);
+  expect(d.shown.toasts).toEqual([{ message: "Refused.", variant: "error" }]);
+  expect(inputs(d, "admin_ack_alerts")[1]).toEqual({ user_id: 2, ids: [8] });
+  d.cleanup();
+});
+
+test("System: a does nothing while the alerts could not be read, whatever the count says", async () => {
+  const { d, data, text } = await withAdminSystem(["admin_alerts"]);
+  expect(text()).toContain("The alerts could not be read.");
+  data.alerts = [ALERT(7, "The disk is 81 percent full.")];
+  d.send(withAlerts(1));
+  expect(listLines(d, "admin_system").at(-1)).not.toContain("mark alerts read");
+  expect(d.key("irl.admin_system.read", "a")).toBe(false);
+  expect(count(d, "admin_ack_alerts")).toBe(0);
+  d.cleanup();
+});
+
+test("System: on screen, it reads again once when the unread count rises, also when a read was under way", async () => {
+  const { d, data, text } = await withAdminSystem();
+  const reads = () => count(d, "admin_system");
+  d.send(withAlerts(0));
+  expect(reads()).toBe(1);
+  data.alerts = [ALERT(7, "The disk is 81 percent full.")];
+  d.send(withAlerts(1));
+  await until(() => text().includes("81 percent full."));
+  d.send(withAlerts(1));
+  d.send(withAlerts(0));
+  await settle();
+  expect(reads()).toBe(2);
+  // The read under way may have missed the alert, so the next state or second reads once more.
+  d.key("irl.admin_system.refresh", "r");
+  d.send(withAlerts(1));
+  expect(reads()).toBe(3);
+  await settle();
+  d.send(withAlerts(1));
+  await settle();
+  d.send(withAlerts(1));
+  await settle();
+  expect(reads()).toBe(4);
+  // Off screen nothing is read.
+  d.key("irl.admin_system.back", "escape");
+  d.send(withAlerts(2));
+  await settle();
+  expect(reads()).toBe(4);
+  d.cleanup();
+});
+
+test("System: alerts can be marked read while a backup runs", async () => {
+  const { d, data, text } = await withAdminSystem();
+  data.backup = { state: "pending" };
+  data.alerts = [ALERT(7, "The disk is 81 percent full.")];
+  d.key("irl.admin_system.refresh", "r");
+  await until(() => text().includes("none yet"));
+  data.ran = new Promise(() => {});
+  d.key("irl.admin_system.backup", "b");
+  d.key("irl.admin_system.read", "a");
+  await until(() => text().includes("(read by Person B)"));
+  d.cleanup();
+});
+
+test("PA-330: unread alerts are named above the menu, a list screen and Projects, for an admin only and with no request", async () => {
+  const { d } = await withRecords("admin");
+  const ONE = "1 alert is unread. Open System (9) to read it.";
+  const MANY = "3 alerts are unread. Open System (9) to read them.";
+  const banner = (name: string) => find(d.screen(name), (e) => typeof e.props?.children === "string" && / unread\. Open /.test(e.props.children))?.props.children;
+  const calls = () => d.shown.calls.filter((c) => c.startsWith("admin_")).length;
+  const before = calls();
+  for (const name of ["admin", "admin_people", "admin_projects"]) {
+    for (const [n, shown] of [[0, undefined], [1, ONE], [3, MANY]] as const) {
+      d.send(withAlerts(n));
+      expect([name, banner(name)]).toEqual([name, shown]);
+    }
+    d.send(withAlerts(3, { ...ADMIN_B, role: "staff" }));
+    expect([name, banner(name)]).toEqual([name, undefined]);
+  }
+  // The System screen lists them, so it keeps that row blank.
+  d.send(withAlerts(3));
+  expect(banner("admin_system")).toBeUndefined();
+  expect(find(d.screen("admin_system"), (e) => e.type === "text")?.props.children).toBe("");
+  expect(calls()).toBe(before);
+  d.cleanup();
 });
 
 test("PA-223: a System summary that cannot be read keeps the last one and says why", async () => {

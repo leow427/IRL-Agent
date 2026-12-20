@@ -1,4 +1,5 @@
 import type { ProjectInfo } from "@irl/shared";
+import type { ClientState } from "../core/store";
 import { cutName, widthOf } from "./width";
 
 export const ADMIN_ONLY = "Only admins can open the admin screens.";
@@ -22,6 +23,16 @@ export const ADMIN_SCREENS: Array<{ id: AdminScreenId; title: string }> = [
 
 /** The digit that opens a screen: its place in `ADMIN_SCREENS`, the tenth's being 0. */
 export const screenDigit = (id: AdminScreenId): string => String((ADMIN_SCREENS.findIndex((s) => s.id === id) + 1) % 10);
+
+/** The open alerts no admin has read (PA-330): 0 for staff, and while no status is known. */
+export const unreadAlerts = (s: ClientState | null): number => (s?.account?.role === "admin" ? (s.status?.alerts ?? 0) : 0);
+
+/** The line at the top of the menu and of every admin screen but System while alerts are unread, or an empty one. */
+export function alertBanner(s: ClientState | null): string {
+  const n = unreadAlerts(s);
+  if (n === 0) return "";
+  return n === 1 ? "1 alert is unread. Open System (9) to read it." : `${n} alerts are unread. Open System (9) to read them.`;
+}
 
 /**
  * PA-216: `/admin` lists the `registered` screens, the `selected` one marked with `>`. The service checks the role on

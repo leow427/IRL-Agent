@@ -1,4 +1,4 @@
-import { SECURITY_EVENT_TYPES, type AdminSystemResponse, type SecurityEventListResponse } from "@irl/shared";
+import { SECURITY_EVENT_TYPES, type AdminSystemResponse, type Alert, type SecurityEventListResponse } from "@irl/shared";
 import { expect, test } from "bun:test";
 import { accountNames } from "../../src/view/admin";
 import { BACKUP_REASONS, SECURITY_EVENT_TEXT, systemView } from "../../src/view/system";
@@ -25,12 +25,19 @@ const system = (o: { [K in keyof AdminSystemResponse]?: AdminSystemResponse[K] e
 });
 const event = (type: string, o: Partial<Events[number]> = {}): Events[number] => ({ id: 1, at: "2020-12-20T20:59:00.000Z", type, user_id: null, details: {}, ...o });
 const NAMES = new Map([[2, "Person B"]]);
-const view = (o: Parameters<typeof system>[0] = {}, events: Events | string = [], names: ReadonlyMap<number, string> | null = NAMES) => systemView(system(o), events, names);
+const view = (o: Parameters<typeof system>[0] = {}, events: Events | string = [], names: ReadonlyMap<number, string> | null = NAMES, alerts: Alert[] | string = []) =>
+  systemView(system(o), events, names, alerts);
+const alert = (id: number, text: string, o: Partial<Alert> = {}): Alert => ({
+  id, kind: "backup", text, raised_at: "2020-12-20T20:59:00.000Z", cleared_at: null, acknowledged_at: null, acknowledged_by: null, ...o,
+});
 const text = (...a: Parameters<typeof view>) => view(...a).join(" ").replace(/ +/g, " ");
 
 test("13.5: versions, health, disk space, certificate expiry, the last backup and recent security events are all shown in words", () => {
   expect(view({}, [event("enroll_bad_code", { user_id: 2 }), event("enroll_no_match", { at: "2020-12-20T05:30:00.000Z" })])).toEqual([
     "As of 2020-12-20 3:05 PM lab time",
+    "",
+    "Alerts",
+    "No alerts.",
     "",
     "Versions",
     "Service 0.0.0, database schema 6, Bun 1.4.5.",
@@ -158,4 +165,45 @@ test("no system line is wider than 75 columns", () => {
       expect(line).not.toMatch(/\p{Cc}/u);
     }
   }
+});
+
+test("PA-330: the first section lists the open alerts, who read them, and then the cleared ones at the time they cleared", () => {
+  const section = (alerts: Alert[] | string) => {
+    const lines = view({}, [], NAMES, alerts);
+    for (const l of lines) expect(widthOf(l)).toBeLessThanOrEqual(75);
+    expect(lines[2]).toBe("Alerts");
+    return lines.slice(3, lines.indexOf("Versions") - 1);
+  };
+  const read = { acknowledged_at: "2020-12-20T21:00:00.000Z" };
+  expect(
+    section([
+      alert(4, "Backups are failing: the encryption tool failed."),
+      alert(3, "The disk is 81 percent full.", { ...read, acknowledged_by: "Person B" }),
+      alert(2, "Backups are failing: the backup folder could not be written.", { ...read, acknowledged_by: "Person B", cleared_at: "2020-12-20T05:30:00.000Z" }),
+    ]),
+  ).toEqual([
+    "2020-12-20 2:59 PM   Backups are failing: the encryption tool failed.",
+    "2020-12-20 2:59 PM   The disk is 81 percent full. (read by Person B)",
+    "2020-12-19 11:30 PM  Cleared: Backups are failing: the backup folder could",
+    "                     not be written.",
+  ]);
+  expect(section([alert(1, "The disk is 81 percent full.", read)])).toEqual(["2020-12-20 2:59 PM   The disk is 81 percent full. (read)"]);
+  for (const name of ["W".repeat(80), "名".repeat(80), `${"W".repeat(40)}\n${"W".repeat(39)}`]) {
+    const shown = section([alert(1, "The disk is 81 percent full.", { ...read, acknowledged_by: name })]);
+    for (const l of shown) expect(l).not.toMatch(/\p{Cc}/u);
+    expect(shown.length).toBeGreaterThan(2);
+  }
+  expect(section("Could not reach the lab service. Press r to try again.").join(" ")).toBe("The alerts could not be read. Could not reach the lab service. Press r to try again.");
+});
+
+test("PA-330: every open alert is listed, and the 5 newest cleared ones with the count of the rest", () => {
+  const some = (n: number, from: number, o: Partial<Alert> = {}) => Array.from({ length: n }, (_, i) => alert(from + i, `Alert ${from + i}.`, o));
+  const cleared = { cleared_at: "2020-12-20T20:59:00.000Z" };
+  const section = (alerts: Alert[]) => {
+    const lines = view({}, [], NAMES, alerts);
+    return lines.slice(3, lines.indexOf("Versions") - 1).map((l) => l.replace(/^.* [AP]M +/, ""));
+  };
+  const five = ["Cleared: Alert 10.", "Cleared: Alert 11.", "Cleared: Alert 12.", "Cleared: Alert 13.", "Cleared: Alert 14."];
+  expect(section([...some(7, 1), ...some(5, 10, cleared)])).toEqual([...some(7, 1).map((a) => a.text), ...five]);
+  expect(section(some(8, 10, cleared))).toEqual([...five, "3 more cleared in the last 30 days."]);
 });

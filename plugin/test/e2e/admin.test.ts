@@ -8,6 +8,7 @@ import type {
   AdminUsageResponse,
   AdminUserListResponse,
   AdminViewersResponse,
+  AlertListResponse,
   AuditListResponse,
   AuditVerifyResponse,
   MaintenanceResponse,
@@ -137,6 +138,7 @@ async function runDay() {
     hardware: (await a.call("admin_hardware", { window: "24h" })) as AdminHardwareResponse,
     system: (await a.call("admin_system")) as AdminSystemResponse,
     events: (await a.call("admin_security_events", { limit: 10 })) as SecurityEventListResponse,
+    alerts: (await a.call("admin_alerts")) as AlertListResponse,
     audit: (await a.call("admin_audit", { order: "desc" })) as AuditListResponse & { labels: Record<string, string> },
     chain: (await a.call("admin_verify_audit")) as AuditVerifyResponse,
   };
@@ -316,6 +318,8 @@ const ADMIN_CALLS: { [M in AdminMethod]: { args: Parameters<IrlApi[M]>; input: R
   adminSystem: { args: [], input: {} },
   adminRunBackup: { args: [], input: {} },
   adminSecurityEvents: { args: [10], input: { limit: 10 } },
+  adminAlerts: { args: [], input: {} },
+  adminAckAlerts: { args: [[1]], input: { ids: [1] } },
   adminSettings: { args: [], input: {} },
   adminSetSetting: { args: ["client.min_version", null], input: { key: "client.min_version", value: null } },
   adminBookings: { args: ["2026-12-01T06:00:00Z", "2026-12-02T06:00:00Z"], input: { from: "2026-12-01T06:00:00Z", to: "2026-12-02T06:00:00Z" } },
@@ -381,7 +385,7 @@ test("every admin screen's lines fit an 80-column screen with the answers of thi
       "audit",
       auditView({ entries: d.audit.entries, names, labels: new Map(Object.entries(d.audit.labels)), tz, chain: d.chain, group: "Viewers", person: LONG_NAME, more: true }),
     ),
-    system: { lines: systemView(d.system, d.events.events, names) },
+    system: { lines: systemView(d.system, d.events.events, names, d.alerts.alerts) },
     viewers: { lines: [...shownViewers.header, ...viewers.viewers.flatMap((v) => shownViewers.detail(v.id))], rows: shownViewers.rows },
   };
   for (const [name, { lines, rows }] of Object.entries(screens)) {

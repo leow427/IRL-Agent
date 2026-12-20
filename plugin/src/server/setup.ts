@@ -1,7 +1,7 @@
 import { appendFile, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest, HARDWARE_WINDOWS, type HardwareWindow, USAGE_DAYS, type UsageDays, type ViewerLinkResponse } from "@irl/shared";
+import { AckAlertsRequest, AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest, HARDWARE_WINDOWS, type HardwareWindow, USAGE_DAYS, type UsageDays, type ViewerLinkResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { z } from "zod";
 import { createIrlApi, IrlApiError } from "../core/api";
@@ -402,6 +402,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       input: z.object({ limit: z.number().int().positive() }),
       run: forAdmin((i: { user_id?: number; limit: number }) => api.adminSecurityEvents(i.limit)),
     };
+    ops.admin_alerts = { input: z.object({}), run: forAdmin(() => api.adminAlerts()) };
+    ops.admin_ack_alerts = { input: AckAlertsRequest.extend({ user_id: userId }), run: forAdmin((i) => api.adminAckAlerts(i.ids)) };
     ops.admin_settings = { input: z.object({}), run: forAdmin(async () => ({ ...(await api.adminSettings()), client_version: options.clientVersion })) };
     ops.admin_set_setting = {
       input: z.object({ user_id: userId, key: z.string(), value: z.unknown() }),

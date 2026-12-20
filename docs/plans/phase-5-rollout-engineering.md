@@ -248,7 +248,7 @@ The service evaluates four conditions each minute. An alert is a row raised when
 | `disk_full` | The data folder's disk is at least 80 percent used (Phase 4's `DISK_WARN_USED_PCT`) | It is below 78 percent |
 | `enroll_failures` | An `enroll_rate_limited` security event was recorded in the last 24 hours (sections 5.6 and 13.5) | No such event in the last 24 hours |
 
-Each raise and clear goes to every channel. The first two channels need no outside service: the log (`alert.raised`, `alert.cleared`) and, on Windows, the Event Log through `eventcreate`. Admins see unread alerts in the status line, in a banner on the `/admin` menu and the admin screens, and in a list on the System screen, where they mark them read. Further channels wait for Q-10 and implement the same interface.
+Each raise and clear goes to every channel. The first two channels need no outside service: the log (`alert.raised`, `alert.cleared`) and, on Windows, the Event Log through `eventcreate`. Admins see unread alerts in the status line, in a banner on the `/admin` menu and the admin screens except System, and in a list on the System screen, where they mark them read. Further channels wait for Q-10 and implement the same interface.
 
 ### Data model
 
@@ -702,12 +702,12 @@ Commit: `feat(service): raise alerts and send them to the log and the Event Log`
 
 **Behaviour**
 - The status line ends with ` · 1 alert` or ` · {n} alerts` when the whole row still fits in 78 columns. Otherwise it is unchanged. The line that `irl run` prints while it waits never carries the count.
-- The `/admin` menu and every admin screen start with `1 alert is unread. Open System (9) to read it.` or `{n} alerts are unread. Open System (9) to read them.` The Projects screen has a frame of its own and needs the banner too.
-- The System screen starts with the section `Alerts`: open ones as `{day} {time}  {text}`, with `(read by {name})` once read, then cleared ones as `{day} {time}  Cleared: {text}`, or `No alerts.` Text wraps at the screens' 75 columns.
-- `a` (`mark alerts read`) reads the list again, acknowledges the open, unread alerts of that fresh list, and reloads. A refusal is shown like any other answer of an admin screen.
+- The `/admin` menu and every admin screen except System start with `1 alert is unread. Open System (9) to read it.` or `{n} alerts are unread. Open System (9) to read them.` The Projects screen has a frame of its own and needs the banner too. The banner takes the blank row at the top, so nothing below it moves. The System screen lists the alerts itself, so it keeps that row blank, and while it is open it reads again once when the unread count rises.
+- The System screen starts with the section `Alerts`: open ones as `{day} {time}  {text}`, with `(read by {name})` once read, then the 5 newest cleared ones as `{day} {time}  Cleared: {text}`, with `{n} more cleared in the last 30 days.` when there are more, or `No alerts.` Text wraps at the screens' 75 columns.
+- `a` (`mark alerts read`) acknowledges the open, unread alerts shown, and reloads. An alert raised since the screen was read stays unread. A refusal is shown like any other answer of an admin screen.
 - Staff see no count, no banner and no alert, and the plugin refuses the operations for them, as it does every admin operation.
 
-**Must have a test:** the row at its width limit, both banner texts on a list screen and on Projects, staff, the order and the width of the section with 80-character names, and an alert raised between the load and the key press.
+**Must have a test:** the row at its width limit, both banner texts on a list screen and on Projects, staff, the order and the width of the section with 80-character names, and an alert raised between the load and the key press, which stays unread.
 
 **Done:** the two new operations have their rows in the tests that list every admin operation.
 
@@ -791,7 +791,7 @@ Every assumption below is Proposed and was decided in the owner's absence, PA-30
 | PA-327 | Before an upgrade to another version, with the service stopped, `install-release` keeps a plain copy of the database in `admin_dir/pre-upgrade/`, for a rollback that needs no key holder. The watchdog deletes these copies and replaced files after 30 days. The current and the previous release are kept under the install root and in `install_dir`, and older ones are removed. |
 | PA-328 | Four alert kinds with the thresholds of the Design table: `model_down` after 10 minutes outside maintenance, `backup` on a failure or 36 hours without success, `disk_full` at 80 percent until below 78, and `enroll_failures` while a rate-limited enrollment lies in the last 24 hours. Thresholds are constants, not settings. |
 | PA-329 | The first channels are the log and the Windows Event Log (source `IRL Agent`, IDs 100 to 131), which section 13.2 asks for and which need no outside service. The service writes the alert text, so every channel and screen says the same thing. Further channels wait for Q-10. |
-| PA-330 | Admins see the unread count in the status line when it fits in 78 columns, a banner on the `/admin` menu and the admin screens, and the list on the System screen, where `a` marks the open alerts read. Reading an alert hides it from the count and the banner, not from the list. |
+| PA-330 | Admins see the unread count in the status line when it fits in 78 columns, a banner on the `/admin` menu and the admin screens except System, and the list on the System screen, where `a` marks the open alerts shown read. Reading an alert hides it from the count and the banner, not from the list. |
 | PA-331 | The Phase 3 and Phase 4 names this plan relies on were checked against `1d0e867` on 2026-12-20, and the Prerequisites table lists the differences. If Phase 4's acceptance run or merge changes the code, the affected names are checked again. A name that changed with the same mechanism is mapped by the orchestrator and recorded in Gaps and Contradictions. A missing mechanism goes back to the owner. |
 | PA-332 | The acceptance runbook reads section 13.2's workstation settings without changing them, because they belong to the owner's existing configuration (section 13.2), and its test releases use versions below 0.5.0 and a test key that never leaves a scratch clone. |
 | PA-333 | A restore deletes every viewer link and browser session in the copy and keeps the viewers, so every manager needs a new link after a restore or a rollback. Viewers, accounts and devices that were removed after the copy was made come back with it. The database cannot know them, so the runbook compares the screens with the lab's current list before the service is used. One-time codes last ten minutes and need no step of their own. |

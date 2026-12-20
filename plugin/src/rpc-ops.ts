@@ -3,6 +3,7 @@ import type { MemoryShown } from "./view/memory";
 import type { DevicesShown } from "./view/devices";
 import type { AcceptedProfile } from "./view/profile";
 import type {
+  AckAlertsResponse,
   AdminBookingListQuery,
   AdminBookingListResponse,
   AdminBookingResponse,
@@ -15,6 +16,7 @@ import type {
   AdminUserListResponse,
   AdminUserResponse,
   AdminViewersResponse,
+  AlertListResponse,
   AuditListQuery,
   AuditListResponse,
   AuditVerifyResponse,
@@ -154,6 +156,10 @@ export type RpcOps = {
   admin_run_backup: { input: { user_id: number }; output: RunBackupResponse };
   /** The newest security events, newest first. */
   admin_security_events: { input: { limit: number }; output: SecurityEventListResponse };
+  /** The open alerts, then those cleared in the last 30 days (PA-330). */
+  admin_alerts: { input: Record<string, never>; output: AlertListResponse };
+  /** Marks the open, unread ones of `ids` as read by the admin. */
+  admin_ack_alerts: { input: { user_id: number; ids: number[] }; output: AckAlertsResponse };
   /** Every setting, and this client's own version, which a minimum can be above. */
   admin_settings: { input: Record<string, never>; output: SettingsResponse & { client_version: string } };
   admin_set_setting: { input: { user_id: number; key: string; value: unknown }; output: SettingsResponse };

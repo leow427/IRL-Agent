@@ -1,6 +1,7 @@
 import type { ClientState } from "../core/store";
+import { unreadAlerts } from "./admin";
 import { formatCountdown, formatLabTime } from "./time";
-import { cutName, fitLine } from "./width";
+import { cutName, fitLine, widthOf } from "./width";
 
 /** PA-76: no status line is longer than this. */
 export const STATUS_LINE_WIDTH = 78;
@@ -14,10 +15,14 @@ function ordinal(n: number): string {
 
 /**
  * The status line (section 4.6, the Status line copy table of PA-76): the first matching row wins. Times are in the
- * lab's zone from `status.time_zone`, and countdowns run against `now`.
+ * lab's zone from `status.time_zone`, and countdowns run against `now`. An admin's unread alerts end it when the whole
+ * row still fits (PA-330).
  */
 export function statusLine(s: ClientState, ui: { modelIsIrl: boolean; modelLabel: string }, now: number): string {
-  return fitLine(line(s, ui, now), STATUS_LINE_WIDTH);
+  const text = line(s, ui, now);
+  const n = unreadAlerts(s);
+  const counted = `${text} · ${n} ${n === 1 ? "alert" : "alerts"}`;
+  return n > 0 && widthOf(counted) <= STATUS_LINE_WIDTH ? fitLine(counted, STATUS_LINE_WIDTH) : fitLine(text, STATUS_LINE_WIDTH);
 }
 
 /**

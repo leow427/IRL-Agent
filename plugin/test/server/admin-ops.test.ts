@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { AdminHardwareResponse, AdminSystemResponse, AdminUsageResponse, HARDWARE_WINDOWS, SecurityEventListResponse, SettingsResponse } from "@irl/shared";
+import { AdminHardwareResponse, AdminSystemResponse, AdminUsageResponse, AlertListResponse, HARDWARE_WINDOWS, SecurityEventListResponse, SettingsResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { telemetryOf } from "../../../service/src/context";
 import { recordSecurityEvent } from "../../../service/src/records/security-events";
@@ -414,6 +414,19 @@ test("admin_system and admin_security_events validate their answers", async () =
   expect(await w.call("admin_system", {})).toMatchObject({ ok: false });
   spyOn(s.t.app, "fetch").mockResolvedValueOnce(Response.json({ events: [{ id: 1 }] }) as never);
   expect(await w.call("admin_security_events", { limit: 10 })).toMatchObject({ ok: false });
+});
+
+test("admin_alerts lists the alerts, and admin_ack_alerts marks them read for the admin", async () => {
+  const { s, w, admin } = await adminWindow();
+  s.t.ctx.db.run("INSERT INTO alerts (kind, raised_at, details) VALUES ('disk_full', ?, '{\"used_pct\":81}')", s.t.clock.now());
+  const listed = await w.call("admin_alerts", {});
+  expect(listed).toMatchObject({ ok: true, output: { alerts: [{ text: "The disk is 81 percent full.", acknowledged_by: null }] } });
+  expect(AlertListResponse.parse(listed.output)).toEqual(listed.output);
+  const ids = listed.output.alerts.map((a: { id: number }) => a.id);
+  expect(await w.call("admin_ack_alerts", { user_id: s.b.user.id, ids })).toMatchObject({ ok: false, code: "invalid_state" });
+  expect(await w.call("admin_ack_alerts", { user_id: admin.id, ids: [] })).toMatchObject({ ok: false });
+  expect(await w.call("admin_ack_alerts", { user_id: admin.id, ids })).toEqual({ ok: true, output: { acknowledged: 1 } });
+  expect((await w.call("admin_alerts", {})).output.alerts).toMatchObject([{ acknowledged_by: "Person A" }]);
 });
 
 test("a viewer's link is returned once, on this client's service address, and kept nowhere", async () => {

@@ -262,3 +262,21 @@ test("the line of `irl run` names who has the machine and the place in line, and
   ])
     expect(waitLine(s, NOW)).toBeNull();
 });
+
+test("PA-330: an admin's line ends with the unread alerts when all of it fits in 78 columns", () => {
+  const ADMIN = { userId: 2, displayName: "Person B", role: "admin", limitedUntil: null } as const;
+  const admin = (alerts: number | null, over: Parameters<typeof status>[0] = {}) => state({ account: ADMIN, status: status({ ...over, alerts }) });
+  const free = "IRL · free · nothing booked";
+  for (const [n, end] of [[null, ""], [0, ""], [1, " · 1 alert"], [12, " · 12 alerts"]] as const) expect(line(admin(n))).toBe(free + end);
+  // A status read before the account became staff.
+  expect(line(state({ status: status({ alerts: 2 }) }))).toBe(free);
+  // Another model in use does not hide it.
+  const other = (modelLabel: string) => statusLine(admin(1), { modelIsIrl: false, modelLabel }, NOW);
+  const full = `IRL · not in use · ${"m".repeat(31)} has its own terms · 1 alert`;
+  expect(widthOf(full)).toBe(78);
+  expect(other("m".repeat(31))).toBe(full);
+  expect(other("m".repeat(32))).toBe(`IRL · not in use · ${"m".repeat(32)} has its own terms`);
+  // `irl run` never says it.
+  const waits = { machine: held(), queue: waiting(["Person B"], true) };
+  expect(waitLine({ ...admin(3, waits), hold: { mode: "waiting", count: 1 } }, NOW)).toBe("IRL · in use by Person A · you're 1st in line");
+});

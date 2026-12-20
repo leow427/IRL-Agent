@@ -1,4 +1,4 @@
-import type { AdminBackupState, AdminSystemResponse, SecurityEventListResponse, SecurityEventType } from "@irl/shared";
+import type { AdminBackupState, AdminSystemResponse, Alert, SecurityEventListResponse, SecurityEventType } from "@irl/shared";
 import { line, stampedLines } from "./audit";
 import { formatStamp } from "./devices";
 import { gib, noReading, tenths } from "./hardware";
@@ -50,11 +50,33 @@ function backupLine(b: AdminBackupState, stamp: (iso: string) => string): string
   }
 }
 
+const CLEARED_SHOWN = 5;
+
+/** Every open alert and the newest cleared ones, so a history does not push the rest of the screen down. */
+function alertLines(alerts: Alert[], tz: string): string[] {
+  if (alerts.length === 0) return ["No alerts."];
+  const open = alerts.filter((a) => a.cleared_at === null);
+  const cleared = alerts.filter((a) => a.cleared_at !== null);
+  const more = cleared.length - CLEARED_SHOWN;
+  return [
+    ...[...open, ...cleared.slice(0, CLEARED_SHOWN)].flatMap((a) => stampedLines(a.cleared_at ?? a.raised_at, tz, line(alertSentence(a)), SCREEN_TEXT_WIDTH)),
+    ...(more > 0 ? [`${more} more cleared in the last 30 days.`] : []),
+  ];
+}
+
+/** PA-330. A cleared alert stands at the time it cleared. */
+function alertSentence(a: Alert): string {
+  if (a.cleared_at !== null) return `Cleared: ${a.text}`;
+  if (a.acknowledged_at === null) return a.text;
+  return `${a.text} (read${a.acknowledged_by === null ? "" : ` by ${a.acknowledged_by}`})`;
+}
+
 /**
  * The System screen of `/admin` (section 13.5, PA-211), with every age counted from `s.now`, the service's time. `events`
- * are the newest ones, or why they could not be read, and `names` is null when the people could not be read.
+ * are the newest ones and `alerts` the open ones, then the cleared ones, or why they could not be read. `names` is null
+ * when the people could not be read.
  */
-export function systemView(s: AdminSystemResponse, events: Events | string, names: ReadonlyMap<number, string> | null): string[] {
+export function systemView(s: AdminSystemResponse, events: Events | string, names: ReadonlyMap<number, string> | null, alerts: Alert[] | string): string[] {
   const stamp = (iso: string) => formatStamp(Date.parse(iso), s.time_zone);
   const wrap = (text: string) => wrapText(line(text), SCREEN_TEXT_WIDTH);
   const { versions: v, health: h, disk } = s;
@@ -64,6 +86,9 @@ export function systemView(s: AdminSystemResponse, events: Events | string, name
   const database = `Database ${size(s.database_bytes)}.`;
   return [
     `As of ${stamp(s.now)} lab time`,
+    "",
+    "Alerts",
+    ...(typeof alerts === "string" ? wrap(`The alerts could not be read. ${alerts}`) : alertLines(alerts, s.time_zone)),
     "",
     "Versions",
     ...wrap(`Service ${v.service}, database schema ${v.schema}, Bun ${v.bun}.`),

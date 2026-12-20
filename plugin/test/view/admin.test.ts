@@ -47,6 +47,8 @@ test("/admin for a staff account explains and calls no admin route", async () =>
     ["admin_system", {}],
     ["admin_run_backup", { user_id: s.b.user.id }],
     ["admin_security_events", { limit: 10 }],
+    ["admin_alerts", {}],
+    ["admin_ack_alerts", { user_id: s.b.user.id, ids: [1] }],
     ["admin_viewers", {}],
     ["admin_create_viewer", { user_id: s.b.user.id, name: "Person C" }],
     ["admin_issue_viewer_link", { user_id: s.b.user.id, id: 1 }],

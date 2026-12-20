@@ -7,10 +7,12 @@ import { testRender } from "@opentui/solid";
 import { createSignal, Show } from "solid-js";
 import { adminListScreen } from "../../src/tui/admin-list";
 import { CardView } from "../../src/tui/card";
+import { createReadScreen } from "../../src/tui/read-screen";
 import { createTextEditor } from "../../src/tui/text-editor";
 
 const [route, setRoute] = createSignal<{ type: string; name?: string }>({ type: "home" });
 const [person, setPerson] = createSignal<string | null>(null);
+const [banner, setBanner] = createSignal("");
 const [tick, setTick] = createSignal(0);
 /** The row with a heading above it, and the row with one more line. */
 const [heading, setHeading] = createSignal(0);
@@ -25,7 +27,7 @@ const ctx = {
 const page = (from: number) => Array.from({ length: 20 }, (_, i) => ({ id: from + i, person: i === 14 ? "B" : i === 0 ? "C" : "A" }));
 type Row = ReturnType<typeof page>[number];
 let rows = page(1);
-const list = adminListScreen<Row[], { id: number }>(ctx as never, { account: () => 2 } as never, {
+const list = adminListScreen<Row[], { id: number }>(ctx as never, { account: () => 2, banner } as never, {
   name: "admin_test",
   title: "Test",
   load: async () => (fail ? { ok: false, message: "word ".repeat(60) } : { ok: true, value: rows }),
@@ -57,6 +59,20 @@ const seen = async (above = 0, below = 1) => {
 const out: Record<string, unknown> = {};
 list.open();
 out.opened = await seen();
+const unread = "1 alert is unread. Open System (9) to read it.";
+/** Every line on screen without the banner and once it is there. */
+const bannered = async (w: typeof t) => {
+  const frame = async () => {
+    for (let i = 0; i < 3; i++) await w.renderOnce();
+    return w.captureCharFrame().split("\n");
+  };
+  const [first, ...rest] = await frame();
+  setBanner(unread);
+  const [over, ...below] = await frame();
+  setBanner("");
+  return { first: first!.trim(), over: over!.trim(), moved: !Bun.deepEquals(rest, below), drawn: rest.some((l) => l.includes(">")) };
+};
+out.banner = await bannered(t);
 for (let i = 0; i < 14; i++) press("down");
 out.moved = await seen();
 setPerson("B");
@@ -127,7 +143,7 @@ t.renderer.destroy();
 const editor = createTextEditor(ctx as never, () => {});
 const saved: string[] = [];
 let body = "Body";
-const profile = adminListScreen<string, number>(ctx as never, { account: () => 2 } as never, {
+const profile = adminListScreen<string, number>(ctx as never, { account: () => 2, banner } as never, {
   name: "admin_edit",
   title: "Profile",
   load: async () => ({ ok: true, value: body }),
@@ -166,7 +182,7 @@ p.renderer.destroy();
 // A view without rows scrolls whole: another window starts at its first line, and a refresh stays where it was.
 let days = 30;
 let reads = 0;
-const figures = adminListScreen<number, number>(ctx as never, { account: () => 2 } as never, {
+const figures = adminListScreen<number, number>(ctx as never, { account: () => 2, banner } as never, {
   name: "admin_figures",
   title: "Figures",
   load: async () => ({ ok: true, value: (reads++, days) }),
@@ -192,6 +208,19 @@ figures.refresh();
 press("w");
 (out.figures as unknown[]).push(await firstLine());
 f.renderer.destroy();
+
+// The Projects screen, which has a frame of its own.
+const projects = createReadScreen(ctx as never, { call: async () => ({ ok: true, output: { projects: [] } }) } as never, { account: () => 2 } as never, {
+  name: "admin_projects",
+  op: "admin_projects",
+  view: () => ["Projects", "> Robot arm"],
+  banner,
+});
+const j = await testRender(() => <Show when={route().name === "admin_projects"}>{render({})}</Show>, { width: 80, height: 12 });
+projects.open();
+await Bun.sleep(5);
+out.projects = await bannered(j);
+j.renderer.destroy();
 
 /** A viewer's link longer than its dialog is wide, as a drag of the mouse over its rows copies it. */
 const link = `https://${"laboratory.".repeat(5)}example.edu/dashboard/open/AbC-dEf_GhIjKlMnOpQrSt`;

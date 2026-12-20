@@ -24,6 +24,8 @@ export function createReadScreen<K extends ReadOp>(
     name: string;
     op: K;
     view(value: RpcOps[K]["output"], selected: number): string[];
+    /** Drawn in the blank line at the top, so that it moves nothing. */
+    banner?: () => string;
     rows?(value: RpcOps[K]["output"]): number;
     keys?(s: { shown: () => Shown<RpcOps[K]["output"]> | null; selected: () => number; load: () => Promise<void> }): Plugin.KeymapCommand[];
   },
@@ -78,7 +80,8 @@ export function createReadScreen<K extends ReadOp>(
     const lines = createMemo(view);
     return (
       <scrollbox flexGrow={1} ref={(r: ScrollBoxRenderable) => (scroll = r)}>
-        <box flexDirection="column" paddingLeft={2} paddingRight={2} paddingTop={1}>
+        <box flexDirection="column" paddingLeft={2} paddingRight={2} paddingTop={o.banner ? 0 : 1}>
+          {o.banner && <text>{o.banner()}</text>}
           <For each={lines()}>{(line) => <text id={o.rows && line.startsWith(">") ? SELECTED : undefined}>{line}</text>}</For>
         </box>
       </scrollbox>

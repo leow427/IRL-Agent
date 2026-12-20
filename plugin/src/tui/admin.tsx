@@ -2,7 +2,7 @@ import type { Plugin } from "@opencode/plugin/tui";
 import { createMemo, createSignal, For } from "solid-js";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
-import { ADMIN_SCREENS, type AdminScreenId, adminMenu, PROJECT_NAME_MAX, PROJECT_PROMPTS, projectsView, screenDigit } from "../view/admin";
+import { ADMIN_SCREENS, type AdminScreenId, adminMenu, PROJECT_NAME_MAX, PROJECT_PROMPTS, projectsView, screenDigit, unreadAlerts } from "../view/admin";
 import { createAdminAuditScreen } from "./admin-audit";
 import { createAdminBookingsScreen } from "./admin-bookings";
 import { createAdminDevicesScreen } from "./admin-devices";
@@ -60,6 +60,7 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
     op: "admin_projects",
     view: (r, selected) => projectsView(r.projects, selected),
     rows: (r) => r.projects.length,
+    banner: scope.banner,
     keys: (s) => {
       load = s.load;
       const selected = () => {
@@ -103,6 +104,7 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
     },
   });
 
+  const system = createAdminSystemScreen(ctx, irl, choice, scope);
   const screens: Partial<Record<AdminScreenId, { open(): void; account(): void; unregister(): void }>> = {
     people: createAdminPeopleScreen(ctx, irl, choice, scope, state),
     devices: createAdminDevicesScreen(ctx, irl, choice, scope, state),
@@ -112,7 +114,7 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
     hardware: createAdminHardwareScreen(ctx, irl, scope),
     settings: createAdminSettingsScreen(ctx, irl, choice, scope),
     audit: createAdminAuditScreen(ctx, irl, scope, state),
-    system: createAdminSystemScreen(ctx, irl, choice, scope),
+    system,
     viewers: createAdminViewersScreen(ctx, irl, choice, scope, state),
   };
   const listed = ADMIN_SCREENS.filter((s) => screens[s.id]);
@@ -124,7 +126,8 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
   const render = () => {
     const lines = createMemo(() => adminMenu(state()?.account?.role ?? null, registered, selected()));
     return (
-      <box flexDirection="column" paddingLeft={2} paddingTop={1}>
+      <box flexDirection="column" paddingLeft={2}>
+        <text>{scope.banner()}</text>
         <For each={lines()}>{(line) => <text>{line}</text>}</For>
       </box>
     );
@@ -138,6 +141,8 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
   return {
     open: () => (setSelected(0), menu.open()),
     account: () => Object.values(screens).forEach((s) => s.account()),
+    /** Runs on each state and each second. */
+    alerts: () => system.alerts(unreadAlerts(state())),
     unregister: () => (menu.unregister(), Object.values(screens).forEach((s) => s.unregister())),
   };
 }

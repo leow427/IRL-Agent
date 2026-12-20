@@ -9,9 +9,13 @@ test("an admin list keeps its selected row on screen, whole, whatever changes bu
   });
   const [out, err] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text()]);
   expect({ code: await run.exited, err }).toEqual({ code: 0, err: "" });
+  const unread = "1 alert is unread. Open System (9) to read it.";
   const row15 = ["> Row 15.", "more 15."];
   expect(JSON.parse(out)).toEqual({
     opened: ["> Row 1.", "more 1."],
+    // The banner takes the blank line at the top, so nothing below it moves.
+    banner: { first: "", over: unread, moved: false, drawn: true },
+    projects: { first: "", over: unread, moved: false, drawn: true },
     moved: row15,
     filtered: row15,
     everyone: row15,

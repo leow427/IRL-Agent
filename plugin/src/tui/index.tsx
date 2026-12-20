@@ -3,6 +3,7 @@ import { createRoot, createSignal } from "solid-js";
 import { systemClock } from "../core/clock";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
+import { alertBanner } from "../view/admin";
 import { NOTICE_TITLE, noticeText, RECORDS_TITLE, UPDATE_DIALOG } from "../view/greeting";
 import { statusLine } from "../view/status-line";
 import { createAdminScreens } from "./admin";
@@ -99,6 +100,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     memory.account(userId());
     if (bookings.set(userId())) (book.account(), calendar.account());
     if (records.set(userId())) (usage.account(), devices.account(), noticeScreen.account(), admin.account());
+    admin.alerts();
     cards.update();
     noticeNow();
     // A question that found another dialog on screen opens once it has closed.
@@ -132,7 +134,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   run.release = () => void queue.release();
   run.extend = () => void book.extend();
   // Section 10.1's records and account screens share one account scope too.
-  const records = createScope(() => ctx.ui.dialog.clear());
+  const records = createScope(() => ctx.ui.dialog.clear(), () => alertBanner(state()));
   const usage = createUsageScreen(ctx, irl, choice, records, state);
   const devices = createDevicesScreen(ctx, irl, choice, records, state);
   const noticeScreen = createNoticeScreen(ctx, irl, records);

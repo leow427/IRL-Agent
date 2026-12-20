@@ -216,8 +216,10 @@ export function adminListScreen<T, K extends number | string | object>(
     );
     createEffect(on(place, reveal));
     return (
-      <box flexDirection="column" flexGrow={1} paddingLeft={2} paddingRight={2} paddingTop={1}>
+      <box flexDirection="column" flexGrow={1} paddingLeft={2} paddingRight={2}>
         <box flexDirection="column" flexShrink={0}>
+          {/* Always one row, so an alert that comes or goes moves nothing. */}
+          <text>{scope.banner()}</text>
           <For each={drawn().top}>{(line) => <text>{line}</text>}</For>
         </box>
         <scrollbox flexGrow={1} onSizeChange={reveal} ref={(r: ScrollBoxRenderable) => (scroll = r)}>
@@ -262,8 +264,8 @@ export function adminListScreen<T, K extends number | string | object>(
     },
     /** Whether the screen is on screen. */
     isOpen,
-    /** Reads again for a timer: only on screen, and never over a read that has not answered, so its failure is shown. */
-    refresh: () => void (isOpen() && reading === 0 && load()),
+    /** Reads again for a timer: only on screen, and never over a read that has not answered, so its failure is shown. Returns whether it reads. */
+    refresh: (): boolean => isOpen() && reading === 0 && (void load(), true),
     unregister: screen.unregister,
   };
 }

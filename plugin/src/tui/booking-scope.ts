@@ -1,8 +1,9 @@
 /**
  * The account the booking screens show, and the dialogs they have open (PA-117). `set` runs on each state: a change of
  * account closes their open dialog with `clear`, so nothing read for one account is shown to, or acted on for, another.
+ * `banner` is the line the admin screens draw at their top (PA-330).
  */
-export function createScope(clear: () => void) {
+export function createScope(clear: () => void, banner: () => string = () => "") {
   let account: number | null | undefined;
   let open = 0;
   return {
@@ -23,6 +24,7 @@ export function createScope(clear: () => void) {
         open--;
       }
     },
+    banner,
     isDialogOpen: () => open > 0,
   };
 }
