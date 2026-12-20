@@ -35,8 +35,9 @@ export function localDay(epochMs: number, timeZone: string): string {
 }
 
 /**
- * Inserts the request row and adds it to the person's daily totals for the lab's local day, and to the project's daily
- * totals when it names one, in one transaction. A refused request adds nothing to a project's totals.
+ * Inserts the request row and adds it to the person's daily totals for the lab's local day, to its turn's row for its
+ * project (PA-227), and to the project's daily totals when it names one, in one transaction. A refused request adds
+ * nothing to a turn or a project.
  */
 export function recordRequest(ctx: ServiceContext, r: RequestRecord): void {
   const refused = r.outcome === "refused";
@@ -79,7 +80,17 @@ export function recordRequest(ctx: ServiceContext, r: RequestRecord): void {
       r.completionTokens ?? 0,
       refused ? 0 : r.busyMs,
     );
-    if (r.projectId === null || refused) return;
+    if (refused) return;
+    if (r.turnId !== null) {
+      ctx.db.run(
+        `INSERT INTO turn_projects (turn_id, project_id, request_count, busy_ms) VALUES (?, ?, 1, ?)
+         ON CONFLICT (turn_id, project_id) DO UPDATE SET request_count = request_count + 1, busy_ms = busy_ms + excluded.busy_ms`,
+        r.turnId,
+        r.projectId ?? 0,
+        r.busyMs,
+      );
+    }
+    if (r.projectId === null) return;
     ctx.db.run(
       `INSERT INTO daily_project_totals (day, user_id, project_id, request_count, prompt_tokens, completion_tokens, busy_ms)
        VALUES (?, ?, ?, 1, ?, ?, ?)
@@ -96,6 +107,29 @@ export function recordRequest(ctx: ServiceContext, r: RequestRecord): void {
       r.busyMs,
     );
   });
+}
+
+/** The requests of one turn that named one project, or none (null). */
+export interface TurnProjectRow {
+  project_id: number | null;
+  request_count: number;
+  busy_ms: number;
+}
+
+/** The projects of each of these turns (PA-227), most machine time first, then by id. A turn without requests is absent. */
+export function projectsOfTurns(db: Db, turnIds: number[]): Map<number, TurnProjectRow[]> {
+  const rows = db.all<TurnProjectRow & { turn_id: number }>(
+    `SELECT turn_id, NULLIF(project_id, 0) AS project_id, request_count, busy_ms FROM turn_projects
+     WHERE turn_id IN (SELECT value FROM json_each(?)) ORDER BY turn_projects.busy_ms DESC, turn_projects.project_id`,
+    JSON.stringify(turnIds),
+  );
+  const byTurn = new Map<number, TurnProjectRow[]>();
+  for (const { turn_id, ...row } of rows) {
+    const list = byTurn.get(turn_id);
+    if (list) list.push(row);
+    else byTurn.set(turn_id, [row]);
+  }
+  return byTurn;
 }
 
 export interface DailyRow {
@@ -120,6 +154,8 @@ export interface RequestRow {
   error_code: string | null;
   client_version: string | null;
   project_id: number | null;
+  /** Machine time; null for a request from before migration 0006. */
+  busy_ms: number | null;
 }
 
 export interface DailyProjectRow {
@@ -155,7 +191,7 @@ export function usageForUser(
     .map((r) => ({ id: r.id, holderUserId: userId, kind: r.kind, startedAt: r.started_at, endedAt: r.ended_at, endReason: r.end_reason, lastRequestAt: r.last_request_at }));
   const requests = db
     .all<Omit<RequestRow, "stream"> & { stream: number }>(
-      `SELECT started_at, duration_ms, ttft_ms, prompt_tokens, completion_tokens, stream, outcome, error_code, client_version, project_id
+      `SELECT started_at, duration_ms, ttft_ms, prompt_tokens, completion_tokens, stream, outcome, error_code, client_version, project_id, busy_ms
        FROM requests WHERE user_id = ? ORDER BY started_at DESC, id DESC LIMIT ?`,
       userId,
       opts.limit,

@@ -2,7 +2,7 @@ import type { UsageResponse } from "@irl/shared";
 import { at, MIN } from "./status-fixtures";
 
 export const device = { id: 1, name: "Test laptop", platform: "macOS", enrolled_at: "2026-12-01T15:00:00Z", last_used_at: at(-5 * MIN), limited_until: null };
-const turn = (started_at: string, ended_at: string | null) => ({ kind: "walk_up", started_at, ended_at, end_reason: ended_at === null ? null : "released" });
+const turn = (started_at: string, ended_at: string | null) => ({ kind: "walk_up", started_at, ended_at, end_reason: ended_at === null ? null : "released", projects: [] });
 export const totals = (day: string, project_id: number, request_count: number, prompt_tokens: number, completion_tokens: number, busy_min: number) => ({
   day,
   project_id,

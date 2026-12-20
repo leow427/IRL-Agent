@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { localDay, recordRequest, type RequestRecord } from "../../src/records/requests";
+import { localDay, projectsOfTurns, recordRequest, type RequestRecord } from "../../src/records/requests";
 import { createTestContext, seedUser } from "../support/harness";
 
 let t: ReturnType<typeof createTestContext>;
@@ -76,4 +76,59 @@ test("one row per model request, including refusals, with daily totals in the la
     { day: "2026-12-01", user_id: id, request_count: 3, refused_count: 1, error_count: 1, prompt_tokens: 13, completion_tokens: 6, busy_ms: 1100 },
     { day: "2026-12-02", user_id: id, request_count: 1, refused_count: 0, error_count: 0, prompt_tokens: 10, completion_tokens: 5, busy_ms: 800 },
   ]);
+});
+
+test("a turn keeps the machine time of each project, and of requests without one", () => {
+  const { id } = seedUser(t.ctx);
+  const add = (turnId: number, projectId: number | null, busyMs: number, over: Partial<RequestRecord> = {}) => recordRequest(t.ctx, base(id, { turnId, projectId, busyMs, ...over }));
+  add(1, 2, 300);
+  add(1, null, 500);
+  add(1, 1, 200);
+  add(1, 2, 400, { outcome: "error", errorCode: "stalled", httpStatus: 503 });
+  // The client left before the engine was reached.
+  add(1, null, 0, { outcome: "cancelled", errorCode: "client_disconnected", httpStatus: 499 });
+  add(1, 3, 200);
+  add(2, 2, 50);
+  // Most machine time first, then by id. Turn 3 has no row.
+  expect(projectsOfTurns(t.ctx.db, [1, 2, 3])).toEqual(
+    new Map([
+      [
+        1,
+        [
+          { project_id: 2, request_count: 2, busy_ms: 700 },
+          { project_id: null, request_count: 2, busy_ms: 500 },
+          { project_id: 1, request_count: 1, busy_ms: 200 },
+          { project_id: 3, request_count: 1, busy_ms: 200 },
+        ],
+      ],
+      [2, [{ project_id: 2, request_count: 1, busy_ms: 50 }]],
+    ]),
+  );
+  expect([...projectsOfTurns(t.ctx.db, [2]).keys()]).toEqual([2]);
+  expect(projectsOfTurns(t.ctx.db, [])).toEqual(new Map());
+});
+
+test("a request recorded after its turn ended still counts for that turn", () => {
+  const { id } = seedUser(t.ctx);
+  const first = t.ctx.turns.admit(id);
+  if (!first.ok) throw new Error("not admitted");
+  t.ctx.turns.release(id);
+  const second = t.ctx.turns.admit(id);
+  if (!second.ok) throw new Error("not admitted");
+  recordRequest(t.ctx, base(id, { turnId: first.turn.id, projectId: 1 }));
+  expect(projectsOfTurns(t.ctx.db, [first.turn.id, second.turn.id])).toEqual(new Map([[first.turn.id, [{ project_id: 1, request_count: 1, busy_ms: 800 }]]]));
+});
+
+test("a refused request, or one without a turn, adds nothing to a turn's projects", () => {
+  const { id } = seedUser(t.ctx);
+  recordRequest(t.ctx, base(id, { projectId: 1, outcome: "refused", errorCode: "machine_busy", httpStatus: 409 }));
+  recordRequest(t.ctx, base(id, { projectId: 1, turnId: null }));
+  expect(t.ctx.db.all("SELECT * FROM turn_projects")).toEqual([]);
+});
+
+test("a request whose turn's projects cannot be written is not recorded at all", () => {
+  const { id } = seedUser(t.ctx);
+  t.ctx.db.exec("DROP TABLE turn_projects");
+  expect(() => recordRequest(t.ctx, base(id, { projectId: 1 }))).toThrow("turn_projects");
+  for (const table of ["requests", "daily_totals", "daily_project_totals"]) expect(t.ctx.db.all(`SELECT * FROM ${table}`)).toEqual([]);
 });

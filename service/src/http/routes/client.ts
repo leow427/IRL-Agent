@@ -7,7 +7,7 @@ import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevic
 import { getProfile, putProfile, toProfileResponse } from "../../identity/profiles";
 import { hasStudentIdHash, setRequireCode } from "../../identity/users";
 import { listProjects, projectsForUser, toProjectInfo } from "../../records/projects";
-import { usageForUser } from "../../records/requests";
+import { projectsOfTurns, usageForUser } from "../../records/requests";
 import { listOwnBookings } from "../../scheduler/bookings";
 import { buildStatus } from "../../scheduler/status";
 import type { AuditActor } from "../../records/audit";
@@ -90,11 +90,18 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
   app.get("/api/client/usage", (c) => {
     const user = c.var.user;
     const { daily, dailyProjects, turns, requests } = usageForUser(ctx.db, user.id, { limit: 1000 });
+    const turnProjects = projectsOfTurns(ctx.db, turns.map((x) => x.id));
     return c.json({
       account: { ...toAccountInfo(user), created_at: iso(user.created_at), student_id_stored: hasStudentIdHash(ctx.db, user.id) },
       devices: listDevicesForUser(ctx.db, user.id).map(toDeviceInfo),
       daily,
-      turns: turns.map((x) => ({ kind: x.kind, started_at: iso(x.startedAt), ended_at: x.endedAt === null ? null : iso(x.endedAt), end_reason: x.endReason })),
+      turns: turns.map((x) => ({
+        kind: x.kind,
+        started_at: iso(x.startedAt),
+        ended_at: x.endedAt === null ? null : iso(x.endedAt),
+        end_reason: x.endReason,
+        projects: turnProjects.get(x.id) ?? [],
+      })),
       requests: requests.map((r) => ({ ...r, started_at: iso(r.started_at) })),
       // PA-50: every retained booking; -1 is SQLite's no limit.
       bookings: listOwnBookings(ctx.db, user.id, -1).map((b) => toBookingInfo(ctx.db, b, user.display_name, user.id)),

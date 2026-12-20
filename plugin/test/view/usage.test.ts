@@ -99,7 +99,7 @@ test("no line is wider than 80 columns", () => {
 });
 
 test("PA-18: at the service's cap of 1,000 request records, the screen says only the newest are read and saved", () => {
-  const row = { started_at: at(0), duration_ms: 1, ttft_ms: null, prompt_tokens: 1, completion_tokens: 1, stream: true, outcome: "ok", error_code: null, client_version: null, project_id: null };
+  const row = { started_at: at(0), duration_ms: 1, ttft_ms: null, prompt_tokens: 1, completion_tokens: 1, stream: true, outcome: "ok", error_code: null, client_version: null, project_id: null, busy_ms: null };
   const text = (n: number) => usageView(usage({ requests: Array.from({ length: n }, () => row) }), TZ, NOW).join(" ");
   expect(text(999)).toContain("The service also keeps 999 request records and 1 daily total.");
   expect(text(1000)).toContain("The service also keeps 1 daily total and may keep more request records than it sends. Only the newest 1,000 reach this laptop, and only they are saved.");

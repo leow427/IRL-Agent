@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { UsageResponse } from "@irl/shared";
 import { issueCode } from "../../src/identity/codes";
+import { createProject, updateProject } from "../../src/records/projects";
 import { recordRequest, type RequestRecord } from "../../src/records/requests";
+import { runRetention } from "../../src/records/retention";
 import { call, createTestContext, seedDevice, seedUser } from "../support/harness";
 
 const DAY = 86_400_000;
@@ -74,7 +76,7 @@ test("a person sees only their own records", async () => {
     { day: "2026-12-01", request_count: 1, refused_count: 0, error_count: 0, prompt_tokens: 11, completion_tokens: 7, busy_ms: 800 },
   ]);
   expect(body.turns).toEqual([
-    { kind: "walk_up", started_at: new Date(t0).toISOString(), ended_at: new Date(t0 + 60_000).toISOString(), end_reason: "released" },
+    { kind: "walk_up", started_at: new Date(t0).toISOString(), ended_at: new Date(t0 + 60_000).toISOString(), end_reason: "released", projects: [{ project_id: null, request_count: 1, busy_ms: 800 }] },
   ]);
   expect(body.requests).toEqual([
     {
@@ -88,6 +90,7 @@ test("a person sees only their own records", async () => {
       error_code: null,
       client_version: "1.0.0",
       project_id: null,
+      busy_ms: 800,
     },
   ]);
   for (const s of ["Person B", "Laptop B", "999", "9.9.9", "machine_busy"]) expect(raw).not.toContain(s);
@@ -148,6 +151,48 @@ test("usage returns the newest 1000 request rows, all daily totals and all turns
   expect(body.requests[999]!.duration_ms).toBe(999);
   expect(body.daily).toHaveLength(1001);
   expect(body.daily[0]!.day > body.daily[1]!.day).toBe(true);
+});
+
+test("each turn in a person's records names its projects, archived ones included, after its requests are gone", async () => {
+  const { alice, bob } = people();
+  const setup = { kind: "setup" } as const;
+  const [arm, other] = ["Robot arm", "Laser cutter guide"].map((name) => createProject(t.ctx, name, setup));
+  const turnOf = (userId: number, projectIds: Array<number | null>) => {
+    const a = t.ctx.turns.admit(userId);
+    if (!a.ok) throw new Error("not admitted");
+    for (const projectId of projectIds) recordRequest(t.ctx, request(userId, { turnId: a.turn.id, projectId }));
+    t.clock.advance(1000);
+    t.ctx.turns.release(userId);
+  };
+  turnOf(alice.id, [arm!.id, null, arm!.id]);
+  turnOf(bob.id, [other!.id]);
+  turnOf(alice.id, []);
+  updateProject(t.ctx, arm!.id, { active: false }, setup);
+  // Only the turn's own rows still name the project.
+  t.ctx.settings.set("retention.daily_totals_days", 90, setup);
+  t.clock.advance(100 * DAY);
+  const device = seedDevice(t.ctx, alice.id, { withCode: true, name: "New laptop" });
+  expect(runRetention(t.ctx)).toMatchObject({ requests: 4, dailyProjectTotals: 2, turns: 0 });
+
+  const { raw, body } = await usage(device.key);
+  expect(body.requests).toEqual([]);
+  expect(body.daily_projects).toEqual([]);
+  expect(body.turns.map((x) => x.projects)).toEqual([
+    [],
+    [
+      { project_id: arm!.id, request_count: 2, busy_ms: 1600 },
+      { project_id: null, request_count: 1, busy_ms: 800 },
+    ],
+  ]);
+  expect(body.projects).toEqual([{ id: arm!.id, name: "Robot arm", active: false }]);
+  expect(raw).not.toContain("Laser cutter guide");
+});
+
+test("a request from before machine time was recorded shows none", async () => {
+  const { alice, aliceDevice } = people();
+  recordRequest(t.ctx, request(alice.id));
+  t.ctx.db.run("UPDATE requests SET busy_ms = NULL");
+  expect((await usage(aliceDevice.key)).body.requests.map((r) => r.busy_ms)).toEqual([null]);
 });
 
 test("usage needs a device key", async () => {

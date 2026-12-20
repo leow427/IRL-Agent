@@ -215,6 +215,22 @@ CREATE TABLE hardware_hourly (
   gpu_temp_avg REAL, gpu_temp_max REAL, gpu_power_avg REAL, gpu_power_max REAL
 );
 `,
+  // 0007: the projects of each turn (PA-227), kept as long as the turn and filled from the request records that exist.
+  // project_id 0 is requests without a project: NULLs in a primary key never conflict, so their rows would not merge.
+  // A request from before 0006 has no machine time, so its whole duration stands in for it.
+  `
+CREATE TABLE turn_projects (
+  turn_id INTEGER NOT NULL,
+  project_id INTEGER NOT NULL,
+  request_count INTEGER NOT NULL,
+  busy_ms INTEGER NOT NULL,
+  PRIMARY KEY (turn_id, project_id)
+);
+INSERT INTO turn_projects (turn_id, project_id, request_count, busy_ms)
+  SELECT turn_id, COALESCE(project_id, 0), COUNT(*), SUM(COALESCE(busy_ms, duration_ms))
+  FROM requests WHERE outcome <> 'refused' AND turn_id IN (SELECT id FROM turns)
+  GROUP BY turn_id, COALESCE(project_id, 0);
+`,
 ];
 
 export function migrate(db: Db): void {

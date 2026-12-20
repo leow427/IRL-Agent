@@ -107,7 +107,16 @@ export const UsageResponse = z.object({
       busy_ms: z.number(),
     }),
   ),
-  turns: z.array(z.object({ kind: z.string(), started_at: z.iso.datetime(), ended_at: z.iso.datetime().nullable(), end_reason: z.string().nullable() })),
+  turns: z.array(
+    z.object({
+      kind: z.string(),
+      started_at: z.iso.datetime(),
+      ended_at: z.iso.datetime().nullable(),
+      end_reason: z.string().nullable(),
+      /** Most machine time first. A null `project_id` is the requests without a project (PA-228). */
+      projects: z.array(z.object({ project_id: z.number().int().nullable(), request_count: z.number(), busy_ms: z.number() })),
+    }),
+  ),
   requests: z.array(
     z.object({
       started_at: z.iso.datetime(),
@@ -120,6 +129,8 @@ export const UsageResponse = z.object({
       error_code: z.string().nullable(),
       client_version: z.string().nullable(),
       project_id: z.number().int().nullable(),
+      /** Null for a request from before the service recorded machine time. */
+      busy_ms: z.number().nullable(),
     }),
   ),
   /** Every retained booking of the caller's (PA-50). */

@@ -18,6 +18,7 @@ export interface RetentionReport {
   dailyTotals: number;
   dailyProjectTotals: number;
   turns: number;
+  turnProjects: number;
   securityEvents: number;
   audit: number;
   expiredDevices: number;
@@ -50,6 +51,8 @@ export function runRetention(ctx: ServiceContext): RetentionReport {
       dailyTotals: db.run("DELETE FROM daily_totals WHERE day < ?", dailyCutoff).changes,
       dailyProjectTotals: db.run("DELETE FROM daily_project_totals WHERE day < ?", dailyCutoff).changes,
       turns: db.run("DELETE FROM turns WHERE ended_at IS NOT NULL AND ended_at < ?", before("retention.turns_days")).changes,
+      // After the turns, so a turn and its projects go in the same run (PA-227).
+      turnProjects: db.run("DELETE FROM turn_projects WHERE turn_id NOT IN (SELECT id FROM turns)").changes,
       securityEvents: db.run("DELETE FROM security_events WHERE at < ?", before("retention.security_events_days")).changes,
       audit: pruneAudit(db, ctx.clock, before("retention.audit_days")),
       // The same test authenticateDeviceKey uses, so only keys that no longer work are removed.

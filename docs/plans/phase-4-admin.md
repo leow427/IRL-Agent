@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
-- **Status:** Tasks 1 to 11 are built and committed, and the build continues with Task 12. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed, and the build may start. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The build may start before that review, because every assumption is cheap to change at this stage. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
+- **Status:** Tasks 1 to 12 are built and committed, and the build continues with Task 13. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed, and the build may start. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The build may start before that review, because every assumption is cheap to change at this stage. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
 - **Last updated:** 2026-12-19. Based on main at commit `292dded` (Phases 0 to 3 built and merged). The plan was first written against `0adbf5a`. Gaps item 14 records what differed. The facts about Basalt's status endpoint were checked on the workstation on 2026-12-12.
 
 **Goal:** Build section 19's phase 4: the admin screens of section 10.2 that Phase 3 does not build (People, Devices, Bookings, Usage, Hardware, Settings, Audit log and System), the usage and hardware views of section 10.3, and the service changes they need, so that the service is run from the admin screens. Build the read-only web dashboard for the lab's managers (D-58), with its personal links, its Viewers screen in `/admin` and the staff notice that names the managers.
@@ -1152,7 +1152,7 @@ test("admin_system and admin_security_events validate their answers", async () =
 **Files:**
 - Modify: `service/src/db/migrations.ts`, `service/src/records/requests.ts`, `service/src/records/retention.ts`, `service/src/records/projects.ts`, `service/src/http/routes/client.ts`, `shared/src/api/client.ts`, `plugin/test/support/usage-fixture.ts`
 - Test: `service/test/db/migration-0007.test.ts`, `service/test/records/requests.test.ts`, `service/test/records/retention.test.ts`, `service/test/http/usage.test.ts`
-- Existing tests that change: `service/test/http/usage.test.ts`: the exact `turns` entry gains `projects`. `service/test/db/sqlite.test.ts`: the `phase4` list gains `turn_projects`. `service/test/records/retention.test.ts`: `empty` gains `turnProjects`.
+- Existing tests that change: `service/test/http/usage.test.ts`: the exact `turns` entry gains `projects`, and the exact `requests` entry `busy_ms`. `plugin/test/view/usage.test.ts`: its request fixture gains `busy_ms`. `service/test/db/sqlite.test.ts`: the `phase4` list gains `turn_projects`. `service/test/records/retention.test.ts`: `empty` gains `turnProjects`.
 
 **Interfaces:**
 - Consumes: `recordRequest`, `runRetention`, `usageForUser`, `projectsForUser`, `requests.busy_ms` (Task 1).
@@ -1161,10 +1161,11 @@ test("admin_system and admin_security_events validate their answers", async () =
   - `recordRequest` adds one request and its `busyMs` to the turn's row for its project, or for 0 without one, in its transaction, when `turnId` is set and the outcome is not `refused`.
   - `projectsOfTurns(db: Db, turnIds: number[]): Map<number, Array<{ project_id: number | null, request_count: number, busy_ms: number }>>` in `service/src/records/requests.ts`: most machine time first, then by id, with 0 read as null. A turn with no row is absent.
   - Each entry of `UsageResponse.turns` gains `projects: z.array(z.object({ project_id: z.number().int().nullable(), request_count: z.number(), busy_ms: z.number() }))`, because `/records` is everything the service holds about the person. The saved file carries it. The screen itself does not change.
+  - Each entry of `UsageResponse.requests` gains `busy_ms: z.number().nullable()`, the column Task 1 added, for the same reason. It is null for a request from before migration `0006`.
   - `projectsForUser` also returns the projects that only `turn_projects` names.
   - `RetentionReport.turnProjects`: the rows deleted because their turn is gone.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/db/migration-0007.test.ts
@@ -1186,15 +1187,15 @@ test("a turn's projects outlive its requests and go with the turn", () => {
 test("each turn in a person's records names its projects, archived ones included, after its requests are gone", async () => { /* ... */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/db/migration-0007.test.ts service/test/records service/test/http`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/db/migration-0007.test.ts service/test/records service/test/http`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** the migration, the write, the read and the deletion. `runRetention` deletes rows whose `turn_id` is no longer in `turns`, after it deletes turns.
+- [x] **Step 3: Implement** the migration, the write, the read and the deletion. `runRetention` deletes rows whose `turn_id` is no longer in `turns`, after it deletes turns.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then `bun test plugin` and `bun run typecheck`. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then `bun test plugin` and `bun run typecheck`. Expected: PASS.
 
-- [ ] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(service): keep the projects of each turn`.
+- [x] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat(service): keep the projects of each turn`.
 
 ### Task 13: The dashboard's figures and the two prices
 
@@ -1609,7 +1610,7 @@ Every assumption below is Proposed. PA-201 to PA-226 were decided during the own
 | PA-225 | There is no export of usage data as a file. It would copy everyone's records out of the service, and section 10.3 asks for views only. The dashboard's print version is the one way out, as the design asks: it holds what the page shows, names included. |
 | PA-226 | Task 1 Step 1 checks the Phase 3 names this plan relies on. A name that changed with the same mechanism is mapped in this plan and recorded in Gaps and Contradictions. A missing mechanism goes back to the owner. Done on 2026-12-19, with none missing. |
 | PA-227 | The service keeps the request count and machine time of each project of each turn in `turn_projects`, as long as the turn. Refused requests are left out. Existing turns are filled from their request records. A turn with only undeclared requests reads `No project given`, and an ended one with no request `Not used`. |
-| PA-228 | `GET /api/client/usage`, and so the saved `/records` file, gains the projects of each turn, because it is everything the service holds about the person. The screen does not change. |
+| PA-228 | `GET /api/client/usage`, and so the saved `/records` file, gains the projects of each turn and the machine time of each request, because it is everything the service holds about the person. The screen does not change. |
 | PA-229 | Dashboard periods start at lab-local midnights: this month to now, last month, and the Usage screen's 90 and 365 days. The comparison is with the same length of time before, in words, and is left out for a period under one day or when the records do not reach back. Weeks run Monday to Sunday. |
 | PA-230 | The dashboard computes no figure of its own that a screen also shows. Both use `usageBetween`, `requestCounts` and the pause ledger. |
 | PA-231 | Electricity is the recorded average power over the recorded time. Gaps add nothing, and the page says how much was recorded when it is under 95 percent. It covers the graphics card only, used or not. |
@@ -1635,7 +1636,7 @@ Every assumption below is Proposed. PA-201 to PA-226 were decided during the own
 6. **Section 13.5's certificate expiry and last backup.** Both arrive in Phase 5 (PA-212).
 7. **Section 13.3's other program on the GPU.** The readings show the load, and the request chart beside them shows whether the service was busy. Nothing detects the other program.
 8. **Field shapes of `/v1/status`.** The names were checked on 2026-12-12. That `engine` is a version string is assumed. Runbook step 2 checks it, and a different shape is a one-line change to the parser.
-9. **`statfs` on Windows.** It works in Bun 1.4.5 on macOS, and is unchecked on Windows. A throw reads as unknown, and runbook step 4 checks it.
+9. **`statfs` on Windows.** It works in Bun 1.4.5 on macOS, and under Bun on Windows in CI. A throw reads as unknown, and runbook step 4 checks it on the workstation.
 10. **Section 8.4's tables.** `hardware_samples` holds GPU readings only, not system readings, and a second table, `hardware_hourly`, holds the coarser detail (PA-202, PA-204).
 11. **The service's version.** `service/package.json` says `0.0.0`, and the System screen shows what it says. Versioned releases are section 13.4's, for Phase 5.
 

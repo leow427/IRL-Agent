@@ -38,7 +38,7 @@ const request = (userId: number, startedAt: number): RequestRecord => ({
   projectId: null,
 });
 
-const empty = { requests: 0, dailyTotals: 0, dailyProjectTotals: 0, turns: 0, securityEvents: 0, audit: 0, expiredDevices: 0, codes: 0, namesRemoved: 0, bookings: 0, outages: 0, maintenanceBlocks: 0, hardwareSamples: 0, hardwareHours: 0 };
+const empty = { requests: 0, dailyTotals: 0, dailyProjectTotals: 0, turns: 0, turnProjects: 0, securityEvents: 0, audit: 0, expiredDevices: 0, codes: 0, namesRemoved: 0, bookings: 0, outages: 0, maintenanceBlocks: 0, hardwareSamples: 0, hardwareHours: 0 };
 
 test("deletes request rows after 90 days and keeps daily totals until one year", () => {
   const { id } = seedUser(t.ctx);
@@ -97,6 +97,28 @@ test("deletes ended turns after one year and never the open turn", () => {
   expect(t.ctx.turns.current()?.id).toBe(admitted.turn.id);
   const again = t.ctx.turns.admit(holder.id);
   expect(again.ok && again.turn.id === admitted.turn.id && !again.started).toBe(true);
+});
+
+test("a turn's projects outlive its requests and go with the turn", () => {
+  const { id } = seedUser(t.ctx);
+  const admit = () => {
+    const a = t.ctx.turns.admit(id);
+    if (!a.ok) throw new Error("not admitted");
+    return a.turn.id;
+  };
+  const old = admit();
+  recordRequest(t.ctx, { ...request(id, t.clock.now()), turnId: old, projectId: 1 });
+  recordRequest(t.ctx, { ...request(id, t.clock.now()), turnId: old });
+  t.ctx.turns.release(id);
+  t.clock.advance(91 * DAY);
+  expect(runRetention(t.ctx)).toMatchObject({ requests: 2, turns: 0, turnProjects: 0 });
+  expect(count("turn_projects")).toBe(2);
+
+  t.clock.advance(275 * DAY);
+  const recent = admit();
+  recordRequest(t.ctx, { ...request(id, t.clock.now()), turnId: recent });
+  expect(runRetention(t.ctx)).toMatchObject({ turns: 1, turnProjects: 2 });
+  expect(t.ctx.db.all("SELECT turn_id FROM turn_projects")).toEqual([{ turn_id: recent }]);
 });
 
 test("deletes security events after 30 days", () => {

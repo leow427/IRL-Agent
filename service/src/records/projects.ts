@@ -72,8 +72,10 @@ export const projectsForUser = (db: Db, userId: number): ProjectRow[] =>
     `SELECT * FROM projects WHERE id IN (
        SELECT project_id FROM requests WHERE user_id = ?
        UNION SELECT project_id FROM daily_project_totals WHERE user_id = ?
+       UNION SELECT project_id FROM turn_projects WHERE turn_id IN (SELECT id FROM turns WHERE holder_user_id = ?)
        UNION SELECT project_id FROM bookings WHERE owner_user_id = ?
      ) ORDER BY name, id`,
+    userId,
     userId,
     userId,
     userId,
