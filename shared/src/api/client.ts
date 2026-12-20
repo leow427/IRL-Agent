@@ -79,6 +79,8 @@ export const StatusResponse = z.object({
   time_zone: z.string(),
   now: time,
   rules: BookingRules,
+  /** The open, unread alerts for an admin, and null for staff. A service older than 0.5.0 sends none (PA-339). */
+  alerts: z.number().int().nullable().default(null),
 });
 export type StatusResponse = z.infer<typeof StatusResponse>;
 

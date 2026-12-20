@@ -259,6 +259,33 @@ test("startService runs the nightly backup with the configured tool, and stop() 
   }
 });
 
+test("startService checks the alerts at the start, and stop() ends the checks", async () => {
+  const configPath = writeConfig();
+  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
+  createEngineKeyFile(join(dir, "engine.key"));
+  const logged = spyOn(console, "log").mockImplementation(() => {});
+  const run = async () => ({ status: 0, stdout: "", stderr: "" });
+  let reads = 0;
+  try {
+    const clock = new FakeClock();
+    const svc = await startService(configPath, { clock, probe: createFakeProbe().probe, run, readDisk: async () => (reads++, { blocks: 10, bavail: 1 }) });
+    stop = svc.stop;
+    await flush();
+    const raised = logged.mock.calls.map((c) => JSON.parse(String(c[0]))).filter((l) => l.event === "alert.raised");
+    expect(raised).toEqual([expect.objectContaining({ kind: "disk_full", text: "The disk is 90 percent full." })]);
+    clock.advance(60_000);
+    expect(reads).toBe(2);
+    svc.stop();
+    stop = () => {};
+    await flush();
+    clock.advance(60_000);
+    expect(reads).toBe(2);
+    expect(logged.mock.calls.map((c) => JSON.parse(String(c[0])).event)).not.toContain("alert.check_failed");
+  } finally {
+    logged.mockRestore();
+  }
+});
+
 test("a health port in use ends the start, and closes the main listener and the database", async () => {
   const configPath = writeConfig();
   createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));

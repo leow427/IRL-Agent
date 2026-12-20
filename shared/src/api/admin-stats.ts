@@ -164,3 +164,26 @@ export const AdminSystemResponse = z.object({
   security_events: z.object({ last_24h: z.number(), last_30d: z.number() }),
 });
 export type AdminSystemResponse = z.infer<typeof AdminSystemResponse>;
+
+/** An alert of the service (PA-328). `text` is a full sentence in lab time, without personal data. */
+const Alert = z.object({
+  id: z.number().int(),
+  kind: z.string(),
+  text: z.string(),
+  raised_at: iso,
+  cleared_at: iso.nullable(),
+  acknowledged_at: iso.nullable(),
+  /** The admin's name today. */
+  acknowledged_by: z.string().nullable(),
+});
+export type Alert = z.infer<typeof Alert>;
+
+/** GET /api/admin/alerts: the open ones, then those cleared in the last 30 days, newest first and at most 50 in all. */
+export const AlertListResponse = z.object({ alerts: z.array(Alert) });
+export type AlertListResponse = z.infer<typeof AlertListResponse>;
+
+/** POST /api/admin/alerts/ack. Ids of alerts that are cleared, read or unknown are left out. */
+export const AckAlertsRequest = z.object({ ids: z.array(z.number().int().min(1)).min(1).max(50) });
+export type AckAlertsRequest = z.infer<typeof AckAlertsRequest>;
+export const AckAlertsResponse = z.object({ acknowledged: z.number().int() });
+export type AckAlertsResponse = z.infer<typeof AckAlertsResponse>;

@@ -1,0 +1,326 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { AlertListResponse, StatusResponse, type Run } from "@irl/shared";
+import { installAlerts, listAlerts, type Alerts } from "../../src/ops/alerts";
+import type { Backups } from "../../src/ops/backup";
+import { runRetention } from "../../src/records/retention";
+import { recordSecurityEvent } from "../../src/records/security-events";
+import { sharingOf } from "../../src/context";
+import { call, createTestContext, seedDevice, seedUser } from "../support/harness";
+import { flush } from "../support/wait";
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+let t: ReturnType<typeof createTestContext>;
+let alerts: Alerts;
+/** The percentage in use, or what reading it does instead. */
+let disk: number | (() => Promise<never>);
+let events: string[][];
+let run: Run;
+let backup: ReturnType<Backups["state"]>;
+
+const readDisk = async () => (typeof disk === "number" ? { blocks: 1000, bavail: 1000 - disk * 10 } : disk());
+const install = (windows = true) => {
+  alerts = installAlerts(t.ctx, { run: (...a) => run(...a), readDisk, windows });
+  alerts.start();
+  return flush();
+};
+const minute = async (n = 1) => {
+  for (let i = 0; i < n; i++) {
+    // The probes run every 5 seconds, each waiting for the one before.
+    for (let s = 0; s < 60; s += 5) {
+      t.clock.advance(5_000);
+      await flush();
+    }
+  }
+};
+const rows = () => t.ctx.db.all<{ kind: string; open: number }>("SELECT kind, cleared_at IS NULL AS open FROM alerts ORDER BY id").map((r) => `${r.kind} ${r.open ? "open" : "cleared"}`);
+/** The Event Log entries so far, as "ID TYPE text". */
+const written = () => events.map((a) => `${a[a.indexOf("/ID") + 1]} ${a[a.indexOf("/T") + 1]} ${a[a.indexOf("/D") + 1]}`);
+const logged = (event: string) => t.logLines.map((l) => JSON.parse(l)).filter((l) => l.event === event);
+
+beforeEach(() => {
+  t = createTestContext({}, { background: true });
+  disk = 50;
+  events = [];
+  backup = { state: "pending" };
+  t.ctx.backups = { state: () => backup } as Backups;
+  run = async (cmd, args) => {
+    expect(cmd).toEndWith("eventcreate.exe");
+    events.push([...args]);
+    return { status: 0, stdout: "", stderr: "" };
+  };
+});
+afterEach(() => {
+  alerts.stop();
+  t.cleanup();
+});
+
+test("the model's alert starts after 10 minutes, and ends when the model is back", async () => {
+  await install();
+  t.probe.setUp(false);
+  // The first failed probe, and so the outage, is at 9:00 AM and 5 seconds.
+  await minute(10);
+  expect(rows()).toEqual([]);
+  await minute();
+  expect(rows()).toEqual(["model_down open"]);
+  expect(written()).toEqual(["100 WARNING The model has been down since 9:00 AM, outside maintenance."]);
+  expect(logged("alert.raised")).toEqual([expect.objectContaining({ level: "warn", kind: "model_down", text: "The model has been down since 9:00 AM, outside maintenance." })]);
+  await minute(30);
+  expect(rows()).toHaveLength(1);
+  t.probe.setUp(true);
+  await minute();
+  expect(rows()).toEqual(["model_down cleared"]);
+  expect(written()[1]).toBe("101 INFORMATION Cleared: The model has been down since 9:00 AM, outside maintenance.");
+  expect(logged("alert.cleared")).toEqual([expect.objectContaining({ level: "info", kind: "model_down" })]);
+  t.probe.setUp(false);
+  await minute(12);
+  expect(rows()).toEqual(["model_down cleared", "model_down open"]);
+});
+
+test("maintenance clears the model's alert, and its end gives the model 10 minutes again", async () => {
+  await install();
+  const mode = (on: boolean) => sharingOf(t.ctx).scheduler.setMaintenanceMode(on, { kind: "system" });
+  t.probe.setUp(false);
+  await minute(11);
+  mode(true);
+  await minute();
+  expect(rows()).toEqual(["model_down cleared"]);
+  await minute(30);
+  expect(rows()).toHaveLength(1);
+  mode(false);
+  await minute(9);
+  expect(rows()).toHaveLength(1);
+  await minute();
+  expect(rows()).toEqual(["model_down cleared", "model_down open"]);
+});
+
+test("a restart keeps the model's alert open until a probe finds the model", async () => {
+  t.ctx.db.run("INSERT INTO alerts (kind, raised_at, details) VALUES ('model_down', ?, ?)", t.clock.now(), JSON.stringify({ since: t.clock.now() }));
+  t.probe.setUp(false);
+  await install();
+  await minute(3);
+  expect(rows()).toEqual(["model_down open"]);
+  t.probe.setUp(true);
+  await minute();
+  expect(rows()).toEqual(["model_down cleared"]);
+});
+
+test("the disk's alert starts at 80 percent and ends below 78", async () => {
+  disk = 79;
+  await install();
+  expect(rows()).toEqual([]);
+  for (const [used, after] of [[80, "open"], [79, "open"], [80, "open"], [78, "open"], [77, "cleared"], [79, "cleared"]] as const) {
+    disk = used;
+    await minute();
+    expect([used, ...rows()]).toEqual([used, `disk_full ${after}`]);
+  }
+  disk = 80;
+  await minute();
+  expect(rows()).toEqual(["disk_full cleared", "disk_full open"]);
+  expect(written()).toEqual(["120 WARNING The disk is 80 percent full.", "121 INFORMATION Cleared: The disk is 78 percent full.", "120 WARNING The disk is 80 percent full."]);
+});
+
+test("the backup's alert says why, starts again with another reason and ends with a success", async () => {
+  await install();
+  expect(rows()).toEqual([]);
+  const since = new Date(t.clock.now()).toISOString();
+  backup = { state: "failing", since, error: "encrypt_failed", last_ok_at: null };
+  await minute(2);
+  expect(rows()).toEqual(["backup open"]);
+  t.ctx.db.run("UPDATE alerts SET acknowledged_at = 1");
+  backup = { state: "failing", since, error: "destination_unavailable", last_ok_at: null };
+  await minute();
+  expect(rows()).toEqual(["backup cleared", "backup open"]);
+  expect(listAlerts(t.ctx)[0]).toMatchObject({ text: "Backups are failing: the backup folder could not be written.", acknowledged_at: null });
+  backup = { state: "ok", at: since, file: "x" };
+  await minute();
+  // Overdue since 9:00 AM, so the last success was 36 hours before.
+  backup = { state: "failing", since, error: "overdue", last_ok_at: null };
+  await minute();
+  expect(rows()).toEqual(["backup cleared", "backup cleared", "backup open"]);
+  expect(written()).toEqual([
+    "110 WARNING Backups are failing: the encryption tool failed.",
+    "111 INFORMATION Cleared: Backups are failing: the encryption tool failed.",
+    "110 WARNING Backups are failing: the backup folder could not be written.",
+    "111 INFORMATION Cleared: Backups are failing: the backup folder could not be written.",
+    "110 WARNING No backup has succeeded since 2026-11-29 9:00 PM.",
+  ]);
+});
+
+test("a restart keeps the backup's alert open until a run succeeds or backups are turned off", async () => {
+  const since = new Date(t.clock.now()).toISOString();
+  for (const end of [{ state: "ok", at: since, file: "x" }, { state: "not_set_up" }] as const) {
+    backup = { state: "failing", since, error: "overdue", last_ok_at: null };
+    await install();
+    alerts.stop();
+    // The service counts its 36 hours again.
+    backup = { state: "pending" };
+    await install();
+    await minute(2);
+    expect(rows().at(-1)).toBe("backup open");
+    backup = end;
+    await minute();
+    expect(rows().at(-1)).toBe("backup cleared");
+    alerts.stop();
+  }
+  expect(events).toHaveLength(4);
+});
+
+test("a pause of every sign-in starts the sign-in alert again, and further pauses do not", async () => {
+  const pause = async (scope: "id" | "service") => {
+    recordSecurityEvent(t.ctx.db, t.clock, "enroll_rate_limited", null, { scope });
+    await minute();
+    return rows();
+  };
+  await install();
+  await pause("id");
+  expect(await pause("id")).toEqual(["enroll_failures open"]);
+  t.ctx.db.run("UPDATE alerts SET acknowledged_at = 1");
+  expect(await pause("service")).toEqual(["enroll_failures cleared", "enroll_failures open"]);
+  expect(listAlerts(t.ctx)[0]!.acknowledged_at).toBeNull();
+  await pause("id");
+  expect(await pause("service")).toHaveLength(2);
+  expect(written().map((w) => w.slice(0, 3))).toEqual(["130", "131", "130"]);
+});
+
+test("the sign-in alert lasts 24 hours from the newest pause and shows its time", async () => {
+  const user = seedUser(t.ctx, { displayName: "Person A" });
+  recordSecurityEvent(t.ctx.db, t.clock, "enroll_bad_code", user.id);
+  await install();
+  expect(rows()).toEqual([]);
+  recordSecurityEvent(t.ctx.db, t.clock, "enroll_rate_limited", user.id);
+  await minute();
+  expect(written()).toEqual(["130 WARNING Sign-ins were paused after repeated failures, most recently at 9:00 AM."]);
+  t.clock.advance(HOUR);
+  recordSecurityEvent(t.ctx.db, t.clock, "enroll_rate_limited", user.id);
+  await minute();
+  expect(listAlerts(t.ctx)[0]!.text).toBe("Sign-ins were paused after repeated failures, most recently at 10:01 AM.");
+  t.clock.advance(DAY - 2 * MIN);
+  expect(rows()).toEqual(["enroll_failures open"]);
+  await minute();
+  expect(rows()).toEqual(["enroll_failures cleared"]);
+  expect(JSON.stringify([events, t.logLines.filter((l) => l.includes("alert.")), t.ctx.db.all("SELECT details FROM alerts")])).not.toMatch(/Person A|0000000/);
+});
+
+test("a channel that fails or hangs is logged once until it works, and stops neither the others nor the checks", async () => {
+  await install();
+  const ok = run;
+  const flip = async (used: number) => {
+    disk = used;
+    await minute();
+  };
+  run = async () => ({ status: 5, stdout: "", stderr: "Access is denied." });
+  await flip(90);
+  await flip(10);
+  const failed = () => logged("alert.channel_failed").map((l) => l.channel);
+  expect(failed()).toEqual(["event_log"]);
+  expect(t.logLines.map((l) => JSON.parse(l)).filter((l) => /^alert\.(raised|cleared)$/.test(l.event)).map((l) => l.text)).toEqual(["The disk is 90 percent full.", "Cleared: The disk is 90 percent full."]);
+  run = ok;
+  await flip(90);
+  expect(events).toHaveLength(1);
+  run = () => new Promise(() => {});
+  await flip(10);
+  await flip(90);
+  expect(failed()).toEqual(["event_log", "event_log"]);
+  run = ok;
+  await minute();
+  expect(written().at(-1)).toBe("120 WARNING The disk is 90 percent full.");
+});
+
+test("a check that fails or hangs is logged once, changes nothing and leaves the others running", async () => {
+  disk = 90;
+  await install();
+  disk = () => Promise.reject(new Error("C:\\secret"));
+  t.ctx.backups = { state: () => { throw new Error("C:\\secret"); } } as unknown as Backups;
+  recordSecurityEvent(t.ctx.db, t.clock, "enroll_rate_limited", null);
+  await minute(3);
+  expect(rows()).toEqual(["disk_full open", "enroll_failures open"]);
+  expect(logged("alert.check_failed").map((l) => l.kind).sort()).toEqual(["backup", "disk_full"]);
+  expect(t.logLines.join()).not.toContain("secret");
+  disk = 10;
+  t.ctx.backups = undefined;
+  await minute();
+  expect(rows()).toEqual(["disk_full cleared", "enroll_failures open"]);
+  let reads = 0;
+  disk = () => (reads++, new Promise(() => {}));
+  await minute(3);
+  expect(reads).toBe(1);
+});
+
+test("nothing is written or sent after a stop", async () => {
+  await install();
+  let answer = () => {};
+  const reading = new Promise<void>((resolve) => (answer = resolve));
+  disk = () => reading.then(() => ({ blocks: 100, bavail: 0 })) as Promise<never>;
+  await minute();
+  alerts.stop();
+  answer();
+  await flush();
+  await minute(2);
+  expect(rows()).toEqual([]);
+});
+
+test("only Windows has an Event Log", async () => {
+  disk = 90;
+  await install(false);
+  expect([rows(), events]).toEqual([["disk_full open"], []]);
+});
+
+test("an admin reads and acknowledges alerts, and the status counts the unread ones for admins only", async () => {
+  const admin = seedUser(t.ctx, { role: "admin", displayName: "Person A" });
+  const key = seedDevice(t.ctx, admin.id, { withCode: true }).key;
+  const staff = seedUser(t.ctx, { studentId: "0000001" });
+  const staffKey = seedDevice(t.ctx, staff.id, { withCode: true }).key;
+  const status = async (k: string) => StatusResponse.parse(await (await call(t.app, "GET", "/api/client/status", { key: k })).json()).alerts;
+  const list = async () => AlertListResponse.parse(await (await call(t.app, "GET", "/api/admin/alerts", { key })).json()).alerts;
+  const ack = async (ids: unknown, k = key) => (await call(t.app, "POST", "/api/admin/alerts/ack", { key: k, body: { ids } })).status;
+  const streamed: Array<number | null> = [];
+  sharingOf(t.ctx).hub.open(admin.id, 1, (e) => void ("type" in e && e.type === "status" && streamed.push(e.status.alerts)), () => {});
+
+  disk = 90;
+  await install();
+  await minute();
+  disk = 10;
+  await minute();
+  disk = 85;
+  recordSecurityEvent(t.ctx.db, t.clock, "enroll_rate_limited", staff.id);
+  await minute();
+  expect([await status(key), await status(staffKey)]).toEqual([2, null]);
+  const before = await list();
+  expect(before.map((a) => [a.kind, a.cleared_at === null])).toEqual([["disk_full", true], ["enroll_failures", true], ["disk_full", false]]);
+  const ids = before.map((a) => a.id);
+
+  expect(await ack(ids, staffKey)).toBe(403);
+  expect([await ack([]), await ack(Array.from({ length: 51 }, (_, i) => i + 1)), await ack(["1"])]).toEqual([400, 400, 400]);
+  expect(await status(key)).toBe(2);
+  expect([await ack([ids[0]!, ids[0]!, ids[2]!, 999]), await ack([ids[0]!])]).toEqual([200, 200]);
+  expect(await status(key)).toBe(1);
+  const after = await list();
+  expect(after.map((a) => [a.acknowledged_by, a.acknowledged_at])).toEqual([["Person A", new Date(t.clock.now()).toISOString()], [null, null], [null, null]]);
+  expect(t.ctx.db.all("SELECT actor_user_id, target_kind, target_id, details FROM audit_log WHERE action = 'alert.acknowledged'")).toEqual([
+    { actor_user_id: admin.id, target_kind: "alert", target_id: String(ids[0]), details: '{"kind":"disk_full"}' },
+  ]);
+  expect(streamed.filter((n, i) => n !== streamed[i - 1])).toEqual([0, 1, 0, 1, 2, 1]);
+});
+
+test("cleared alerts are listed for 30 days and deleted after 90, and open ones stay", async () => {
+  const now = t.clock.now();
+  const add = (kind: string, clearedDaysAgo: number | null) =>
+    t.ctx.db.run("INSERT INTO alerts (kind, raised_at, cleared_at, details) VALUES (?, ?, ?, ?)", kind, now - 200 * DAY, clearedDaysAgo === null ? null : now - clearedDaysAgo * DAY, '{"used_pct":90}');
+  await install();
+  alerts.stop();
+  add("disk_full", 91);
+  add("disk_full", 90);
+  add("disk_full", 31);
+  add("disk_full", 30);
+  add("disk_full", null);
+  expect(() => add("disk_full", null)).toThrow();
+  expect(listAlerts(t.ctx)).toHaveLength(2);
+  expect(runRetention(t.ctx).alerts).toBe(1);
+  expect(rows()).toHaveLength(4);
+  for (let i = 0; i < 60; i++) add("disk_full", 1);
+  expect(listAlerts(t.ctx)).toHaveLength(50);
+  expect(listAlerts(t.ctx)[0]!.cleared_at).toBeNull();
+});

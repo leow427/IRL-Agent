@@ -263,6 +263,19 @@ CREATE TABLE backup_runs (
   error TEXT CHECK (error IN ('snapshot_failed', 'check_failed', 'destination_unavailable', 'encrypt_failed'))
 );
 `,
+  // 0010: the service's alerts (PA-328), with at most one open alert of each kind. `details` holds numbers and codes only.
+  `
+CREATE TABLE alerts (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('model_down', 'backup', 'disk_full', 'enroll_failures')),
+  raised_at INTEGER NOT NULL,
+  cleared_at INTEGER,
+  acknowledged_at INTEGER,
+  acknowledged_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  details TEXT NOT NULL
+);
+CREATE UNIQUE INDEX alerts_open_kind ON alerts(kind) WHERE cleared_at IS NULL;
+`,
 ];
 
 export function migrate(db: Db): void {
