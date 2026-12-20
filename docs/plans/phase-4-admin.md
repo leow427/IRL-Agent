@@ -2,8 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
-- **Status:** Tasks 1 to 17 are built and committed, and the build continues with Task 18. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed, and the build may start. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The build may start before that review, because every assumption is cheap to change at this stage. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
-- **Last updated:** 2026-12-19. Based on main at commit `292dded` (Phases 0 to 3 built and merged). The plan was first written against `0adbf5a`. Gaps item 14 records what differed. The facts about Basalt's status endpoint were checked on the workstation on 2026-12-12.
+- **Status:** All 18 tasks are built and reviewed. Still to do: the acceptance run on the workstation (`docs/runbooks/phase-4-acceptance.md`) and the merge into main. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed before the build. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
+- **Last updated:** 2026-12-20. Based on main at commit `292dded` (Phases 0 to 3 built and merged). The plan was first written against `0adbf5a`. Gaps item 14 records what differed. The facts about Basalt's status endpoint were checked on the workstation on 2026-12-12.
 
 **Goal:** Build section 19's phase 4: the admin screens of section 10.2 that Phase 3 does not build (People, Devices, Bookings, Usage, Hardware, Settings, Audit log and System), the usage and hardware views of section 10.3, and the service changes they need, so that the service is run from the admin screens. Build the read-only web dashboard for the lab's managers (D-58), with its personal links, its Viewers screen in `/admin` and the staff notice that names the managers.
 
@@ -216,12 +216,12 @@ A point with no row is null for the GPU and rate series and 0 for the counts. Re
 
 `/admin` lists the nine screens of section 10.2 in its order, then the Viewers screen, with fixed keys: 1 People, 2 Devices, 3 Bookings, 4 Projects, 5 Usage, 6 Hardware, 7 Settings, 8 Audit log, 9 System, 0 Viewers. Up, Down and Enter open a screen, and a digit opens its screen directly. The menu lists only the screens whose route is registered, so it is correct at every step of the build.
 
-Every list screen uses the same keys (PA-217):
+The list screens share these keys (PA-217). A screen has only the keys that apply to it:
 
 | Key | Action |
 |---|---|
 | Up, Down, Page Up, Page Down | Move the selection, or scroll a screen without rows |
-| Enter | Open the selected row's action menu: a select dialog listing its actions with their keys |
+| Enter | On People, Devices, Bookings and Viewers, open the selected row's action menu: a select dialog listing its actions with their keys. On Settings, edit the setting. Projects and Audit log have no action menu |
 | `r` | Refresh |
 | `n` | Rename, where renaming exists |
 | `x` | The selected row's destructive action, always after a confirmation |
@@ -1540,7 +1540,7 @@ test("each chart's label gives its highest value in words", () => { /* ... */ })
 **Interfaces:**
 - Consumes: everything above, `startTestService()`, `createFakeHost`, the harness's `engineStatus`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // plugin/test/e2e/admin.test.ts
@@ -1567,9 +1567,9 @@ test("every admin screen's lines fit an 80-column screen with the answers of thi
 test("the menu lists all ten screens, 1 to 9 and 0", () => { /* ... */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail, then fix the wiring.** Run: `bun test plugin/test/e2e/admin.test.ts`. Expected: FAIL on any gap, then PASS.
+- [x] **Step 2: Run the tests to verify they fail, then fix the wiring.** Run: `bun test plugin/test/e2e/admin.test.ts`. Expected: FAIL on any gap, then PASS.
 
-- [ ] **Step 3: Write `docs/runbooks/phase-4-acceptance.md`.** Steps for the owner on the workstation and an admin laptop, each with its expected result:
+- [x] **Step 3: Write `docs/runbooks/phase-4-acceptance.md`.** Steps for the owner on the workstation and an admin laptop, each with its expected result:
   1. Start the service after the upgrade. The migrations apply, and `GET /api/admin/system` shows schema 8.
   2. Within 30 seconds the Hardware screen shows a current reading whose GPU name, video memory total and engine version match Basalt's own `/v1/status` and its version.
   3. After one hour, `hardware_samples` holds about 240 rows and `hardware_hourly` one row per complete hour. Check from an elevated window with `bun -e` and `bun:sqlite` opening the database read-only, because the data folder is readable only by administrators and `sqlite3` is not installed: the tables hold numbers only.
@@ -1587,11 +1587,11 @@ test("the menu lists all ten screens, 1 to 9 and 0", () => { /* ... */ });
 
   The runbook also says what comes after: no link goes to a manager before phase 5 has built the network path, and before every staff laptop runs a client of this phase, so that everyone has seen the new notice (raise `client.min_version` for that).
 
-- [ ] **Step 4: Run the whole suite.** Run: `bun test`, then `bun run typecheck`. Expected: PASS.
+- [x] **Step 4: Run the whole suite.** Run: `bun test`, then `bun run typecheck`. Expected: PASS.
 
-- [ ] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Read the whole diff, check `git status`. Commit: `test: add the Phase 4 end-to-end test and the acceptance runbook`.
+- [x] **Step 6: Verify and commit.** Read the whole diff, check `git status`. Commit: `test: add the Phase 4 end-to-end test and the acceptance runbook`.
 
 ## Plan Assumptions
 
@@ -1615,7 +1615,7 @@ Every assumption below is Proposed. PA-201 to PA-226 were decided during the own
 | PA-214 | The audit list gains newest-first paging with `before_id`, a filter by action or group, and a filter by person that also matches the person named in an entry's details. The audit actions and security event types move to `shared` as constant lists, so the screens' sentence tables are complete by type. |
 | PA-215 | Setting labels, groups and units live in the service's `SETTING_INFO`, typed by the setting keys. `GET /api/admin/settings` gains a catalog with each value, default and JSON Schema, so the screen shows the allowed range without its own copy of the rules. Constraint refusals are explained in sentences kept in the plugin. The audit log names a changed setting by its label. |
 | PA-216 | `/admin` lists the nine screens of section 10.2 in its order with fixed numbers 1 to 9, and the Viewers screen last with `0`, opened by Enter or by the digit. It lists the screens whose route is registered. The Phase 3 line announcing later screens is removed. |
-| PA-217 | Every admin list screen uses the same keys: Enter opens an action menu (on the Settings screen it edits), `r` refreshes, `n` renames, `x` is the destructive action, Escape goes back. The Projects screen's rename key moves from `r` to `n`. |
+| PA-217 | The admin list screens share their keys: Enter opens the selected row's action menu on People, Devices, Bookings and Viewers, and edits on Settings (Projects and Audit log have no action menu), `r` refreshes, `n` renames, `x` is the destructive action, Escape goes back. The Projects screen's rename key moves from `r` to `n`. |
 | PA-218 | Every destructive or far-reaching action is confirmed with its consequences in words: disabling, a role change, removing a device (with the sign-out warning for the device in use), cancelling a booking, ending a turn, maintenance mode, a block (with the bookings it would cancel), removing a block, lowering a retention period, and raising the minimum client version (with a warning when it is above the admin's own client). Disabling uses buttons whose first is "Keep". |
 | PA-219 | Adding an admin is followed by the offer of a one-time code, because an admin's devices must be enrolled with one (OQ-7). The student ID crosses the RPC once and is never stored or logged. |
 | PA-220 | Disabled people are listed last on the People screen. Disabling cannot be undone (section 5.7), so the screen offers no re-enable and says to add the person again. |
@@ -1685,6 +1685,7 @@ Every assumption below is Proposed. PA-201 to PA-226 were decided during the own
 
 12. **The client's version for Phase 4.** This plan does not move the client version that Phase 3 set (PA-94). The owner decides whether the Phase 4 release raises it. It has to rise before the first manager gets a link, so that `client.min_version` can require a client that shows the new notice.
 13. **Q-10.** How admins learn of failures away from the screens stays open. The System screen counts security events, and the Hardware and System screens show a down model, but nothing reaches an admin who is not looking.
+21. **The status line of `ARCHITECTURE.md`.** It still says that phase 4 is not built. This plan does not change that document, so the owner decides when to update the line.
 
 ## Self-Review
 

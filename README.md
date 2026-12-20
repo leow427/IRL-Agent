@@ -2,7 +2,7 @@
 
 A self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University.
 
-> **Status: Phases 0 to 3 built.** Phases 1 and 2 passed their acceptance runs on the workstation on 2026-12-11. Phase 3, the client, passed its acceptance run on 2026-12-16, except Part 10, a probe from a second laptop, which is still to run. The admin screens (Phase 4) and the staff rollout (Phase 5) are planned and not built. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
+> **Status: Phases 0 to 4 built.** Phases 1 and 2 passed their acceptance runs on the workstation on 2026-12-11. Phase 3, the client, passed its acceptance run on 2026-12-16, except Part 10, a probe from a second laptop, which is still to run. Phase 4, the admin screens and the managers' dashboard, is built, and its acceptance run is still to do. The staff rollout (Phase 5) is planned and not built. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
 
 ## Why
 
@@ -30,7 +30,7 @@ flowchart LR
 - **The lab's model works only on makerspace Wi-Fi.**
 - **Other models stay available.** The client keeps most of what OpenCode offers, and you can connect a Codex or Claude Code subscription of your own. Turns and bookings apply to the lab's model only.
 
-You use the agent in a terminal, including the terminal inside VS Code. Booking, the calendar, the queue, your usage records and the admin screens are in the same terminal interface. The client is [OpenCode](https://github.com/anomalyco/opencode) at a pinned version, with an IRL plugin. It is not built by the OpenCode team.
+You use the agent in a terminal, including the terminal inside VS Code. Booking, the calendar, the queue, your usage records and the admin screens are in the same terminal interface. The lab's managers get a read-only web dashboard. The client is [OpenCode](https://github.com/anomalyco/opencode) at a pinned version, with an IRL plugin. It is not built by the OpenCode team.
 
 ## Sharing the machine
 
@@ -54,7 +54,7 @@ The full rule set is in [section 4 of the architecture](ARCHITECTURE.md#4-sharin
 
 ## What is recorded
 
-Admins can see who used the machine, when, for how long, and for which project. No one can read your prompts, replies or code, because the workstation never stores them. If you switch to another model, your work goes to that provider instead and is handled under its terms.
+Admins and the lab's managers can see who used the machine, when, for how long, and for which project. Admins can also see the other usage records. No one can read your prompts, replies or code, because the workstation never stores them. If you switch to another model, your work goes to that provider instead and is handled under its terms.
 
 | Recorded | Never recorded |
 |---|---|
@@ -64,6 +64,7 @@ Admins can see who used the machine, when, for how long, and for which project. 
 | Bookings, no-shows and queue waits | Repository names |
 | Your student ID, as a keyed hash | Passwords, because none exist |
 | Your profile file, which admins can read | The network address of your laptop |
+| The load, memory, temperature and power of the graphics card | |
 
 The profile file tells the agent who it is working with. You can view and edit it with `/profile`. The agent also keeps notes on how you work. They stay on your laptop, admins cannot see them, and you can edit them with `/memory`.
 
@@ -74,7 +75,7 @@ You can see exactly what the service holds about you with `/records`. See [secti
 | Component | Function | Built on |
 |---|---|---|
 | Client | The coding agent on your laptop, in a terminal or inside VS Code. It also carries booking, your records and the admin screens. | OpenCode, pinned, plus the IRL plugin and a launcher |
-| Control service | Accounts, bookings, turns, the model gateway and records | TypeScript and SQLite (proposed) |
+| Control service | Accounts, bookings, turns, the model gateway, records and the managers' dashboard | TypeScript and SQLite (proposed) |
 | Model engine | Runs the model on the GPU | Basalt |
 
 ## Where the design stands
@@ -88,7 +89,7 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 - An agent left running does not take turns by itself.
 - Access is lab-only, with no campus IT changes.
 - Staff reach the workstation directly through the makerspace router, with no extra equipment, if the network test passes.
-- The terminal interface is the only interface. Every staff and admin function is in it.
+- The terminal interface is the only interface for staff and admins. Every staff and admin function is in it. The lab's managers get a read-only web dashboard, each with a personal link.
 - Sign-in uses the student ID, with an optional one-time code for new devices.
 - Records only. No conversation content is stored.
 - The client is stock OpenCode with the IRL plugin, with no fork.
@@ -100,11 +101,12 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 
 **Built**
 
-Phases 0 to 3 are built, tested offline, and checked on the workstation in an acceptance run.
+Phases 0 to 4 are built and tested offline. Phases 1 to 3 were also checked on the workstation in an acceptance run. The run for Phase 4 is still to do.
 
 - **Phase 1, the control service core:** accounts, student ID enrollment with rate limits, one-time codes, device keys, new-device notices, first-day limits, the client and admin account API, the gateway to the model engine, walk-up turns, request records, retention, and the setup command with the roster import.
 - **Phase 2, the sharing rules:** bookings, the queue, turn and quiet timers, the still-there card, maintenance blocks and the daily cap.
 - **Phase 3, the client:** the `irl` launcher and its setup script, the IRL plugin on stock OpenCode v2.5.1 (sign-in and greeting, the status line, the cards, the booking, calendar and queue screens, the profile, memory, the notice, records, and the `/admin` entry with the Projects screen), and the VS Code extension.
+- **Phase 4, administration:** ten screens under `/admin` (people, devices, bookings, projects, usage, hardware, settings, the audit log, the system summary and dashboard viewers), readings of the graphics card from Basalt, and the managers' dashboard: a web page with a print version that shows who used the machine, when and for which project. Until Phase 5 builds the network path, a dashboard link opens only on a computer that reaches the service through a port forward, or on the workstation itself.
 
 The build plans, with the owner decisions made during each build, are in [docs/plans/](docs/plans/). The acceptance results are in [docs/results/](docs/results/).
 
@@ -124,7 +126,7 @@ Building follows the owner's approval of the design. The core is built first and
 - [x] Phase 1: control service core on the workstation (accounts, student ID enrollment, device keys, the gateway, walk-up turns). The acceptance run on the workstation passed on 2026-12-11.
 - [x] Phase 2: the full sharing rules (bookings, queue, timers). The acceptance run on the workstation passed on 2026-12-11, with one finding about Basalt's reload.
 - [x] Phase 3: the client (the `irl` launcher and setup, the IRL plugin with sign-in and greeting, the status line, cards, the calendar, booking and queue screens, profile, memory, notice and records, and the VS Code extension). The acceptance run on the workstation passed on 2026-12-16, except Part 10, a probe from a second laptop. The agent red team (V-23), signed requests (V-25) and the memory check on the real model (V-26) are follow-ups and are not done.
-- [ ] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log), and a read-only web dashboard for the owner's managers (D-58)
+- [ ] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log), and a read-only web dashboard for the lab's managers (D-58). Built and tested offline. The acceptance run on the workstation is still to do.
 - [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test)
 - [ ] Later, if staff ask: booking from a phone or from off campus
 
@@ -143,11 +145,11 @@ IRL-Agent/
 │   ├── runbooks/     Workstation procedures, such as the Phase 1 acceptance run
 │   ├── security/     Security reports, starting with the privacy verification
 │   └── superpowers/  Design specs and plans for changes to the architecture
-├── service/          The control service (Phase 1)
+├── service/          The control service, with the managers' dashboard (Phases 1, 2 and 4)
 ├── shared/           Request and response schemas used by the service, the bench and the plugin
 ├── bench/            Test toolkit: fake model server, probes, disk scanner (Phase 0)
 ├── client/           The irl launcher, its setup script, the shipped configuration and the VS Code extension (Phase 3)
-└── plugin/           The IRL plugin for the client, with its server and TUI parts (Phase 3)
+└── plugin/           The IRL plugin for the client, with its server and TUI parts (Phases 3 and 4)
 ```
 
 Planned for later phases: `deploy/` (reverse proxy config, service definitions, firewall rules) and the signed installer (Phase 5).
@@ -162,7 +164,7 @@ bun test
 bun run typecheck
 ```
 
-The tests are offline and deterministic. They use a fake model server, a fake clock and a temporary database, and need neither the workstation nor the model engine. The acceptance run on the workstation, with the real engine, follows [docs/runbooks/phase-1-acceptance.md](docs/runbooks/phase-1-acceptance.md). The runbook was written for Strata, run on 2026-12-11, and revised for Basalt after the run. The Phase 2 acceptance run, for the sharing rules, follows [docs/runbooks/phase-2-acceptance.md](docs/runbooks/phase-2-acceptance.md), and the Phase 3 run, for the client, follows [docs/runbooks/phase-3-acceptance.md](docs/runbooks/phase-3-acceptance.md).
+The tests are offline and deterministic. They use a fake model server, a fake clock and a temporary database, and need neither the workstation nor the model engine. The acceptance run on the workstation, with the real engine, follows [docs/runbooks/phase-1-acceptance.md](docs/runbooks/phase-1-acceptance.md). The runbook was written for Strata, run on 2026-12-11, and revised for Basalt after the run. The Phase 2 acceptance run, for the sharing rules, follows [docs/runbooks/phase-2-acceptance.md](docs/runbooks/phase-2-acceptance.md), the Phase 3 run, for the client, follows [docs/runbooks/phase-3-acceptance.md](docs/runbooks/phase-3-acceptance.md), and the Phase 4 run, for the admin screens and the dashboard, follows [docs/runbooks/phase-4-acceptance.md](docs/runbooks/phase-4-acceptance.md).
 
 ## Credits
 
