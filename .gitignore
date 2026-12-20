@@ -16,6 +16,8 @@ tmp/
 node_modules/
 dist/
 build/
+# Bun leaves one in the working folder for every program it compiles.
+*.bun-build
 
 # Operating system files
 .DS_Store

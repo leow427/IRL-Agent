@@ -208,7 +208,8 @@ function installUpdater(home: string, installer: string, platform: NodeJS.Platfo
 
 /** The plugin as the client loads it (PA-87). Without a package.json OpenCode loads the parts by their file names. */
 export async function pluginFiles(deps: Pick<SetupDeps, "pluginDir" | "run">): Promise<Files> {
-  await mustRun(deps, ["bun", "run", "build"], deps.pluginDir);
+  // Not `bun run build`, which would look for bun in the node_modules/.bin of every folder above first.
+  await mustRun(deps, ["bun", "scripts/build.ts"], deps.pluginDir);
   const text = (s: string) => new TextEncoder().encode(s);
   const files: Files = new Map([
     ["client/plugin/server.js", readFileSync(join(deps.pluginDir, "dist/server.js"))],
@@ -223,18 +224,21 @@ export async function pluginFiles(deps: Pick<SetupDeps, "pluginDir" | "run">): P
   return files;
 }
 
+/** The client files that a release holds as they are in this repository. */
+export const PLAIN_FILES = ["client/config/opencode.jsonc.template", "client/config/cli.json", "client/launcher/irl", "client/launcher/irl.cmd"];
+
 /** The client files of this repository, by their path in a release. */
 async function repositoryFiles(deps: SetupDeps): Promise<Files> {
   const files = await pluginFiles(deps);
-  for (const path of ["config/opencode.jsonc.template", "config/cli.json", "launcher/irl", "launcher/irl.cmd"]) files.set(`client/${path}`, readFileSync(join(CLIENT_DIR, path)));
+  for (const path of PLAIN_FILES) files.set(path, readFileSync(join(CLIENT_DIR, "..", path)));
   return files;
 }
 
 /** The files of the VS Code extension's VSIX. */
 export const VSCODE_FILES = ["package.json", "LICENSE", "README.md", "dist/extension.js"];
 
-async function repositoryVscode(deps: Host, dir: string): Promise<Files> {
-  await mustRun(deps, ["bun", "run", "build"], dir);
+export async function repositoryVscode(deps: Pick<Host, "run">, dir: string): Promise<Files> {
+  await mustRun(deps, ["bun", "scripts/build.ts"], dir);
   return new Map(VSCODE_FILES.map((path) => [`client/vscode/${path}`, readFileSync(join(dir, path))]));
 }
 
@@ -260,7 +264,7 @@ async function installVscode(deps: Host, files: Files, home: string): Promise<vo
 }
 
 /** A zip of deflated entries with a fixed date, which is all a VSIX needs (PA-178). Bun has no zip writer. */
-function zip(entries: Record<string, Uint8Array>): Uint8Array {
+export function zip(entries: Record<string, Uint8Array>): Uint8Array {
   const local: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;

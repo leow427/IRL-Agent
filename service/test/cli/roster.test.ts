@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, posix, resolve, win32 } from "node:path";
 import { createApp } from "../../src/http/app";
 import { ApiError } from "../../src/errors";
@@ -258,6 +258,16 @@ test("a roster file inside the repository is refused", async () => {
   const relative = join(import.meta.dirname, "..", "..", "src", "..", "..", "roster-x.csv");
   f.clearOutput();
   expect(await runSetup(["import-roster", "--config", f.configPath, relative], f.io)).toBe(1);
+  expect(f.output()).toContain("inside the repository");
+});
+
+test("a roster file in a copy of the repository without Git, as the runbooks put it on the workstation, is refused", async () => {
+  const f = createSetupFixture();
+  expect(await runSetup(["init", "--config", f.configPath], f.io)).toBe(0);
+  mkdirSync(join(f.dir, "copy/docs"), { recursive: true });
+  writeFileSync(join(f.dir, "copy/bun.lock"), "");
+  f.clearOutput();
+  expect(await runSetup(["import-roster", "--config", f.configPath, join(f.dir, "copy/docs/roster.csv")], f.io)).toBe(1);
   expect(f.output()).toContain("inside the repository");
 });
 

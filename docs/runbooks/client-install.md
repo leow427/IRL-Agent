@@ -74,11 +74,32 @@ When the lab's service has moved to a new address, run this once with the addres
 irl-update --service https://<new host>
 ```
 
+## When the release keys were replaced
+
+Do this only when an admin asks for it, in person or in a message that does not come from the workstation. It is needed when `irl-update` refuses a release because this laptop does not know the new release keys. The sign-in, the conversations and the personal settings stay.
+
+1. Get the new keys from the admin, in the same way. Each key is one line that starts with `irl-release ssh-ed25519`. Never take them from the lab's service, because only the admin can vouch for them.
+2. Close `irl`, and replace the old keys on the laptop with the new ones. Put each line from the admin between its own quotes. Do not delete the client's folder.
+
+   On macOS or Linux:
+
+   ```
+   printf '%s\n' '<first line>' '<second line>' > ~/.irl-agent/trust/allowed_signers
+   ```
+
+   On Windows, in PowerShell:
+
+   ```
+   Set-Content -Encoding ascii "$env:LOCALAPPDATA\irl-agent\trust\allowed_signers" -Value '<first line>', '<second line>'
+   ```
+
+3. Run `irl-update`.
+
 ## When something fails
 
 | Message | What to do |
 |---|---|
-| `The release signature did not verify.` | **Stop and tell an admin.** Do not try another way to install. |
+| `The release signature did not verify.` | **Stop and tell an admin.** Do not try another way to install. The admin knows whether the release keys were replaced. |
 | `The installer did not match the signed release.`, or a file that `does not match the signed release` | **Stop and tell an admin.** |
 | `This computer's OpenSSH is older than 8.1, which the release signature needs.` | Update OpenSSH through the system's own updates, then run the line again. |
 | `IRL Agent has no build for ...` | This kind of computer is not supported. Tell an admin. |

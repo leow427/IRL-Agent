@@ -313,6 +313,21 @@ signing(title("one of two keys is replaced, also for a laptop that skipped the r
   expect(text("trust/allowed_signers")).not.toContain(readFileSync(join(keys, "b.pub"), "utf8").split(" ")[1]!);
 }, SLOW);
 
+signing(title("after both keys are replaced, irl-update works again once the person has written the new keys into the trust file"), async () => {
+  const c = computer(await release("0.5.0"));
+  await c.install();
+  mkdirSync(join(home, "data"), { recursive: true });
+  writeFileSync(join(home, "data/conversations"), "kept");
+  c.state.release = await release("0.6.0", { by: "c", trust: "cx" });
+  await expect(c.update()).rejects.toThrow("The release signature did not verify.");
+  // As PowerShell's Set-Content writes it.
+  writeFileSync(join(home, "trust/allowed_signers"), signers("cx").replace(/ ?\n/g, "\r\n"));
+  expect(await c.update()).toBe(0);
+  expect(record().version).toBe("0.6.0");
+  expect(text("data/conversations")).toBe("kept");
+  expect(text("trust/allowed_signers")).toBe(signers("cx").replace(/ \n/g, "\n"));
+}, SLOW);
+
 signing(title("irl-update --previous goes back without the network, and irl-update returns to the newest release"), async () => {
   const c = computer(await release("0.5.0"));
   await c.install();
