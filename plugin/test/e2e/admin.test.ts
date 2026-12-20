@@ -81,6 +81,8 @@ async function runDay() {
   const first = enrolled.devices.find((d) => d.user_id === userB.id)!;
   const removedKey = b.key();
   const removed = await a.call("admin_remove_device", { user_id, id: first.id });
+  // The service closes B's stream at its next heartbeat, and no clock moves here, so B learns of it from a refused request.
+  await expect(b.call("own_bookings")).rejects.toThrow();
   const signedOut = await stateOf(b, (s) => s.account === null);
   await b.call("sign_in", { student_id: STUDENT_B });
   await ready(b);
@@ -103,8 +105,9 @@ async function runDay() {
   await pass(4 * MIN);
   const held = (await a.call("admin_current_turn")) as AdminCurrentTurnResponse;
   await a.call("admin_end_turn", { user_id, turn_id: held.turn!.id });
-  await pass(2 * MIN);
+  // Before the clocks move: a step taken while the released request runs would count as time C used the machine.
   const answered = await waiting;
+  await pass(2 * MIN);
   const next = (await a.call("admin_current_turn")) as AdminCurrentTurnResponse;
   const busy = await stateOf(a, (s) => s.status!.machine.holder?.display_name === LONG_NAME);
 
