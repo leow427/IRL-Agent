@@ -1,133 +1,254 @@
 /**
- * The development setup for macOS and Linux (PA-95): `bun client/src/setup.ts --service <url> [--home <dir>] [--vscode]`.
- * It installs the pinned OpenCode, the plugin, the configuration and the launcher in IRL_HOME, and with --vscode offers
- * the VS Code extension copy (PA-99).
+ * The installer's common part, and the development setup (PA-95): `bun client/src/setup.ts --service <url> [--home <dir>]
+ * [--vscode]`. It installs the pinned OpenCode, the plugin, the configuration and the launcher in IRL_HOME, and offers the
+ * VS Code extension copy (PA-99). The client files come from this repository, or from a signed release (install.ts).
  */
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { deflateRawSync } from "node:zlib";
 import { parseServiceUrl } from "../../plugin/src/core/service-url";
-import { renderConfig } from "./render-config";
+import { parseAllowedSigners } from "../../shared/src/release/verify";
+import {
+  activate,
+  checkHome,
+  file,
+  type Files,
+  holds,
+  type InstallRecord,
+  newest,
+  opencodeName,
+  platformName,
+  readRecord,
+  removeOthers,
+  replace,
+  trustFile,
+  updaterName,
+  writeRecord,
+  writeVersion,
+  writeWhole,
+} from "./home";
 
 export interface Pin {
   irl_version: string;
   opencode: { version: string; assets: Record<string, { file: string; sha256: string }> };
 }
 
-export interface SetupDeps {
+/** What an install needs from the computer it runs on. */
+export interface Host {
+  fetch: (req: Request) => Promise<Response>;
+  prompt: (question: string) => Promise<string>;
+  /** Runs a command on the terminal, with `env` added to the variables, and resolves to its exit code. */
+  run: (cmd: string[], cwd?: string, env?: Record<string, string>) => Promise<number>;
+  which: (name: string) => string | null;
+  print: (line: string) => void;
+  platform?: NodeJS.Platform;
+  arch?: string;
+}
+
+export interface SetupDeps extends Host {
   serviceUrl: string;
   /** IRL_HOME. */
   home: string;
   pin: Pin;
   /** The plugin's source folder in this repository. */
   pluginDir: string;
-  fetch: (req: Request) => Promise<Response>;
-  prompt: (question: string) => Promise<string>;
-  /** Runs a command and resolves to its exit code. */
-  run: (cmd: string[], cwd?: string) => Promise<number>;
-  which: (name: string) => string | null;
-  print: (line: string) => void;
-  platform?: NodeJS.Platform;
-  arch?: string;
   /** Set by --vscode: the extension's source folder. */
   vscodeDir?: string;
+  /** Set for an install from a release, in place of the source folders. */
+  release?: {
+    /** The client files, each checked against the signed manifest. */
+    files: Files;
+    /** The installer's own program, which becomes irl-update. */
+    installer: string;
+  };
 }
 
 export const CLAUDE_QUESTION = "Claude Code is not installed. Install it now with Anthropic's official installer? [y/N]";
 export const VSCODE_QUESTION = "Install the IRL Agent extension into VS Code? [y/N]";
+
+/** A program of Windows by its full path, so that none in the current folder is taken for it. */
+const system32 = (path: string) => `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\${path}`;
+const POWERSHELL = [system32("WindowsPowerShell\\v1.0\\powershell.exe"), "-NoProfile", "-Command"];
 /** D-57: Anthropic's own installer. The client never includes `claude`. With pipefail, a failed download fails. */
 export const CLAUDE_INSTALL = ["bash", "-o", "pipefail", "-c", "curl -fsSL https://claude.ai/install.sh | bash"];
+/** PA-320. */
+export const CLAUDE_INSTALL_WINDOWS = [...POWERSHELL, "irm https://claude.ai/install.ps1 | iex"];
+/**
+ * Adds IRL_BIN to the person's PATH once. The entry keeps its kind and its %NAME% parts unexpanded. Setting a variable
+ * through .NET, here one that does not exist, tells the other programs that the environment changed.
+ */
+export const ADD_TO_PATH = [
+  "$ErrorActionPreference = 'Stop'",
+  "$key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')",
+  "$path = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')",
+  "$kind = if ($key.GetValueNames() -contains 'Path') { $key.GetValueKind('Path') } else { 'ExpandString' }",
+  "if (@($path.Split(';') | ForEach-Object { $_.TrimEnd('\\') }) -notcontains $env:IRL_BIN) { $key.SetValue('Path', (@(@($path.TrimEnd(';'), $env:IRL_BIN) | Where-Object { $_ }) -join ';'), $kind); [Environment]::SetEnvironmentVariable('IRL_PATH_CHANGED', $null, 'User') }",
+].join("; ");
 
 const CLIENT_DIR = join(import.meta.dir, "..");
-const DEFAULT_HOME_LINE = 'IRL_DEFAULT_HOME="$HOME/.irl-agent"';
-/** What IRL_HOME may hold: the client's own folders, and the file macOS Finder leaves. Setup replaces some of them. */
-const HOME_ENTRIES = new Set(["bin", "cache", "config", "data", "opencode", "plugin", "state", "vscode", ".DS_Store"]);
 
-async function mustRun(deps: SetupDeps, cmd: string[], cwd?: string): Promise<void> {
+async function mustRun(deps: Pick<Host, "run">, cmd: string[], cwd?: string): Promise<void> {
   const code = await deps.run(cmd, cwd);
   if (code !== 0) throw new Error(`${cmd[0]} failed with exit code ${code}.`);
 }
 
+/** A record that cannot be read is as good as none: this install writes a new one. */
+export function oldRecord(home: string): InstallRecord | null {
+  try {
+    return readRecord(home);
+  } catch {
+    return null;
+  }
+}
+
 export async function runSetup(deps: SetupDeps): Promise<void> {
   const platform = deps.platform ?? process.platform;
-  const arch = deps.arch ?? process.arch;
-  if (platform === "win32") throw new Error("The Windows launcher and its setup come in Phase 5. This setup supports macOS and Linux.");
+  const target = platformName(platform, deps.arch ?? process.arch);
   const serviceUrl = parseServiceUrl(deps.serviceUrl);
   const home = resolve(deps.home);
-  const { version, assets } = deps.pin.opencode;
-  const asset = assets[`${platform}-${arch}`];
-  if (!asset) throw new Error(`OpenCode v${version} has no pinned archive for ${platform}-${arch}.`);
-  // Setup deletes and replaces folders in IRL_HOME, so it never works in a folder that holds anything else.
-  if (existsSync(home) && readdirSync(home).some((entry) => !HOME_ENTRIES.has(entry)))
-    throw new Error(`${home} is not an IRL Agent folder: it holds other files. Choose an empty or new folder with --home.`);
+  const { release } = deps;
+  const { version: opencode, assets } = deps.pin.opencode;
+  const version = deps.pin.irl_version;
+  const asset = assets[target];
+  if (!asset) throw new Error(`OpenCode v${opencode} has no pinned archive for ${target}.`);
+  checkHome(home);
+  const old = oldRecord(home);
 
-  // The archive is checked in memory, so nothing is written when it does not match.
+  // A version that install.json names was installed whole, so an update does not download it again.
+  const installed = release && [old, old?.previous].some((v) => v?.opencode === opencode) && existsSync(join(home, "opencode", opencode, opencodeName(platform)));
+  // Everything is read and checked in memory, so nothing is written when something does not match.
+  const archive = installed ? null : await downloadOpencode(deps, opencode, asset);
+  const files = release?.files ?? (await repositoryFiles(deps));
+  if (archive) await unpackOpencode(deps, home, opencode, asset.file, archive, platform);
+  writeVersion(home, version, files, platform);
+
+  const config = join(home, "config");
+  // The person's own settings, MCP servers and plugins. `irl mcp add` and `irl plugin add` write to this file.
+  if (!existsSync(join(config, "opencode.json"))) writeWhole(join(config, "opencode.json"), "{}\n");
+  // OpenCode saves the person's TUI choices in cli.json, so an update keeps it (PA-69).
+  if (!existsSync(join(config, "cli.json"))) writeWhole(join(config, "cli.json"), file(files, "client/config/cli.json"));
+
+  // Up to here the earlier version is untouched. What follows switches to the new one.
+  const now = { version, opencode, service_url: serviceUrl.origin };
+  let record: InstallRecord | null = null;
+  if (release) {
+    const last = old && old.version !== version ? { version: old.version, opencode: old.opencode } : (old?.previous ?? null);
+    // A newer one stays recorded without its files too, because `newest` reads it.
+    const keep = last && (Bun.semver.order(last.version, version) > 0 || holds(home, last, platform));
+    record = { ...now, platform: target, vscode: old?.vscode ?? null, previous: keep ? last : null };
+    // Section 9.4: the keys are taken over only from a release newer than every installed one.
+    if (!old || !existsSync(trustFile(home)) || Bun.semver.order(version, newest(old)) > 0)
+      writeWhole(trustFile(home), `${parseAllowedSigners(new TextDecoder().decode(file(files, "trust/allowed_signers"))).join("\n")}\n`);
+    activate(home, now, platform);
+    writeRecord(home, record);
+    removeOthers(home, [record, ...(record.previous ? [record.previous] : [])]);
+    installUpdater(home, release.installer, platform);
+  } else {
+    activate(home, now, platform);
+    // irl-update leaves an installation from the repository alone.
+    rmSync(join(home, "install.json"), { force: true });
+    removeOthers(home, [now, ...(old ? [old] : [])]);
+  }
+
+  // An update asks nothing, unless the first install stopped before its questions were answered.
+  const asks = !release || typeof old?.vscode !== "boolean";
+  const bin = join(home, "bin");
+  const onPath = asks && platform === "win32" && (await deps.run([...POWERSHELL, ADD_TO_PATH], undefined, { IRL_BIN: bin })) === 0;
+  if (asks && !deps.which("claude") && (await yes(deps, CLAUDE_QUESTION))) {
+    if ((await deps.run(platform === "win32" ? CLAUDE_INSTALL_WINDOWS : CLAUDE_INSTALL)) !== 0) deps.print("The Claude Code installer did not finish. IRL Agent is installed without it.");
+  }
+  const vscode = release ? release.files : deps.vscodeDir && (await repositoryVscode(deps, deps.vscodeDir));
+  if (vscode) {
+    const wanted = asks ? await yes(deps, VSCODE_QUESTION) : record?.vscode;
+    if (wanted) await installVscode(deps, vscode, home);
+    // Recorded last, so that a stop before this has the next run ask again.
+    if (record && asks) writeRecord(home, { ...record, vscode: wanted === true });
+  }
+  if (!asks) deps.print(`IRL Agent ${version} is installed.`);
+  else deps.print(onPath ? "Open a new terminal, then run irl." : `Add ${bin} to your PATH, then run irl.`);
+}
+
+const yes = async (deps: Host, question: string) => (await deps.prompt(question)).trim().toLowerCase() === "y";
+
+async function downloadOpencode(deps: Host, version: string, asset: { file: string; sha256: string }): Promise<Uint8Array> {
   const res = await deps.fetch(new Request(`https://github.com/anomalyco/opencode/releases/download/v${version}/${asset.file}`));
   if (!res.ok) throw new Error(`The OpenCode archive could not be downloaded (HTTP ${res.status}).`);
   const archive = new Uint8Array(await res.arrayBuffer());
   if (createHash("sha256").update(archive).digest("hex") !== asset.sha256)
     throw new Error("The downloaded OpenCode archive does not match the checksum in pin.json. Nothing was installed.");
-
-  const bin = join(home, "opencode", version);
-  const archivePath = join(home, "opencode", asset.file);
-  rmSync(bin, { recursive: true, force: true });
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(archivePath, archive);
-  await mustRun(deps, asset.file.endsWith(".zip") ? ["unzip", "-o", "-q", archivePath, "-d", bin] : ["tar", "-xzf", archivePath, "-C", bin]);
-  rmSync(archivePath);
-  if (!existsSync(join(bin, "opencode"))) throw new Error("The OpenCode archive did not hold the opencode binary.");
-  chmodSync(join(bin, "opencode"), 0o755);
-
-  // PA-87: the layout the client tests loaded. Without a package.json OpenCode loads the parts by their file names.
-  await mustRun(deps, ["bun", "run", "build"], deps.pluginDir);
-  const plugin = join(home, "plugin");
-  rmSync(plugin, { recursive: true, force: true });
-  mkdirSync(plugin, { recursive: true });
-  copyFileSync(join(deps.pluginDir, "dist/server.js"), join(plugin, "server.js"));
-  writeFileSync(join(plugin, "tui.tsx"), 'export { default } from "./src/tui/index.tsx";\n');
-  writeFileSync(join(plugin, "rpc.ts"), 'export * from "./src/rpc.ts";\n');
-  cpSync(join(deps.pluginDir, "src"), join(plugin, "src"), { recursive: true });
-
-  const config = join(home, "config");
-  mkdirSync(config, { recursive: true });
-  const template = readFileSync(join(CLIENT_DIR, "config/opencode.jsonc.template"), "utf8");
-  writeFileSync(join(config, "opencode.jsonc"), renderConfig(template, { serviceUrl, pluginDir: plugin, irlVersion: deps.pin.irl_version }));
-  // The person's own settings, MCP servers and plugins. `irl mcp add` and `irl plugin add` write to this file.
-  if (!existsSync(join(config, "opencode.json"))) writeFileSync(join(config, "opencode.json"), "{}\n");
-  // OpenCode saves the person's TUI choices in cli.json, so an update keeps it (PA-69).
-  if (!existsSync(join(config, "cli.json"))) copyFileSync(join(CLIENT_DIR, "config/cli.json"), join(config, "cli.json"));
-
-  // The installed launcher defaults to the folder it was installed in, so --home needs no variable afterwards.
-  // LF endings whatever the checkout did, so the shell reads the script.
-  const launcher = readFileSync(join(CLIENT_DIR, "launcher/irl"), "utf8").replaceAll("\r\n", "\n");
-  if (!launcher.includes(DEFAULT_HOME_LINE)) throw new Error("The launcher has no default home line.");
-  mkdirSync(join(home, "bin"), { recursive: true });
-  writeFileSync(join(home, "bin/irl"), launcher.replace(DEFAULT_HOME_LINE, () => `IRL_DEFAULT_HOME='${home.replaceAll("'", "'\\''")}'`));
-  chmodSync(join(home, "bin/irl"), 0o755);
-
-  if (!deps.which("claude") && (await deps.prompt(CLAUDE_QUESTION)).trim().toLowerCase() === "y") {
-    if ((await deps.run(CLAUDE_INSTALL)) !== 0) deps.print("The Claude Code installer did not finish. IRL Agent is installed without it.");
-  }
-  if (deps.vscodeDir) await installVscode(deps, deps.vscodeDir, home);
-  deps.print(`Add ${join(home, "bin")} to your PATH, then run irl.`);
+  return archive;
 }
 
-/** PA-99: builds the extension and, after a yes, packs it as a VSIX in IRL_HOME and installs it with VS Code's `code`. */
-async function installVscode(deps: SetupDeps, dir: string, home: string): Promise<void> {
+async function unpackOpencode(deps: Host, home: string, version: string, name: string, archive: Uint8Array, platform: NodeJS.Platform): Promise<void> {
+  const folder = join(home, "opencode/.new");
+  const archivePath = join(home, "opencode", name);
+  rmSync(folder, { recursive: true, force: true });
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(archivePath, archive);
+  // Windows includes a tar that reads zip files. The relative name spares it a path that its code page may not hold.
+  if (platform === "win32") await mustRun(deps, [system32("tar.exe"), "-xf", `../${name}`], folder);
+  else await mustRun(deps, name.endsWith(".zip") ? ["unzip", "-o", "-q", archivePath, "-d", folder] : ["tar", "-xzf", archivePath, "-C", folder]);
+  rmSync(archivePath);
+  const program = join(folder, opencodeName(platform));
+  if (!existsSync(program)) throw new Error("The OpenCode archive did not hold the opencode binary.");
+  chmodSync(program, 0o755);
+  replace(folder, join(home, "opencode", version));
+}
+
+/** The last step of an install. The program that runs may be the one that is replaced. */
+function installUpdater(home: string, installer: string, platform: NodeJS.Platform): void {
+  const path = join(home, "bin", updaterName(platform));
+  copyFileSync(installer, `${path}.new`);
+  chmodSync(`${path}.new`, 0o755);
+  replace(`${path}.new`, path);
+}
+
+/** The plugin as the client loads it (PA-87). Without a package.json OpenCode loads the parts by their file names. */
+export async function pluginFiles(deps: Pick<SetupDeps, "pluginDir" | "run">): Promise<Files> {
+  await mustRun(deps, ["bun", "run", "build"], deps.pluginDir);
+  const text = (s: string) => new TextEncoder().encode(s);
+  const files: Files = new Map([
+    ["client/plugin/server.js", readFileSync(join(deps.pluginDir, "dist/server.js"))],
+    ["client/plugin/tui.tsx", text('export { default } from "./src/tui/index.tsx";\n')],
+    ["client/plugin/rpc.ts", text('export * from "./src/rpc.ts";\n')],
+  ]);
+  const src = join(deps.pluginDir, "src");
+  for (const entry of readdirSync(src, { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    if (entry.isFile()) files.set(`client/plugin/src${path.slice(src.length).replaceAll("\\", "/")}`, readFileSync(path));
+  }
+  return files;
+}
+
+/** The client files of this repository, by their path in a release. */
+async function repositoryFiles(deps: SetupDeps): Promise<Files> {
+  const files = await pluginFiles(deps);
+  for (const path of ["config/opencode.jsonc.template", "config/cli.json", "launcher/irl", "launcher/irl.cmd"]) files.set(`client/${path}`, readFileSync(join(CLIENT_DIR, path)));
+  return files;
+}
+
+/** The files of the VS Code extension's VSIX. */
+export const VSCODE_FILES = ["package.json", "LICENSE", "README.md", "dist/extension.js"];
+
+async function repositoryVscode(deps: Host, dir: string): Promise<Files> {
   await mustRun(deps, ["bun", "run", "build"], dir);
-  if ((await deps.prompt(VSCODE_QUESTION)).trim().toLowerCase() !== "y") return;
-  const { publisher, name, version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, string>;
+  return new Map(VSCODE_FILES.map((path) => [`client/vscode/${path}`, readFileSync(join(dir, path))]));
+}
+
+/** PA-99: packs the extension as a VSIX in IRL_HOME and installs it with VS Code's `code`. */
+async function installVscode(deps: Host, files: Files, home: string): Promise<void> {
+  const { publisher, name, version } = JSON.parse(new TextDecoder().decode(file(files, "client/vscode/package.json"))) as Record<string, string>;
   // The VSIX's folder is deleted and replaced, so the file name must not reach outside it.
   const folder = join(home, "vscode");
   const vsix = join(folder, `${publisher}.${name}-${version}.vsix`);
   const id = /^[a-z0-9-]+$/;
   if (!id.test(publisher ?? "") || !id.test(name ?? "") || !/^\d+\.\d+\.\d+$/.test(version ?? "") || dirname(vsix) !== folder)
-    throw new Error(`${join(dir, "package.json")} does not hold a valid VS Code extension id. Nothing was installed into VS Code.`);
+    throw new Error("client/vscode/package.json does not hold a valid VS Code extension id. Nothing was installed into VS Code.");
   const entries: Record<string, Uint8Array> = {};
-  for (const file of ["package.json", "LICENSE", "README.md", "dist/extension.js"]) entries[`extension/${file}`] = readFileSync(join(dir, file));
+  for (const path of VSCODE_FILES) entries[`extension/${path}`] = file(files, `client/vscode/${path}`);
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
   writeFileSync(vsix, zip(entries));
@@ -183,19 +304,33 @@ function zip(entries: Record<string, Uint8Array>): Uint8Array {
   return Buffer.concat([...local, ...central, end]);
 }
 
+/** The computer itself. A program is looked up in PATH only, because Windows would search the current folder first. */
+export const host: Host = {
+  fetch: (req) => fetch(req),
+  prompt: async (question) => prompt(question) ?? "",
+  run: async (cmd, cwd, env) => {
+    const program = host.which(cmd[0]!);
+    if (!program) throw new Error(`${cmd[0]} was not found.`);
+    return Bun.spawn([program, ...cmd.slice(1)], { cwd, env: { ...process.env, ...env }, stdio: ["inherit", "inherit", "inherit"] }).exited;
+  },
+  which: (name) => Bun.which(name, { PATH: process.env.PATH ?? "" }),
+  print: (line) => console.log(line),
+};
+
+export function defaultHome(): string {
+  if (process.platform !== "win32") return join(homedir(), ".irl-agent");
+  return join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData/Local"), "irl-agent");
+}
+
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: { service: { type: "string" }, home: { type: "string" }, vscode: { type: "boolean" } } });
   if (!values.service) throw new Error("Usage: bun client/src/setup.ts --service <url> [--home <dir>] [--vscode]");
   await runSetup({
+    ...host,
     serviceUrl: values.service,
-    home: values.home ?? join(homedir(), ".irl-agent"),
+    home: values.home ?? defaultHome(),
     pin: JSON.parse(readFileSync(join(CLIENT_DIR, "pin.json"), "utf8")) as Pin,
     pluginDir: join(CLIENT_DIR, "../plugin"),
-    fetch: (req) => fetch(req),
-    prompt: async (question) => prompt(question) ?? "",
-    run: (cmd, cwd) => Bun.spawn(cmd, { cwd, stdio: ["inherit", "inherit", "inherit"] }).exited,
-    which: (name) => Bun.which(name),
-    print: (line) => console.log(line),
     vscodeDir: values.vscode ? join(CLIENT_DIR, "vscode") : undefined,
   });
 }

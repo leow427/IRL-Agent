@@ -15,7 +15,10 @@ export const RELEASE_VERSION_FILES = [
 ] as const;
 
 const HEADER = /^irl-release 1\nversion (\d+\.\d+\.\d+)\ncommit ([0-9a-f]{40})\nopencode (\d+\.\d+\.\d+)\nschema ([1-9]\d{0,8})\n/;
-const FILE = /^file ([0-9a-f]{64}) ([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)$/;
+const FILE = /^file ([0-9a-f]{64}) (.+)$/;
+
+/** Whether a release may hold a file at this path: plain names joined by single slashes, none of them "." or "..". */
+export const isSafePath = (path: string): boolean => /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(path) && !path.split("/").some((s) => s === "." || s === "..");
 
 export function formatManifest(m: ReleaseManifest): string {
   // By code unit, so that every platform and locale writes the same bytes.
@@ -41,7 +44,7 @@ export function parseManifest(text: string): ReleaseManifest {
   const paths = new Set<string>();
   const files = lines.map((line) => {
     const [, sha256, path] = FILE.exec(line) ?? [];
-    if (!sha256 || !path || path.split("/").some((s) => s === "." || s === "..")) throw new Error(`The release manifest has a line that is not valid: ${JSON.stringify(line)}.`);
+    if (!sha256 || !path || !isSafePath(path)) throw new Error(`The release manifest has a line that is not valid: ${JSON.stringify(line)}.`);
     if (paths.has(path)) throw new Error(`The release manifest lists ${path} twice.`);
     paths.add(path);
     return { sha256, path };

@@ -17,10 +17,10 @@ export function typingFrames(text: string, totalMs = 1000): Array<{ atMs: number
 }
 
 /** PA-79: shown once per client start when the service recommends a newer version. */
-export const updateToast = (version: string): ToastEvent => ({ message: `IRL Agent ${version} is available. Run the installer again to update.`, variant: "info" });
+export const updateToast = (version: string): ToastEvent => ({ message: `IRL Agent ${version} is available. Run irl-update to update.`, variant: "info" });
 
 /** The dialog for `client_too_old`. */
-export const UPDATE_DIALOG = { title: "IRL Agent needs an update", message: "Run the installer again to update. The lab's model is paused until then." } as const;
+export const UPDATE_DIALOG = { title: "IRL Agent needs an update", message: "Run irl-update in a terminal to update. The lab's model is paused until then." } as const;
 
 /** The notice's title after an account's first sign-in ever. */
 export const NOTICE_TITLE = "Welcome to IRL Agent";

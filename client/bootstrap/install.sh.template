@@ -1,0 +1,73 @@
+#!/bin/sh
+# Installs the IRL Agent client: curl -fsSL {{SERVICE_URL}}/install/install.sh | sh
+# Nothing of the release runs before its signature and its checksum are checked.
+# The work is in functions, so that a download that was cut off runs nothing.
+set -eu
+
+fail() {
+  printf '%s\n' "$1" >&2
+  exit 1
+}
+
+# download <path under /install/> <file name>
+download() {
+  curl -fsS -o "$dir/$2" "$service/install/$1"
+}
+
+irl_install() {
+  # A PATH entry such as "." then never means the folder the person is in, where anyone could have put a program.
+  cd /
+  service='{{SERVICE_URL}}'
+  dir=$(mktemp -d "${TMPDIR:-/tmp}/irl-install.XXXXXX")
+  trap 'rm -rf "$dir"' EXIT
+  trap 'exit 1' HUP INT TERM
+  cat > "$dir/allowed_signers" <<'KEYS'
+{{KEYS}}
+KEYS
+
+  old="This computer's OpenSSH is older than 8.1, which the release signature needs. Update OpenSSH and run this again."
+  bad="The release signature did not verify. Nothing was installed."
+  keygen=$(command -v ssh-keygen) || fail "$old"
+  # ssh-keygen does not tell its version, but the ssh beside it does.
+  # shellcheck disable=SC2046
+  set -- $("${keygen%/*}/ssh" -V 2>&1 | sed -n 's/^OpenSSH_\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')
+  [ "${1:-0}" -gt 8 ] || { [ "${1:-0}" -eq 8 ] && [ "${2:-0}" -ge 1 ]; } || fail "$old"
+  printf '%s\n' 'Release keys: {{FINGERPRINTS}}.'
+
+  download release.txt release.txt
+  # Not checked yet, so it only names the folder of the signature.
+  version=$(sed -n '2s/^version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' "$dir/release.txt")
+  [ -n "$version" ] || fail "$bad"
+  download "releases/$version/release.txt.sig" release.txt.sig
+  "$keygen" -Y verify -f "$dir/allowed_signers" -I irl-release -n irl-release -s "$dir/release.txt.sig" < "$dir/release.txt" > /dev/null 2>&1 ||
+    fail "$bad"
+
+  os=$(uname -s)
+  arch=$(uname -m)
+  case "$os $arch" in
+    "Darwin arm64") platform=darwin-arm64 ;;
+    "Darwin x86_64") platform=darwin-x64 ;;
+    "Linux x86_64") platform=linux-x64 ;;
+    "Linux aarch64" | "Linux arm64") platform=linux-arm64 ;;
+    *) platform=none ;;
+  esac
+  wanted=$(sed -n "s|^file \([0-9a-f]*\) client/$platform/irl-install\$|\1|p" "$dir/release.txt")
+  [ -n "$wanted" ] || fail "IRL Agent has no build for $os $arch."
+
+  echo "Downloading IRL Agent $version."
+  download "releases/$version/client/$platform/irl-install" irl-install
+  if command -v sha256sum > /dev/null; then
+    sum=$(sha256sum < "$dir/irl-install")
+  else
+    sum=$(shasum -a 256 < "$dir/irl-install")
+  fi
+  [ "${sum%% *}" = "$wanted" ] || fail "The installer did not match the signed release. Nothing was installed."
+  chmod 700 "$dir/irl-install"
+
+  # This script came in through standard input, so the installer asks its questions on the terminal.
+  input=/dev/null
+  if (: < /dev/tty) 2> /dev/null; then input=/dev/tty; fi
+  "$dir/irl-install" --service "$service" --manifest "$dir/release.txt" --signature "$dir/release.txt.sig" < "$input"
+}
+
+irl_install

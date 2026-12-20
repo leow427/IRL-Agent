@@ -16,6 +16,7 @@ import { dashboardHeaders, registerDashboardRoutes } from "./routes/dashboard";
 import { registerDevice } from "./routes/device";
 import { registerEvents } from "./routes/events";
 import { registerHealth } from "./routes/health";
+import { registerInstall } from "./routes/install";
 import { registerSharingRoutes } from "./routes/sharing";
 import { checkClientVersion } from "./version";
 
@@ -62,6 +63,7 @@ export function createApp(ctx: ServiceContext): Hono<AppEnv> {
   for (const group of ["/v1/*", "/api/client/*", "/api/admin/*"]) app.use(group, requireDevice);
   app.use("/api/admin/*", requireAdmin);
   registerHealth(app, ctx);
+  registerInstall(app, ctx);
   registerDevice(app, ctx);
   registerClient(app, ctx);
   registerEvents(app, ctx);

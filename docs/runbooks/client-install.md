@@ -1,0 +1,115 @@
+# Install, update and remove the IRL Agent client
+
+This guide is for staff. It covers macOS, Linux and Windows. `https://<host>` stands for the address of the lab's service, which the admins give out.
+
+**One rule:** the line under "Install" is for the first install only. After that, update with `irl-update` and never run the line again. The first install trusts the service that sends it. `irl-update` trusts only the release keys that are already on the laptop, so it also protects the laptop when the workstation itself has been tampered with (PA-318).
+
+## Before the install
+
+- Get the address and the fingerprints of the release keys from an admin, in person or in a message that does not come from the workstation. Each fingerprint starts with `SHA256:`.
+- The laptop needs OpenSSH 8.1 or later. Windows 11, current macOS and current Linux systems include it. If it is older, the installer says so and stops.
+
+## Install
+
+On macOS or Linux, in a terminal:
+
+```
+curl -fsSL https://<host>/install/install.sh | sh
+```
+
+On Windows, in PowerShell, not as administrator:
+
+```
+irm https://<host>/install/install.ps1 | iex
+```
+
+1. The first line of the output is `Release keys:` with the fingerprints. **Compare them with those from the admin.** **If they differ, stop using the laptop and tell an admin.** The installer does not wait for the comparison, so a program that the lab did not sign may already have run. Do not start `irl`, and do not use the laptop for anything until an admin has checked it. Removing IRL Agent is not enough.
+2. The installer checks the signature of the release and downloads the client and OpenCode.
+3. It asks whether to install Claude Code, when that is missing, and whether to install the VS Code extension. Enter `y` for yes. Any other answer means no.
+4. On macOS and Linux, tell the terminal where `irl` is. Run the line for the shell in use. macOS uses zsh, and most Linux systems use bash. `echo $SHELL` shows which one it is.
+
+   For zsh:
+
+   ```
+   echo 'export PATH="$HOME/.irl-agent/bin:$PATH"' >> ~/.zshrc
+   ```
+
+   For bash on Linux:
+
+   ```
+   echo 'export PATH="$HOME/.irl-agent/bin:$PATH"' >> ~/.bashrc
+   ```
+
+   For bash on macOS, which reads `~/.bash_profile` in place of `~/.bashrc`:
+
+   ```
+   echo 'export PATH="$HOME/.irl-agent/bin:$PATH"' >> ~/.bash_profile
+   ```
+
+   On Windows the installer has already done this.
+5. Close the terminal and open a new one.
+6. Run `irl` and sign in.
+
+The client lies in `~/.irl-agent`, or in `%LOCALAPPDATA%\irl-agent` on Windows.
+
+## Update
+
+```
+irl-update
+```
+
+It installs the lab's current release when that is newer, and asks nothing. The sign-in, the conversations and the personal settings stay. Close `irl` first.
+
+To go back to the version before the last update, which needs no network:
+
+```
+irl-update --previous
+```
+
+`irl-update` then returns to the newest release.
+
+When the lab's service has moved to a new address, run this once with the address from an admin (PA-341):
+
+```
+irl-update --service https://<new host>
+```
+
+## When something fails
+
+| Message | What to do |
+|---|---|
+| `The release signature did not verify.` | **Stop and tell an admin.** Do not try another way to install. |
+| `The installer did not match the signed release.`, or a file that `does not match the signed release` | **Stop and tell an admin.** |
+| `This computer's OpenSSH is older than 8.1, which the release signature needs.` | Update OpenSSH through the system's own updates, then run the line again. |
+| `IRL Agent has no build for ...` | This kind of computer is not supported. Tell an admin. |
+| `The downloaded OpenCode archive does not match the checksum in pin.json.` | **Stop and tell an admin.** |
+| `The lab's release ... is older than this installation` | Tell an admin. The installed client stays as it is. |
+| The service cannot be reached, or an answer of `404`, which Windows shows as `Not found.` | Check the address and the network. If both are right, tell an admin. |
+
+After each of these messages nothing has been installed or changed. An admin who is told about a signature or checksum failure treats the workstation as possibly tampered with until the cause is known.
+
+## Remove
+
+1. Remove the device's access: in `irl`, open `/devices` and remove this device, or ask an admin to do it.
+2. Close `irl` and delete the client's folder. This also deletes the conversations stored on this laptop.
+
+   On macOS or Linux:
+
+   ```
+   rm -rf ~/.irl-agent
+   ```
+
+   On Windows, in PowerShell:
+
+   ```
+   Remove-Item -Recurse -Force "$env:LOCALAPPDATA\irl-agent"
+   ```
+
+3. Remove the `PATH` entry, then open a new terminal.
+
+   On macOS or Linux, open the file in an editor, with `nano ~/.zshrc` for zsh, `nano ~/.bashrc` for bash on Linux, or `nano ~/.bash_profile` for bash on macOS. Delete the line `export PATH="$HOME/.irl-agent/bin:$PATH"`. In `nano`, Ctrl+O and Enter save, and Ctrl+X closes.
+
+   On Windows, open the Start menu, search for "Edit environment variables for your account", select `Path`, choose **Edit**, select the entry that ends in `irl-agent\bin`, and choose **Delete** and **OK**.
+4. If the VS Code extension was installed, remove it with `code --uninstall-extension irl.irl-agent`.
+
+Claude Code is a separate program and stays.

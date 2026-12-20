@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
-import { CLAUDE_INSTALL, CLAUDE_QUESTION, type Pin, runSetup, type SetupDeps, VSCODE_QUESTION } from "../src/setup";
+import { ADD_TO_PATH, CLAUDE_INSTALL, CLAUDE_INSTALL_WINDOWS, CLAUDE_QUESTION, type Pin, runSetup, type SetupDeps, VSCODE_QUESTION } from "../src/setup";
 
 const ARCHIVE = new TextEncoder().encode("a small fake archive");
 const PIN: Pin = {
@@ -39,7 +39,7 @@ function fixture(overrides: Partial<SetupDeps> = {}, answer = "", homeName = "ir
   writeFileSync(join(pluginDir, "src/tui/index.tsx"), "export default 1;\n");
   writeFileSync(join(pluginDir, "package.json"), "{}\n");
   const fetched: string[] = [];
-  const commands: Array<{ cmd: string[]; cwd?: string }> = [];
+  const commands: Array<{ cmd: string[]; cwd?: string; env?: Record<string, string> }> = [];
   const questions: string[] = [];
   const printed: string[] = [];
   const deps: SetupDeps = {
@@ -50,14 +50,15 @@ function fixture(overrides: Partial<SetupDeps> = {}, answer = "", homeName = "ir
     platform: "darwin",
     arch: "arm64",
     fetch: async (req) => (fetched.push(req.url), new Response(ARCHIVE)),
-    run: async (cmd, cwd) => {
-      commands.push({ cmd, cwd });
+    run: async (cmd, cwd, env) => {
+      commands.push(env ? { cmd, cwd, env } : { cmd, cwd });
       if (cmd.join(" ") === "bun run build") {
         mkdirSync(join(pluginDir, "dist"), { recursive: true });
         writeFileSync(join(pluginDir, "dist/server.js"), "// bundle\n");
       }
       // A fake binary that prints its environment.
       if (cmd[0] === "unzip") writeFileSync(join(cmd[cmd.length - 1]!, "opencode"), "#!/bin/sh\nenv\n");
+      if (cmd[0]!.endsWith("tar.exe")) writeFileSync(join(cwd!, "opencode.exe"), "binary");
       return 0;
     },
     which: () => "/usr/bin/claude",
@@ -87,15 +88,16 @@ test("setup lays out the plugin with server.js, tui.tsx, rpc.ts and src/, and no
   await runSetup(f.deps);
   expect(f.fetched).toEqual(["https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-darwin-arm64.zip"]);
 
-  const plugin = join(f.home, "plugin");
-  expect(tree(plugin)).toEqual(["rpc.ts", "server.js", "src", "src/rpc.ts", "src/tui", "src/tui/index.tsx", "tui.tsx"]);
+  const plugin = join(f.home, "plugin/0.3.0");
+  // `installed` holds what the configuration and the launcher are made from when this version is activated.
+  expect(tree(plugin)).toEqual(["installed", "installed/irl", "installed/opencode.jsonc.template", "rpc.ts", "server.js", "src", "src/rpc.ts", "src/tui", "src/tui/index.tsx", "tui.tsx"]);
   expect(readFileSync(join(plugin, "server.js"), "utf8")).toBe("// bundle\n");
   expect(readFileSync(join(plugin, "tui.tsx"), "utf8")).toBe('export { default } from "./src/tui/index.tsx";\n');
   expect(readFileSync(join(plugin, "rpc.ts"), "utf8")).toBe('export * from "./src/rpc.ts";\n');
 
   // The binary is unpacked in its version's folder, and the archive is not kept.
   const bin = join(f.home, "opencode/2.5.1");
-  expect(f.commands).toContainEqual({ cmd: ["unzip", "-o", "-q", join(f.home, "opencode/opencode-darwin-arm64.zip"), "-d", bin], cwd: undefined });
+  expect(f.commands).toContainEqual({ cmd: ["unzip", "-o", "-q", join(f.home, "opencode/opencode-darwin-arm64.zip"), "-d", join(f.home, "opencode/.new")], cwd: undefined });
   expect(tree(join(f.home, "opencode"))).toEqual(["2.5.1", "2.5.1/opencode"]);
   expect(f.commands).toContainEqual({ cmd: ["bun", "run", "build"], cwd: f.pluginDir });
 
@@ -112,6 +114,7 @@ test("setup lays out the plugin with server.js, tui.tsx, rpc.ts and src/, and no
   // Written with LF endings, whatever the checkout's line endings.
   expect(launcher).not.toContain("\r");
   expect(launcher).not.toContain(".irl-agent");
+  expect(launcher).toContain('/opencode/2.5.1/opencode" "$@"');
   if (process.platform !== "win32") {
     expect(statSync(join(f.home, "bin/irl")).mode & 0o777).toBe(0o755);
     expect(statSync(join(bin, "opencode")).mode & 0o777).toBe(0o755);
@@ -130,13 +133,50 @@ test("setup writes nothing outside IRL_HOME apart from the plugin build", async 
   expect(readFileSync(join(f.pluginDir, "src/rpc.ts"), "utf8")).toBe("export const rpc = 1;\n");
 });
 
-test("setup refuses win32 with a message naming Phase 5", async () => {
-  const f = fixture({ platform: "win32", arch: "x64" });
-  await expect(runSetup(f.deps)).rejects.toThrow("Phase 5");
-  expect(f.fetched).toEqual([]);
-  expect(f.commands).toEqual([]);
-  expect(existsSync(f.home)).toBe(false);
+test("on Windows setup installs irl.cmd and opencode.exe, adds bin to the PATH and runs each program by its full path", async () => {
+  const pin = { ...PIN, opencode: { ...PIN.opencode, assets: { "windows-x64": { ...PIN.opencode.assets["darwin-arm64"]!, file: "opencode-windows-x64.zip" } } } };
+  const f = fixture({ platform: "win32", arch: "x64", pin, which: () => null }, "y");
+  await runSetup(f.deps);
+  expect(tree(join(f.home, "opencode"))).toEqual(["2.5.1", "2.5.1/opencode.exe"]);
+  expect(tree(join(f.home, "bin"))).toEqual(["irl.cmd"]);
+  const launcher = readFileSync(join(f.home, "bin/irl.cmd"), "utf8");
+  expect(launcher).toContain("\\opencode\\2.5.1\\opencode.exe");
+  expect(launcher).not.toContain("{{");
+  // cmd needs CRLF, and the file does not hold the folder, which the console's code page may not know.
+  expect(launcher.replaceAll("\r\n", "")).not.toContain("\n");
+  expect(launcher).not.toContain(f.home);
+
+  const run = f.commands.filter((c) => c.cmd[0] !== "bun");
+  expect(run.map((c) => c.cmd[0]!.replace(/^.*System32\\/, ""))).toEqual(["tar.exe", "WindowsPowerShell\\v1.0\\powershell.exe", "WindowsPowerShell\\v1.0\\powershell.exe"]);
+  expect(run.every((c) => /^[A-Za-z]:\\/.test(c.cmd[0]!))).toBe(true);
+  expect(run[0]).toEqual({ cmd: [run[0]!.cmd[0]!, "-xf", "../opencode-windows-x64.zip"], cwd: join(f.home, "opencode/.new") });
+  // The folder reaches PowerShell in a variable, never in the command.
+  expect(run[1]).toMatchObject({ cmd: [run[1]!.cmd[0]!, "-NoProfile", "-Command", ADD_TO_PATH], env: { IRL_BIN: join(f.home, "bin") } });
+  expect(run[2]!.cmd).toEqual(CLAUDE_INSTALL_WINDOWS);
+  expect(CLAUDE_INSTALL_WINDOWS.slice(1)).toEqual(["-NoProfile", "-Command", "irm https://claude.ai/install.ps1 | iex"]);
+  expect(f.printed).toEqual(["Open a new terminal, then run irl."]);
 });
+
+test.skipIf(process.platform !== "win32")(`PowerShell adds the folder to the PATH once and keeps the other entries${process.platform === "win32" ? "" : " (skipped: needs Windows)"}`, () => {
+  // A key of this test's own stands for the person's environment.
+  const name = `Software\\irl-test-${process.pid}`;
+  const ps = (script: string) => {
+    const r = Bun.spawnSync([CLAUDE_INSTALL_WINDOWS[0]!, "-NoProfile", "-Command", script.replaceAll("'Environment'", `'${name}'`)], { env: { ...process.env, IRL_BIN: "C:\\Person A & B\\100% 'x'\\bin" } });
+    expect(r.stderr.toString()).toBe("");
+    expect(r.exitCode).toBe(0);
+    return r.stdout.toString().trim();
+  };
+  const read = "$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment'); $k.GetValue('Path', '', 'DoNotExpandEnvironmentNames') + '|' + $k.GetValueKind('Path')";
+  try {
+    ps(ADD_TO_PATH);
+    expect(ps(read)).toBe("C:\\Person A & B\\100% 'x'\\bin|ExpandString");
+    ps("[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true).SetValue('Path', '%USERPROFILE%\\own;D:\\x;', 'ExpandString')");
+    for (let i = 0; i < 2; i++) ps(ADD_TO_PATH);
+    expect(ps(read)).toBe("%USERPROFILE%\\own;D:\\x;C:\\Person A & B\\100% 'x'\\bin|ExpandString");
+  } finally {
+    ps("[Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Environment', $false)");
+  }
+}, 60_000);
 
 test("setup refuses a platform the pin has no archive for", async () => {
   const f = fixture({ platform: "linux", arch: "arm64" });
@@ -200,14 +240,14 @@ test("setup refuses a home folder that holds anything but the client's own folde
 test("running setup again replaces the plugin and the binary and keeps the person's cli.json", async () => {
   const f = fixture();
   await runSetup(f.deps);
-  writeFileSync(join(f.home, "plugin/src/stale.ts"), "old");
+  writeFileSync(join(f.home, "plugin/0.3.0/src/stale.ts"), "old");
   writeFileSync(join(f.home, "opencode/2.5.1/stale"), "old");
   // OpenCode saves the person's TUI choices in cli.json (PA-69).
   writeFileSync(join(f.home, "config/cli.json"), '{ "session": { "verbosity": "low" }, "theme": "own" }');
   // A folder the client itself created is accepted.
   mkdirSync(join(f.home, "data/irl"), { recursive: true });
   await runSetup(f.deps);
-  expect(existsSync(join(f.home, "plugin/src/stale.ts"))).toBe(false);
+  expect(existsSync(join(f.home, "plugin/0.3.0/src/stale.ts"))).toBe(false);
   expect(existsSync(join(f.home, "opencode/2.5.1/stale"))).toBe(false);
   expect(readFileSync(join(f.home, "config/cli.json"), "utf8")).toBe('{ "session": { "verbosity": "low" }, "theme": "own" }');
 });

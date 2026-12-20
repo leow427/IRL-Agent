@@ -51,9 +51,9 @@ test("D-52: the typing frames end at 1000 ms with the whole line", () => {
 });
 
 test("D-51, PA-79 and D-16: the sign-in lines, the update toast and dialog, and the notice dialog use the plan's copy", () => {
-  expect(updateToast("0.4.0")).toEqual({ message: "IRL Agent 0.4.0 is available. Run the installer again to update.", variant: "info" });
+  expect(updateToast("0.4.0")).toEqual({ message: "IRL Agent 0.4.0 is available. Run irl-update to update.", variant: "info" });
   expect(SIGN_IN).toEqual({ studentId: "Enter student ID for IRL Agent", code: "One-time code, if your account needs one (Enter to skip)" });
-  expect(UPDATE_DIALOG).toEqual({ title: "IRL Agent needs an update", message: "Run the installer again to update. The lab's model is paused until then." });
+  expect(UPDATE_DIALOG).toEqual({ title: "IRL Agent needs an update", message: "Run irl-update in a terminal to update. The lab's model is paused until then." });
   expect(noticeText({ notice: "Recorded.", usage_rules: "Rules." })).toEqual({ title: NOTICE_TITLE, lines: ["Recorded.", "", "Rules."], buttons: ["OK"] });
   // PA-238: the welcome is for an account's first sign-in ever.
   expect(noticeText({ notice: "Recorded.", usage_rules: "Rules." }, RECORDS_TITLE).title).toBe("What IRL Agent records");
