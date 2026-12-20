@@ -5,7 +5,9 @@ import { html } from "hono/html";
 import type { ServiceContext } from "../../context";
 import { PAGE_JS, STYLE_CSS } from "../../dashboard/assets";
 import { buttonPage, nameText, page, plainPage } from "../../dashboard/layout";
+import { dashboardPage } from "../../dashboard/page";
 import { linkWorks, openLink, signedIn, visit, VIEWER_SESSION_TTL_MS } from "../../identity/viewers";
+import { DASHBOARD_PERIODS, dashboardData } from "../../stats/dashboard";
 import type { AppEnv } from "../app";
 
 const COOKIE = "irl_dashboard";
@@ -64,6 +66,8 @@ export function registerDashboardRoutes(app: Hono<AppEnv>, ctx: ServiceContext):
     const viewer = session === undefined ? null : visit(ctx, session);
     if (session === undefined || viewer === null) return c.html(plainPage(), 401);
     setSession(c, session);
-    return c.html(page(html`<p>Signed in as ${nameText(viewer.name)}.</p>`));
+    const period = DASHBOARD_PERIODS.find((p) => p === c.req.query("period")) ?? "this-month";
+    const data = dashboardData(ctx, { period, week: c.req.query("week") ?? null });
+    return c.html(page(html`${dashboardPage(data)}<p class="note viewer">Signed in as ${nameText(viewer.name)}.</p>`));
   });
 }

@@ -1,3 +1,4 @@
+import { dateFormat } from "../clock";
 import { localDay } from "../records/requests";
 
 const MIN = 60_000;
@@ -72,5 +73,5 @@ export function isOnStep(ms: number, tz: string, stepMinutes: number): boolean {
 /** "3:00 PM" on the lab's clock. */
 export function formatLocalTime(ms: number, tz: string): string {
   // Newer ICU puts a narrow no-break space before AM/PM.
-  return new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(ms).replace(/\u202f/g, " ");
+  return dateFormat(tz, { hour: "numeric", minute: "2-digit" }).format(ms).replace(/\u202f/g, " ");
 }

@@ -1,4 +1,5 @@
 import type { ErrorCode } from "@irl/shared";
+import { dateFormat } from "../clock";
 import type { ServiceContext } from "../context";
 import type { Db } from "../db/sqlite";
 import type { Turn, TurnEndReason, TurnKind } from "../scheduler/types";
@@ -29,7 +30,7 @@ export interface RequestRecord {
 
 /** The calendar day (YYYY-MM-DD) of an instant in the given IANA time zone. */
 export function localDay(epochMs: number, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(epochMs);
+  const parts = dateFormat(timeZone, { year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(epochMs);
   const part = (type: string) => parts.find((p) => p.type === type)!.value;
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
