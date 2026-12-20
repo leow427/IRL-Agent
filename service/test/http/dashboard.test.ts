@@ -302,10 +302,19 @@ test("behind a TLS proxy the press works with Sec-Fetch-Site, and not with Origi
   expect(res.headers.get("location")).toBe("/dashboard");
 });
 
+test("the press works from the origin of public_url, and from no other", async () => {
+  t.cleanup();
+  t = createTestContext({ public_url: "https://lab.example" });
+  const { path } = add();
+  const from = (origin: string) => call(t.app, "POST", `http://lab.example${path}`, { headers: { host: "lab.example", origin } });
+  for (const origin of ["https://other.example", "https://lab.example.other.example", "https://lab.example:8443", "null"]) expect((await from(origin)).status).toBe(403);
+  expect((await from("https://lab.example")).status).toBe(303);
+});
+
 test("a viewer's cookie opens no other route, and a device key does not open the dashboard", async () => {
   const cookie = await signIn(add().path);
   const session = cookie.split("=")[1]!;
-  const routes = t.app.routes.filter((r) => r.method !== "ALL" && !/^\/(dashboard|healthz|api\/device\/enroll)/.test(r.path));
+  const routes = t.app.routes.filter((r) => r.method !== "ALL" && !/^\/(dashboard|healthz|install|api\/device\/enroll)/.test(r.path));
   expect(routes.length).toBeGreaterThan(40);
   for (const r of routes) {
     for (const authorization of [undefined, `Bearer ${session}`, `Bearer irld_${session}`]) {
@@ -321,7 +330,7 @@ test("a viewer's cookie opens no other route, and a device key does not open the
 });
 
 test("every registered route belongs to a known group", () => {
-  const known = (path: string) => ["/v1/", "/api/client/", "/api/admin/", "/api/device/", "/dashboard/"].some((g) => path.startsWith(g)) || ["/dashboard", "/healthz"].includes(path);
+  const known = (path: string) => ["/v1/", "/api/client/", "/api/admin/", "/api/device/", "/dashboard/", "/install/"].some((g) => path.startsWith(g)) || ["/dashboard", "/healthz"].includes(path);
   expect(t.app.routes.filter((r) => !(r.path === "/*" && r.method === "ALL") && !known(r.path))).toEqual([]);
   // A dashboard route added later is listed here, beside its check for the session.
   expect(t.app.routes.filter((r) => r.path.startsWith("/dashboard") && r.method !== "ALL").map((r) => `${r.method} ${r.path}`).filter((r, i, all) => all.indexOf(r) === i)).toEqual([

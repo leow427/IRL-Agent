@@ -195,8 +195,8 @@ The signer runs `ssh-keygen -Y sign -f <key> -n irl-release release.txt`. Every 
 ```
 install_dir/
   install.sh, install.ps1          bootstraps rendered with public_url and the release's trusted keys
-  release.txt, release.txt.sig     the current release
-  releases/<version>/...           client/ and trust/ of the current and the previous release
+  release.txt                      the manifest of the current release, whose rename alone makes it current
+  releases/<version>/...           client/, trust/ and release.txt.sig of the current and the previous release
 ```
 
 Staff run one line, as Anthropic's own installer does:
@@ -206,7 +206,7 @@ curl -fsSL https://<host>/install/install.sh | sh
 irm https://<host>/install/install.ps1 | iex
 ```
 
-The bootstrap checks that OpenSSH is 8.1 or later, prints the fingerprints of the keys it trusts, downloads the manifest and its signature, verifies them with `ssh-keygen`, downloads the platform's installer, checks its SHA-256 against the manifest, and runs it. Each answer tells the browser not to guess its type, because `/install/` shares its origin with the managers' dashboard (PA-335). The installer is Phase 3's setup with a second file source: it reads every client file from `releases/<version>/` and checks each against the manifest, downloads the pinned OpenCode from GitHub checked against `client/pin.json` as Phase 3 does, lays the client out under `IRL_HOME`, keeps the release's trusted keys in `IRL_HOME/trust/allowed_signers`, and copies itself to `IRL_HOME/bin/irl-update`.
+The bootstrap checks that OpenSSH is 8.1 or later, prints the fingerprints of the keys it trusts, downloads the manifest and the signature from the folder of the version that the manifest names, verifies them with `ssh-keygen`, downloads the platform's installer, checks its SHA-256 against the manifest, and runs it. Each answer tells the browser not to guess its type, because `/install/` shares its origin with the managers' dashboard (PA-335). The installer is Phase 3's setup with a second file source: it reads every client file from `releases/<version>/` and checks each against the manifest, downloads the pinned OpenCode from GitHub checked against `client/pin.json` as Phase 3 does, lays the client out under `IRL_HOME`, keeps the release's trusted keys in `IRL_HOME/trust/allowed_signers`, and copies itself to `IRL_HOME/bin/irl-update`.
 
 `irl-update` is the installer run again (section 13.4). It downloads the current manifest from the service, verifies it with the keys installed on the laptop, not with any key the server sends, refuses an older release, and runs the new release's installer. A compromised workstation can therefore not push a tampered client to a laptop that is already installed, as long as staff update with `irl-update` and never run the one-liner again, which the staff guide says. The first install trusts the bootstrap as served, and the printed fingerprints let a person compare them with those the admins publish. `irl-update --previous` switches back to the version kept from the last update, without the network.
 
@@ -528,7 +528,7 @@ Commit: `feat(client): install signed releases on every platform and update with
 
 **Behaviour**
 - `GET /install/<path>` needs no device key. It serves a regular file that lies inside `install_dir` after links are resolved. An unsafe path by Task 4's rule, a folder, a missing file, a link out of the folder or an unset `install_dir` answers 404 without detail. Text files are sent as `text/plain; charset=utf-8` and all others as `application/octet-stream`, each with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` (PA-335). The log keeps the route only, as the service does today.
-- Publishing copies the `client/` and `trust/` files of a verified release to their own version folder, then writes the top-level manifest and signature, then the bootstraps. Each file is renamed into place, so a failed copy leaves the old release current. The previous release stays and older ones are removed.
+- Publishing copies the `client/` and `trust/` files of a verified release and its signature to their own version folder, then writes the top-level manifest, then the bootstraps. Each file is renamed into place, so a failed copy leaves the old release current, and the rename of the manifest is the only switch. Another build of the version that is already published is refused. The previous release stays and older ones are removed.
 - The bootstraps carry `public_url`, the normalized trusted keys and their fingerprints. Rendering refuses an address that holds a quote, a backtick, `$`, `\` or white space, or that `parseServiceUrl` refuses, and a signer file that Task 4's parser refuses.
 - Both bootstraps check for OpenSSH 8.1 or later, print `Release keys: {fingerprints}.`, download and verify the manifest, download the installer for this platform, compare its SHA-256 with the manifest, and only then run it. They work in a temporary folder that is removed at the end.
 - `install.sh` is POSIX `sh`. The installer's standard input is the terminal when one can be opened, because `curl | sh` uses standard input for the script, and it also runs without a terminal.

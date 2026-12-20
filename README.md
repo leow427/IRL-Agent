@@ -148,7 +148,7 @@ IRL-Agent/
 ├── service/          The control service, with the managers' dashboard (Phases 1, 2 and 4)
 ├── shared/           Request and response schemas used by the service, the bench and the plugin
 ├── bench/            Test toolkit: fake model server, probes, disk scanner (Phase 0)
-├── client/           The irl launcher, its setup script, the shipped configuration and the VS Code extension (Phase 3)
+├── client/           The irl launcher, its installer and install scripts, the shipped configuration and the VS Code extension (Phase 3)
 └── plugin/           The IRL plugin for the client, with its server and TUI parts (Phases 3 and 4)
 ```
 

@@ -28,6 +28,7 @@ export interface InstallerDeps extends Host {
   check: Run;
 }
 
+const BAD_SIGNATURE = "The release signature did not verify. Nothing was changed.";
 const hash = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 const platformOf = (deps: Host) => deps.platform ?? process.platform;
 const installerPath = (deps: Host) => `client/${platformName(platformOf(deps), deps.arch ?? process.arch)}/irl-install${platformOf(deps) === "win32" ? ".exe" : ""}`;
@@ -57,7 +58,7 @@ async function releaseFile(deps: Host, service: URL, m: ReleaseManifest, path: s
 
 async function verified(deps: InstallerDeps, manifest: Uint8Array, signaturePath: string, allowedSignersPath: string): Promise<ReleaseManifest> {
   if (!(await verifyManifestSignature({ manifest, signaturePath, allowedSignersPath, run: deps.check })))
-    throw new Error("The release signature did not verify. Nothing was changed.");
+    throw new Error(BAD_SIGNATURE);
   // A byte order mark is kept, so that the manifest is refused.
   return parseManifest(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(manifest));
 }
@@ -112,7 +113,10 @@ export async function update(deps: InstallerDeps, o: { service?: string } = {}):
     const [manifest, signature] = [join(dir, "release.txt"), join(dir, "release.txt.sig")];
     const bytes = await download(deps, service, "release.txt");
     writeFileSync(manifest, bytes);
-    writeFileSync(signature, await download(deps, service, "release.txt.sig"));
+    // Not checked yet, so it only names the folder of the signature.
+    const version = /^irl-release 1\nversion (\d+\.\d+\.\d+)\n/.exec(new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes))?.[1];
+    if (!version) throw new Error(BAD_SIGNATURE);
+    writeFileSync(signature, await download(deps, service, `releases/${version}/release.txt.sig`));
     const m = await verified(deps, bytes, signature, trustFile(home));
     if (refusesOlder(deps, m.version, record)) return 1;
     // A first install that stopped at its questions is finished by the installer.

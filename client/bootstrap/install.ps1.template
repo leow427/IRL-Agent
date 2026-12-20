@@ -1,0 +1,70 @@
+# Installs the IRL Agent client: irm {{SERVICE_URL}}/install/install.ps1 | iex
+# Nothing of the release runs before its signature and its checksum are checked.
+# iex runs this in the person's own session, so the script block keeps its variables to itself, and a failure is thrown.
+& {
+  $ErrorActionPreference = 'Stop'
+  # Windows PowerShell spends most of a large download on drawing its progress.
+  $ProgressPreference = 'SilentlyContinue'
+  $bad = 'The release signature did not verify. Nothing was installed.'
+  $service = '{{SERVICE_URL}}'
+  $keys = @'
+{{KEYS}}
+'@
+
+  $dir = Join-Path ([IO.Path]::GetTempPath()) ('irl-install-' + [guid]::NewGuid().ToString('N'))
+  [void][IO.Directory]::CreateDirectory($dir)
+  try {
+    # Without a byte order mark and with line feeds only.
+    [IO.File]::WriteAllText("$dir\allowed_signers", $keys.Replace("`r", '') + "`n", (New-Object Text.UTF8Encoding $false))
+
+    # Full paths only, so that no program in the current folder is taken for ssh-keygen. A 32-bit PowerShell finds
+    # Windows' own in Sysnative. ssh-keygen does not tell its version, but the ssh beside it does.
+    $folders = @("$env:SystemRoot\System32\OpenSSH", "$env:SystemRoot\Sysnative\OpenSSH") + "$env:Path".Split(';').Trim(' "'.ToCharArray())
+    $keygen = $null
+    foreach ($folder in $folders) {
+      if ($folder -notmatch '^([A-Za-z]:|\\)\\') { continue }
+      if (-not ([IO.File]::Exists("$folder\ssh-keygen.exe") -and [IO.File]::Exists("$folder\ssh.exe"))) { continue }
+      Start-Process -FilePath "$folder\ssh.exe" -ArgumentList '-V' -NoNewWindow -Wait -RedirectStandardOutput "$dir\out.txt" -RedirectStandardError "$dir\err.txt"
+      if ([IO.File]::ReadAllText("$dir\err.txt") -match 'OpenSSH_\D*(\d+\.\d+)' -and [version]$Matches[1] -ge [version]'8.1') {
+        $keygen = "$folder\ssh-keygen.exe"
+        break
+      }
+    }
+    if (-not $keygen) { throw "This computer's OpenSSH is older than 8.1, which the release signature needs. Update OpenSSH and run this again." }
+    Write-Host 'Release keys: {{FINGERPRINTS}}.'
+
+    Invoke-WebRequest -UseBasicParsing -Uri "$service/install/release.txt" -OutFile "$dir\release.txt"
+    $manifest = [IO.File]::ReadAllText("$dir\release.txt")
+    # Not checked yet, so it only names the folder of the signature.
+    $version = [regex]::Match($manifest, '\Airl-release 1\nversion ([0-9]+\.[0-9]+\.[0-9]+)\n').Groups[1].Value
+    if (-not $version) { throw $bad }
+    Invoke-WebRequest -UseBasicParsing -Uri "$service/install/releases/$version/release.txt.sig" -OutFile "$dir\release.txt.sig"
+    # Start-Process hands over the file itself. A pipe would change its bytes.
+    $check = Start-Process -FilePath $keygen -ArgumentList "-Y verify -f `"$dir\allowed_signers`" -I irl-release -n irl-release -s `"$dir\release.txt.sig`"" -NoNewWindow -Wait -PassThru -RedirectStandardInput "$dir\release.txt" -RedirectStandardOutput "$dir\out.txt" -RedirectStandardError "$dir\err.txt"
+    if ($check.ExitCode -ne 0) { throw $bad }
+
+    # A 32-bit PowerShell names the real processor in the second variable.
+    $processor = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    $platform = switch ($processor) { 'AMD64' { 'windows-x64' } 'ARM64' { 'windows-arm64' } default { 'none' } }
+    $wanted = [regex]::Match($manifest, "(?m)^file ([0-9a-f]{64}) client/$platform/irl-install\.exe$").Groups[1].Value
+    if (-not $wanted) { throw "IRL Agent has no build for Windows $processor." }
+
+    Write-Host "Downloading IRL Agent $version."
+    Invoke-WebRequest -UseBasicParsing -Uri "$service/install/releases/$version/client/$platform/irl-install.exe" -OutFile "$dir\irl-install.exe"
+    $sha256 = New-Object Security.Cryptography.SHA256CryptoServiceProvider
+    $sum = [BitConverter]::ToString($sha256.ComputeHash([IO.File]::ReadAllBytes("$dir\irl-install.exe"))).Replace('-', '').ToLowerInvariant()
+    if ($sum -cne $wanted) { throw 'The installer did not match the signed release. Nothing was installed.' }
+
+    # Started without PowerShell in between, so that the installer asks its questions on the console itself.
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = "$dir\irl-install.exe"
+    $start.Arguments = "--service `"$service`" --manifest `"$dir\release.txt`" --signature `"$dir\release.txt.sig`""
+    $start.WorkingDirectory = $dir
+    $start.UseShellExecute = $false
+    $installer = [Diagnostics.Process]::Start($start)
+    $installer.WaitForExit()
+    if ($installer.ExitCode -ne 0) { throw "The installer stopped with exit code $($installer.ExitCode)." }
+  } finally {
+    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}

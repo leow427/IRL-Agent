@@ -54,7 +54,9 @@ export function registerDashboardRoutes(app: Hono<AppEnv>, ctx: ServiceContext):
 
   app.get(`${OPEN}:token`, (c) => (linkWorks(ctx, c.req.param("token")) ? c.html(buttonPage()) : linkRefused(c)));
 
-  app.post(`${OPEN}:token`, csrf(), (c) => {
+  // Behind the proxy this service sees plain HTTP, so its own origin is never the browser's (PA-334).
+  const origin = (from: string, c: Context) => from === new URL(c.req.url).origin || from === ctx.config.public_url;
+  app.post(`${OPEN}:token`, csrf({ origin }), (c) => {
     const session = openLink(ctx, c.req.param("token"), getCookie(c, COOKIE) ?? null);
     if (session === null) return linkRefused(c);
     setSession(c, session);

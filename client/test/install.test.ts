@@ -69,7 +69,7 @@ async function release(version: string, o: { by?: string; trust?: string; openco
   await spawnRun("ssh-keygen", ["-Y", "sign", "-f", join(keys, by), "-n", "irl-release", path]);
   const served = new Map<string, Uint8Array | string>([
     ["release.txt", manifest],
-    ["release.txt.sig", readFileSync(`${path}.sig`)],
+    [`releases/${version}/release.txt.sig`, readFileSync(`${path}.sig`)],
   ]);
   for (const [p, data] of Object.entries(files)) served.set(`releases/${version}/${p}`, data);
   const ext = platform.startsWith("linux") ? "tar.gz" : "zip";
@@ -118,7 +118,8 @@ function computer(r: Release, o: { platform?: NodeJS.Platform; answer?: string; 
   const paths = () => {
     const dir = mkdtempSync(join(root, "bootstrap-"));
     const path = (name: string) => join(dir, name);
-    for (const name of ["release.txt", "release.txt.sig"]) writeFileSync(path(name), state.release.served.get(name)!);
+    writeFileSync(path("release.txt"), state.release.served.get("release.txt")!);
+    writeFileSync(path("release.txt.sig"), state.release.served.get(`releases/${state.release.version}/release.txt.sig`)!);
     const program = path("irl-install");
     writeFileSync(program, [...state.release.served].find(([p]) => /irl-install(\.exe)?$/.test(p))![1]);
     return { program, o: { service: LAB, manifest: path("release.txt"), signature: path("release.txt.sig") } };
@@ -217,7 +218,7 @@ signing(title("irl-update installs a newer release, asks nothing and keeps the p
   c.state.fetched = [];
   expect(await c.update()).toBe(0);
   expect(c.state.printed.at(-1)).toBe("IRL Agent 0.7.0 is up to date.");
-  expect(c.state.fetched).toEqual([`${LAB}/install/release.txt`, `${LAB}/install/release.txt.sig`]);
+  expect(c.state.fetched).toEqual([`${LAB}/install/release.txt`, `${LAB}/install/releases/0.7.0/release.txt.sig`]);
 }, SLOW);
 
 signing(title("a changed file or a redirect stops an update, and the installed version stays whole"), async () => {

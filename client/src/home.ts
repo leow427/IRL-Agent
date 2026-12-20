@@ -52,7 +52,8 @@ export function rename(from: string, to: string): void {
   }
 }
 
-function writeNew(path: string, data: string | Uint8Array, mode = 0o644): void {
+/** The first half of writeWhole, for files that belong together: each is written before the first is renamed. */
+export function writeNew(path: string, data: string | Uint8Array, mode = 0o644): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(`${path}.new`, data);
   chmodSync(`${path}.new`, mode);
