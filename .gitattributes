@@ -1,2 +1,9 @@
 # The launcher is a POSIX shell script, so it keeps LF line endings on every checkout.
 client/launcher/irl text eol=lf
+
+# Release files are signed and checked byte for byte, so a checkout never changes their line endings.
+*.sh text eol=lf
+*.template text eol=lf
+release/allowed_signers text eol=lf
+# cmd.exe needs CRLF.
+*.cmd text eol=crlf
