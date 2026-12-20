@@ -10,13 +10,19 @@ export const MODEL_DOWN_AFTER_FAILURES = 2;
 export const MODEL_WAKE_MIN_INTERVAL_MS = 30_000;
 export const MODEL_WAKE_TIMEOUT_MS = 600_000;
 
-/** Resolves true when the model can answer. A throw counts as false. */
-export type Probe = (signal: AbortSignal) => Promise<boolean>;
+/** What Basalt's model list says about the model. Only `loaded` can answer. `unreachable` is no usable list at all. */
+export const ENGINE_STATES = ["loaded", "loading", "unloaded", "unreachable"] as const;
+export type EngineState = (typeof ENGINE_STATES)[number];
+
+/** A throw counts as unreachable. */
+export type Probe = (signal: AbortSignal) => Promise<EngineState>;
 /** Sends the engine a request that makes it load the model. Settles when the engine answers. */
 export type Wake = (signal: AbortSignal) => Promise<void>;
 
 export interface ModelMonitor {
   available(): boolean;
+  /** What the last probe found, null before the first. Unlike available(), it changes with a single probe. */
+  engine(): EngineState | null;
   start(): void;
   stop(): void;
   probeOnce(): Promise<void>;
@@ -38,6 +44,7 @@ export function createModelMonitor(deps: {
 }): ModelMonitor {
   const { clock, ledger, probe, log, onChange } = deps;
   let up = true;
+  let engine: EngineState | null = null;
   let failures = 0;
   let firstFailureAt = 0;
   let timer: TimerId | null = null;
@@ -73,18 +80,19 @@ export function createModelMonitor(deps: {
     inflight = controller;
     const timeout = clock.setTimeout(() => controller.abort(), MODEL_PROBE_TIMEOUT_MS);
     // The race ends a probe that ignores its signal.
-    const aborted = new Promise<boolean>((resolve) => controller.signal.addEventListener("abort", () => resolve(false), { once: true }));
-    let ok: boolean;
+    const aborted = new Promise<EngineState>((resolve) => controller.signal.addEventListener("abort", () => resolve("unreachable"), { once: true }));
+    let state: EngineState;
     try {
-      ok = (await Promise.race([probe(controller.signal), aborted])) === true;
+      state = await Promise.race([probe(controller.signal), aborted]);
     } catch {
-      ok = false;
+      state = "unreachable";
     } finally {
       clock.clearTimeout(timeout);
       if (inflight === controller) inflight = null;
     }
     if (myEpoch !== epoch) return;
-    if (ok) {
+    engine = state;
+    if (state === "loaded") {
       failures = 0;
       ledger.close("model", clock.now());
       if (!up) {
@@ -119,6 +127,7 @@ export function createModelMonitor(deps: {
 
   return {
     available: () => up,
+    engine: () => engine,
     start() {
       if (running) return;
       running = true;
@@ -139,9 +148,9 @@ export function createModelMonitor(deps: {
 }
 
 /**
- * GET <baseUrl>/v1/models with only the engine key. Up when the reply is 2xx and lists the configured model as loaded,
- * or with no status for engines that report none. Basalt keeps answering while it reloads the engine, listing the model
- * as unloaded or loading, and that counts as down.
+ * GET <baseUrl>/v1/models with only the engine key. Loaded when the reply is 2xx and lists the configured model as
+ * loaded, or with no status for engines that report none. Basalt keeps answering while it reloads the engine, listing
+ * the model as unloaded or loading. A model that is missing or has another status is unloaded.
  */
 export function createEngineProbe(opts: { baseUrl: string; apiKey: string; model: string; fetchImpl?: typeof fetch }): Probe {
   const fetchImpl = opts.fetchImpl ?? fetch;
@@ -154,15 +163,15 @@ export function createEngineProbe(opts: { baseUrl: string; apiKey: string; model
         redirect: "error",
         signal,
       });
-      if (!res.ok) return false;
+      if (!res.ok) return "unreachable";
       const body = (await res.json()) as { data?: unknown } | null;
-      if (!Array.isArray(body?.data)) return false;
-      return body.data.some(
-        (e: { id?: unknown; status?: { value?: unknown } } | null) =>
-          e?.id === opts.model && (e.status === undefined || e.status?.value === "loaded"),
-      );
+      if (!Array.isArray(body?.data)) return "unreachable";
+      const entry = body.data.find((e: { id?: unknown } | null) => e?.id === opts.model) as { status?: { value?: unknown } | null } | undefined;
+      if (!entry) return "unloaded";
+      const value = entry.status === undefined ? "loaded" : entry.status?.value;
+      return value === "loaded" || value === "loading" ? value : "unloaded";
     } catch {
-      return false;
+      return "unreachable";
     }
   };
 }

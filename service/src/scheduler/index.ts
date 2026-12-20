@@ -1,6 +1,6 @@
 import type { ServiceContext } from "../context";
 import { createHeartbeat, recordRestartGap, type Heartbeat } from "./heartbeat";
-import { blockNow } from "./machine";
+import { maintenanceNow } from "./machine";
 import { createModelMonitor, type ModelMonitor, type Probe, type Wake } from "./model-monitor";
 import { createPauseLedger, type PauseLedger } from "./pause";
 import { deleteQueueEntry } from "./queue";
@@ -70,10 +70,7 @@ export function installSharing(ctx: ServiceContext, opts: { probe: Probe; wake?:
     log: ctx.log,
     onChange: reconcileChanged,
     wake: opts.wake,
-    canWake: () => {
-      const v = scheduler.view();
-      return !v.maintenanceMode && !blockNow(v);
-    },
+    canWake: () => !maintenanceNow(scheduler.view()),
   });
   const hub = createStreamHub(ctx, scheduler);
   const sharing: Sharing = {

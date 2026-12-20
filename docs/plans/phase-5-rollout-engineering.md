@@ -396,7 +396,7 @@ test("SIGBREAK is handled as SIGINT is", () => { /* ... */ });
 
 **Behaviour**
 - `GET /health/detail` is served only on `127.0.0.1:<listen.health_port>`, with the answer of the Design section, checked by a strict schema in the service. Every other path on that port answers 404, and the main listener answers 404 for this path. A failing database answers 503 `{ "status": "down" }`.
-- The probe of Basalt's model list tells `loaded`, `loading`, `unloaded` and `unreachable` apart. A network error, a timeout or an answer outside 2xx is `unreachable`. A list without the model, or with an unknown state, is `unloaded`. An entry without a state is `loaded`, as today. Only `loaded` makes the model available.
+- The probe of Basalt's model list tells `loaded`, `loading`, `unloaded` and `unreachable` apart. A network error, a timeout, an answer outside 2xx or an answer that is not a model list is `unreachable`. A list without the model, or with an unknown state, is `unloaded`. An entry without a state is `loaded`, as today. Only `loaded` makes the model available.
 - The check reports the last probe of the monitor and never sends one of its own. `engine` is null before the first probe.
 - `maintenance` is maintenance mode or a block in force, computed by the same function that stops the wake. Phase 4's `health.maintenance` on the System screen is the mode alone and stays as it is.
 - `started_at` is the time telemetry already holds. `startService` also returns the bound health port, and `stop()` closes the second listener.

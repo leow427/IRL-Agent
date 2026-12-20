@@ -10,6 +10,7 @@ import { createApp } from "./http/app";
 import { errorResponse } from "./http/errors";
 import { createEnrollmentLimiter } from "./identity/enrollment";
 import { createLogger, type Logger } from "./log";
+import { createHealthDetail } from "./ops/health-detail";
 import { scheduleRetention } from "./records/retention";
 import { installSharing } from "./scheduler/index";
 import { createEngineProbe, createEngineWake, type Probe } from "./scheduler/model-monitor";
@@ -25,7 +26,7 @@ export const DB_FILE = "irl.db";
 export async function startService(
   configPath: string,
   opts?: { clock?: Clock; probe?: Probe; db?: OpenDbTestOptions; readStatus?: EngineStatusReader },
-): Promise<{ hostname: string; port: number; stop(): void }> {
+): Promise<{ hostname: string; port: number; healthPort: number; stop(): void }> {
   const clock = opts?.clock ?? systemClock;
   const config = loadConfig(configPath);
   // Before the database opens, so a missing key (setup init not run) leaves nothing open.
@@ -59,26 +60,43 @@ export async function startService(
       (opts?.probe ? () => Promise.reject(new Error("no engine in this test")) : createEngineStatusReader({ baseUrl: config.engine.base_url, apiKey: engineApiKey })),
     background: true,
   });
-  const server = Bun.serve({
-    hostname: config.listen.host,
-    port: config.listen.port,
-    fetch: createApp(ctx).fetch,
-    // 0 disables Bun's ~10 s idle close, which would cut a stream while the engine reads a long prompt.
-    idleTimeout: 0,
-    // Never Bun's development error page, which shows the thrown value.
-    development: false,
-    error: () => errorResponse("internal_error", "Internal error."),
-  });
+  let server: Bun.Server<undefined> | undefined;
+  let health: Bun.Server<undefined>;
+  try {
+    server = Bun.serve({
+      hostname: config.listen.host,
+      port: config.listen.port,
+      fetch: createApp(ctx).fetch,
+      // 0 disables Bun's ~10 s idle close, which would cut a stream while the engine reads a long prompt.
+      idleTimeout: 0,
+      // Never Bun's development error page, which shows the thrown value.
+      development: false,
+      error: () => errorResponse("internal_error", "Internal error."),
+    });
+    // Its own port, which the reverse proxy never forwards, and always loopback, whatever listen.host says (PA-306).
+    health = Bun.serve({
+      hostname: "127.0.0.1",
+      port: config.listen.health_port,
+      fetch: createHealthDetail(ctx),
+      development: false,
+    });
+  } catch (e) {
+    // A port in use: leave nothing open.
+    server?.stop(true);
+    db.close();
+    throw e;
+  }
   // After Bun.serve, which can throw, and before the first request, which waits for this synchronous code to finish.
   sharing.start();
   telemetry.start();
-  log.info("service.started", { host: server.hostname ?? config.listen.host, port: server.port ?? 0, version });
+  log.info("service.started", { host: server.hostname ?? config.listen.host, port: server.port ?? 0, health_port: health.port ?? 0, version });
   const stopRetention = scheduleRetention(ctx);
   // A second stop would write the final heartbeat to a closed database.
   let stopped = false;
   return {
     hostname: server.hostname ?? config.listen.host,
     port: server.port ?? 0,
+    healthPort: health.port ?? 0,
     stop() {
       if (stopped) return;
       stopped = true;
@@ -86,6 +104,7 @@ export async function startService(
       telemetry.stop();
       sharing.stop({ graceful: true });
       server.stop(true);
+      health.stop(true);
       db.close();
     },
   };

@@ -25,7 +25,7 @@ test("Phase 1 end to end: setup, enroll, models, streamed chat, status, release,
   writeFileSync(
     configPath,
     JSON.stringify({
-      listen: { host: "127.0.0.1", port: 0 },
+      listen: { host: "127.0.0.1", port: 0, health_port: 0 },
       data_dir: join(dir, "data"),
       secrets_dir: secrets,
       lab_time_zone: "America/Chicago",

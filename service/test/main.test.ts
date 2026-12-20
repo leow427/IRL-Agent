@@ -1,8 +1,9 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configPathFromArgs, startService } from "../src/main";
+import { HealthDetail } from "../src/ops/health-detail";
 import { createEngineKeyFile, createStudentIdKeyFile, STUDENT_ID_KEY_FILE } from "../src/secrets";
 import * as sqlite from "../src/db/sqlite";
 import { openDb, type Db } from "../src/db/sqlite";
@@ -26,7 +27,7 @@ function writeConfig(): string {
   dir = mkdtempSync(join(tmpdir(), "irl-main-"));
   const configPath = join(dir, "config.json");
   writeFileSync(configPath, JSON.stringify({
-    listen: { host: "127.0.0.1", port: 0 }, data_dir: dir, secrets_dir: dir, lab_time_zone: "America/Chicago",
+    listen: { host: "127.0.0.1", port: 0, health_port: 0 }, data_dir: dir, secrets_dir: dir, lab_time_zone: "America/Chicago",
     engine: { api_key_file: join(dir, "engine.key"), upstream_model: "fake" },
     model: { context_tokens: 1000, max_output_tokens: 100 },
   }));
@@ -196,5 +197,55 @@ test("startService starts sharing in the background and its stop writes a final 
     }
   } finally {
     logged.mockRestore();
+  }
+});
+
+test("startService serves the detailed health check on a loopback port of its own until it stops", async () => {
+  const configPath = writeConfig();
+  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
+  createEngineKeyFile(join(dir, "engine.key"));
+  const logged = spyOn(console, "log").mockImplementation(() => {});
+  const serve = spyOn(Bun, "serve");
+  try {
+    const svc = await start(configPath);
+    stop = svc.stop;
+    expect(serve.mock.calls.map((c) => (c[0] as { hostname?: string }).hostname)).toEqual(["127.0.0.1", "127.0.0.1"]);
+    expect(svc.healthPort).not.toBe(svc.port);
+    const detail = `http://127.0.0.1:${svc.healthPort}/health/detail`;
+    const res = await fetch(detail);
+    expect(res.status).toBe(200);
+    expect(HealthDetail.parse(await res.json())).toMatchObject({ status: "ok", engine: null });
+    expect((await fetch(`http://127.0.0.1:${svc.healthPort}/healthz`)).status).toBe(404);
+    expect((await fetch(`http://127.0.0.1:${svc.port}/health/detail`)).status).toBe(404);
+    svc.stop();
+    stop = () => {};
+    await expect(fetch(detail)).rejects.toThrow();
+  } finally {
+    serve.mockRestore();
+    logged.mockRestore();
+  }
+});
+
+test("a health port in use ends the start, and closes the main listener and the database", async () => {
+  const configPath = writeConfig();
+  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
+  createEngineKeyFile(join(dir, "engine.key"));
+  const taken = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("taken") });
+  const config = JSON.parse(readFileSync(configPath, "utf8"));
+  writeFileSync(configPath, JSON.stringify({ ...config, listen: { host: "localhost", port: 0, health_port: taken.port } }));
+  const serve = spyOn(Bun, "serve");
+  const opened = spyOn(sqlite, "openDb");
+  // So a start that wrongly succeeds is still stopped.
+  const starting = start(configPath).then((svc) => void (stop = svc.stop));
+  try {
+    await expect(starting).rejects.toThrow();
+    expect(serve.mock.calls[1]![0]).toMatchObject({ hostname: "127.0.0.1", port: taken.port });
+    const main = serve.mock.results[0]!.value as Bun.Server<undefined>;
+    await expect(fetch(`http://localhost:${main.port}/healthz`)).rejects.toThrow();
+    expect(() => (opened.mock.results[0]!.value as Db).get("SELECT 1")).toThrow();
+  } finally {
+    serve.mockRestore();
+    opened.mockRestore();
+    taken.stop(true);
   }
 });

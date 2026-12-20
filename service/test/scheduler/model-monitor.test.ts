@@ -10,6 +10,7 @@ import {
   MODEL_PROBE_TIMEOUT_MS,
   MODEL_WAKE_MIN_INTERVAL_MS,
   MODEL_WAKE_TIMEOUT_MS,
+  type EngineState,
   type ModelMonitor,
 } from "../../src/scheduler/model-monitor";
 import { createPauseLedger, type PauseLedger } from "../../src/scheduler/pause";
@@ -108,7 +109,7 @@ test("a hung probe counts as a failure after 3 seconds", async () => {
     ledger,
     probe: (signal) => {
       signals.push(signal);
-      return new Promise<boolean>(() => {});
+      return new Promise<EngineState>(() => {});
     },
     log: createLogger(() => {}, clock),
     onChange: (available) => changes.push(available),
@@ -125,6 +126,7 @@ test("a hung probe counts as a failure after 3 seconds", async () => {
   clock.advance(MODEL_PROBE_TIMEOUT_MS);
   await second;
   expect(hung.available()).toBe(false);
+  expect(hung.engine()).toBe("unreachable");
   expect(openModelOutage(db)!.started_at).toBe(firstAt);
   expect(changes).toEqual([false]);
 });
@@ -182,7 +184,7 @@ const signal = () => new AbortController().signal;
 test("createEngineProbe sends only the engine key to GET /v1/models", async () => {
   const f = fakeFetch(() => Response.json({ data: [{ id: MODEL, status: { value: "loaded" } }] }));
   const s = signal();
-  expect(await createEngineProbe({ baseUrl: BASE, apiKey: KEY, model: MODEL, fetchImpl: f.fetchImpl })(s)).toBe(true);
+  expect(await createEngineProbe({ baseUrl: BASE, apiKey: KEY, model: MODEL, fetchImpl: f.fetchImpl })(s)).toBe("loaded");
   expect(f.calls).toHaveLength(1);
   const { url, init } = f.calls[0]!;
   expect(url).toBe(`${BASE}/v1/models`);
@@ -195,33 +197,52 @@ test("createEngineProbe sends only the engine key to GET /v1/models", async () =
   expect(headers.get("authorization")).toBe(`Bearer ${KEY}`);
 });
 
-test("the probe counts the engine as up only when it lists the configured model as loaded or with no status", async () => {
+test("the probe tells the engine's states apart, and only a listed model that is loaded or has no status is loaded", async () => {
   const run = (reply: () => Response | Promise<Response>) =>
     createEngineProbe({ baseUrl: BASE, apiKey: KEY, model: MODEL, fetchImpl: fakeFetch(reply).fetchImpl })(signal());
   const listing = (...data: unknown[]) => () => Response.json({ object: "list", data });
-  expect(await run(listing({ id: MODEL, status: { value: "loaded" } }))).toBe(true);
-  expect(await run(listing({ id: MODEL, status: { value: "loading" } }))).toBe(false);
-  expect(await run(listing({ id: MODEL, status: { value: "unloaded" } }))).toBe(false);
-  expect(await run(listing({ id: MODEL }))).toBe(true);
-  expect(await run(listing())).toBe(false);
-  expect(await run(listing({ id: "other-model", status: { value: "loaded" } }))).toBe(false);
-  expect(await run(listing({ id: "other-model" }))).toBe(false);
-  expect(await run(() => Response.json({ data: [{ id: MODEL, status: { value: "loaded" } }] }, { status: 503 }))).toBe(false);
-  expect(await run(() => Promise.reject(new TypeError("Unable to connect. Is the computer able to access the url?")))).toBe(false);
-  expect(await run(() => new Response("not json", { status: 200 }))).toBe(false);
-  expect(await run(() => Response.json({}))).toBe(false);
-  expect(await run(() => Response.json({ data: null }))).toBe(false);
+  expect(await run(listing({ id: MODEL, status: { value: "loaded" } }))).toBe("loaded");
+  expect(await run(listing({ id: MODEL }))).toBe("loaded");
+  expect(await run(listing(null, { id: "other-model" }, { id: MODEL, status: { value: "loading" } }))).toBe("loading");
+  expect(await run(listing({ id: MODEL, status: { value: "unloaded" } }))).toBe("unloaded");
+  expect(await run(listing({ id: MODEL, status: { value: "sleeping" } }))).toBe("unloaded");
+  expect(await run(listing({ id: MODEL, status: null }))).toBe("unloaded");
+  expect(await run(listing())).toBe("unloaded");
+  expect(await run(listing({ id: "other-model", status: { value: "loaded" } }))).toBe("unloaded");
+  expect(await run(listing({ id: "other-model" }))).toBe("unloaded");
+  expect(await run(() => Response.json({ data: [{ id: MODEL, status: { value: "loaded" } }] }, { status: 503 }))).toBe("unreachable");
+  expect(await run(() => Promise.reject(new TypeError("Unable to connect. Is the computer able to access the url?")))).toBe("unreachable");
+  // An answer that is no model list says nothing about the model.
+  expect(await run(() => new Response("not json", { status: 200 }))).toBe("unreachable");
+  expect(await run(() => Response.json({}))).toBe("unreachable");
+  expect(await run(() => Response.json({ data: null }))).toBe("unreachable");
+});
+
+test("the monitor keeps the state of its last probe, null before the first, and only loaded is available", async () => {
+  expect(monitor.engine()).toBeNull();
+  monitor.start();
+  await tick();
+  expect(monitor.engine()).toBe("loaded");
+  for (const state of ["loading", "unloaded", "unreachable"] as const) {
+    probe.setState(state);
+    await tick();
+    expect(monitor.engine()).toBe(state);
+  }
+  expect(monitor.available()).toBe(false);
+  probe.setUp(true);
+  await tick();
+  expect([monitor.engine(), monitor.available()]).toEqual(["loaded", true]);
 });
 
 test("a stop and start during a probe keeps one probe loop", async () => {
-  let release!: (up: boolean) => void;
+  let release!: (state: EngineState) => void;
   let calls = 0;
   const slow = createModelMonitor({
     clock,
     ledger,
     probe: () => {
       calls++;
-      return new Promise<boolean>((resolve) => (release = resolve));
+      return new Promise<EngineState>((resolve) => (release = resolve));
     },
     log: createLogger(() => {}, clock),
     onChange: () => {},
@@ -230,7 +251,7 @@ test("a stop and start during a probe keeps one probe loop", async () => {
   clock.advance(MODEL_PROBE_INTERVAL_MS);
   slow.stop();
   slow.start();
-  release(true);
+  release("loaded");
   await flush();
   expect(clock.pendingTimers()).toBe(1); // only the restarted loop's next probe
   clock.advance(MODEL_PROBE_INTERVAL_MS);
@@ -248,7 +269,7 @@ test("stop aborts a probe in flight and ignores its result", async () => {
       calls++;
       signals.push(signal);
       // The second probe hangs and ignores its signal; every other one fails.
-      return calls === 2 ? new Promise<boolean>(() => {}) : Promise.resolve(false);
+      return calls === 2 ? new Promise<EngineState>(() => {}) : Promise.resolve("unreachable");
     },
     log: createLogger(() => {}, clock),
     onChange: (available) => changes.push(available),
