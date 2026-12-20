@@ -1,11 +1,15 @@
-import { afterEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// The Windows launcher is Phase 5's (PA-95).
+// irl.cmd has its own tests in launcher-cmd.test.ts.
 const posix = process.platform !== "win32";
-const LAUNCHER = join(import.meta.dir, "../launcher/irl");
+// The launcher as setup installs it, with the pinned version filled in.
+const rendered = mkdtempSync(join(tmpdir(), "irl-launcher-"));
+const LAUNCHER = join(rendered, "irl");
+writeFileSync(LAUNCHER, readFileSync(join(import.meta.dir, "../launcher/irl"), "utf8").replace("{{OPENCODE_VERSION}}", "2.5.1"));
+afterAll(() => rmSync(rendered, { recursive: true, force: true }));
 
 const dirs: string[] = [];
 afterEach(() => {

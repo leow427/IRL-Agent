@@ -255,7 +255,7 @@ test("client_too_old shows the update dialog and stops sending", async () => {
   const before = s.sent.length;
   const local = await w.request();
   expect(local.status).toBe(400);
-  expect((await local.json()).error).toEqual({ code: "client_too_old", message: "Run the installer again to update. The lab's model is paused until then." });
+  expect((await local.json()).error).toEqual({ code: "client_too_old", message: "Run irl-update in a terminal to update. The lab's model is paused until then." });
   s.t.clock.advance(60_000);
   await flush();
   expect(s.sent.length).toBe(before);

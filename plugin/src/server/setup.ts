@@ -82,12 +82,14 @@ export const LAUNCHER_VARIABLES = [
 
 /** PA-93: a shell command the agent runs gets the person's own folders back, and none of the launcher's variables. */
 function restoreShellEnv(env: Record<string, string | undefined>): void {
-  for (const name of LAUNCHER_VARIABLES) {
-    const own = env[`IRL_ORIGINAL_${name}`];
-    if (own === undefined) continue;
-    if (own === "") delete env[name];
-    else env[name] = own;
-  }
+  // Only an environment the launcher made holds IRL_DATA_DIR. In it a missing record means the person had no value,
+  // because cmd on Windows cannot keep an empty variable (PA-336).
+  if (env.IRL_DATA_DIR !== undefined)
+    for (const name of LAUNCHER_VARIABLES) {
+      const own = env[`IRL_ORIGINAL_${name}`];
+      if (own) env[name] = own;
+      else delete env[name];
+    }
   for (const name of Object.keys(env)) if (name.startsWith("IRL_") || name.startsWith("OPENCODE_DISABLE_")) delete env[name];
 }
 
@@ -155,7 +157,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
 
     const hold = createHoldController({ api, clock: deps.clock, store, send: (req) => deps.fetch(req, { timeout: false }), attemptTimeoutMs: ATTEMPT_TIMEOUT_MS });
     // `irl run` draws no status line, and OpenCode drops this process's output, so the launcher names the terminal. The
-    // name is empty for a run without one.
+    // name is empty for a run without one. On Windows it is always the console, and the write fails without one.
     const terminal = deps.env.IRL_RUN_TTY;
     if (terminal !== undefined) {
       let shown: number | null = null;
@@ -169,7 +171,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         const place = s.status?.queue.your_position ?? null;
         if (!terminal || text === null || place === shown) return;
         shown = place;
-        appendFile(terminal, `${text}\n`).catch(() => {});
+        // A Windows console is opened for reading and writing, not for appending.
+        appendFile(terminal, `${text}\n`, { flag: terminal.startsWith("\\\\.\\") ? "r+" : "a" }).catch(() => {});
       });
     }
     ops.rejoin = { input: z.object({}), run: async () => (await hold.rejoin(), {}) };

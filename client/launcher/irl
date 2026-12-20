@@ -118,4 +118,5 @@ case "${1-} ${2-}" in
   *) set -- --standalone "$@" ;;
 esac
 
-exec "$IRL_HOME/opencode/2.5.1/opencode" "$@"
+# The setup fills in the pinned version.
+exec "$IRL_HOME/opencode/{{OPENCODE_VERSION}}/opencode" "$@"

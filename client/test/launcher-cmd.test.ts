@@ -1,0 +1,177 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const LAUNCHER = readFileSync(join(import.meta.dir, "../launcher/irl.cmd"), "utf8");
+
+test("irl.cmd is ASCII with CRLF endings, and runs nothing by a bare name", () => {
+  expect(LAUNCHER).toMatch(/^[\t\r\n\x20-\x7e]*$/);
+  expect(LAUNCHER.replaceAll("\r\n", "")).not.toMatch(/[\r\n]/);
+  const builtin = /^(@echo|rem|set|setlocal|call|if|for|exit|goto|pushd|popd|cd|\)|\(|:|>&2 (set|echo) |$)/;
+  for (const line of LAUNCHER.split("\r\n")) expect(line.trim()).toMatch(builtin);
+  expect(LAUNCHER.match(/\.exe/g)).toHaveLength(1);
+  expect(LAUNCHER).toContain('"!IRL_HOME!\\opencode\\{{OPENCODE_VERSION}}\\opencode.exe"');
+});
+
+const windows = test.skipIf(process.platform !== "win32");
+const name = (text: string) => (process.platform === "win32" ? text : `${text} (skipped: needs cmd.exe)`);
+const CMD = `${process.env.SystemRoot}\\System32\\cmd.exe`;
+
+let root: string;
+/** IRL_HOME, with the characters a profile folder may hold that cmd gives a meaning. */
+let home: string;
+let work: string;
+let fake: string;
+
+// Compiling the fake OpenCode takes longer than Bun's default on a loaded runner.
+beforeAll(() => {
+  root = mkdtempSync(join(tmpdir(), "irl-cmd-"));
+  if (process.platform !== "win32") return;
+  home = join(root, "Person A & B! 100% (x)^", "irl-agent");
+  const source = join(root, "fake.ts");
+  writeFileSync(source, 'console.log(JSON.stringify({ args: process.argv.slice(2), env: process.env, cwd: process.cwd() }));\nif (process.env.FAKE_WAIT) await Bun.stdin.text();\nprocess.exit(Number(process.env.FAKE_EXIT ?? 0));\n');
+  fake = join(root, "fake.exe");
+  const built = Bun.spawnSync([process.execPath, "build", "--compile", source, "--outfile", fake]);
+  if (built.exitCode !== 0) throw new Error(built.stderr.toString());
+  mkdirSync(join(home, "opencode/2.5.1"), { recursive: true });
+  copyFileSync(fake, join(home, "opencode/2.5.1/opencode.exe"));
+  mkdirSync(join(home, "bin"));
+}, 60_000);
+afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+beforeEach(() => {
+  if (process.platform !== "win32") return;
+  writeFileSync(join(home, "bin/irl.cmd"), LAUNCHER.replace("{{OPENCODE_VERSION}}", "2.5.1"));
+  work = mkdtempSync(join(root, "work-"));
+});
+
+type Result = { code: number; started: boolean; args: string[]; env: Record<string, string>; err: string };
+
+/** Types `irl <line>` at a command prompt in `cwd`. */
+function irl(line: string, o: { cwd?: string; env?: Record<string, string>; input?: string; command?: string } = {}): Result {
+  const env = { SystemRoot: process.env.SystemRoot!, COMSPEC: CMD, TEMP: root, TMP: root, PATH: `${home}\\bin`, PATHEXT: ".COM;.EXE;.BAT;.CMD", ...o.env };
+  const r = Bun.spawnSync([CMD, "/d", "/s", "/c", `"${o.command ?? "irl"} ${line}"`], {
+    cwd: o.cwd ?? work,
+    env,
+    stdin: o.input === undefined ? "ignore" : Buffer.from(o.input),
+    windowsVerbatimArguments: true,
+  });
+  const out = r.stdout.toString();
+  const started = out.startsWith("{");
+  return { code: r.exitCode, started, ...(started ? JSON.parse(out) : { args: [], env: {} }), err: r.stderr.toString() };
+}
+
+windows(name("irl.cmd sets the client's own folders and runs the pinned binary"), () => {
+  const r = irl("", { env: { XDG_DATA_HOME: "D:\\own & data!", OPENCODE_CONFIG_PROJECT_DISABLE: "0", IRL_RUN_TTY: "own" } });
+  expect(r).toMatchObject({ code: 0, args: ["--standalone"], err: "" });
+  expect(r.env).toMatchObject({
+    OPENCODE_CONFIG_DIR: `${home}\\config`,
+    XDG_DATA_HOME: `${home}\\data`,
+    XDG_STATE_HOME: `${home}\\state`,
+    XDG_CACHE_HOME: `${home}\\cache`,
+    IRL_DATA_DIR: `${home}\\data\\irl`,
+    OPENCODE_DISABLE_AUTOUPDATE: "1",
+    OPENCODE_DISABLE_MODELS_FETCH: "1",
+    OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+    OPENCODE_DISABLE_CLAUDE_CODE: "1",
+    IRL_ORIGINAL_XDG_DATA_HOME: "D:\\own & data!",
+    IRL_ORIGINAL_OPENCODE_CONFIG_PROJECT_DISABLE: "0",
+  });
+  for (const gone of ["OPENCODE_CONFIG_PROJECT_DISABLE", "IRL_ORIGINAL_XDG_STATE_HOME", "IRL_RUN_TTY"]) expect(r.env[gone]).toBeUndefined();
+});
+
+windows(name("irl.cmd passes arguments with spaces and special characters, and the exit code"), () => {
+  const r = irl('run "two words" "" "a & b | c" "%PATH%x" wow! --flag=a,b;c "caret ^ here" 100%', { env: { FAKE_EXIT: "7" } });
+  expect(r.code).toBe(7);
+  // cmd itself fills in %PATH% before the launcher starts.
+  expect(r.args).toEqual(["--standalone", "run", "two words", "", "a & b | c", `${home}\\binx`, "wow!", "--flag=a,b;c", "caret ^ here", "100%"]);
+  expect(r.env.IRL_RUN_TTY).toBe("\\\\.\\CONOUT$");
+});
+
+windows(name("irl.cmd finds its home from any folder, also when the command is quoted, and never uses a program of the folder"), () => {
+  // What the launcher would reach if it took its own folder for the current one.
+  mkdirSync(join(work, "bin"));
+  mkdirSync(join(work, "opencode/2.5.1"), { recursive: true });
+  writeFileSync(join(work, "opencode/2.5.1/opencode.exe"), "not a program");
+  for (const planted of ["opencode", "tty", "findstr", "dir"]) writeFileSync(join(work, `bin/${planted}.cmd`), "@echo planted\r\n@exit /b 9\r\n");
+  for (const command of ["irl", '"irl"', "irl.cmd", `"${home}\\bin\\irl.cmd"`]) {
+    const r = irl("models", { command, cwd: join(work, "bin") });
+    expect(r, command).toMatchObject({ code: 0, args: ["--standalone", "models"] });
+    expect(r.env.IRL_DATA_DIR, command).toBe(`${home}\\data\\irl`);
+  }
+});
+
+windows(name("irl.cmd leaves --standalone out for the commands that refuse it, and adds --global to mcp add once"), () => {
+  for (const line of ["plugin add x", "plugin remove x", "debug paths", "acp"]) expect(irl(line).args, line).toEqual(line.split(" "));
+  for (const line of ["mcp list", "plugin list", "acp --login", "debug config", "run mcp add", "--version"]) expect(irl(line).args, line).toEqual(["--standalone", ...line.split(" ")]);
+  expect(irl('mcp add notes --env K=v -- npx "two words" --global').args).toEqual(["mcp", "add", "--global", "notes", "--env", "K=v", "--", "npx", "two words", "--global"]);
+  expect(irl("mcp add notes --global -- npx").args).toEqual(["mcp", "add", "notes", "--global", "--", "npx"]);
+  expect(irl("mcp add").args).toEqual(["mcp", "add", "--global"]);
+});
+
+const QUESTION = "This folder holds OpenCode plugins that would run with your rights. Start IRL Agent anyway? [y/N]";
+const plugin = (folder: string, sub = "x") => mkdirSync(join(folder, ".opencode/plugins", sub), { recursive: true });
+
+windows(name("irl.cmd asks before repository plugins run, and refuses without a yes"), () => {
+  const start = join(work, "a! & 100%", "b");
+  mkdirSync(join(work, ".git"));
+  mkdirSync(start, { recursive: true });
+  expect(irl("", { cwd: start })).toMatchObject({ started: true, err: "" });
+  // A file in the plugins folder is no plugin.
+  mkdirSync(join(work, ".opencode/plugins"), { recursive: true });
+  writeFileSync(join(work, ".opencode/plugins/file.js"), "");
+  expect(irl("", { cwd: start })).toMatchObject({ started: true, err: "" });
+
+  plugin(join(work, "a! & 100%"), ";x");
+  for (const input of [undefined, "\r\n", "n\r\n", "yes\r\n"]) {
+    const r = irl("", { cwd: start, input });
+    expect(r).toMatchObject({ code: 1, started: false });
+    expect(r.err).toContain(QUESTION);
+    expect(r.err).toContain("a! & 100%\\.opencode\\plugins");
+  }
+  expect(irl("", { cwd: start, input: "y\r\n", env: { FAKE_EXIT: "3" } })).toMatchObject({ code: 3, started: true });
+  // A subcommand does not load them.
+  for (const line of ["models", "run go", "--version"]) expect(irl(line, { cwd: start })).toMatchObject({ code: 0, started: true, err: "" });
+  for (const line of ["unknown", "-- run", '""']) expect(irl(line, { cwd: start }).started, line).toBe(false);
+});
+
+windows(name("irl.cmd checks a folder named on the command line, and nothing above a repository or outside one"), () => {
+  const repo = join(work, "re,po=1");
+  mkdirSync(join(repo, "in side"), { recursive: true });
+  writeFileSync(join(repo, ".git"), "gitdir: elsewhere\n");
+  plugin(repo);
+  for (const line of [`"${repo}"`, "re,po=1", "--auto re,po=1", '"re,po=1\\in side"', "./re,po=1/"]) expect(irl(line).started, line).toBe(false);
+  // Above the repository, and above a folder outside one.
+  const inner = join(repo, "inner/deep");
+  mkdirSync(join(repo, "inner/.git"), { recursive: true });
+  mkdirSync(inner);
+  expect(irl("", { cwd: inner }).started).toBe(true);
+  const loose = join(work, "loose/deep");
+  mkdirSync(loose, { recursive: true });
+  plugin(join(work, "loose"));
+  expect(irl("", { cwd: loose }).started).toBe(true);
+  expect(irl("", { cwd: join(work, "loose") }).started).toBe(false);
+  // A junction to a plugin folder counts.
+  mkdirSync(join(loose, ".opencode/plugins"), { recursive: true });
+  symlinkSync(repo, join(loose, ".opencode/plugins/linked"), "junction");
+  expect(irl("", { cwd: loose }).started).toBe(false);
+});
+
+windows(name("replacing irl.cmd while it runs does not change the running launcher"), async () => {
+  const child = Bun.spawn([CMD, "/d", "/s", "/c", '"irl models"'], {
+    cwd: work,
+    env: { SystemRoot: process.env.SystemRoot!, COMSPEC: CMD, PATH: `${home}\\bin`, PATHEXT: ".EXE;.CMD", FAKE_WAIT: "1", FAKE_EXIT: "5" },
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsVerbatimArguments: true,
+  });
+  const out = child.stdout.getReader();
+  await out.read();
+  writeFileSync(join(home, "bin/irl.cmd"), "@echo replaced\r\n".repeat(1000));
+  child.stdin.end();
+  let rest = "";
+  for (let r = await out.read(); !r.done; r = await out.read()) rest += new TextDecoder().decode(r.value);
+  expect(rest).not.toContain("replaced");
+  expect(await child.exited).toBe(5);
+});

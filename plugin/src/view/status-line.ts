@@ -41,7 +41,7 @@ function line(s: ClientState, ui: { modelIsIrl: boolean; modelLabel: string }, n
     case "signed_out":
       return "IRL · not signed in · select the IRL model to sign in";
     case "client_too_old":
-      return "IRL · update needed · run the installer again";
+      return "IRL · update needed · run irl-update";
     case "unreachable":
       return "IRL · cannot reach the lab service · retrying";
   }
