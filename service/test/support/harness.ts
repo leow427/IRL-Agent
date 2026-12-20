@@ -11,7 +11,7 @@ import { createEnrollmentLimiter } from "../../src/identity/enrollment";
 import { createUser, setRequireCode, type Role, type UserRow } from "../../src/identity/users";
 import { createLogger } from "../../src/log";
 import { installSharing } from "../../src/scheduler/index";
-import type { Probe, Wake } from "../../src/scheduler/model-monitor";
+import type { EngineState, Probe, Wake } from "../../src/scheduler/model-monitor";
 import { installTurns } from "../../src/scheduler/turns";
 import { createSettings } from "../../src/settings";
 import type { EngineReading, EngineStatusReader } from "../../src/telemetry/engine-status";
@@ -20,7 +20,7 @@ import { FakeClock } from "./fake-clock";
 import { openTestDb } from "./test-db";
 
 const BASE_CONFIG = {
-  listen: { host: "127.0.0.1", port: 0 },
+  listen: { host: "127.0.0.1", port: 0, health_port: 0 },
   data_dir: "<data-dir>",
   secrets_dir: "<secrets-dir>",
   lab_time_zone: "America/Chicago",
@@ -158,19 +158,22 @@ export function cleanupSetupFixtures(): void {
 /** A model probe the test flips between up and down; up by default. */
 export interface FakeProbe {
   probe: Probe;
+  /** Loaded, or unreachable when false. */
   setUp(up: boolean): void;
+  setState(state: EngineState): void;
   calls(): number;
 }
 
 export function createFakeProbe(): FakeProbe {
-  let up = true;
+  let state: EngineState = "loaded";
   let calls = 0;
   return {
     probe: async () => {
       calls++;
-      return up;
+      return state;
     },
-    setUp: (value) => void (up = value),
+    setUp: (up) => void (state = up ? "loaded" : "unreachable"),
+    setState: (value) => void (state = value),
     calls: () => calls,
   };
 }

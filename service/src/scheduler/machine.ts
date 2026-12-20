@@ -93,6 +93,8 @@ export interface Deadlines {
 
 const covers = (w: { startAt: number; endAt: number }, now: number) => w.startAt <= now && now < w.endAt;
 export const blockNow = (v: MachineView) => v.blocks.some((b) => covers(b, v.now));
+/** Maintenance mode or a block in force. */
+export const maintenanceNow = (v: MachineView) => v.maintenanceMode || blockNow(v);
 const offeredEntry = (v: MachineView) => v.queue.find((e) => e.offeredAt !== null);
 /** Inclusive (PA-29), and never while paused (S-22). */
 const due = (v: MachineView, anchor: number, duration: number) => !v.paused && v.elapsed(anchor) >= duration;
@@ -131,7 +133,7 @@ export function maintenanceEnd(v: MachineView): number | null {
 export function phaseOf(v: MachineView): Phase {
   if (v.handover) return "handover";
   if (v.turn) return v.turn.kind;
-  if (v.maintenanceMode || blockNow(v)) return "maintenance";
+  if (maintenanceNow(v)) return "maintenance";
   if (reservedBooking(v)) return "reserved";
   if (offeredEntry(v)) return "offered";
   return "free";
@@ -180,7 +182,7 @@ export function nextAction(v: MachineView): MachineAction | null {
   }
 
   if (turn?.kind === "walk_up") {
-    if (v.maintenanceMode || blockNow(v)) return endTurn(turn.id, "maintenance");
+    if (maintenanceNow(v)) return endTurn(turn.id, "maintenance");
     const starting = v.bookings.find((b) => b.state === "scheduled" && covers(b, now));
     if (starting) {
       return starting.ownerUserId === turn.holderUserId
@@ -229,7 +231,7 @@ export function nextAction(v: MachineView): MachineAction | null {
   }
   const offer = offeredEntry(v);
   const withdraw: MachineAction | null = offer ? { type: "withdraw_offer", entryId: offer.id } : null;
-  if (v.maintenanceMode || blockNow(v)) return withdraw;
+  if (maintenanceNow(v)) return withdraw;
   const r = reservedBooking(v);
   if (r) return due(v, r.startAt, d.noShowMs) ? { type: "close_unstarted_booking", bookingId: r.id } : withdraw;
   if (offer) return due(v, offer.offeredAt!, d.claimMs) ? { type: "offer_lapsed", entryId: offer.id } : null;

@@ -9,7 +9,7 @@ export interface Logger {
   error(event: string, fields?: Fields): void;
 }
 
-export function createLogger(sink: (line: string) => void, clock: Clock): Logger {
+export function createLogger(sink: (line: string) => void, clock: Pick<Clock, "now">): Logger {
   const write = (level: string) => (event: string, fields?: Fields) => {
     const head = { ts: new Date(clock.now()).toISOString(), level, event };
     // head goes first for key order and last so fields cannot overwrite it

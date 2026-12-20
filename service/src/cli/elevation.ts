@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { win32 } from "node:path";
+import { system32 } from "../ops/windows";
 
 /** The High Mandatory Level SID, which only an elevated token carries. */
 const HIGH_INTEGRITY_SID = "S-1-16-12288";
@@ -22,7 +22,7 @@ const runCommand: RunCommand = (cmd, args) => {
 export function isElevated(platform: string = process.platform, run: RunCommand = runCommand, getuid: () => number | undefined = () => process.getuid?.()): boolean {
   if (platform !== "win32") return getuid() === 0;
   // By absolute path: a Git Bash or Cygwin whoami earlier in PATH rejects /groups.
-  const whoami = win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "whoami.exe");
+  const whoami = system32("whoami.exe");
   try {
     const r = run(whoami, ["/groups"]);
     return r.status === 0 && hasHighIntegrity(r.stdout);
