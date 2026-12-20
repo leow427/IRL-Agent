@@ -4,7 +4,7 @@ import type { Readable, Writable } from "node:stream";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { systemClock, type Clock } from "../clock";
-import { loadConfig, type ServiceConfig } from "../config";
+import { isInside, loadConfig, type ServiceConfig } from "../config";
 import type { ServiceContext } from "../context";
 import { openDb } from "../db/sqlite";
 import { ApiError } from "../errors";
@@ -87,12 +87,6 @@ function withContext<T>(config: ServiceConfig, clock: Clock, fn: (ctx: ServiceCo
   } finally {
     ctx.db.close();
   }
-}
-
-/** True when target is root or lies under it. win32 compares without case; a path on another drive is outside. */
-export function isInside(root: string, target: string, p: typeof path = path): boolean {
-  const rel = p.relative(root, target);
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${p.sep}`) && !p.isAbsolute(rel));
 }
 
 /** Resolves symbolic links where the path exists. */

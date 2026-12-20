@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { loadConfig, parseConfig } from "../src/config";
+import { join, posix, win32 } from "node:path";
+import { checkFolders, loadConfig, parseConfig } from "../src/config";
 
 const valid = {
-  listen: { host: "127.0.0.1", port: 8787 },
+  listen: { host: "127.0.0.1", port: 8787, health_port: 8788 },
   data_dir: "<data-dir>",
   secrets_dir: "<secrets-dir>",
   lab_time_zone: "America/Chicago",
@@ -25,7 +25,7 @@ test("applies the defaults", () => {
     engine: { api_key_file: "k", upstream_model: "m" },
     model: { context_tokens: 1000, max_output_tokens: 100 },
   });
-  expect(c.listen).toEqual({ host: "127.0.0.1", port: 8787 });
+  expect(c.listen).toEqual({ host: "127.0.0.1", port: 8787, health_port: 8788 });
   expect(c.engine.base_url).toBe("http://127.0.0.1:8080");
   expect(c.engine.request_stream_usage).toBe(false);
   expect(c.model.public_name).toBe("irl");
@@ -96,4 +96,138 @@ test("loadConfig reads a JSON file, and config.example.json parses", () => {
   expect(example.engine.upstream_model).toBe("qwen3.8-flash-next-iq3_s");
   expect(example.engine.request_stream_usage).toBe(false);
   expect(example.model).toEqual({ public_name: "irl", context_tokens: 262144, max_output_tokens: 32768 });
+});
+
+const win = (over: Record<string, unknown>) => parseConfig({ ...valid, data_dir: "C:\\irl\\data", secrets_dir: "C:\\irl\\secrets", ...over });
+const CONFIG = "C:\\irl\\config\\service.config.json";
+const PQ_KEY = `age1pq1${"q".repeat(1900)}`;
+
+test("Review Focus 1: the managed folders are distinct, none lies inside another, and the configuration lies in none", () => {
+  const check = (over: Record<string, unknown>, configPath = CONFIG) => () => checkFolders(win(over), configPath, win32);
+  const layout = {
+    admin_dir: "C:\\irl\\admin",
+    logs_dir: "C:\\irl\\logs",
+    install_dir: "C:\\irl\\install",
+    backup: { destination_dir: "D:\\backups", recipients: [PQ_KEY] },
+  };
+  expect(check(layout)).not.toThrow();
+  expect(check({ ...layout, admin_dir: "C:\\irl\\data\\admin" })).toThrow("admin_dir and data_dir");
+  expect(check({ ...layout, data_dir: "C:\\irl\\admin\\data" })).toThrow("admin_dir and data_dir");
+  expect(check({ ...layout, logs_dir: "c:\\IRL\\Install" })).toThrow("logs_dir and install_dir");
+  expect(check({ ...layout, secrets_dir: "C:\\irl\\data" })).toThrow("data_dir and secrets_dir");
+  expect(check({ ...layout, backup: { ...layout.backup, destination_dir: "C:\\irl\\secrets\\b" } })).toThrow("secrets_dir and backup.destination_dir");
+  // Without admin_dir too: the install folder is served to anyone, so it must never be the secrets folder.
+  expect(check({ install_dir: "C:\\irl\\secrets" })).toThrow("secrets_dir and install_dir");
+
+  const inData = "C:\\irl\\data\\service.config.json";
+  expect(check(layout, inData)).toThrow(
+    'Move the configuration out of the data folder first: Move-Item "C:\\irl\\data\\service.config.json" "C:\\irl\\config\\service.config.json"',
+  );
+  expect(check(layout, "C:\\irl\\logs\\x\\service.config.json")).toThrow("must not lie inside logs_dir");
+  // The Phase 1 layout, and a fixture that keeps everything in one folder.
+  expect(check({ secrets_dir: "C:\\irl\\data" }, inData)).not.toThrow();
+  // A configuration folder that contains the others.
+  expect(check(layout, "C:\\irl\\service.config.json")).not.toThrow();
+});
+
+test("loadConfig applies the folder rule", () => {
+  // The real path, because Windows CI gives a temporary folder with a short name, which is refused.
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "irl-test-")));
+  try {
+    const path = join(dir, "config.json");
+    writeFileSync(path, JSON.stringify({ ...valid, data_dir: dir, secrets_dir: `${dir}-secrets`, admin_dir: `${dir}-admin` }));
+    expect(() => loadConfig(path)).toThrow("Move the configuration out of the data folder first");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Review Focus 1: a Windows path that could name another folder than it seems to is refused", () => {
+  const check = (over: Record<string, unknown>, configPath = CONFIG) => () => checkFolders(win({ admin_dir: "C:\\irl\\admin", ...over }), configPath, win32);
+  const backup = (destination_dir: string) => ({ backup: { destination_dir, recipients: [PQ_KEY] } });
+  for (const bad of [
+    "x\\y",
+    "C:x",
+    "\\irl\\data\\admin",
+    "/irl/data/admin",
+    "C:\\irl\\data.",
+    "C:\\irl\\data ",
+    "C:\\irl\\data.\\admin",
+    "C:\\irl\\x\\..\\data",
+    "C:\\irl\\\\data",
+    "\\\\?\\C:\\irl\\data",
+    "\\\\.\\C:\\irl\\data",
+    "\\\\localhost\\C$\\irl\\data",
+    "C:\\irl\\DATA~1\\admin",
+    "C:\\irl\\data::$INDEX_ALLOCATION\\admin",
+  ]) {
+    for (const key of ["admin_dir", "data_dir", "secrets_dir", "logs_dir", "install_dir"]) expect(check({ [key]: bad })).toThrow(`${key} must be`);
+    expect(check(backup(bad))).toThrow("backup.destination_dir must be");
+    expect(check({ release: { allowed_signers_file: bad } })).toThrow("release.allowed_signers_file must be");
+  }
+  // A network share is for backups only.
+  const share = "\\\\server\\share\\irl";
+  for (const key of ["admin_dir", "data_dir", "secrets_dir", "logs_dir", "install_dir"]) expect(check({ [key]: share })).toThrow(`${key} must be`);
+  expect(check({ release: { allowed_signers_file: `${share}\\allowed_signers` } })).toThrow("release.allowed_signers_file must be");
+  for (const folder of ["C:\\irl\\config.", "\\\\?\\C:\\irl\\config", share]) expect(check({}, `${folder}\\service.config.json`)).toThrow("The configuration path must be");
+  for (const good of ["D:/backups", "D:\\My backups\\irl.agent", "D:\\", "\\\\server\\share\\irl"]) expect(check(backup(good))).not.toThrow();
+  // Phases 1 to 4: the two old folders may be relative.
+  expect(() => checkFolders(parseConfig({ ...valid, data_dir: "data", secrets_dir: "secrets" }), CONFIG, win32)).not.toThrow();
+  // POSIX paths, off Windows only.
+  const posixConfig = parseConfig({ ...valid, data_dir: "/t/data", secrets_dir: "/t/secrets", admin_dir: "/t/admin" });
+  expect(() => checkFolders(posixConfig, "/t/config.json", posix)).not.toThrow();
+  expect(() => checkFolders(posixConfig, CONFIG, win32)).toThrow("must be");
+  expect(() => win({ backup: { destination_dir: "D:\\b", recipients: [PQ_KEY], age_path: "age.exe" } })).toThrow("absolute");
+});
+
+test("the trust file must lie in the configuration file's folder", () => {
+  const check = (file: string) => () => checkFolders(win({ release: { allowed_signers_file: file } }), CONFIG, win32);
+  expect(check("C:\\IRL\\config\\allowed_signers")).not.toThrow();
+  for (const file of ["C:\\irl\\data\\allowed_signers", "C:\\irl\\config\\sub\\allowed_signers"])
+    expect(check(file)).toThrow("release.allowed_signers_file");
+});
+
+test("the watchdog section needs an engine on 127.0.0.1, a task name and an image name", () => {
+  const withEngine = (base_url: string, watchdog?: unknown) => () => win({ engine: { ...valid.engine, base_url }, watchdog });
+  const watchdog = { engine_task_name: "Engine" };
+  expect(withEngine("http://127.0.0.1:8080", watchdog)().watchdog).toEqual({ engine_task_name: "Engine", engine_image: "basalt.exe" });
+  for (const url of ["http://localhost:8080", "http://[::1]:8080"]) {
+    expect(withEngine(url, watchdog)).toThrow("127.0.0.1");
+    expect(withEngine(url)).not.toThrow();
+  }
+  expect(() => win({ watchdog: { engine_task_name: "" } })).toThrow();
+  for (const engine_image of ["basalt", "C:\\x\\basalt.exe", "../basalt.exe", ".exe"]) expect(() => win({ watchdog: { ...watchdog, engine_image } })).toThrow();
+});
+
+test("health_port may be 0 and may not equal port unless both are 0", () => {
+  const listen = (l: object) => () => win({ listen: l }).listen.health_port;
+  expect(listen({ health_port: 0 })()).toBe(0);
+  expect(listen({ port: 0, health_port: 0 })()).toBe(0);
+  expect(listen({ port: 9000, health_port: 9000 })).toThrow("listen.health_port");
+  expect(listen({ port: 8788 })).toThrow("listen.health_port");
+});
+
+test("backup recipients are one to four age post-quantum public keys, and a private key is refused without quoting it", () => {
+  const recipients = (keys: string[]) => () => win({ backup: { destination_dir: "D:\\b", recipients: keys } }).backup!;
+  // age lies beside the running program, where the release puts it.
+  expect(recipients([PQ_KEY])().age_path).toBe(join(process.execPath, "..", "age.exe"));
+  expect(recipients(Array(4).fill(PQ_KEY))).not.toThrow();
+  expect(recipients(Array(5).fill(PQ_KEY))).toThrow();
+  expect(recipients([])).toThrow();
+  for (const bad of [`age1${"q".repeat(58)}`, `${PQ_KEY}\n`, `${PQ_KEY}b`, `age1pq1${"q".repeat(4000)}`]) expect(recipients([bad])).toThrow();
+  let message = "";
+  try {
+    recipients(["AGE-SECRET-KEY-PQ-1EXAMPLE"])();
+  } catch (e) {
+    message = (e as Error).message;
+  }
+  expect(message).toContain("private key must never be on the workstation");
+  expect(message).not.toContain("1EXAMPLE");
+  expect(() => win({ backup: { destination_dir: "D:\\b" } })).toThrow();
+  expect(() => win({ backup: { recipients: [PQ_KEY] } })).toThrow();
+});
+
+test("public_url follows parseServiceUrl and is kept as an origin", () => {
+  expect(win({ public_url: "https://agent.example.org/" }).public_url).toBe("https://agent.example.org");
+  for (const bad of ["http://agent.example.org", "https://agent.example.org/x", "x"]) expect(() => win({ public_url: bad })).toThrow("The IRL service address");
 });
