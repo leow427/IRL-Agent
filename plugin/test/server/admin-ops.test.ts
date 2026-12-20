@@ -1,9 +1,10 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { AdminHardwareResponse, AdminUsageResponse, HARDWARE_WINDOWS, SettingsResponse } from "@irl/shared";
+import { AdminHardwareResponse, AdminSystemResponse, AdminUsageResponse, HARDWARE_WINDOWS, SecurityEventListResponse, SettingsResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { telemetryOf } from "../../../service/src/context";
+import { recordSecurityEvent } from "../../../service/src/records/security-events";
 import { call, seedDevice, seedUser } from "../../../service/test/support/harness";
 import { seedBooking } from "../../../service/test/support/sharing-harness";
 import { flush } from "../../../service/test/support/wait";
@@ -390,4 +391,24 @@ test("admin_hardware passes the window and validates the answer", async () => {
   expect(s.sent.slice(before)).toEqual([]);
   spyOn(s.t.app, "fetch").mockResolvedValueOnce(Response.json({ window: "1h" }) as never);
   expect(await w.call("admin_hardware", { window: "1h" })).toMatchObject({ ok: false });
+});
+
+test("admin_system and admin_security_events validate their answers", async () => {
+  const { s, w } = await adminWindow();
+  recordSecurityEvent(s.t.ctx.db, s.t.clock, "enroll_no_match", null);
+  recordSecurityEvent(s.t.ctx.db, s.t.clock, "enroll_bad_code", s.b.user.id);
+  const system = await w.call("admin_system", {});
+  expect(system).toMatchObject({ ok: true, output: { versions: { model: "irl" }, security_events: { last_24h: 2, last_30d: 2 } } });
+  expect(AdminSystemResponse.parse(system.output)).toEqual(system.output);
+  const events = await w.call("admin_security_events", { limit: 1 });
+  expect(events).toMatchObject({ ok: true, output: { events: [{ type: "enroll_bad_code", user_id: s.b.user.id }] } });
+  expect(events.output.events).toHaveLength(1);
+  expect(SecurityEventListResponse.parse(events.output)).toEqual(events.output);
+  const before = s.sent.length;
+  expect(await w.call("admin_security_events", { limit: 0 })).toMatchObject({ ok: false });
+  expect(s.sent.slice(before)).toEqual([]);
+  spyOn(s.t.app, "fetch").mockResolvedValueOnce(Response.json({ now: "today" }) as never);
+  expect(await w.call("admin_system", {})).toMatchObject({ ok: false });
+  spyOn(s.t.app, "fetch").mockResolvedValueOnce(Response.json({ events: [{ id: 1 }] }) as never);
+  expect(await w.call("admin_security_events", { limit: 10 })).toMatchObject({ ok: false });
 });

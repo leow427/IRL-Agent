@@ -17,9 +17,15 @@ const average = (points: Points) => known(points).reduce((sum, v) => sum + v, 0)
 const highest = (points: Points) => Math.max(...known(points));
 
 const whole = (n: number) => formatCount(Math.round(n));
-const tenths = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
-const gib = (mib: number) => tenths(mib / 1024);
+export const tenths = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
+export const gib = (mib: number) => tenths(mib / 1024);
 const ofTotal = (total: string | null) => (total === null ? " GiB" : ` of ${total} GiB`);
+
+/** Why there is no reading of now, or nothing while the reads work and one is `known`. */
+export function noReading(failingSince: string | null, known: boolean, tz: string): string[] {
+  if (failingSince !== null) return wrapText(`No reading from the engine since ${formatStamp(Date.parse(failingSince), tz)}. It may be down or loading the model.`, SCREEN_TEXT_WIDTH);
+  return known ? [] : ["No reading from the engine yet."];
+}
 
 /** The Hardware screen of `/admin` (section 10.3, PA-208, PA-209). Every age is counted from `h.to`, the service's time. */
 export function hardwareView(h: AdminHardwareResponse): string[] {
@@ -72,11 +78,7 @@ export function hardwareView(h: AdminHardwareResponse): string[] {
   return [
     `Last ${HARDWARE_WINDOW_NAMES[h.window]}, to ${stamp(h.to)} lab time`,
     "",
-    ...(h.failing_since !== null
-      ? wrap(`No reading from the engine since ${stamp(h.failing_since)}. It may be down or loading the model.`)
-      : c === null
-        ? ["No reading from the engine yet."]
-        : []),
+    ...noReading(h.failing_since, c !== null, h.time_zone),
     ...reading(),
     "",
     ...wrap(`Each column covers ${h.bucket_ms < 60_000 ? `${whole(h.bucket_ms / 1000)} seconds` : formatDuration(h.bucket_ms)}. Blank columns mean no reading. Averages are the mean of the columns.`),

@@ -1726,7 +1726,9 @@ test("the /admin menu opens the selected screen with Enter, and any screen with 
   expect(lines(d, "admin")).toContain("> 1  People");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 1  People");
-  for (let i = 0; i < 7; i++) d.key("irl.admin.open", "down");
+  for (let i = 0; i < 8; i++) d.key("irl.admin.open", "down");
+  expect(lines(d, "admin")).toContain("> 9  System");
+  d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 8  Audit log");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 7  Settings");
@@ -3957,4 +3959,64 @@ test("Hardware: another account or a new visit starts on 24 hours", async () => 
     expect(asked()).toEqual(["24h", "7d", "24h"]);
     d.cleanup();
   }
+});
+
+/** Person B, an admin, on the System screen. `data.failed` names the operations that fail. */
+async function withAdminSystem(failed: string[] = []) {
+  const data = { failed: new Set(failed), used: 54 };
+  const { d } = await withRecords("admin", (op) => {
+    if (data.failed.has(op)) return { ok: false, code: "network", message: "Gone." };
+    if (op === "admin_users") return { ok: true, output: { users: [{ id: 3, display_name: "Person C" }] } };
+    if (op === "admin_security_events") return { ok: true, output: { events: [{ id: 1, at: at(-5 * MIN), type: "enroll_bad_code", user_id: 3, details: {} }] } };
+    if (op !== "admin_system") return undefined;
+    const output = {
+      now: at(0), time_zone: LAB,
+      versions: { service: "0.0.0", schema: 6, bun: "1.4.5", engine: null, model: "irl", upstream_model: "fake-model", client_min: null, client_recommended: null },
+      health: { service_started_at: at(-60 * MIN), model_available: true, model_down_since: null, maintenance: false, engine_read_at: null, engine_failing_since: null },
+      disk: { free_bytes: 2 ** 30, total_bytes: 2 ** 31, used_pct: data.used, warn: false },
+      database_bytes: 4096, certificate: { state: "not_set_up" }, backup: { state: "not_set_up" }, security_events: { last_24h: 1, last_30d: 1 },
+    };
+    return { ok: true, output };
+  });
+  d.command("irl.admin");
+  d.key("irl.admin.open", "9");
+  const text = () => listLines(d, "admin_system").join(" ").replace(/ +/g, " ");
+  await until(() => text().includes(data.failed.has("admin_system") ? "Could not reach" : "Versions"));
+  return { d, data, text };
+}
+
+test("System: 9 opens it, it reads its three sources, and r reads them again", async () => {
+  const { d, data, text } = await withAdminSystem();
+  expect(d.route()).toMatchObject({ name: "admin_system" });
+  expect(text()).toContain("Sign-in refused for Person C: wrong or expired one-time code.");
+  expect(listLines(d, "admin_system").at(-1)).toBe("Up and Down: scroll · r: refresh · Escape: back");
+  expect(inputs(d, "admin_security_events")).toEqual([{ limit: 10 }]);
+  data.used = 61;
+  d.key("irl.admin_system.refresh", "r");
+  await until(() => text().includes("61 percent used"));
+  for (const op of ["admin_system", "admin_security_events", "admin_users"]) expect(count(d, op)).toBe(2);
+  d.cleanup();
+});
+
+test("System: events or names that cannot be read leave the rest on screen, and are said", async () => {
+  const events = await withAdminSystem(["admin_security_events"]);
+  expect(events.text()).toContain("54 percent used");
+  expect(events.text()).toContain("The newest events could not be read. Could not reach the lab service. Press r to try again.");
+  events.d.cleanup();
+  const names = await withAdminSystem(["admin_users"]);
+  expect(names.text()).toContain("Names could not be read, so accounts are shown by number.");
+  expect(names.text()).toContain("Sign-in refused for account 3:");
+  names.d.cleanup();
+});
+
+test("PA-223: a System summary that cannot be read keeps the last one and says why", async () => {
+  const { d, data, text } = await withAdminSystem();
+  data.failed.add("admin_system");
+  d.key("irl.admin_system.refresh", "r");
+  await until(() => text().includes("Could not reach the lab service. Press r to try again."));
+  expect(text()).toContain("54 percent used");
+  d.cleanup();
+  const first = await withAdminSystem(["admin_system"]);
+  expect(first.text()).not.toContain("Versions");
+  first.d.cleanup();
 });

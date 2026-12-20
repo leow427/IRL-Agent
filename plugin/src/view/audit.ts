@@ -110,10 +110,16 @@ export function auditSentence(e: AuditEntry, names: ReadonlyMap<number, string>,
 }
 
 /** Without line breaks and other control characters, which a name can hold. */
-const line = (text: string) => fitLine(text, Infinity);
+export const line = (text: string) => fitLine(text, Infinity);
 
 /** The columns of an entry's date and time, "2026-12-01 10:00 AM", and the two spaces after it. */
 const STAMP_WIDTH = 21;
+
+/** A sentence after its date and time, in lines of at most `width` columns that start below each other. */
+export function stampedLines(at: string, tz: string, sentence: string, width: number): string[] {
+  const stamp = formatStamp(Date.parse(at), tz);
+  return wrapText(sentence, width - STAMP_WIDTH).map((l, i) => (i === 0 ? stamp + " ".repeat(STAMP_WIDTH - widthOf(stamp)) : " ".repeat(STAMP_WIDTH)) + l);
+}
 
 /** Whether the log is intact. Section 8.4: each entry holds the hash of the one before it. */
 export const chainLine = (chain: AuditVerifyResponse): string =>
@@ -147,14 +153,6 @@ export function auditView(o: {
       "",
       ...(o.entries.length === 0 ? [empty] : []),
     ],
-    rows: o.entries.map((e) => {
-      const stamp = formatStamp(Date.parse(e.at), tz);
-      return {
-        key: e.id,
-        lines: wrapText(auditSentence(e, o.names, o.labels, tz), ROW_TEXT_WIDTH - STAMP_WIDTH).map(
-          (l, i) => (i === 0 ? stamp + " ".repeat(STAMP_WIDTH - widthOf(stamp)) : " ".repeat(STAMP_WIDTH)) + l,
-        ),
-      };
-    }),
+    rows: o.entries.map((e) => ({ key: e.id, lines: stampedLines(e.at, tz, auditSentence(e, o.names, o.labels, tz), ROW_TEXT_WIDTH) })),
   };
 }

@@ -9,6 +9,7 @@ import { createAdminDevicesScreen } from "./admin-devices";
 import { createAdminHardwareScreen } from "./admin-hardware";
 import { createAdminPeopleScreen } from "./admin-people";
 import { createAdminSettingsScreen } from "./admin-settings";
+import { createAdminSystemScreen } from "./admin-system";
 import { createAdminUsageScreen } from "./admin-usage";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
@@ -110,6 +111,7 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
     hardware: createAdminHardwareScreen(ctx, irl, scope),
     settings: createAdminSettingsScreen(ctx, irl, choice, scope),
     audit: createAdminAuditScreen(ctx, irl, scope, state),
+    system: createAdminSystemScreen(ctx, irl, scope),
   };
   const listed = ADMIN_SCREENS.filter((s) => screens[s.id]);
   const registered = new Set(listed.map((s) => s.id));

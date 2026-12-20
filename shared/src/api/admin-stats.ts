@@ -114,3 +114,36 @@ export const AdminHardwareResponse = z.object({
   outages: z.array(z.object({ kind: z.enum(["service", "model"]), started_at: iso, ended_at: iso.nullable() })),
 });
 export type AdminHardwareResponse = z.infer<typeof AdminHardwareResponse>;
+
+/** GET /api/admin/system (PA-211). */
+export const AdminSystemResponse = z.object({
+  now: iso,
+  time_zone: z.string(),
+  versions: z.object({
+    service: z.string(),
+    schema: z.number(),
+    bun: z.string(),
+    /** From the engine's last good reading, or null before the first. */
+    engine: z.string().nullable(),
+    model: z.string(),
+    upstream_model: z.string(),
+    client_min: z.string().nullable(),
+    client_recommended: z.string().nullable(),
+  }),
+  health: z.object({
+    service_started_at: iso,
+    model_available: z.boolean(),
+    model_down_since: iso.nullable(),
+    maintenance: z.boolean(),
+    engine_read_at: iso.nullable(),
+    engine_failing_since: iso.nullable(),
+  }),
+  /** The disk of the data folder, or null when the service could not read it. `used_pct` is a whole number, cut and not rounded. */
+  disk: z.object({ free_bytes: z.number(), total_bytes: z.number(), used_pct: z.number(), warn: z.boolean() }).nullable(),
+  database_bytes: z.number(),
+  /** Phase 5 sets both up (PA-212). */
+  certificate: z.object({ state: z.literal("not_set_up") }),
+  backup: z.object({ state: z.literal("not_set_up") }),
+  security_events: z.object({ last_24h: z.number(), last_30d: z.number() }),
+});
+export type AdminSystemResponse = z.infer<typeof AdminSystemResponse>;

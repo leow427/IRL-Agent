@@ -10,6 +10,7 @@ import type {
   AdminDeviceListResponse,
   AdminEndTurnResponse,
   AdminHardwareResponse,
+  AdminSystemResponse,
   AdminUsageResponse,
   AdminUserListResponse,
   AdminUserResponse,
@@ -36,6 +37,7 @@ import type {
   QueueLeaveResponse,
   ReleaseResponse,
   RequireCodeResponse,
+  SecurityEventListResponse,
   SettingsResponse,
   StillHereResponse,
   UpdateUserRequest,
@@ -134,6 +136,10 @@ export type RpcOps = {
   admin_usage: { input: { days: UsageDays }; output: AdminUsageResponse };
   /** The machine's readings, request timings and outages of the window ending now (PA-208). */
   admin_hardware: { input: { window: HardwareWindow }; output: AdminHardwareResponse };
+  /** The versions, health, disk space and security event counts (PA-211). */
+  admin_system: { input: Record<string, never>; output: AdminSystemResponse };
+  /** The newest security events, newest first. */
+  admin_security_events: { input: { limit: number }; output: SecurityEventListResponse };
   /** Every setting, and this client's own version, which a minimum can be above. */
   admin_settings: { input: Record<string, never>; output: SettingsResponse & { client_version: string } };
   admin_set_setting: { input: { user_id: number; key: string; value: unknown }; output: SettingsResponse };

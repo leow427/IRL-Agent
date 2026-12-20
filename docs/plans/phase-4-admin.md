@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
-- **Status:** Tasks 1 to 10 are built and committed, and the build continues with Task 11. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed, and the build may start. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The build may start before that review, because every assumption is cheap to change at this stage. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
+- **Status:** Tasks 1 to 11 are built and committed, and the build continues with Task 12. On 2026-12-19 the plan was checked against the merged Phase 3 code and the managers' dashboard was added (Tasks 12 to 17, PA-227 to PA-242, all Proposed). The owner approved the dashboard design on 2026-12-19. This update was reviewed in one round by a fresh reviewer, whose three Should fix findings were fixed, and the build may start. The rest was written on 2026-12-12 during the owner's absence, under the owner's delegation. Every value this plan chose is a Proposed plan assumption (PA-201 to PA-226), decided during the owner's absence on 2026-12-12, for the owner to review. The build may start before that review, because every assumption is cheap to change at this stage. The plan was reviewed in two rounds by fresh reviewers on 2026-12-12. Each round's Blocker and Should fix findings were fixed, those of round 2 without a third review, so the build's reviewers check the shared list screen of Task 4, the RPC error details and the settings catalog with particular care.
 - **Last updated:** 2026-12-19. Based on main at commit `292dded` (Phases 0 to 3 built and merged). The plan was first written against `0adbf5a`. Gaps item 14 records what differed. The facts about Basalt's status endpoint were checked on the workstation on 2026-12-12.
 
 **Goal:** Build section 19's phase 4: the admin screens of section 10.2 that Phase 3 does not build (People, Devices, Bookings, Usage, Hardware, Settings, Audit log and System), the usage and hardware views of section 10.3, and the service changes they need, so that the service is run from the admin screens. Build the read-only web dashboard for the lab's managers (D-58), with its personal links, its Viewers screen in `/admin` and the staff notice that names the managers.
@@ -1096,25 +1096,25 @@ test("admin_hardware passes the window and validates the answer", async () => { 
 
 **Files:**
 - Create: `service/src/stats/system.ts`, `plugin/src/view/system.ts`, `plugin/src/tui/admin-system.tsx`
-- Modify: `shared/src/api/admin-stats.ts`, `service/src/http/routes/admin-stats.ts`, `plugin/src/view/admin.ts`, `plugin/src/core/api.ts`, `plugin/src/server/setup.ts`, `plugin/src/rpc-ops.ts`
-- Test: `service/test/stats/system.test.ts`, `plugin/test/view/system.test.ts`, `plugin/test/server/admin-ops.test.ts`
+- Modify: `shared/src/api/admin-stats.ts`, `service/src/http/routes/admin-stats.ts`, `plugin/src/view/hardware.ts` (the failing line is shared), `plugin/src/view/audit.ts` (the date column is shared), `plugin/src/tui/admin.tsx`, `plugin/src/core/api.ts`, `plugin/src/server/setup.ts`, `plugin/src/rpc-ops.ts`
+- Test: `service/test/stats/system.test.ts`, `plugin/test/view/system.test.ts`, `plugin/test/view/admin.test.ts`, `plugin/test/server/admin-ops.test.ts`, `plugin/test/tui/setup.test.ts`
 
 **Interfaces:**
 - Consumes: `telemetryOf(ctx)`, `sharingOf(ctx).model.available()`, the maintenance switch, the open model outage, `countSecurityEvents`, the version in `service/package.json`, `PRAGMA user_version`, `PRAGMA page_count` and `PRAGMA page_size`, `Bun.version`, `node:fs` `statfsSync`, `SECURITY_EVENT_TYPES`.
 - Produces:
   - `DISK_WARN_USED_PCT = 80`.
   - `AdminSystemResponse = z.object({ now: iso, time_zone: z.string(), versions: z.object({ service: z.string(), schema: z.number(), bun: z.string(), engine: z.string().nullable(), model: z.string(), upstream_model: z.string(), client_min: z.string().nullable(), client_recommended: z.string().nullable() }), health: z.object({ service_started_at: iso, model_available: z.boolean(), model_down_since: iso.nullable(), maintenance: z.boolean(), engine_read_at: iso.nullable(), engine_failing_since: iso.nullable() }), disk: z.object({ free_bytes: z.number(), total_bytes: z.number(), used_pct: z.number(), warn: z.boolean() }).nullable(), database_bytes: z.number(), certificate: z.object({ state: z.literal("not_set_up") }), backup: z.object({ state: z.literal("not_set_up") }), security_events: z.object({ last_24h: z.number(), last_30d: z.number() }) })`.
-  - `systemSummary(ctx: ServiceContext, o?: { statfs?: (path: string) => { bavail: number, bsize: number, blocks: number } }): AdminSystemResponse` and `GET /api/admin/system`. `disk` is null when `statfs` of `config.data_dir` throws. `warn` is `used_pct >= DISK_WARN_USED_PCT`. `database_bytes` is page count times page size.
-  - `SECURITY_EVENT_TEXT: Record<SecurityEventType, (name: string | null, details) => string>` with the meanings in `service/src/identity/enrollment.ts`: `Sign-in refused: the student ID matched no account.`, `Sign-in refused for {name}: wrong or expired one-time code.`, `Sign-in refused for {name}: this account needs a one-time code.`, `Sign-ins paused after too many attempts, for everyone.` or `..., for one student ID.` by `details.scope`.
-  - `systemView(s: AdminSystemResponse, events: SecurityEventListResponse["events"], names: ReadonlyMap<number, string>): string[]` with the sections `Versions`, `Health`, `Disk`, `Certificate and backup` and `Security events`:
-    - `Service {v}, database schema {n}, Bun {v}.`, `Engine {v or "unknown"}, model {name} (engine name {upstream}).`, `Client: minimum {v or "none"}, recommended {v or "none"}.`
-    - `Service up since {day} {time}.`, `Model: available.` or `Model: down since {time}. Timers are paused.`, `Maintenance mode: off.` or `on.`, `Engine reading: {age} ago.`, counted from `s.now`, or the Hardware screen's failing line.
-    - `{f} GiB free of {t} GiB, {p} percent used. Database {d} GiB.`, then, when `warn`, `Warning: the disk is {p} percent full. Clear old logs and check the backups.` With `disk` null: `Disk space: unknown. The service could not read it.`
+  - `systemSummary(ctx: ServiceContext, o?: { statfs?: (path: string) => { bavail: number, bsize: number, blocks: number } }): AdminSystemResponse` and `GET /api/admin/system`. `disk` is null when `statfs` of `config.data_dir` throws or reports no size. `used_pct` is cut to a whole number, not rounded, so the number shown and the warning agree. `warn` is `used_pct >= DISK_WARN_USED_PCT`. `database_bytes` is page count times page size.
+  - `SECURITY_EVENT_TEXT: Record<SecurityEventType, (name: string, details) => string>` with the meanings in `service/src/identity/enrollment.ts`: `Sign-in refused: the student ID matched no account.`, `Sign-in refused for {name}: wrong or expired one-time code.`, `Sign-in refused for {name}: this account needs a one-time code.`, `Sign-ins paused after too many attempts, for everyone.` or `..., for one student ID.` by `details.scope`. An account without a name reads `account {id}`, and an event type that the client does not know reads `Unknown event: {type}.`, without its details.
+  - `systemView(s: AdminSystemResponse, events: SecurityEventListResponse["events"] | string, names: ReadonlyMap<number, string> | null): string[]`. It starts with `As of {time} lab time`, so an answer kept after a failed refresh shows how old it is. A string in place of the events is the reason they could not be read, and null names mean the people could not be read. Both are said, and the rest is still shown. When the summary cannot be read, the screen keeps the last data and says why. The sections are `Versions`, `Health`, `Disk`, `Certificate and backup` and `Security events`:
+    - `Service {v}, database schema {n}, Bun {v}.`, `Engine {v or "unknown"}, model {name} (engine name {upstream}).`, with `at its last reading` after the version while reads fail, `Client: minimum {v or "none"}, recommended {v or "none"}.`
+    - `Service up since {day} {time}.`, `Model: available.` or `Model: down since {time}. Timers are paused.`, `Maintenance mode: off.` or `on.`, `Engine reading: {age} ago.`, counted from `s.now`, or the Hardware screen's line for failing reads or for no reading yet.
+    - `{f} GiB free of {t} GiB, {p} percent used. Database {d} GiB.`, with sizes under 1 GiB in MiB, then, when `warn`, `Warning: the disk is {p} percent full. Clear old logs and check the backups.` With `disk` null: `Disk space: unknown. The service could not read it.`
     - `Certificate expiry: not set up yet.` and `Last backup: not set up yet.`
     - `{a} in the last 24 hours, {b} in the last 30 days.`, then the 10 newest events, `{day} {time}  {sentence}`, wrapped.
   - `IrlApi.adminSystem()`, `adminSecurityEvents(limit)`. RPC operations `admin_system` and `admin_security_events`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // service/test/stats/system.test.ts
@@ -1137,15 +1137,15 @@ test("no system line is wider than 75 columns", () => { /* ... */ });
 test("admin_system and admin_security_events validate their answers", async () => { /* ... */ });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/stats/system.test.ts plugin/test/view/system.test.ts plugin/test/server/admin-ops.test.ts`. Expected: FAIL.
+- [x] **Step 2: Run the tests to verify they fail.** Run: `bun test service/test/stats/system.test.ts plugin/test/view/system.test.ts plugin/test/server/admin-ops.test.ts`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** the summary and the route, then the view and the operations, then the screen, registered as `admin_system`.
+- [x] **Step 3: Implement** the summary and the route, then the view and the operations, then the screen, registered as `admin_system`.
 
-- [ ] **Step 4: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS.
+- [x] **Step 4: Run the tests to verify they pass.** Same command, then `bun run typecheck`. Expected: PASS.
 
-- [ ] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
+- [x] **Step 5: Review.** Follow WORKFLOW.md worker steps 3 and 4.
 
-- [ ] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat: add the admin System screen and the system summary`.
+- [x] **Step 6: Verify and commit.** Run `bun test` once, read the whole diff, check `git status`. Commit: `feat: add the admin System screen and the system summary`.
 
 ### Task 12: The projects of each turn
 
