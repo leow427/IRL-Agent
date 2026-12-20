@@ -284,10 +284,11 @@ test("the state is pending, then overdue after 36 hours without a run, and a fai
   clock.advance(HOUR);
   const since = iso(clock.now());
   age = () => 1;
-  // More failures than the runs that are kept.
-  for (let i = 0; i < 105; i++) {
-    await backups.request({ kind: "setup" });
+  await backups.request({ kind: "setup" });
+  // More failures than the runs that are kept, written directly because each real run takes a while on Windows.
+  for (let i = 1; i < 105; i++) {
     clock.advance(HOUR);
+    t.ctx.db.run("INSERT INTO backup_runs (started_at, finished_at, ok, error) VALUES (?, ?, 0, 'encrypt_failed')", clock.now(), clock.now());
   }
   rmSync(dest, { recursive: true });
   await backups.request({ kind: "setup" });

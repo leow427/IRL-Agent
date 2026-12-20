@@ -193,11 +193,15 @@ test("the sign-in alert lasts 24 hours from the newest pause and shows its time"
   recordSecurityEvent(t.ctx.db, t.clock, "enroll_rate_limited", user.id);
   await minute();
   expect(written()).toEqual(["130 WARNING Sign-ins were paused after repeated failures, most recently at 9:00 AM."]);
-  t.clock.advance(HOUR);
+  // Jumps, so that the timers of a whole day do not fire one by one.
+  t.clock.jump(HOUR);
   recordSecurityEvent(t.ctx.db, t.clock, "enroll_rate_limited", user.id);
   await minute();
   expect(listAlerts(t.ctx)[0]!.text).toBe("Sign-ins were paused after repeated failures, most recently at 10:01 AM.");
-  t.clock.advance(DAY - 2 * MIN);
+  t.clock.jump(DAY - 2 * MIN);
+  // The overdue check runs now, a minute before the 24 hours end, and the next one at their end.
+  t.clock.advance(0);
+  await flush();
   expect(rows()).toEqual(["enroll_failures open"]);
   await minute();
   expect(rows()).toEqual(["enroll_failures cleared"]);
