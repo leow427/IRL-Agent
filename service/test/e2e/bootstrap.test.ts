@@ -3,45 +3,20 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { join } from "node:path";
 import { keyFingerprint, parseAllowedSigners } from "@irl/shared";
 import { publishClient } from "../../src/ops/publish";
+import { fakeInstaller, INSTALLER_PATH, missing, oneLiner as typeOneLiner, SH, windows } from "../support/bootstrap";
 import { createTestContext } from "../support/harness";
 import { makeRelease, releaseRoot, sign, signerLine } from "../support/release";
 
-const windows = process.platform === "win32";
-const POWERSHELL = `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
-// dash where there is one, because it accepts the least beyond POSIX.
-const SH = Bun.which("dash") ?? Bun.which("sh") ?? "";
-const missing = !Bun.which("ssh-keygen") ? "ssh-keygen is not installed" : windows ? (existsSync(POWERSHELL) ? "" : "needs Windows PowerShell") : SH && Bun.which("curl") ? "" : "needs sh and curl";
 const run = test.skipIf(missing !== "");
 const title = (text: string) => `${windows ? "install.ps1" : "install.sh"}: ${text}${missing && ` (skipped: ${missing})`}`;
 const SLOW = 60_000;
 
-const PLATFORM = `client/${windows ? "windows" : process.platform}-${process.arch}/irl-install${windows ? ".exe" : ""}`;
-// The stand-in for the installer records how it was started.
-const FAKE_SH = `#!/bin/sh
-{ printf '%s\\n' "$@"; echo "cwd $(pwd)"; if [ -n "\${FAKE_READ:-}" ]; then read -r line || line=nothing; echo "read $line"; fi; } > "$RECORD"
-cp "$4" "$RECORD.manifest"
-exit "\${FAKE_EXIT:-0}"
-`;
-const FAKE_TS = `import { copyFileSync, writeFileSync } from "node:fs";
-const args = process.argv.slice(2);
-writeFileSync(process.env.RECORD!, [...args, "cwd " + process.cwd(), ""].join("\\n"));
-if (args[3]) copyFileSync(args[3], process.env.RECORD + ".manifest");
-process.exit(Number(process.env.FAKE_EXIT ?? 0));
-`;
-
-// Windows PowerShell analyses every installed module when it finds no cache of that, which takes 20 seconds on CI.
-const windowsEnv = {
-  PSModuleAnalysisCachePath: process.env.PSModuleAnalysisCachePath ?? `${process.env.LOCALAPPDATA}\\Microsoft\\Windows\\PowerShell\\ModuleAnalysisCache`,
-  ProgramData: process.env.ProgramData ?? "C:\\ProgramData",
-};
-
 let root: string;
-let installer: Uint8Array | string = FAKE_SH;
+let installer: Uint8Array | string;
 let t: ReturnType<typeof createTestContext>;
 let server: Bun.Server<undefined>;
 let url: string;
 let installDir: string;
-/** The folder the person is in, the folder for temporary files, and the file that the stand-in writes. */
 let work: string;
 let temp: string;
 let record: string;
@@ -49,13 +24,7 @@ let record: string;
 beforeAll(async () => {
   if (missing) return;
   root = await releaseRoot("a", "b", "x");
-  if (windows) {
-    const source = join(root, "fake.ts");
-    writeFileSync(source, FAKE_TS);
-    const built = Bun.spawnSync([process.execPath, "build", "--compile", source, "--outfile", join(root, "fake.exe")]);
-    if (built.exitCode !== 0) throw new Error(built.stderr.toString());
-    installer = readFileSync(join(root, "fake.exe"));
-  }
+  installer = fakeInstaller(root);
   installDir = join(root, "install");
   mkdirSync(installDir);
   t = createTestContext({ install_dir: installDir });
@@ -80,32 +49,12 @@ beforeEach(() => {
 async function publish(o: { by?: string; files?: Record<string, string | Uint8Array> } = {}): Promise<Uint8Array> {
   rmSync(join(installDir, "release.txt"), { force: true });
   const trust = signerLine(root, "a") + signerLine(root, "b");
-  const { releaseDir, manifest } = makeRelease(root, "0.5.0", o.files ?? { [PLATFORM]: installer, "trust/allowed_signers": trust });
+  const { releaseDir, manifest } = makeRelease(root, "0.5.0", o.files ?? { [INSTALLER_PATH]: installer, "trust/allowed_signers": trust });
   publishClient({ releaseDir, installDir, publicUrl: url, manifest, signature: await sign(root, o.by ?? "a", manifest) });
   return manifest;
 }
 
-/** Types the one-liner in `work`. On Windows, `around` is the session's text, in which LINE stands for it. */
-async function oneLiner(o: { env?: Record<string, string>; around?: string; terminal?: string } = {}) {
-  // The service runs in this process, so nothing here may block it.
-  const base = windows
-    ? { ...windowsEnv, SystemRoot: process.env.SystemRoot!, PROCESSOR_ARCHITECTURE: process.env.PROCESSOR_ARCHITECTURE!, USERPROFILE: work, LOCALAPPDATA: work, TEMP: temp, TMP: temp, PATH: process.env.PATH! }
-    : { HOME: work, TMPDIR: temp, PATH: process.env.PATH! };
-  const env = { ...base, RECORD: record, ...o.env };
-  const line = windows ? `irm ${url}/install/install.ps1 | iex` : `curl -fsSL ${url}/install/install.sh | ${SH}`;
-  const command = (o.around ?? (windows ? "try { LINE } catch { [Console]::Error.WriteLine($_); exit 1 }" : "LINE")).replace("LINE", line);
-  const cmd = windows ? [POWERSHELL, "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Buffer.from(command, "utf16le").toString("base64")] : [SH, "-c", command];
-  if (o.terminal !== undefined) {
-    let out = "";
-    const child = Bun.spawn(cmd, { cwd: work, env, terminal: { data: (_, data) => void (out += new TextDecoder().decode(data)) } });
-    child.terminal!.write(o.terminal);
-    return { code: await child.exited, out, err: "" };
-  }
-  // Detached, so that it has no terminal, also when a person runs the tests from one.
-  const child = Bun.spawn(cmd, { cwd: work, env, stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: !windows });
-  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-  return { code, out, err };
-}
+const oneLiner = (o?: Parameters<typeof typeOneLiner>[2]) => typeOneLiner(url, { work, temp, record }, o);
 const started = () => existsSync(record);
 
 /** Nothing ran, the person reads this sentence, and no file stays behind. */
@@ -154,7 +103,7 @@ run(title("a changed manifest runs nothing"), async () => {
 
 run(title("a changed installer does not run"), async () => {
   await publish();
-  const served = join(installDir, "releases/0.5.0", PLATFORM);
+  const served = join(installDir, "releases/0.5.0", INSTALLER_PATH);
   writeFileSync(served, Buffer.concat([readFileSync(served), Buffer.from("\n")]));
   await expectRefused("The installer did not match the signed release. Nothing was installed.");
 }, SLOW);

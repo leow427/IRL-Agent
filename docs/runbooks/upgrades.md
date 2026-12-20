@@ -1,0 +1,242 @@
+# Upgrade the lab and go back
+
+This runbook is for the administrators of the workstation. It covers every later change of a version: the service, the client, OpenCode, Basalt and the tools. `PA-nn` refers to `docs/plans/phase-5-rollout-engineering.md`, and section numbers refer to `ARCHITECTURE.md`.
+
+| Part | When |
+|---|---|
+| 1. Upgrade the service | For each new release |
+| 2. Go back to the release before | When a new release does not work, or `install-release` says `To go back to release <old>` |
+| 3. Update the client on the laptops | After Part 1 |
+| 4. Before the first manager gets a link | Once |
+| 5. Move to a new public address | When `public_url` changes |
+| 6. Raise the OpenCode version | For each new version of OpenCode |
+| 7. Upgrade Basalt | For each new version of Basalt |
+| 8. Where the other versions are recorded | When WinSW, age or Bun changes |
+
+## How to use this runbook
+
+- **Window A** is a Windows PowerShell 5.1 window on the workstation, opened with "Run as administrator". It can be used over a remote connection.
+- Each command is one line. Replace every placeholder before pressing Enter.
+- There is one machine and no copy of it for testing. Choose a time when nobody works or has a booking, because everyone loses the connection while the service is stopped. A fixed window for updates waits for Q-12.
+- One service release and one client release have the same version, because both come from the same signed folder.
+
+| Placeholder | Meaning |
+|---|---|
+| `<config-dir>`, `<admin-dir>` | The folders of `docs/runbooks/workstation-install.md` |
+| `<release-dir>` | The folder of the new release on the workstation, as in the same runbook |
+| `<new>`, `<old>` | The version that was installed last, and the one before it, such as `0.5.1` and `0.5.0` |
+| `<engine-task>` | The name of the scheduled task that runs Basalt |
+
+The current release and the one before it are kept in `C:\Program Files\IRL Agent\releases\`. Going back uses the folder there, so the release does not have to be copied again.
+
+## Part 1: Upgrade the service
+
+1. Build, sign and check the release as `docs/runbooks/release.md` describes.
+2. Copy it to the workstation and check it there by hand. Window A: `docs/runbooks/workstation-install.md`, Part 1, Steps 1, 4 and 5. Steps 2 and 3 belong to the first install only. The trust file already holds the keys, and `install-release` replaces them when a newer release brings new ones.
+3. Install it. Window A.
+
+   ```powershell
+   & "<release-dir>\service\irl-setup.exe" install-release --config "<config-dir>\service.config.json" --release-dir "<release-dir>"
+   ```
+
+   Expected:
+
+   ```
+   Release <new> is installed, and the service irl-agent is running.
+   The database from before is kept for 30 days in <admin-dir>\pre-upgrade\irl-<old>-to-<new>-<time>.db.
+   Laptops get release <new> of the client from <public-url>.
+   ```
+
+   Keep the name of the copy. Part 2 needs it.
+4. Check the result with Step 10 of `docs/runbooks/workstation-install.md`, and send one message from a laptop.
+
+**If the command fails,** it prints one sentence that starts with `Installation failed:`.
+
+- Without `Release <new> is in place`, the installed release was not changed. Do what the sentence says. It names the two commands that start the installed release again when the service is stopped.
+- With `Release <new> is in place`, the new release has taken the place of the old one. Correct the cause and run the same command again. If that does not help, go back with Part 2. Do not start the service by hand when the sentence says so.
+
+## Part 2: Go back to the release before
+
+Use this when release `<new>` does not work and the lab needs the service now. An older release cannot open a database that a newer one has changed. Whether it was changed can be read from the two releases.
+
+1. **Disable and stop the service.** Window A. It must not start before item 4, because the newer release would change the restored database again.
+
+   ```powershell
+   sc.exe config irl-agent start= disabled; Stop-Service irl-agent; Get-Service irl-agent | Format-List Status, StartType
+   ```
+
+   Expected: `Stopped` and `Disabled`.
+2. **Compare the schema numbers, and check the configuration.** Window A.
+
+   ```powershell
+   "<old>", "<new>" | ForEach-Object { "$_ " + (Select-String -Path "C:\Program Files\IRL Agent\releases\$_\release.txt" -Pattern "^schema ").Line }
+   ```
+
+   Expected: two lines with the version and its schema.
+   - **The numbers are equal:** both releases use the same database. Skip item 3, and nothing is lost (PA-353). Do item 3 nevertheless when the new release has damaged the records.
+   - **The numbers differ:** item 3 is necessary.
+
+   Then remove every key from the configuration that was added for `<new>`, with its value. The older `irl-setup.exe` refuses a key that it does not know, with `Unrecognized key`, so neither item 3 nor item 4 would run.
+
+   ```powershell
+   notepad "<config-dir>\service.config.json"
+   ```
+3. **Restore the copy from before the upgrade.** Window A. **Everything recorded since the upgrade is lost:** accounts, devices, projects, bookings, usage, settings and audit entries. List the copies first.
+
+   ```powershell
+   Get-ChildItem "<admin-dir>\pre-upgrade" | Sort-Object LastWriteTime | Format-Table Name, Length
+   ```
+
+   Take the newest whose name starts with `irl-<old>-to-<new>-`. The time in the name is in UTC. Use the setup program of the **old** release.
+
+   ```powershell
+   & "C:\Program Files\IRL Agent\releases\<old>\service\irl-setup.exe" restore --config "<config-dir>\service.config.json" --from "<admin-dir>\pre-upgrade\<copy>"
+   ```
+
+   Expected: `Database restored.` and `The service irl-agent is disabled.` **Do not enable or start the service now.** Go on with item 4 at once. If the command prints `Restore failed:`, the cases under item 6 of Part 3 in `docs/runbooks/backup-and-restore.md` apply.
+
+   The watchdog deletes a copy after 30 days. After that, a key holder has to decrypt a nightly backup from before the upgrade, with items 1 to 4 and 6 of the same Part 3 and the old release's setup program.
+4. **Install the old release.** Window A.
+
+   ```powershell
+   & "C:\Program Files\IRL Agent\releases\<old>\service\irl-setup.exe" install-release --allow-older --config "<config-dir>\service.config.json" --release-dir "C:\Program Files\IRL Agent\releases\<old>"
+   ```
+
+   Expected:
+
+   ```
+   Release <old> is installed, and the service irl-agent is running.
+   The database from before is kept for 30 days in <admin-dir>\pre-upgrade\irl-<new>-to-<old>-<time>.db.
+   Laptops keep getting release <new> of the client.
+   ```
+
+   The command has enabled the service again.
+
+   **If the command fails, do not start the service.** Until `Release <old> is in place` appears in the sentence, a start would bring up release `<new>`, which changes a restored database again. Correct the cause and run the same command again. If it says `The database is newer than this release. Restore the pre-upgrade copy first:` and a path, do item 3 with that copy, then this item again.
+5. Check the result with Step 10 of `docs/runbooks/workstation-install.md`.
+6. **After item 3 only:** do Part 4 of `docs/runbooks/backup-and-restore.md`. Every manager needs a new dashboard link, and people, devices and settings are compared with the lab's current list.
+
+What stays as the newer release left it:
+
+- **The client.** The workstation keeps offering release `<new>` to laptops. If that client does not work, follow "A client release that does not work" in Part 3.
+- **The trust file.** It keeps the keys of the newest release that was installed, so that a replaced key does not come back.
+
+To leave the old release again, install a fixed release with a higher version, as in Part 1.
+
+## Part 3: Update the client on the laptops
+
+`install-release` publishes the client, so there is nothing to copy. People update with `irl-update`, as `docs/runbooks/client-install.md` describes.
+
+1. Update one laptop first. Close `irl`, run `irl-update`, start `irl` and send a message. Expected: `IRL Agent <new> is installed.`
+2. On a laptop of an admin, open `/admin`, press `7` for Settings, and set `Recommended client version` to `<new>`. From then on an older client says at its start: `IRL Agent <new> is available. Run irl-update to update.`
+3. Once the staff have updated, set `Oldest client version allowed` to `<new>` on the same screen, if older clients should stop working. The dialog asks for confirmation. An older client then shows `IRL · update needed · run irl-update`, and the lab's model is paused for that person until the update. The admin screens keep working in an older client, so an admin can lower the value again there.
+
+   Do this soon after a release that replaces a signing key, or that corrects a security fault.
+
+### A client release that does not work
+
+1. If `Oldest client version allowed` is `<new>`, set it back to the version before. If `Recommended client version` is `<new>`, set it back too.
+2. Tell the staff to run this. It needs no network.
+
+   ```
+   irl-update --previous
+   ```
+
+   Expected: `IRL Agent is back on <old>. Run irl-update to return to the newest release.` Ask them not to run `irl-update` until the next release, because it would install `<new>` again.
+3. Publish a fixed release with a higher version, with Part 1 of this runbook. The workstation never offers an older client than it has already offered, so going back with Part 2 does not withdraw a client.
+
+## Part 4: Before the first manager gets a link
+
+A manager sees who used the machine, when and for which project. The staff must have been told so first (PA-340). Do these in order, and do not issue a link before the last one.
+
+1. Install release 0.5.0 or a later one on every staff laptop. The clients of Phases 3 and 4 both call themselves `0.3.0`, so the service cannot tell them apart, and only the newer one shows the notice about the managers.
+2. Set `Oldest client version allowed` to `0.5.0` (Part 3, item 3).
+3. Make sure that the network path and https work: the dashboard opens at `https://<host>` on a computer in the makerspace network that is not the workstation. The network path, the hostname and the certificate wait for Q-01, Q-04 and Q-05.
+4. Open `/notice` in a client. Expected: the default text, or a text of the lab that names the managers as people who can see these records. The Viewers screen warns when the text is not the default.
+5. Open `/admin`, press `0` for Viewers, and press `a` to add the manager. The dialog shows the link once.
+
+## Part 5: Move to a new public address
+
+This applies to every change of `public_url`, such as the move from the loopback address to the hostname (PA-341). The address is not a secret, and the release keys stay the same.
+
+1. Make sure that the service answers at the new address. From a laptop, `curl -sS <new address>/healthz` prints `{"status":"ok"}`.
+2. Change `public_url` in the configuration. Window A.
+
+   ```powershell
+   notepad "<config-dir>\service.config.json"
+   ```
+
+3. Apply it with the installed release. Window A. The service stops for a moment.
+
+   ```powershell
+   & "C:\Program Files\IRL Agent\releases\<new>\service\irl-setup.exe" install-release --config "<config-dir>\service.config.json" --release-dir "C:\Program Files\IRL Agent\releases\<new>"
+   ```
+
+   Expected: `Laptops get release <new> of the client from <new address>.`
+4. Each person runs this once, with `irl` closed.
+
+   ```
+   irl-update --service <new address>
+   ```
+
+   Expected: `IRL Agent <new> is up to date.`, or an update. The command checks the release with the keys on the laptop and saves the new address. **Nobody runs the line for the first install again,** because that line trusts whatever the address sends.
+5. Issue a new link to each manager. A browser's sign-in belongs to the address at which it was made.
+
+To go back, put the old address in again and repeat items 3 and 4 with it. Keep the old address working until everyone has changed.
+
+## Part 6: Raise the OpenCode version
+
+The version moves monthly, or sooner for a security fix (D-17, Proposed). It is a change of the repository and reaches the laptops with the next release.
+
+1. Read the release notes of every version in between, at `https://github.com/anomalyco/opencode/releases`.
+2. On a branch, change `opencode.version` in `client/pin.json` and all six SHA-256 values in the same file. They cover macOS, Linux and Windows, each for `arm64` and `x64`. Use the values that the release page shows, or download each archive and compute its value. A second person repeats this on another machine and network.
+3. Compare what the code takes from OpenCode by name with the new version:
+   - the subcommands and their aliases in `client/launcher/irl` and `client/launcher/irl.cmd`,
+   - the configuration and the file rules, with `docs/runbooks/client-settings.md`,
+   - the plugin interface that `plugin/` uses.
+4. Change the version that `client/test/pin.test.ts` expects, then run the tests.
+
+   ```
+   bun run typecheck
+   bun test
+   ```
+
+5. Install the client from the branch into a test folder, and go through the compatibility checklist in Step 40 of `docs/runbooks/phase-3-acceptance.md`. If the new version breaks the plugin, the plugin is corrected first.
+
+   ```
+   bun client/src/setup.ts --service <public-url> --home <test folder>
+   ```
+
+6. Merge, and make a release. A laptop keeps the version of OpenCode before it, so `irl-update --previous` also goes back to that.
+
+## Part 7: Upgrade Basalt
+
+Basalt is upgraded by hand and outside lab hours, with the previous version kept beside the new one (sections 7.1 and 13.4). Maintenance mode keeps people out, and it also keeps the service and the watchdog from starting Basalt while it is being changed.
+
+1. Read the release notes. Unpack the new version into a **new** folder beside the old one, and build its virtual environment there. This changes nothing that runs.
+2. On a laptop of an admin, open `/admin`, press `3` for Bookings, then `m`, and choose `Turn it on`. Expected: `Maintenance mode: on.` Wait until the screen shows no current turn. **Bookings that start during maintenance are cancelled.**
+3. Stop Basalt. Window A: the first command of Step 24 in `docs/runbooks/phase-4-acceptance.md`. Expected: `Basalt is stopped`.
+4. Copy the start script that `<engine-task>` runs to a second name in the same folder. Then change the original to the new version's folder. If the name of the model changes too, change `engine.upstream_model` and the `model` section in the configuration, and apply them as in Part 5, item 3.
+5. Start Basalt. Window A.
+
+   ```powershell
+   Start-ScheduledTask -TaskName "<engine-task>"; (Get-ScheduledTask -TaskName "<engine-task>").State
+   ```
+
+   Expected: `Running`. When the model is loaded, Steps 9 and 9a of `docs/runbooks/phase-1-acceptance.md` give their expected results: `loaded : True`, `keyless: 401` and one slot.
+6. Turn maintenance mode off: `m`, then `Turn it off`. **Do this only when `loaded` is `True`.** Outside maintenance, the watchdog restarts a Basalt that does not answer after about a minute.
+7. Run the smoke check of section 7.3 before people return. Send a few real requests through a client, and note the time to the first token and the tokens per second. Check in the engine's log that the disk tier of the conversation cache is still off, because it would write conversations to the disk.
+
+**To go back:** turn maintenance mode on, stop Basalt, put the copy of the start script back, start Basalt, and turn maintenance mode off when the model is loaded. Delete the previous version only when the new one has proved itself.
+
+## Part 8: Where the other versions are recorded
+
+| Tool | Where | How to change it |
+|---|---|---|
+| WinSW and age | `release/pins.json`: version, address and SHA-256 | "Record the pin of a tool" in `docs/runbooks/release.md`. Both reach the workstation with the next release. |
+| Bun | `packageManager` in `package.json`, and `@types/bun` beside it | Its runtime is part of every program of a release. The build refuses any other version. Install it on the machines of the key holders first. |
+| npm packages | `bun.lock` | `bun audit` must pass, because the build refuses a release without it. |
+| OpenCode | `client/pin.json` | Part 6 |
+| Basalt | The start script of `<engine-task>` on the workstation | Part 7 |
+
+A new version of age must still read the backups that exist. Decrypt one with it before the release is made.

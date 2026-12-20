@@ -79,7 +79,7 @@ async function window(s: ReturnType<typeof service>, dataDir: string, options: R
 
 /**
  * Advances the clock 100 ms at a time, letting real I/O such as a state file read finish between steps, until `cond`
- * holds. Fails after 200 steps (20 seconds on the clock).
+ * holds. After 200 steps (20 seconds on the clock) the clock stands still, so that slow I/O still under way can finish.
  */
 async function advanceUntil(s: ReturnType<typeof service>, cond: () => Promise<boolean>): Promise<void> {
   for (let i = 0; i < 200; i++) {
@@ -88,6 +88,7 @@ async function advanceUntil(s: ReturnType<typeof service>, cond: () => Promise<b
     await flush();
     await Bun.sleep(1);
   }
+  for (const end = performance.now() + 3000; performance.now() < end; await Bun.sleep(1)) if (await cond()) return;
   throw new Error("the condition did not hold within 20 seconds on the clock");
 }
 

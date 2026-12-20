@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { openDb } from "../../src/db/sqlite";
 import { BACKUP_DEADLINE_MS, backupName, backupsToDelete, BACKUP_WORK_DIR, installBackups, keyId, keysBackupName, type Backups } from "../../src/ops/backup";
 import { verifyAuditChain } from "../../src/records/audit";
+import { decrypted, encrypted, HEADER } from "../support/fake-age";
 import { FakeClock } from "../support/fake-clock";
 import { call, createTestContext, seedDevice, seedUser, TEST_STUDENT_ID_KEY } from "../support/harness";
 import { openTestDb, reopenTestDb } from "../support/test-db";
@@ -14,7 +15,6 @@ import { until } from "../support/wait";
 
 const HOUR = 3_600_000;
 const TZ = "America/Chicago";
-const HEADER = "age-encryption.org/v1\n-> mlkem768x25519 AAAA\nBBBB\n--- CCCC\n";
 const ID = keyId(TEST_STUDENT_ID_KEY);
 const KEYS_BACKUP_FILE = keysBackupName(ID);
 const nameOf = (day: string, time: string, id = ID) => `irl-backup-${day}-${time}-${id}.db.age`;
@@ -33,14 +33,7 @@ let backups: Backups;
 let age: (file: string, signal: AbortSignal) => Promise<number> | number | undefined;
 let runs: { args: readonly string[]; plain: Uint8Array; workCopy: boolean }[];
 
-/** "Encrypts" by flipping every bit, so the content can be read back and no plain text is in the file. Sized as age's output. */
-const flip = (b: Uint8Array) => b.map((x) => x ^ 0xff);
-const tags = (plain: number) => 16 * Math.max(1, Math.ceil(plain / 65_536));
-const encrypted = (plain: Uint8Array) => Buffer.concat([Buffer.from(HEADER), Buffer.alloc(16), flip(plain), Buffer.alloc(tags(plain.length))]);
-const decrypt = (file: string) => {
-  const content = readFileSync(join(dest, file)).subarray(HEADER.length + 16);
-  return flip(content.subarray(0, content.length - 16 * Math.ceil(content.length / 65_552)));
-};
+const decrypt = (file: string) => decrypted(readFileSync(join(dest, file)));
 const run: Run = async (cmd, args, o) => {
   expect(cmd).toBe(AGE);
   const file = args.at(-1)!;

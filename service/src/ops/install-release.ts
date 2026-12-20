@@ -220,7 +220,7 @@ const FOREGROUND = `To run the service as before, follow "Going back to the fore
 /** `irl-setup install-release`: installs, upgrades or rolls back the Windows service (Phase 5 plan, Task 8). Returns the exit code. */
 export async function installRelease(o: { configPath: string; releaseDir: string; allowOlder: boolean }, d: InstallDeps, write: (text: string) => void): Promise<0 | 1> {
   /** What a person can do after a failure at this point. */
-  let advice = "";
+  let advice = o.allowOlder ? DO_NOT_START : "";
   try {
     const configPath = resolve(o.configPath);
     const { config, admin_dir, logs_dir, install_dir, public_url, trustFile } = loadInstallConfig(configPath, d.installRoot);
@@ -250,8 +250,9 @@ export async function installRelease(o: { configPath: string; releaseDir: string
     const releaseDir = await storeRelease(d, source, release, trustFile);
     const newKeys = parseAllowedSigners(decode(readFileSync(join(releaseDir, "trust/allowed_signers"))));
 
-    // Until a release has come up, there is no installed one to go back to.
-    const wayBack = record.release === null ? `${RUN_AGAIN} ${FOREGROUND}` : hasOwnAccount(service) ? START_AGAIN : DO_NOT_START;
+    // Until a release has come up, there is no installed one to go back to. On the way to an older one, a start would
+    // bring up the newer release, which migrates a restored copy again.
+    const wayBack = record.release === null ? `${RUN_AGAIN} ${FOREGROUND}` : hasOwnAccount(service) && !o.allowOlder ? START_AGAIN : DO_NOT_START;
     advice = wayBack;
     if (service) {
       await setStartType(d.run, "disabled");

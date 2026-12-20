@@ -2,7 +2,7 @@
 
 A self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University.
 
-> **Status: Phases 0 to 4 built.** Phases 1 and 2 passed their acceptance runs on the workstation on 2026-12-11. Phase 3, the client, passed its acceptance run on 2026-12-16, except Part 10, a probe from a second laptop, which is still to run. Phase 4, the admin screens and the managers' dashboard, is built, and its acceptance run is still to do. The staff rollout (Phase 5) is planned and not built. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
+> **Status: Phases 0 to 4 and the engineering half of Phase 5 built.** Phases 1 and 2 passed their acceptance runs on the workstation on 2026-12-11. Phase 3, the client, passed its acceptance run on 2026-12-16, except Part 10, a probe from a second laptop, which is still to run. Phase 4, the admin screens and the managers' dashboard, is built, and its acceptance run is still to do. The engineering half of Phase 5, which prepares the staff rollout, is built and tested offline, and its acceptance run follows that of Phase 4. The network path, the pilot and the penetration test are still to come. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
 
 ## Why
 
@@ -101,12 +101,13 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 
 **Built**
 
-Phases 0 to 4 are built and tested offline. Phases 1 to 3 were also checked on the workstation in an acceptance run. The run for Phase 4 is still to do.
+Phases 0 to 4 and the engineering half of Phase 5 are built and tested offline. Phases 1 to 3 were also checked on the workstation in an acceptance run. The runs for Phases 4 and 5 are still to do.
 
 - **Phase 1, the control service core:** accounts, student ID enrollment with rate limits, one-time codes, device keys, new-device notices, first-day limits, the client and admin account API, the gateway to the model engine, walk-up turns, request records, retention, and the setup command with the roster import.
 - **Phase 2, the sharing rules:** bookings, the queue, turn and quiet timers, the still-there card, maintenance blocks and the daily cap.
 - **Phase 3, the client:** the `irl` launcher and its setup script, the IRL plugin on stock OpenCode v2.5.1 (sign-in and greeting, the status line, the cards, the booking, calendar and queue screens, the profile, memory, the notice, records, and the `/admin` entry with the Projects screen), and the VS Code extension.
-- **Phase 4, administration:** ten screens under `/admin` (people, devices, bookings, projects, usage, hardware, settings, the audit log, the system summary and dashboard viewers), readings of the graphics card from Basalt, and the managers' dashboard: a web page with a print version that shows who used the machine, when and for which project. Until Phase 5 builds the network path, a dashboard link opens only on a computer that reaches the service through a port forward, or on the workstation itself.
+- **Phase 4, administration:** ten screens under `/admin` (people, devices, bookings, projects, usage, hardware, settings, the audit log, the system summary and dashboard viewers), readings of the graphics card from Basalt, and the managers' dashboard: a web page with a print version that shows who used the machine, when and for which project. Until the network path exists, a dashboard link opens only on a computer that reaches the service through a port forward, or on the workstation itself.
+- **Phase 5, rollout engineering:** signed releases, an installer and `irl-update` for macOS, Linux and Windows, the control service as a Windows service under its own account, a watchdog that restarts the model engine, nightly encrypted backups with a restore command, and alerts for admins. No real release has been made yet, because the owners of the signing and backup keys are not decided.
 
 The build plans, with the owner decisions made during each build, are in [docs/plans/](docs/plans/). The acceptance results are in [docs/results/](docs/results/).
 
@@ -127,7 +128,7 @@ Building follows the owner's approval of the design. The core is built first and
 - [x] Phase 2: the full sharing rules (bookings, queue, timers). The acceptance run on the workstation passed on 2026-12-11, with one finding about Basalt's reload.
 - [x] Phase 3: the client (the `irl` launcher and setup, the IRL plugin with sign-in and greeting, the status line, cards, the calendar, booking and queue screens, profile, memory, notice and records, and the VS Code extension). The acceptance run on the workstation passed on 2026-12-16, except Part 10, a probe from a second laptop. The agent red team (V-23), signed requests (V-25) and the memory check on the real model (V-26) are follow-ups and are not done.
 - [ ] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log), and a read-only web dashboard for the lab's managers (D-58). Built and tested offline. The acceptance run on the workstation is still to do.
-- [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test)
+- [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test). The installer, signed releases, backups and alerts are built and tested offline. Their acceptance run is still to do, and the rest waits for open questions.
 - [ ] Later, if staff ask: booking from a phone or from off campus
 
 ## Repository layout
@@ -149,10 +150,11 @@ IRL-Agent/
 ├── shared/           Request and response schemas used by the service, the bench and the plugin
 ├── bench/            Test toolkit: fake model server, probes, disk scanner (Phase 0)
 ├── client/           The irl launcher, its installer and install scripts, the shipped configuration and the VS Code extension (Phase 3)
-└── plugin/           The IRL plugin for the client, with its server and TUI parts (Phases 3 and 4)
+├── plugin/           The IRL plugin for the client, with its server and TUI parts (Phases 3 and 4)
+└── release/          The build of a signed release, the release keys and the pins of its tools (Phase 5)
 ```
 
-Planned for later phases: `deploy/` (reverse proxy config, service definitions, firewall rules) and the signed installer (Phase 5).
+Planned for later: `deploy/` (reverse proxy config and firewall rules).
 
 ## Running the tests
 
@@ -164,7 +166,7 @@ bun test
 bun run typecheck
 ```
 
-The tests are offline and deterministic. They use a fake model server, a fake clock and a temporary database, and need neither the workstation nor the model engine. The acceptance run on the workstation, with the real engine, follows [docs/runbooks/phase-1-acceptance.md](docs/runbooks/phase-1-acceptance.md). The runbook was written for Strata, run on 2026-12-11, and revised for Basalt after the run. The Phase 2 acceptance run, for the sharing rules, follows [docs/runbooks/phase-2-acceptance.md](docs/runbooks/phase-2-acceptance.md), the Phase 3 run, for the client, follows [docs/runbooks/phase-3-acceptance.md](docs/runbooks/phase-3-acceptance.md), and the Phase 4 run, for the admin screens and the dashboard, follows [docs/runbooks/phase-4-acceptance.md](docs/runbooks/phase-4-acceptance.md).
+The tests are offline and deterministic. They use a fake model server, a fake clock and a temporary database, and need neither the workstation nor the model engine. The acceptance run on the workstation, with the real engine, follows [docs/runbooks/phase-1-acceptance.md](docs/runbooks/phase-1-acceptance.md). The runbook was written for Strata, run on 2026-12-11, and revised for Basalt after the run. The Phase 2 acceptance run, for the sharing rules, follows [docs/runbooks/phase-2-acceptance.md](docs/runbooks/phase-2-acceptance.md), the Phase 3 run, for the client, follows [docs/runbooks/phase-3-acceptance.md](docs/runbooks/phase-3-acceptance.md), and the Phase 4 run, for the admin screens and the dashboard, follows [docs/runbooks/phase-4-acceptance.md](docs/runbooks/phase-4-acceptance.md). The Phase 5 run follows [docs/runbooks/phase-5-acceptance.md](docs/runbooks/phase-5-acceptance.md), and later changes of a version follow [docs/runbooks/upgrades.md](docs/runbooks/upgrades.md).
 
 ## Credits
 

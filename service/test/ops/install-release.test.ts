@@ -553,7 +553,14 @@ test("an older release needs --allow-older, and a database that is not newer tha
   for (const name of ["irl-0.5.0-to-0.5.1-20261201T000000Z.db", "irl-0.5.0-to-0.6.0-20261101T000000Z.db"]) writeFileSync(at("admin", "pre-upgrade", name), "");
   expect(await refused("0.5.0", "The database is newer than this release. Restore the pre-upgrade copy first: ", { older: true })).toEqual(["config start= disabled", "stop"]);
   expect(out).toContain(at("admin", "pre-upgrade", "irl-0.5.0-to-0.5.1-20261201T000000Z.db"));
-  expect(out).toContain("sc.exe config irl-agent start= auto and then Start-Service irl-agent");
+  // The newer release is still the one that would start, and it would migrate the restored copy again.
+  const again = "Correct the cause and run the same command again. Do not start the service irl-agent by hand before that.\n";
+  expect(out).toEndWith(again);
+  expect(out).not.toContain("Start-Service");
+  // A failure before the service is stopped says the same, because the runbook has stopped it already.
+  rmSync(at("config", "allowed_signers"));
+  expect(await refused("0.5.0", "release.allowed_signers_file cannot be used. ENOENT", { older: true })).toEqual([]);
+  expect(out).toEndWith(again);
 });
 
 test("a rollback works after a key was replaced, and keeps the newer trust file and the newer client", async () => {

@@ -274,7 +274,7 @@ H=~/irl-acceptance/b; cd ~/irl-acceptance/project && OPENCODE_CONFIG_DIR=$H/conf
 
 Expected: `IRL · not started by the irl command`. Quit with Ctrl+C.
 
-The steps above and the list below cover the status line table (PA-76). `IRL · connecting to the lab service` shows only for a moment at a start: record it if seen. `IRL · not signed in · select the IRL model to sign in` is behind the sign-in dialog in Step 33. `IRL · update needed · run the installer again` is in Step 35.
+The steps above and the list below cover the status line table (PA-76). `IRL · connecting to the lab service` shows only for a moment at a start: record it if seen. `IRL · not signed in · select the IRL model to sign in` is behind the sign-in dialog in Step 33. `IRL · update needed · run irl-update` is in Step 35.
 
 ## Part 7: A new device, the network and updates
 
@@ -305,9 +305,9 @@ Expected: the proxy prints no host but `github.com`, `release-assets.githubuserc
 
 Press `c` in `/devices`. Expected: `One-time code for new devices: on`. Press `g`. Expected: `Code <code>, valid until <time>. Enter it on the new laptop.` Sign in again in Window C with `0000001` and no code. Expected: `Enrollment failed. Check the student ID, and enter a one-time code if your account requires one.` Sign in with the code. Expected: `Hello again, Person B`.
 
-**Step 35. Ask for an update.** Window M: `irl_admin PUT /api/admin/settings/client.recommended_version '{"value":"0.4.0"}'`. Start Window C's client again, without the proxy. Expected: `IRL Agent 0.4.0 is available. Run the installer again to update.`
+**Step 35. Ask for an update.** Window M: `irl_admin PUT /api/admin/settings/client.recommended_version '{"value":"0.4.0"}'`. Start Window C's client again, without the proxy. Expected: `IRL Agent 0.4.0 is available. Run irl-update to update.`
 
-Window M: `irl_admin PUT /api/admin/settings/client.min_version '{"value":"0.4.0"}'`. Send a message in Window C. Expected: the dialog `IRL Agent needs an update`, and `IRL · update needed · run the installer again`.
+Window M: `irl_admin PUT /api/admin/settings/client.min_version '{"value":"0.4.0"}'`. Send a message in Window C. Expected: the dialog `IRL Agent needs an update`, and `IRL · update needed · run irl-update`.
 
 Set both settings back with `{"value":null}` and start the client in Window C again. Expected: the client works again. Quit it.
 
