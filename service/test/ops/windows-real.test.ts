@@ -1,11 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Run, spawnRun } from "@irl/shared";
+import { openDb } from "../../src/db/sqlite";
+import { windowsInstallDeps } from "../../src/ops/install-release";
 import { checkOwners, createFolder, EMPTY_RECORD, inspectFolders, isClosed, type ManagedFolder, setAccess, setUpFolders } from "../../src/ops/managed-folders";
+import { restoreDatabase } from "../../src/ops/restore";
 import { powershell, system32 } from "../../src/ops/windows";
 import { queryService, serviceSid } from "../../src/ops/windows-service";
+import { TEST_DB } from "../support/test-db";
 
 /**
  * The commands of install-release on a real Windows. Only on GitHub's runners, which are thrown away afterwards: they
@@ -29,8 +33,8 @@ describe.skipIf(process.platform !== "win32" || !process.env.GITHUB_ACTIONS)("re
   };
   const icacls = async (...args: string[]) => expect((await spawnRun(system32("icacls.exe"), args)).status).toBe(0);
 
-  const runbookLines = (pattern: RegExp) =>
-    readFileSync(join(import.meta.dir, "../../../docs/runbooks/workstation-install.md"), "utf8").split(/\r?\n/).filter((line) => pattern.test(line)).map((line) => line.trim());
+  const runbookLines = (pattern: RegExp, name = "workstation-install.md") =>
+    readFileSync(join(import.meta.dir, "../../../docs/runbooks", name), "utf8").split(/\r?\n/).filter((line) => pattern.test(line)).map((line) => line.trim());
   /** Runs text as a person would paste it. */
   const runPowershell = (text: string) =>
     spawnRun(system32("WindowsPowerShell\\v1.0\\powershell.exe"), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(text, "utf16le").toString("base64")], {
@@ -142,6 +146,55 @@ describe.skipIf(process.platform !== "win32" || !process.env.GITHUB_ACTIONS)("re
     expect(sddl[0]).toContain(`(A;OICI;FR;;;${SID})`);
     expect(sddl[2]).toBe(CLOSED);
     for (const i of [1, 3]) expect(sddl[i]).toContain(`(A;OICI;0x1301bf;;;${SID})`);
+  }, LIMIT);
+
+  test("a restore with the real folders, which nobody can redirect while it runs, and not through a junction", async () => {
+    const base = join(shared, "restore");
+    // The folders of the drill, made by the runbook's own command.
+    const [command, ...more] = runbookLines(/::CreateDirectory\("<drill>/, "backup-and-restore.md");
+    expect(more).toEqual([]);
+    const made = await runPowershell(command!.replaceAll("<drill>", base.replaceAll("$", "`$")));
+    const at = (...parts: string[]) => join(base, ...parts);
+    expect(readdirSync(base).sort(), made.stdout + made.stderr).toEqual(["admin", "config", "data", "secrets"]);
+    await setAccess(spawnRun, folder(at("data"), "0x1301bf"));
+    const copy = at("admin", "restore", "copy.db");
+    openDb(copy, TEST_DB).close();
+    openDb(at("data", "irl.db"), TEST_DB).close();
+    writeFileSync(at("secrets", "student-id-key"), "ab".repeat(32));
+    const config = { data_dir: at("data"), secrets_dir: at("secrets"), admin_dir: at("admin"), lab_time_zone: "America/Chicago", engine: { api_key_file: at("secrets", "k"), upstream_model: "m" }, model: { context_tokens: 2, max_output_tokens: 1 } };
+    const write = (o: object) => writeFileSync(at("config", "c.json"), JSON.stringify({ ...config, ...o }));
+    let out = "";
+    const attempts: string[] = [];
+    // The runner has no service irl-agent, so the command only asks whether there is one.
+    const restore = () =>
+      restoreDatabase({ configPath: at("config", "c.json"), from: copy }, {
+        ...windowsInstallDeps,
+        portAnswers: async () => false,
+        now: () => {
+          if (existsSync(at("data", "irl.db.restoring-anchor")))
+            for (const attempt of [() => renameSync(at("data"), at("moved")), () => unlinkSync(at("data", "irl.db.restoring-anchor"))])
+              try {
+                attempt();
+                attempts.push("done");
+              } catch {
+                attempts.push("refused");
+              }
+          return Date.now();
+        },
+      }, (text) => void (out += text));
+    write({});
+    expect(await restore(), out).toBe(0);
+    expect(attempts).toEqual(["refused", "refused"]);
+    expect(readdirSync(at("data"))).toEqual(["irl.db"]);
+    const [ofFile] = await powershell(spawnRun, "[IO.File]::GetAccessControl($env:IRL_FILE, 'Access').GetSecurityDescriptorSddlForm('Access')", { IRL_FILE: at("data", "irl.db") });
+    expect(ofFile).toContain(`(A;ID;0x1301bf;;;${SID})`);
+    expect(ofFile).not.toContain(";;;BU)");
+    expect(existsSync(copy)).toBe(false);
+    openDb(copy, TEST_DB).close();
+    symlinkSync(at("data"), at("link"), "junction");
+    write({ data_dir: at("link") });
+    expect(await restore()).toBe(1);
+    expect(out).toContain("may be a link");
   }, LIMIT);
 
   test("Windows derives the same SID, and reports a service, its absence and its account", async () => {

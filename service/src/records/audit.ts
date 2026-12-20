@@ -50,7 +50,7 @@ const parse = (r: StoredRow): AuditRow => ({ ...r, details: parseDetails(r.detai
 
 export function appendAudit(
   db: Db,
-  clock: Clock,
+  clock: Pick<Clock, "now">,
   e: { actor: AuditActor; action: AuditAction; targetKind?: string | null; targetId?: string | null; details?: AuditDetails },
 ): AuditRow {
   return db.transaction(() => {

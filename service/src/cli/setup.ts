@@ -16,6 +16,7 @@ import { createLogger } from "../log";
 import { DB_FILE } from "../main";
 import { type InstallDeps, installRelease, windowsInstallDeps } from "../ops/install-release";
 import { requireRealFolder } from "../ops/managed-folders";
+import { restoreDatabase, verifyBackup } from "../ops/restore";
 import { appendAudit } from "../records/audit";
 import { installTurns } from "../scheduler/turns";
 import { createEngineKeyFile, createStudentIdKeyFile, readStudentIdKey, STUDENT_ID_KEY_FILE } from "../secrets";
@@ -28,7 +29,7 @@ export interface SetupIo {
   write(text: string): void;
   isElevated(): boolean;
   clock: Clock;
-  /** Only on Windows, the one system that install-release knows. */
+  /** Only on Windows, the one system that install-release and restore know. */
   install?: InstallDeps;
 }
 
@@ -40,6 +41,8 @@ const USAGE = `usage:
   bun run setup issue-code --config <path> --user <account id>
   bun run setup import-roster --config <path> [--dry-run] <file>
   irl-setup install-release --config <path> --release-dir <dir> [--allow-older]
+  irl-setup restore --config <path> --from <file> [--keys <file>]
+  irl-setup verify-backup --from <file>
 create-admin reads the student ID from standard input. It is never accepted as an argument.
 `;
 
@@ -50,6 +53,8 @@ const OPTIONS = {
   "dry-run": { type: "boolean" },
   "release-dir": { type: "string" },
   "allow-older": { type: "boolean" },
+  from: { type: "string" },
+  keys: { type: "string" },
 } as const;
 
 type Flag = keyof typeof OPTIONS;
@@ -60,6 +65,8 @@ const COMMANDS: Record<string, { required: Flag[]; optional: Flag[]; files: numb
   "issue-code": { required: ["config", "user"], optional: [], files: 0 },
   "import-roster": { required: ["config"], optional: ["dry-run"], files: 1 },
   "install-release": { required: ["config", "release-dir"], optional: ["allow-older"], files: 0 },
+  restore: { required: ["config", "from"], optional: ["keys"], files: 0 },
+  "verify-backup": { required: ["from"], optional: [], files: 0 },
 };
 
 /** A service context for setup on the configured database. The caller closes ctx.db. */
@@ -224,11 +231,12 @@ const parse = (args: string[]) => {
 
 /** The setup command (Task 7). Returns the exit code. */
 export async function runSetup(argv: string[], io: SetupIo): Promise<number> {
-  if (!io.isElevated()) {
+  const [sub = "", ...rest] = argv;
+  // A key holder checks a copy on any machine, with no more rights than reading the file takes.
+  if (sub !== "verify-backup" && !io.isElevated()) {
     io.write("This command requires local administrator rights.\n");
     return 2;
   }
-  const [sub = "", ...rest] = argv;
   const command = COMMANDS[sub];
   const parsed = parse(rest);
   if (!parsed || !command) {
@@ -245,10 +253,14 @@ export async function runSetup(argv: string[], io: SetupIo): Promise<number> {
     io.write(USAGE);
     return 1;
   }
-  if (sub === "install-release") {
-    if (io.install) return installRelease({ configPath: values.config!, releaseDir: values["release-dir"]!, allowOlder: values["allow-older"] ?? false }, io.install, io.write);
-    io.write("install-release runs only on Windows.\n");
-    return 1;
+  if (sub === "verify-backup") return verifyBackup(values.from!, io.write);
+  if (sub === "install-release" || sub === "restore") {
+    if (!io.install) {
+      io.write(`${sub} runs only on Windows.\n`);
+      return 1;
+    }
+    if (sub === "restore") return restoreDatabase({ configPath: values.config!, from: values.from!, keys: values.keys }, io.install, io.write);
+    return installRelease({ configPath: values.config!, releaseDir: values["release-dir"]!, allowOlder: values["allow-older"] ?? false }, io.install, io.write);
   }
   try {
     const config = loadConfig(values.config!);

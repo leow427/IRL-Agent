@@ -43,8 +43,23 @@ export function openReadOnly(path: string): Pick<Db, "get" | "all" | "close"> {
   };
 }
 
-export function openDb(path: string, testOnly?: OpenDbTestOptions): Db {
-  const sqlite = new Database(path, { create: true, strict: true });
+/**
+ * A database in memory, made from the bytes of a file. Its schema is not trusted, and no file is ever written beside it.
+ * Deleted content is overwritten, so it is not in `bytes()` either.
+ */
+export function openBytes(bytes: Uint8Array): Db & { bytes(): Uint8Array } {
+  const sqlite = Database.deserialize(bytes);
+  try {
+    sqlite.run("PRAGMA trusted_schema = OFF");
+    sqlite.run("PRAGMA secure_delete = ON");
+  } catch (e) {
+    sqlite.close();
+    throw e;
+  }
+  return { ...wrap(sqlite), bytes: () => sqlite.serialize() };
+}
+
+function wrap(sqlite: Database): Db {
   let depth = 0;
   let pending: Array<() => void> = [];
   const db: Db = {
@@ -97,6 +112,12 @@ export function openDb(path: string, testOnly?: OpenDbTestOptions): Db {
     },
     close: () => sqlite.close(),
   };
+  return db;
+}
+
+export function openDb(path: string, testOnly?: OpenDbTestOptions): Db {
+  const sqlite = new Database(path, { create: true, strict: true });
+  const db = wrap(sqlite);
   try {
     // busy_timeout first, so a concurrent opener waits instead of failing while the file switches to WAL.
     db.exec("PRAGMA busy_timeout = 5000");

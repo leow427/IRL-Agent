@@ -74,6 +74,13 @@ export function requireRealFolder(name: string, dir: string): void {
   if (!real) throw new Error(`${name}: ${dir} must be an existing folder under its full name, and neither it nor a folder above it may be a link.`);
 }
 
+/** Whether the file exists. Throws on a link, a folder, and a file that has a second name somewhere else. */
+export function isOrdinaryFile(file: string): boolean {
+  const s = lstatSync(file, { throwIfNoEntry: false });
+  if (s && (!s.isFile() || s.nlink !== 1)) throw new Error(`${file} must be an ordinary file with one name.`);
+  return s !== undefined;
+}
+
 const ADMINISTRATORS = "S-1-5-32-544";
 const SYSTEM = "S-1-5-18";
 /** Owns the root of the system drive and C:\Program Files. */

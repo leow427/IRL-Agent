@@ -3,12 +3,12 @@ import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { checkFiles, parseAllowedSigners, parseManifest, type ReleaseManifest, type Run, spawnRun, verifyManifestSignature } from "@irl/shared";
 import { removeIfFree, rename, writeWhole } from "../../../client/src/home";
-import { isInside, loadConfig } from "../config";
+import { isInside, loadConfig, type ServiceConfig } from "../config";
 import { openReadOnly } from "../db/sqlite";
 import { DB_FILE } from "../main";
 import { preUpgradeName } from "./admin-files";
 import type { HealthDetail } from "./health-detail";
-import { EMPTY_RECORD, type FolderRecord, inspectFolders, managedFolders, readRecord, recordFile, requireRealFolder, setUpFolders, writeRecord } from "./managed-folders";
+import { EMPTY_RECORD, type FolderRecord, inspectFolders, isOrdinaryFile, managedFolders, readRecord, recordFile, requireRealFolder, setUpFolders, writeRecord } from "./managed-folders";
 import { decode, publishClient, published } from "./publish";
 import { readHealth } from "./watchdog";
 import { installWatchdogTask } from "./watchdog-task";
@@ -44,7 +44,13 @@ const portAnswers: InstallDeps["portAnswers"] = (host, port) =>
 /** What irl-setup uses on the workstation. */
 export const windowsInstallDeps: InstallDeps = { run: spawnRun, now: Date.now, sleep: Bun.sleep, readHealth, portAnswers, installRoot: INSTALL_ROOT };
 
-const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** Refuses while the service of this configuration still runs, however it was started. */
+export async function requireQuietPorts(d: InstallDeps, { listen }: ServiceConfig): Promise<void> {
+  for (const [host, port] of [[listen.host, listen.port], ["127.0.0.1", listen.health_port]] as const)
+    if (await d.portAnswers(host, port)) throw new Error(`Another program answers on port ${port}. If it is the service in a window, stop it there with Ctrl+C.`);
+}
+
+export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function loadInstallConfig(configPath: string, installRoot: string) {
   // Before the file is read: a link could lead to a folder that the service account can write.
@@ -138,14 +144,14 @@ function copyFor(folder: string, version: string): string {
   return join(folder, names.sort((a, b) => (stamp(a) < stamp(b) ? -1 : 1)).at(-1) ?? "");
 }
 
+/** The database, and what SQLite writes beside it. */
+export const DB_SUFFIXES = ["", "-wal", "-shm", "-journal"];
+
 /** Refuses a link at data_dir, above it, or in place of a file of the database. */
 function checkDbFiles(dataDir: string): void {
   requireRealFolder("data_dir", dataDir);
-  for (const suffix of ["", "-wal", "-shm", "-journal"]) {
-    const s = lstatSync(join(dataDir, DB_FILE + suffix), { throwIfNoEntry: false });
-    if (!s && suffix === "") throw new Error(`${join(dataDir, DB_FILE)} does not exist. Run irl-setup init first.`);
-    if (s && (!s.isFile() || s.nlink !== 1)) throw new Error(`${join(dataDir, DB_FILE + suffix)} must be an ordinary file with one name.`);
-  }
+  for (const suffix of DB_SUFFIXES)
+    if (!isOrdinaryFile(join(dataDir, DB_FILE + suffix)) && suffix === "") throw new Error(`${join(dataDir, DB_FILE)} does not exist. Run irl-setup init first.`);
 }
 
 /** The database in data_dir, for reading. Even then SQLite writes beside it, at the first query. */
@@ -251,8 +257,7 @@ export async function installRelease(o: { configPath: string; releaseDir: string
       await setStartType(d.run, "disabled");
       await stopService(d);
     }
-    for (const [host, port] of [[config.listen.host, config.listen.port], ["127.0.0.1", config.listen.health_port]] as const)
-      if (await d.portAnswers(host, port)) throw new Error(`Another program answers on port ${port}. If it is the service in a window, stop it there with Ctrl+C.`);
+    await requireQuietPorts(d, config);
 
     await setUpFolders(d.run, folders, record, configPath);
 
