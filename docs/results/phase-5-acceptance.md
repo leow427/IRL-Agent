@@ -147,16 +147,28 @@
 
 **F-1. No runbook renames the `strata` section of a Phase 1 configuration.** Severity: medium. The service in use had a configuration from Phase 1, with a section named `strata`. The Phase 4 and Phase 5 services refuse that name (`Unrecognized key`), because the configuration is a strict object in `service/src/config.ts`. Neither Step 28 of `docs/runbooks/phase-4-acceptance.md` nor Step 7 of `docs/runbooks/workstation-install.md` says to rename it to `engine`. The section was renamed by hand before the Phase 4 upgrade. Any other setup from before the rename fails the same way at its first upgrade.
 
+*Fixed in `51d0508`.* A configuration with a `strata` section is now refused with the sentence `The configuration has a section named "strata". Rename it to "engine" in the configuration file, then try again.`, in place of Zod's `Unrecognized key`. Item 2 of Step 28 of `docs/runbooks/phase-4-acceptance.md` and Step 7 of `docs/runbooks/workstation-install.md` now say to rename the section. The service does not accept the old name, so the configuration file always names the section as the code does.
+
 **F-2. `ssh-keygen -Y verify` does not return inside an SSH session on the workstation.** Severity: medium. Over SSH to OpenSSH for Windows 9.5p2, `ssh-keygen -Y verify` and `-Y check-novalidate` wait forever when their standard input is a file larger than 8,192 bytes, or any pipe, the pipe that Bun opens included. `release.txt` is 12,638 bytes. The same commands work in a process that was not started by the SSH server, such as one started through WMI. `install-release` checks the signature through `shared/src/release/verify.ts` and `shared/src/run.ts`, so it cannot be run over SSH, and neither can the checks in Step 4 of `workstation-install.md` or in `release.md`. The runbooks say that their windows "can be used over a remote connection". That holds for RustDesk, not for SSH. The cause inside the SSH server was not isolated.
 
+*A limit, recorded in `b3c3fb0`.* `ssh-keygen -Y verify` reads the signed message only from its standard input, and the finding shows that a pipe hangs as well as a large file. No change to how the service starts ssh-keygen avoids the hang, so the code is unchanged apart from a comment in `shared/src/release/verify.ts`. The windows of `docs/runbooks/phase-5-acceptance.md`, `docs/runbooks/upgrades.md` and `docs/runbooks/workstation-install.md` now say that they can be used over a desktop connection such as RustDesk, and not in an SSH session, where no command that checks a release signature can finish. `docs/runbooks/release.md` says the same for the check on a second Windows machine. A process started through WMI, as in this run, also works, but no runbook describes it.
+
 **F-3. A turn left open while the service was down counts the whole gap as use.** Severity: medium. The dashboard read `1 person used the machine for 425 hours this month.` The Phase 1 database held a walk-up turn that started on 2026-12-03 and had its last request 10 minutes later. No service ran to end it until the Phase 4 service started on 2026-12-21, which ended it then with the reason `walk_up_quiet`. The scheduler ends a turn at the moment it notices that the quiet time has passed (`endTurn` in `service/src/scheduler/machine.ts` and `service/src/scheduler/turns.ts`), not at the end of that quiet time, and `heldSpans` in `service/src/stats/usage.ts` counts every turn up to its `ended_at`. The 18 days therefore count as held time in the dashboard, the Usage screen and the managers' figures. With the real data this shows for December. A later outage of the service with a turn open has the same effect for the length of the outage.
+
+*Fixed in `4dad0ed`.* A turn that ends by going quiet (`walk_up_quiet`, `booked_quiet` or `booked_quiet_final`) is now stored as ended at its last activity plus the quiet time that applies to it: the walk-up quiet time, the booked quiet release, or the longer hold after `still here`. This holds when the service notices the end late, after a restart with or without a recorded outage. The timers still pause during an outage (S-22), so a person who comes back after an outage keeps the turn. Only the stored end changed. `heldSpans` reads `ended_at`, so the dashboard, the Usage screen and the managers' figures count only that time, and a booked turn's booking is released at the same time. No stored row was changed (see the follow-ups).
 
 **Observations.**
 
 - **O-1.** Through an SSH port forward, a client install or update took between 16 and 20 minutes, at about 80 KB/s, while the service serves the same files locally at several hundred MB/s. `irl-update` checks the plugin's files only after it has downloaded the programs, so the refusal of Step 28 came after 18 minutes.
+
+  *Not changed.* `irl-update` downloads the new release's own installer and starts it, and that installer downloads and checks the plugin's files. Checking them before the installer is downloaded would mean downloading them twice, or changing how `irl-update` hands files to the installer. Neither is a small change, and the delay comes from the port forward, not from the service's own network path.
 - **O-2.** The sentence of Step 11 names an account that may not enter a folder by its SID, not by its name.
+
+  *Fixed in `1e16994`.* `install-release` now asks Windows for the name of each extra account and names it, such as `WORKSTATION\person`. An account that Windows cannot name keeps its SID, and so does every account if Windows does not answer.
 - **O-3.** In VS Code, Cmd+Shift+Escape opens the second client in a new editor group to the side, not as a tab of the same group.
 - **O-4.** The Viewers screen did not change by itself when a browser signed in. `r` showed the browser and the used link.
+
+  *Fixed in `4c22279`.* The Viewers screen reads the list again every 10 seconds while it is on screen, as the Hardware screen does every 15 seconds. It does not read while an action runs or a dialog is open.
 - **O-5.** The database in use holds the test admin and the workstation's test device from the Phase 1 run. They were kept, because they were there before this run.
 
 ## Not tested
@@ -171,9 +183,10 @@
 
 ## Follow-ups
 
-1. Fix F-1 to F-3, or record a decision for each.
+1. F-1 and F-3 are fixed, and F-2 is a limit (see the findings). The fixes are on the branch `claude/phase-5-run-fixes` and are not yet in a release that was tested on the workstation.
 2. Step 18, when somebody can reach the workstation in person.
 3. Steps 23 and 24 and the laptop parts of Step 29, on a Linux laptop and a Windows laptop.
 4. Part 11: set `ClearPageFileAtShutdown` to `1`, the owner to confirm the accounts and the power setting in the firmware, and the Windows Update window after Q-12.
 5. Step 47: the second and third readings, and after 14 days the check of the log folders.
 6. The copies of the Phase 1 data folders made before the run, `service-backup-20261221` and `service-secrets-backup-20261221` beside `<data-dir>`, hold the database and the student ID key unencrypted. They are kept for the owner to delete once the service is accepted.
+7. The database in use keeps the walk-up turn of 2026-12-03 that F-3 describes, stored with an end on 2026-12-21 and about 425 hours of held time. The fix of F-3 does not change stored turns. The owner may correct its `ended_at` to its last request plus the walk-up quiet time, or leave it, in which case December 2026 keeps the figure.
