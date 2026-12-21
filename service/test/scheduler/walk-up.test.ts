@@ -10,6 +10,7 @@ import { sseCompletion, startFakeEngine } from "../support/fake-engine";
 import { call, TEST_ENGINE_KEY } from "../support/harness";
 import { flush } from "../support/wait";
 import { createSharingTestContext, type SharingTestContext } from "../support/sharing-harness";
+import { heldTime } from "../../src/stats/usage";
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -236,9 +237,24 @@ test("the harness restart keeps the holder's turn and extends the quiet lapse by
   expect(t2.engine.current()?.holderUserId).toBe(a.user.id);
   t2.clock.advance(1);
   expect(t2.engine.current()).toBeNull();
-  expect(t2.ctx.db.get<{ ended_at: number }>("SELECT ended_at FROM turns ORDER BY id DESC LIMIT 1")!.ended_at).toBe(start + 30 * MIN);
+  // Dated to the last activity plus the quiet time, so the outage is not held time (Phase 5 run, F-3).
+  expect(t2.ctx.db.get<{ ended_at: number }>("SELECT ended_at FROM turns ORDER BY id DESC LIMIT 1")!.ended_at).toBe(start + 10 * MIN);
   expect(t2.sharing.ledger.outages(0, Infinity)).toMatchObject([{ kind: "service", startedAt: start + 4 * MIN, endedAt: start + 24 * MIN }]);
   // afterEach's t.cleanup() closes t2's database before removing the directory.
+});
+
+test("a turn found quiet at a restart with no heartbeat ends 10 minutes after its last request, and holds only that", () => {
+  // The Phase 5 run (F-3): a Phase 1 database has no heartbeat, so the 18 days down were no outage and the quiet ran out in them.
+  const a = t.user("Person A");
+  const start = t.clock.now();
+  t.engine.admit(a.user.id);
+  t.clock.advance(4 * MIN);
+  t.engine.admit(a.user.id);
+  t.ctx.db.run("UPDATE scheduler_state SET heartbeat_at = NULL");
+  const t2 = t.restart({ downMs: 18 * DAY });
+  expect(t2.engine.current()).toBeNull();
+  expect(t2.ctx.db.get("SELECT ended_at, end_reason FROM turns")).toEqual({ ended_at: start + 14 * MIN, end_reason: "walk_up_quiet" });
+  expect(heldTime(t2.ctx, start, t2.clock.now())).toEqual(new Map([[a.user.id, 14 * MIN]]));
 });
 
 test("a held refusal gives the S-08 limit or an earlier booking start as free_at, and the caller's place in line", () => {

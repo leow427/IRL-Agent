@@ -134,7 +134,7 @@ test("4.3 Booked to Free: quiet release at 30 minutes", () => {
   const at = (quietFrom: number) => view({ turn: bookedTurn({ quietFrom }), bookings: [runningB(NOW + HOUR)] });
   expect(nextAction(at(NOW - 30 * MIN + 1))).toBeNull();
   expect(deadlines(at(NOW - 20 * MIN)).quietReleaseAt).toBe(NOW + 10 * MIN);
-  expect(nextAction(at(NOW - 30 * MIN))).toEqual({ type: "end_turn", turnId: 1, reason: "booked_quiet" });
+  expect(nextAction(at(NOW - 30 * MIN))).toEqual({ type: "end_turn", turnId: 1, reason: "booked_quiet", at: NOW });
 });
 
 test("still-here moves the release to 60 quiet minutes and a later prompt cancels it", () => {
@@ -144,9 +144,9 @@ test("still-here moves the release to 60 quiet minutes and a later prompt cancel
   expect(nextAction(at(NOW - 30 * MIN, NOW - 4 * MIN))).toBeNull();
   expect(deadlines(at(NOW - 30 * MIN, NOW - 4 * MIN)).quietReleaseAt).toBe(NOW + 30 * MIN);
   expect(nextAction(at(NOW - 60 * MIN + 1, NOW - 34 * MIN))).toBeNull();
-  expect(nextAction(at(NOW - 60 * MIN, NOW - 34 * MIN))).toEqual({ type: "end_turn", turnId: 1, reason: "booked_quiet_final" });
+  expect(nextAction(at(NOW - 60 * MIN, NOW - 34 * MIN))).toEqual({ type: "end_turn", turnId: 1, reason: "booked_quiet_final", at: NOW });
   // A prompt after still-here moved quietFrom past it: back to the 30-minute release.
-  expect(nextAction(at(NOW - 30 * MIN, NOW - 30 * MIN - 1))).toEqual({ type: "end_turn", turnId: 1, reason: "booked_quiet" });
+  expect(nextAction(at(NOW - 30 * MIN, NOW - 30 * MIN - 1))).toEqual({ type: "end_turn", turnId: 1, reason: "booked_quiet", at: NOW });
   // Still-here at the same instant as the last prompt still holds.
   expect(nextAction(at(NOW - 30 * MIN, NOW - 30 * MIN))).toBeNull();
 });
@@ -204,7 +204,18 @@ test("no limit applies while the queue is empty", () => {
 test("4.3 WalkUp to Free: quiet lapse at exactly 10 minutes", () => {
   expect(nextAction(view({ turn: walkUp({ quietFrom: NOW - 10 * MIN + 1 }) }))).toBeNull();
   expect(deadlines(view({ turn: walkUp({ quietFrom: NOW - 4 * MIN }) })).quietReleaseAt).toBe(NOW + 6 * MIN);
-  expect(nextAction(view({ turn: walkUp({ quietFrom: NOW - 10 * MIN }) }))).toEqual({ type: "end_turn", turnId: 1, reason: "walk_up_quiet" });
+  expect(nextAction(view({ turn: walkUp({ quietFrom: NOW - 10 * MIN }) }))).toEqual({ type: "end_turn", turnId: 1, reason: "walk_up_quiet", at: NOW });
+});
+
+test("a quiet end noticed late is dated to the end of the quiet time", () => {
+  expect(nextAction(view({ turn: walkUp({ quietFrom: NOW - 3 * HOUR }) }))).toEqual({ type: "end_turn", turnId: 1, reason: "walk_up_quiet", at: NOW - 3 * HOUR + 10 * MIN });
+  // With an outage in the quiet time the timer pauses, but the end stays at the last activity plus the quiet time.
+  const outages: Outage[] = [[NOW - 50 * MIN, NOW - 5 * MIN]];
+  expect(nextAction(view({ turn: walkUp({ quietFrom: NOW - 54 * MIN }), outages }))).toBeNull();
+  expect(nextAction(view({ turn: walkUp({ quietFrom: NOW - 60 * MIN }), outages }))).toEqual({ type: "end_turn", turnId: 1, reason: "walk_up_quiet", at: NOW - 50 * MIN });
+  const booked = (stillHereAt: number | null) => view({ turn: bookedTurn({ quietFrom: NOW - 2 * HOUR, stillHereAt }), bookings: [runningB(NOW + HOUR)] });
+  expect(nextAction(booked(null))).toEqual({ type: "end_turn", turnId: 1, reason: "booked_quiet", at: NOW - 90 * MIN });
+  expect(nextAction(booked(NOW - 2 * HOUR))).toEqual({ type: "end_turn", turnId: 1, reason: "booked_quiet_final", at: NOW - HOUR });
 });
 
 test("PA-24: quiet time does not run while a reply is in flight", () => {
@@ -340,7 +351,7 @@ test("PA-30: simultaneous due transitions follow the priority order", () => {
   const turn = walkUp({ startedAt: NOW - HOUR, quietFrom: NOW - 10 * MIN });
   const lost = entry(1, { joinedAt: NOW - 15 * MIN, lastContactAt: NOW - 2 * MIN });
   expect(nextAction(view({ turn, queue: [lost] }))).toEqual({ type: "remove_queue_entry", entryId: 1 });
-  expect(nextAction(view({ turn, queue: [] }))).toEqual({ type: "end_turn", turnId: 1, reason: "walk_up_quiet" });
+  expect(nextAction(view({ turn, queue: [] }))).toEqual({ type: "end_turn", turnId: 1, reason: "walk_up_quiet", at: NOW });
   // With the entry still in contact, the limit comes before quiet.
   expect(nextAction(view({ turn, queue: [{ ...lost, streaming: true }] }))).toEqual({ type: "end_turn", turnId: 1, reason: "queue_turn_over" });
   // Maintenance comes before a booking start, and a booking start before the limit.

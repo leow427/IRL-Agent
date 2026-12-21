@@ -206,7 +206,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         return;
       case "end_turn":
         // The replies are not aborted here: the turn_ended listener starts the S-13 grace.
-        e.endTurn(action.turnId, action.reason);
+        e.endTurn(action.turnId, action.reason, { at: action.at });
         return;
       case "finish_handover": {
         const holder = handover?.holderUserId;

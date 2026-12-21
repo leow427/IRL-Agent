@@ -67,7 +67,8 @@ export interface MachineView {
 export type MachineAction =
   | { type: "remove_queue_entry"; entryId: number }
   | { type: "finish_handover"; turnId: number }
-  | { type: "end_turn"; turnId: number; reason: TurnEndReason }
+  /** `at`, when set, is an end in the past: the end of the quiet time, not the moment the service noticed it. */
+  | { type: "end_turn"; turnId: number; reason: TurnEndReason; at?: number }
   | { type: "continue_as_walk_up"; turnId: number; bookingId: number }
   | { type: "start_own_booking"; turnId: number; bookingId: number }
   | { type: "close_unstarted_booking"; bookingId: number }
@@ -100,6 +101,16 @@ const offeredEntry = (v: MachineView) => v.queue.find((e) => e.offeredAt !== nul
 const due = (v: MachineView, anchor: number, duration: number) => !v.paused && v.elapsed(anchor) >= duration;
 export const stillHere = (t: ViewTurn) => t.stillHereAt !== null && t.stillHereAt >= t.quietFrom;
 const endTurn = (turnId: number, reason: TurnEndReason): MachineAction => ({ type: "end_turn", turnId, reason });
+/**
+ * A quiet end is dated to the last activity plus the quiet time, in wall time, so an outage or a late pass after the
+ * quiet ran out is not held time. The timer itself still pauses with outages (S-22).
+ */
+const quietEnd = (v: MachineView, turn: ViewTurn, reason: TurnEndReason, quietMs: number): MachineAction => ({
+  type: "end_turn",
+  turnId: turn.id,
+  reason,
+  at: Math.min(v.now, turn.quietFrom + quietMs),
+});
 
 /** The booking of the current booked turn. */
 export function currentBooking(v: MachineView): ViewBooking | null {
@@ -191,7 +202,7 @@ export function nextAction(v: MachineView): MachineAction | null {
     }
     const anchor = limitAnchor(v);
     if (anchor !== null && due(v, anchor, d.queueTurnMs)) return endTurn(turn.id, "queue_turn_over");
-    if (turn.inflight === 0 && due(v, turn.quietFrom, d.walkUpQuietMs)) return endTurn(turn.id, "walk_up_quiet");
+    if (turn.inflight === 0 && due(v, turn.quietFrom, d.walkUpQuietMs)) return quietEnd(v, turn, "walk_up_quiet", d.walkUpQuietMs);
     return closePassed(v);
   }
 
@@ -216,9 +227,8 @@ export function nextAction(v: MachineView): MachineAction | null {
         : { type: "continue_as_walk_up", turnId: turn.id, bookingId: b.id };
     }
     const hold = stillHere(turn);
-    if (turn.inflight === 0 && due(v, turn.quietFrom, hold ? d.quietHoldMs : d.quietReleaseMs)) {
-      return endTurn(turn.id, hold ? "booked_quiet_final" : "booked_quiet");
-    }
+    const quietMs = hold ? d.quietHoldMs : d.quietReleaseMs;
+    if (turn.inflight === 0 && due(v, turn.quietFrom, quietMs)) return quietEnd(v, turn, hold ? "booked_quiet_final" : "booked_quiet", quietMs);
     return closePassed(v);
   }
 

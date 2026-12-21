@@ -8,7 +8,8 @@ export interface TurnEngine {
   admit(userId: number): Admission;
   isCurrent(turnId: number): boolean;
   release(userId: number): Turn | null;
-  endTurn(turnId: number, reason: TurnEndReason, opts?: { abortInflight?: boolean }): Turn | null;
+  /** `at` dates the end earlier than now; a later `at` is now. */
+  endTurn(turnId: number, reason: TurnEndReason, opts?: { abortInflight?: boolean; at?: number }): Turn | null;
   /** Returns an untrack function, safe to call more than once and after abortInflight. */
   trackInflight(turnId: number, abort: () => void): () => void;
   inflight(turnId: number): number;
@@ -119,8 +120,8 @@ export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionR
 
     endTurn(turnId, reason, opts) {
       return db.transaction(() => {
-        const now = clock.now();
-        if (db.run("UPDATE turns SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL", now, reason, turnId).changes === 0) return null;
+        const end = Math.min(opts?.at ?? Infinity, clock.now());
+        if (db.run("UPDATE turns SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL", end, reason, turnId).changes === 0) return null;
         const turn = toTurn(db.get<TurnRow>("SELECT * FROM turns WHERE id = ?", turnId)!);
         db.afterCommit(() => {
           if (current?.id === turnId) current = null;
