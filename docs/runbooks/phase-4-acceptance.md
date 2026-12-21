@@ -1,6 +1,6 @@
 # Phase 4 acceptance runbook
 
-- **Status:** Run on 2026-12-21 and passed, except Steps 23 and 24, which remain to be done (`docs/results/phase-4-acceptance.md`).
+- **Status:** Run on 2026-12-21 and passed (`docs/results/phase-4-acceptance.md`).
 - **Purpose:** Show the Phase 4 result from ARCHITECTURE.md section 19 on the real workstation and an admin laptop: an admin runs the lab from the admin screens, and a manager's link opens the dashboard.
 - **References:** D-nn, V-nn and section numbers refer to ARCHITECTURE.md. PA-nn and "Gaps" refer to `docs/plans/phase-4-admin.md`. "Phase 1 runbook" and "Phase 3 runbook" are the other acceptance runbooks in this folder.
 - **Pass:** Phase 4 is complete when every step gives its expected result. Any step that does not becomes a follow-up task.
