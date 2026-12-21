@@ -95,20 +95,20 @@
 
 ## Findings
 
-**F-1. Text is wrapped twice in a terminal narrower than 80 columns.** Severity: low. At 50 columns, as in Step 18 and in VS Code's side pane, the admin screens, dialogs and questions break their sentences in odd places, for example `Make a new link for Viewer A? The earlier` / `unused link` / `stops working.`, and the Viewers table's header takes two rows. The link itself is unaffected and copies whole. The text is wrapped to fixed widths made for 80 columns, `SCREEN_TEXT_WIDTH` 75 and `DIALOG_TEXT_WIDTH` 74 in `plugin/src/view/profile.ts` and `CHOICE_TEXT_WIDTH` 56 in `plugin/src/view/booking.ts`, whatever the terminal's width. The renderer then wraps each of those lines again. Phase 3's F-2 fixed the same kind of problem for `/calendar` only.
+**F-1. Text is wrapped twice in a terminal narrower than 80 columns.** Severity: low. At 50 columns, as in Step 18 and in VS Code's side pane, the admin screens, dialogs and questions break their sentences in odd places, for example `Make a new link for Viewer A? The earlier` / `unused link` / `stops working.`, and the Viewers table's header takes two rows. The link itself is unaffected and copies whole. The text is wrapped to fixed widths made for 80 columns, `SCREEN_TEXT_WIDTH` 75 and `DIALOG_TEXT_WIDTH` 74 in `plugin/src/view/profile.ts` and `CHOICE_TEXT_WIDTH` 56 in `plugin/src/view/booking.ts`, whatever the terminal's width. The renderer then wraps each of those lines again. Phase 3's F-2 fixed the same kind of problem for `/calendar` only. Fixed on 2026-12-21 in the unit tests, not yet checked in a terminal: the three widths follow the terminal's width, at most their values at 80 columns, and a screen is wrapped again when the terminal is resized, while an open dialog keeps the width it opened with. The `/book` title and keys now wrap as well. Tables with fixed columns, such as the Viewers table, and the Hardware screen's charts keep their width, so the terminal still wraps them below about 75 columns.
 
 **Observations.**
 
-- **O-1.** A line that fills the screen's text width ends in the column next to the scroll bar, with no space between them, for example `highest 2.6 s.` on the Hardware screen and `price per` in the Audit log.
-- **O-2.** A planned maintenance block on the Bookings screen shows no state, while a removed one shows `removed` and bookings show `scheduled`.
-- **O-3.** Settings shows `1 (fixed) (default)` for `People who can hold it at once`.
-- **O-4.** The question that cancels a booking breaks `11:00` and `AM` across two lines at 80 columns, because the question's width of 56 characters ends between them.
-- **O-5.** Person B's open `/book` list still showed the booking that an admin had just cancelled, while the status line had already changed. A new booking refreshed the list.
-- **O-6.** The Audit log writes `These are the oldest entries.` above the newest entry when all entries fit one page. It is true, but it reads as if the list began with the oldest.
-- **O-7.** In Chrome's print, the chart `Hours of use by time of day` starts page 2, apart from the heading `Is one machine enough?` on page 1.
+- **O-1.** A line that fills the screen's text width ends in the column next to the scroll bar, with no space between them, for example `highest 2.6 s.` on the Hardware screen and `price per` in the Audit log. Fixed on 2026-12-21: the admin list screens keep one blank column between the text and the scroll bar.
+- **O-2.** A planned maintenance block on the Bookings screen shows no state, while a removed one shows `removed` and bookings show `scheduled`. Fixed on 2026-12-21: a block reads `planned` before it starts and `under way` after.
+- **O-3.** Settings shows `1 (fixed) (default)` for `People who can hold it at once`. Fixed on 2026-12-21: a fixed value reads `1 (fixed)` only.
+- **O-4.** The question that cancels a booking breaks `11:00` and `AM` across two lines at 80 columns, because the question's width of 56 characters ends between them. Fixed on 2026-12-21: wrapped text never breaks a time from its `AM` or `PM`.
+- **O-5.** Person B's open `/book` list still showed the booking that an admin had just cancelled, while the status line had already changed. A new booking refreshed the list. Fixed on 2026-12-21: `/book` and `/calendar` read again, if on screen, whenever the status changes other than in its clock.
+- **O-6.** The Audit log writes `These are the oldest entries.` above the newest entry when all entries fit one page. It is true, but it reads as if the list began with the oldest. Fixed on 2026-12-21: the line reads `No older entries follow.`
+- **O-7.** In Chrome's print, the chart `Hours of use by time of day` starts page 2, apart from the heading `Is one machine enough?` on page 1. Fixed on 2026-12-21: in print, a section with a chart of its own moves to the next page whole. Checked with headless Chrome's print to PDF on test data that reproduced the split. Safari's print is not checked.
 
 ## Follow-ups
 
 1. Steps 23 and 24, with the owner's approval to stop Basalt's engine and Basalt, and then the stored-data check of Step 25 for the gap.
 2. Step 19 in Safari and Firefox, Step 21 in Safari, and Step 18 with each terminal's own selection.
-3. F-1 and the observations, as the owner decides.
+3. Check the fixes of F-1 and the observations in a terminal and in Safari's print.

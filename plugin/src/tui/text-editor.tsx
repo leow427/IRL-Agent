@@ -1,7 +1,7 @@
 import type { TextareaRenderable } from "@opentui/core";
 import type { Plugin } from "@opencode/plugin/tui";
 import { createSignal, For } from "solid-js";
-import { DISCARD_TEXT, PROFILE_EDITOR, SCREEN_TEXT_WIDTH } from "../view/profile";
+import { DISCARD_TEXT, PROFILE_EDITOR, screenTextWidth } from "../view/profile";
 import { wrapText } from "../view/width";
 import type { ChoiceSpec } from "./choice";
 
@@ -74,7 +74,7 @@ export function createTextEditor(ctx: Plugin.Context, ask: (spec: ChoiceSpec) =>
         {/* A long text would squeeze these lines to no height. */}
         <box flexDirection="column" flexShrink={0}>
           <text>{e().title}</text>
-          <For each={e().note === undefined ? [] : wrapText(e().note!, SCREEN_TEXT_WIDTH)}>{(line) => <text>{line}</text>}</For>
+          <For each={e().note === undefined ? [] : wrapText(e().note!, screenTextWidth())}>{(line) => <text>{line}</text>}</For>
           <text>{PROFILE_EDITOR.keys}</text>
           <text> </text>
         </box>

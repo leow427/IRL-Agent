@@ -33,7 +33,12 @@ test("every key layer is created with no Solid owner, as OpenCode runs setup, so
   const owners: unknown[] = [];
   const keyListeners = new Set<unknown>();
   const ctx = {
-    renderer: { keyInput: { prependListener: (_e: string, fn: unknown) => void keyListeners.add(fn), off: (_e: string, fn: unknown) => void keyListeners.delete(fn) } },
+    renderer: {
+      width: 80,
+      on() {},
+      off() {},
+      keyInput: { prependListener: (_e: string, fn: unknown) => void keyListeners.add(fn), off: (_e: string, fn: unknown) => void keyListeners.delete(fn) },
+    },
     client: {
       rpc: () => ({
         snapshot: () => new Promise(() => {}),
@@ -88,8 +93,15 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
   let time: { busy?: number; idle?: number } = {};
   /** What the `profile` operation answers: the last profile asked about, waiting, until the test changes it. */
   let profile: { accepted: unknown; current: unknown } = { accepted: null, current: null };
+  /** The renderer's listeners of a new terminal size. */
+  const resized = new Set<(width: number, height: number) => void>();
   const ctx = {
     renderer: {
+      get width() {
+        return terminal.width;
+      },
+      on: (_e: string, fn: (width: number, height: number) => void) => void resized.add(fn),
+      off: (_e: string, fn: (width: number, height: number) => void) => void resized.delete(fn),
       keyInput: { prependListener() {}, off() {} },
       get currentFocusedEditor() {
         return { plainText: composer };
@@ -208,6 +220,13 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
     pick: (value: unknown) => pick!(value),
     /** Draws a registered screen, as the host does for its route. */
     screen: (name: string) => screens.get(name)!({}),
+    /** Gives the terminal another width, as OpenTUI's renderer reports it. */
+    resize(width: number) {
+      terminal.width = width;
+      for (const fn of resized) fn(width, terminal.height);
+    },
+    /** Whether the plugin still listens for a new terminal size. */
+    listensForSize: () => resized.size > 0,
     cleanup,
   };
 }
@@ -1461,6 +1480,48 @@ test("/calendar in a 50-column terminal draws no line wider than the screen's 46
     terminal.width = 80;
     d.cleanup();
   }
+});
+
+test("F-1: in a 50-column terminal, /book and its question fit the screen's 45 and the dialog's 44 columns, and closing the plugin stops following the size", async () => {
+  const { d } = await withBookings([{ ...ownToday(), project: { id: 1, name: "P".repeat(80) } }]);
+  try {
+    d.resize(50);
+    d.command("irl.book");
+    await until(() => d.shown.selects.length === 1);
+    d.escape();
+    await until(() => lines(d, "book").some((l) => l.startsWith(">")));
+    for (const l of lines(d, "book")) expect(widthOf(l)).toBeLessThanOrEqual(45);
+    expect(lines(d, "book").find((l) => l.startsWith(">"))).toEndWith("P…");
+    d.key("irl.book.cancel", "c");
+    expect(titles(d).at(-1)).toBe("Cancel this booking?");
+    const question: string[] = d.shown.renders.at(-1)!().props.text().lines;
+    for (const l of question) expect(widthOf(l)).toBeLessThanOrEqual(44);
+    d.escape();
+  } finally {
+    d.resize(80);
+    d.cleanup();
+  }
+  expect(d.listensForSize()).toBe(false);
+});
+
+test("O-5: an open /book list is read again when the lab's status changes, and not when only its clock moves", async () => {
+  const { d } = await withBookings([ownToday()]);
+  d.command("irl.book");
+  await until(() => d.shown.selects.length === 1);
+  d.escape();
+  await until(() => lines(d, "book").some((l) => l.startsWith(">")));
+  const reads = inputs(d, "own_bookings").length;
+  d.send(state({ status: status({ now: at(MIN) }) }));
+  await Bun.sleep(5);
+  expect(inputs(d, "own_bookings").length).toBe(reads);
+  // An admin cancelled the next booking: the status names none.
+  const day = labDay(NOW, LAB);
+  const next = { id: 6, owner: { display_name: "Person B" }, yours: true, start_at: new Date(labInstant(day, 22 * 60, LAB)).toISOString(), end_at: new Date(labInstant(day, 23 * 60, LAB)).toISOString() };
+  d.send(state({ status: status({ next_booking: next }) }));
+  await until(() => inputs(d, "own_bookings").length === reads + 1);
+  d.send(state({ status: status({ next_booking: null }) }));
+  await until(() => inputs(d, "own_bookings").length === reads + 2);
+  d.cleanup();
 });
 
 test("/calendar opens on the lab's hour at night and moves its rows, so a night booking can be reached", async () => {
@@ -3305,7 +3366,7 @@ test("Bookings: x asks with Keep it selected, then cancels the booking or remove
   press("cancel", "x");
   expect(d.shown.toasts.at(-1)).toMatchObject({ message: "This booking has ended or was cancelled, so there is nothing to cancel." });
   press("down", "down");
-  expect(marked(d, "admin_bookings")).toEqual(["> Tue 15 3:45 PM to 5:45 PM"]);
+  expect(marked(d, "admin_bookings")).toEqual(["> Tue 15 3:45 PM to 5:45 PM planned"]);
   press("cancel", "x");
   await until(() => titles(d).length === 3);
   expect(question()).toMatchObject({ title: "Remove this block?", buttons: ["Remove the block", "Keep it"] });

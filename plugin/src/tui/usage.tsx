@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin/tui";
 import type { ClientState } from "../core/store";
-import { CHOICE_TEXT_WIDTH } from "../view/booking";
+import { choiceTextWidth } from "../view/booking";
 import { SAVE_COPY, usageFileName, usageView } from "../view/usage";
 import { wrapText } from "../view/width";
 import { ask } from "./book";
@@ -23,7 +23,7 @@ export function createUsageScreen(ctx: Plugin.Context, irl: IrlClient, choice: C
     const folder = typed?.trim();
     if (!folder || scope.account() !== at) return;
     const path = `${folder.replace(/[\\/]+$/, "")}/${usageFileName(Date.now(), tz())}`;
-    const pressed = await ask(ctx, choice, scope, { title: SAVE_COPY.title, lines: wrapText(SAVE_COPY.question(path), CHOICE_TEXT_WIDTH), buttons: [...SAVE_COPY.buttons] }, 0);
+    const pressed = await ask(ctx, choice, scope, { title: SAVE_COPY.title, lines: wrapText(SAVE_COPY.question(path), choiceTextWidth()), buttons: [...SAVE_COPY.buttons] }, 0);
     if (pressed !== 0 || scope.account() !== at) return;
     const r = await irl.call("save_usage", { user_id: at, folder });
     if (!r.ok) return toast(r.message, "error");

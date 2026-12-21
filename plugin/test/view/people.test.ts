@@ -1,7 +1,7 @@
 import type { AdminDevice, AdminUser } from "@irl/shared";
 import { expect, test } from "bun:test";
 import { adminProfileNote, afterAddPrompt, codeShown, disableConfirm, peopleView, profileLines, roleConfirm } from "../../src/view/people";
-import { ROW_TEXT_WIDTH } from "../../src/view/table";
+import { rowTextWidth } from "../../src/view/table";
 import { widthOf } from "../../src/view/width";
 import { TZ } from "../support/status-fixtures";
 
@@ -113,7 +113,7 @@ test("no people line is wider than 75 columns with an 80-character name", () => 
     const users = [person(1, name, ADMIN), person(1234, name), gone(3, name, "2026-12-09T15:00:00Z")];
     const v = peopleView(users, [], OPTIONS);
     for (const line of [...v.header, ...users.flatMap((u) => v.detail(u.id))]) expect(widthOf(line)).toBeLessThanOrEqual(75);
-    for (const line of v.rows.flatMap((r) => r.lines)) expect(widthOf(line)).toBeLessThanOrEqual(ROW_TEXT_WIDTH);
+    for (const line of v.rows.flatMap((r) => r.lines)) expect(widthOf(line)).toBeLessThanOrEqual(rowTextWidth());
     // The words after a long name stay on screen, and the detail gives the name whole.
     expect(rows(v)[0]).toContain("(account 1) (you) admin active");
     expect(v.detail(1234).join("")).toContain(name);

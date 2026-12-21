@@ -1,7 +1,7 @@
 import type { AdminDevice } from "@irl/shared";
 import { expect, test } from "bun:test";
 import { devicesAdminView, removeDeviceConfirm } from "../../src/view/admin-devices";
-import { ROW_TEXT_WIDTH } from "../../src/view/table";
+import { rowTextWidth } from "../../src/view/table";
 import { widthOf } from "../../src/view/width";
 import { at, MIN, NOW, TZ } from "../support/status-fixtures";
 
@@ -68,7 +68,7 @@ test("no devices line is wider than 75 columns with an 80-character device name 
   const long = device(1, { name: "D".repeat(80), user_display_name: "W".repeat(80), platform: "P".repeat(32), limited_until: "2026-12-15T18:45:00Z" });
   const v = devicesAdminView([long, device(2, { name: "名".repeat(80), user_display_name: "名".repeat(80) })], { ...OPTIONS, filterUserId: 2 });
   for (const line of v.header) expect(widthOf(line)).toBeLessThanOrEqual(75);
-  for (const line of v.rows.flatMap((r) => r.lines)) expect(widthOf(line)).toBeLessThanOrEqual(ROW_TEXT_WIDTH);
+  for (const line of v.rows.flatMap((r) => r.lines)) expect(widthOf(line)).toBeLessThanOrEqual(rowTextWidth());
   expect(v.rows[0]!.lines[0]).toEndWith("this device");
 });
 

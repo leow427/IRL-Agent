@@ -1,7 +1,7 @@
 import type { AdminViewer, AdminViewersResponse } from "@irl/shared";
 import { expect, test } from "bun:test";
-import { DIALOG_TEXT_WIDTH, SCREEN_TEXT_WIDTH } from "../../src/view/profile";
-import { ROW_TEXT_WIDTH } from "../../src/view/table";
+import { dialogTextWidth, screenTextWidth } from "../../src/view/profile";
+import { rowTextWidth } from "../../src/view/table";
 import { linkShown, newLinkConfirm, removeViewerConfirm, viewersView } from "../../src/view/viewers";
 import { widthOf } from "../../src/view/width";
 import { TZ } from "../support/status-fixtures";
@@ -105,10 +105,10 @@ test("no viewers line is wider than 75 columns with an 80-character name", () =>
   for (const name of ["W".repeat(80), "界".repeat(80), `Person\n${"A".repeat(73)}`]) {
     const list = [1, 2].map((id) => viewer(id, name, { last_visit_at: "2026-12-14T05:30:00Z", browsers: 12, link_expires_at: "2026-12-21T05:30:00Z" }));
     const v = view(list, { notice_is_default: false });
-    for (const line of [...v.header, ...v.detail(1)]) expect(widthOf(line)).toBeLessThanOrEqual(SCREEN_TEXT_WIDTH);
-    for (const line of v.rows.flatMap((r) => r.lines)) expect(widthOf(line)).toBeLessThanOrEqual(ROW_TEXT_WIDTH);
+    for (const line of [...v.header, ...v.detail(1)]) expect(widthOf(line)).toBeLessThanOrEqual(screenTextWidth());
+    for (const line of v.rows.flatMap((r) => r.lines)) expect(widthOf(line)).toBeLessThanOrEqual(rowTextWidth());
     const shown = linkShown(name, "http://localhost:8787/", 0, null);
-    for (const line of [...shown.before, ...shown.after]) expect(widthOf(line)).toBeLessThanOrEqual(DIALOG_TEXT_WIDTH);
+    for (const line of [...shown.before, ...shown.after]) expect(widthOf(line)).toBeLessThanOrEqual(dialogTextWidth());
     expect([...v.header, ...v.detail(1), ...v.rows.flatMap((r) => r.lines)].join("")).not.toContain("\n");
   }
 });

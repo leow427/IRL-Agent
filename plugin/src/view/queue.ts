@@ -1,5 +1,5 @@
 import type { StatusResponse } from "@irl/shared";
-import { SCREEN_TEXT_WIDTH } from "./profile";
+import { screenTextWidth } from "./profile";
 import { formatLabTime } from "./time";
 import { cutName, fitLine, wrapText } from "./width";
 
@@ -23,7 +23,7 @@ function holderLine(s: StatusResponse, now: number): string {
  * cuts them, so the words and times after a name stay on screen.
  */
 export function queueScreen(s: StatusResponse | null, now: number): string[] {
-  if (s === null) return [...wrapText("The queue cannot be shown: the lab service cannot be reached, or you are not signed in.", SCREEN_TEXT_WIDTH), "", "Escape: back"];
+  if (s === null) return [...wrapText("The queue cannot be shown: the lab service cannot be reached, or you are not signed in.", screenTextWidth()), "", "Escape: back"];
   const time = (iso: string) => formatLabTime(Date.parse(iso), s.time_zone, now);
   const { entries, your_position } = s.queue;
   const next = s.next_booking;
@@ -40,5 +40,5 @@ export function queueScreen(s: StatusResponse | null, now: number): string[] {
     "",
     your_position !== null ? "l: leave the queue · Escape: back" : s.machine.held_by_you ? "Escape: back" : "j: join the queue · Escape: back",
   ];
-  return lines.map((l) => fitLine(l, SCREEN_TEXT_WIDTH));
+  return lines.map((l) => fitLine(l, screenTextWidth()));
 }

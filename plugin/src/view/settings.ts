@@ -1,6 +1,6 @@
 import type { SettingInfo } from "@irl/shared";
-import { SCREEN_TEXT_WIDTH } from "./profile";
-import { type AdminListRow, ROW_TEXT_WIDTH, table } from "./table";
+import { screenTextWidth } from "./profile";
+import { type AdminListRow, rowTextWidth, table } from "./table";
 import { fitLine, widthOf, wrapText } from "./width";
 
 /** The parts of a setting's JSON Schema that the screen reads. */
@@ -135,10 +135,11 @@ const DEFAULT_MARK = " (default)";
  */
 export function settingsView(catalog: SettingInfo[], selectedKey: string | null): { header: string[]; rows: AdminListRow<string>[]; detail: string[] } {
   const labels = Math.min(LABEL_WIDTH, Math.max(0, ...catalog.map((s) => widthOf(s.label))));
-  const room = ROW_TEXT_WIDTH - labels - 2;
+  const room = rowTextWidth() - labels - 2;
   const value = (s: SettingInfo) =>
-    Bun.deepEquals(s.value, s.default) ? fitLine(formatSettingValue(s), room - DEFAULT_MARK.length) + DEFAULT_MARK : formatSettingValue(s);
-  const [, ...lines] = table([{ title: "", width: labels }, { title: "", width: "rest" }], catalog.map((s) => [s.label, value(s)]), ROW_TEXT_WIDTH);
+    // A fixed value is always the default, and says so as "fixed" (O-3).
+    Bun.deepEquals(s.value, s.default) && !("const" in s.schema) ? fitLine(formatSettingValue(s), room - DEFAULT_MARK.length) + DEFAULT_MARK : formatSettingValue(s);
+  const [, ...lines] = table([{ title: "", width: labels }, { title: "", width: "rest" }], catalog.map((s) => [s.label, value(s)]), rowTextWidth());
   const rows = catalog.flatMap((s, i): AdminListRow<string>[] => [
     ...(s.group === catalog[i - 1]?.group ? [] : [{ key: null, lines: i === 0 ? [s.group] : ["", s.group] }]),
     { key: s.key, lines: [lines[i]!] },
@@ -149,6 +150,6 @@ export function settingsView(catalog: SettingInfo[], selectedKey: string | null)
   return {
     header: [],
     rows,
-    detail: [s.key, ...wrapText(allowedRange(s) ?? "", SCREEN_TEXT_WIDTH), fitLine(s.unit === "text" ? defaultValue : `${defaultValue}.`, SCREEN_TEXT_WIDTH)].filter(Boolean),
+    detail: [s.key, ...wrapText(allowedRange(s) ?? "", screenTextWidth()), fitLine(s.unit === "text" ? defaultValue : `${defaultValue}.`, screenTextWidth())].filter(Boolean),
   };
 }

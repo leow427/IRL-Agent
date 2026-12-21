@@ -1,7 +1,7 @@
 import type { AdminBooking, AdminCurrentTurnResponse, MaintenanceBlock, MaintenanceResponse, StatusResponse } from "@irl/shared";
-import { CHOICE_TEXT_WIDTH } from "./booking";
-import { SCREEN_TEXT_WIDTH } from "./profile";
-import { type AdminListRow, type Column, ROW_TEXT_WIDTH, table } from "./table";
+import { choiceTextWidth } from "./booking";
+import { screenTextWidth } from "./profile";
+import { type AdminListRow, type Column, rowTextWidth, table } from "./table";
 import { addDays, formatDay, formatLocalTime, labDay, labInstant, labMinuteOfDay } from "./time";
 import { cutName, fitLine, wrapText } from "./width";
 
@@ -57,6 +57,8 @@ const STATES: Record<AdminBooking["state"], string> = {
   cancelled: "cancelled",
 };
 const stateWords = (b: AdminBooking) => REASONS[`${b.state} ${b.end_reason}`] ?? STATES[b.state];
+/** A block's state in words, as a booking's (O-2). The screen lists only blocks not yet over. */
+const blockWords = (b: MaintenanceBlock, now: number) => (b.removed_at !== null ? "removed" : Date.parse(b.start_at) <= now ? "under way" : "planned");
 
 /** The days shown, `week` weeks from this one: 9 days from yesterday on the lab's calendar. */
 export function bookingWindow(now: number, tz: string, week: number): { from: number; to: number } {
@@ -114,14 +116,14 @@ export function adminBookingsView(o: {
   const cells = (s: Span, last: string) => [formatDay(Date.parse(s.start_at), tz), times(...spanOf(s), tz), last];
   const [heading, ...lines] = table(
     COLUMNS,
-    [...bookings.map((b) => cells(b, cut(b.owner.display_name))), ...blocks.map((b) => cells(b, b.removed_at === null ? "" : "removed"))],
-    ROW_TEXT_WIDTH,
+    [...bookings.map((b) => cells(b, cut(b.owner.display_name))), ...blocks.map((b) => cells(b, blockWords(b, o.now)))],
+    rowTextWidth(),
   );
   const none = (text: string): AdminListRow<BookingKey> => ({ key: null, lines: [text] });
   return {
     header: [
-      ...wrapText(nowLine(o.status, tz, o.now, bookings, o.turn ?? null), SCREEN_TEXT_WIDTH),
-      ...wrapText(`Maintenance mode: ${mode ? "on. No turns start, and bookings are cancelled as they start." : "off."}`, SCREEN_TEXT_WIDTH),
+      ...wrapText(nowLine(o.status, tz, o.now, bookings, o.turn ?? null), screenTextWidth()),
+      ...wrapText(`Maintenance mode: ${mode ? "on. No turns start, and bookings are cancelled as they start." : "off."}`, screenTextWidth()),
       "",
       `Bookings from ${labDay(o.from, tz)} to ${labDay(o.to - 1, tz)}`,
       `Times are in the lab's zone, ${tz}.`,
@@ -131,7 +133,7 @@ export function adminBookingsView(o: {
     rows: [
       ...bookings.map((b, i) => ({
         key: { kind: "booking" as const, id: b.id },
-        lines: [lines[i]!, fitLine(`  ${stateWords(b)} · ${b.project?.name ?? "no project"}`, ROW_TEXT_WIDTH)],
+        lines: [lines[i]!, fitLine(`  ${stateWords(b)} · ${b.project?.name ?? "no project"}`, rowTextWidth())],
       })),
       ...(bookings.length === 0 ? [none("No bookings in these days.")] : []),
       { key: null, lines: ["", "Maintenance blocks"] },
@@ -202,7 +204,7 @@ export function blockConfirm(startAt: number | "now", endAt: number, overlaps: A
     overlaps.some((b) => b.state === "active")
       ? "The booking under way is cancelled as soon as the block is added, and its turn ends after the handover grace."
       : "A turn under way when it starts ends after the handover grace.",
-  ].flatMap((l) => wrapText(l, CHOICE_TEXT_WIDTH));
+  ].flatMap((l) => wrapText(l, choiceTextWidth()));
 }
 
 export const removeBlockConfirm = (b: MaintenanceBlock, tz: string): string =>

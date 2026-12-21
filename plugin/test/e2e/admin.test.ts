@@ -26,10 +26,10 @@ import { adminUsageView } from "../../src/view/admin-usage";
 import { auditView } from "../../src/view/audit";
 import { hardwareView } from "../../src/view/hardware";
 import { peopleView, profileLines } from "../../src/view/people";
-import { DIALOG_TEXT_WIDTH, SCREEN_TEXT_WIDTH } from "../../src/view/profile";
+import { dialogTextWidth, screenTextWidth } from "../../src/view/profile";
 import { settingsView } from "../../src/view/settings";
 import { systemView } from "../../src/view/system";
-import { type AdminListRow, ROW_TEXT_WIDTH } from "../../src/view/table";
+import { type AdminListRow, rowTextWidth } from "../../src/view/table";
 import { linkShown, viewersView } from "../../src/view/viewers";
 import { widthOf } from "../../src/view/width";
 import { filesIn, startLab, stateOf } from "../support/lab";
@@ -389,7 +389,7 @@ test("every admin screen's lines fit an 80-column screen with the answers of thi
     viewers: { lines: [...shownViewers.header, ...viewers.viewers.flatMap((v) => shownViewers.detail(v.id))], rows: shownViewers.rows },
   };
   for (const [name, { lines, rows }] of Object.entries(screens)) {
-    const wide = [...lines.filter((l) => widthOf(l) > SCREEN_TEXT_WIDTH), ...(rows ?? []).flatMap((r) => r.lines).filter((l) => widthOf(l) > ROW_TEXT_WIDTH)];
+    const wide = [...lines.filter((l) => widthOf(l) > screenTextWidth()), ...(rows ?? []).flatMap((r) => r.lines).filter((l) => widthOf(l) > rowTextWidth())];
     expect([name, wide]).toEqual([name, []]);
     // A screen with nothing on it would fit too.
     expect(lines.length + (rows ?? []).length).toBeGreaterThan(3);
@@ -397,7 +397,7 @@ test("every admin screen's lines fit an 80-column screen with the answers of thi
 
   const shown = linkShown(LONG_NAME, link, Date.parse(expires_at), tz);
   const block = blockConfirm("now", to, d.bookings.bookings, tz);
-  for (const line of [...shown.before, ...shown.after, ...block]) expect(widthOf(line)).toBeLessThanOrEqual(DIALOG_TEXT_WIDTH);
+  for (const line of [...shown.before, ...shown.after, ...block]) expect(widthOf(line)).toBeLessThanOrEqual(dialogTextWidth());
 }, TIMEOUT_MS);
 
 const listed = (name: string, v: { header: string[]; rows: AdminListRow<unknown>[] }) => ({ [name]: { lines: v.header, rows: v.rows } });

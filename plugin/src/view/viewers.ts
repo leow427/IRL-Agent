@@ -3,8 +3,8 @@ import { LOOPBACK } from "../core/service-url";
 import { accountNames } from "./admin";
 import { formatStamp } from "./devices";
 import { QUESTION_NAME_WIDTH } from "./people";
-import { DIALOG_TEXT_WIDTH, SCREEN_TEXT_WIDTH } from "./profile";
-import { type AdminListRow, type Column, ROW_TEXT_WIDTH, table } from "./table";
+import { dialogTextWidth, screenTextWidth } from "./profile";
+import { type AdminListRow, type Column, rowTextWidth, table } from "./table";
 import { labDay } from "./time";
 import { cutName, wrapText } from "./width";
 
@@ -38,7 +38,7 @@ export function viewersView(
       String(v.browsers),
       v.link_expires_at === null ? "none" : `works until ${day(v.link_expires_at)}`,
     ]),
-    ROW_TEXT_WIDTH,
+    rowTextWidth(),
   );
   return {
     header: [
@@ -49,11 +49,11 @@ export function viewersView(
       ...(viewers.length === 0
         ? ["", "No viewers yet. Press a to add one."]
         : [o.tz === null ? "Days are in UTC." : `Days are in the lab's zone, ${o.tz}.`, "Browsers: how many are signed in now.", "", `  ${heading}`]),
-    ].flatMap((l) => wrapText(l, SCREEN_TEXT_WIDTH)),
+    ].flatMap((l) => wrapText(l, screenTextWidth())),
     rows: viewers.map((v, i) => ({ key: v.id, lines: [lines[i]!] })),
     detail(id) {
       const v = viewers.find((x) => x.id === id);
-      return v === undefined ? [] : wrapText(`${cutName(v.name, Infinity)} was added on ${day(v.created_at)}.`, SCREEN_TEXT_WIDTH);
+      return v === undefined ? [] : wrapText(`${cutName(v.name, Infinity)} was added on ${day(v.created_at)}.`, screenTextWidth());
     },
   };
 }
@@ -65,12 +65,12 @@ const cut = (name: string) => cutName(name, QUESTION_NAME_WIDTH);
  * copy the break: the renderer wraps it, and copies it whole. `tz` is null without a status, which names the lab's zone.
  */
 export const linkShown = (name: string, link: string, expiresAt: number, tz: string | null): { before: string[]; link: string; after: string[] } => ({
-  before: wrapText(`Link for ${cut(name)}. It works once, until ${formatStamp(expiresAt, tz ?? "UTC")}${tz === null ? " UTC" : ""}. Send it only to them.`, DIALOG_TEXT_WIDTH),
+  before: wrapText(`Link for ${cut(name)}. It works once, until ${formatStamp(expiresAt, tz ?? "UTC")}${tz === null ? " UTC" : ""}. Send it only to them.`, dialogTextWidth()),
   link,
   after: [
     "It is not shown again.",
     // Until phase 5 the client reaches the service through a port forward of its own.
-    ...(LOOPBACK.has(new URL(link).hostname) ? wrapText("This address works only on this computer. Someone on another computer cannot open it.", DIALOG_TEXT_WIDTH) : []),
+    ...(LOOPBACK.has(new URL(link).hostname) ? wrapText("This address works only on this computer. Someone on another computer cannot open it.", dialogTextWidth()) : []),
   ],
 });
 

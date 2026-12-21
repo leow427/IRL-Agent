@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { CalendarResponse, OwnBookingsResponse } from "@irl/shared";
-import { BOOK_KEYS, CHOICE_TEXT_WIDTH, bookConfirm, bookingChoices, bookScreen, cancelText, extendOptions, releaseText, runningBooking, upcoming } from "../../src/view/booking";
+import { BOOK_KEYS, choiceTextWidth, bookConfirm, bookingChoices, bookScreen, cancelText, extendOptions, releaseText, runningBooking, upcoming } from "../../src/view/booking";
 import { isOnStep, localMidnight, nextDay } from "../../../service/src/scheduler/lab-time";
 import { formatLocalTime } from "../../src/view/time";
 import { widthOf } from "../../src/view/width";
@@ -148,9 +148,9 @@ test("the booking dialogs fit the medium dialog's text width", () => {
   const late = Date.parse("2026-12-15T05:00:00Z");
   for (const t of [bookConfirm(late, late + 3 * HOUR, TZ, long, () => HOUR), cancelText(b, TZ), releaseText("booked"), releaseText("walk_up")]) {
     const buttons = t.buttons.map((x, i) => `${i === 0 ? ">" : " "} [ ${x} ]`).join("   ");
-    for (const l of [t.title, ...t.lines, buttons]) expect(widthOf(l)).toBeLessThanOrEqual(CHOICE_TEXT_WIDTH);
+    for (const l of [t.title, ...t.lines, buttons]) expect(widthOf(l)).toBeLessThanOrEqual(choiceTextWidth());
   }
-  expect(CHOICE_TEXT_WIDTH).toBe(56);
+  expect(choiceTextWidth()).toBe(56);
 });
 
 test("/release and /extend say what they do, and /extend offers the ends after the running booking", () => {
@@ -184,7 +184,7 @@ test("the person's upcoming bookings are listed in order, with the selected one 
     "  Mon 14  1:00 PM to 2:00 PM · running",
     "> Tue 15  1:00 PM to 2:00 PM · Robot arm",
     "",
-    ...BOOK_KEYS,
+    BOOK_KEYS.join(" · "),
   ]);
   expect(bookScreen([], TZ, 0)[2]).toBe("You have no bookings coming up.");
   expect(cancelText(later, TZ)).toEqual({ title: "Cancel this booking?", lines: ["Tue 15 1:00 PM to 2:00 PM"], buttons: ["Cancel the booking", "Keep it"] });

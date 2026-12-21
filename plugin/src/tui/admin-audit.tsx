@@ -5,7 +5,7 @@ import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
 import { accountNames } from "../view/admin";
 import { AUDIT_GROUPS, auditView, chainLine } from "../view/audit";
-import { CHOICE_TEXT_WIDTH } from "../view/booking";
+import { choiceTextWidth } from "../view/booking";
 import { adminListScreen, type ListCtx, read } from "./admin-list";
 import type { Scope } from "./booking-scope";
 import type { IrlClient } from "./client";
@@ -124,7 +124,7 @@ export function createAdminAuditScreen(ctx: Plugin.Context, irl: IrlClient, scop
         label: "filter by person",
         run: (c) => {
           if (modal(ctx)) return false;
-          const people = [...accountNames(c.data.users.map((u) => [u.id, u.display_name]), CHOICE_TEXT_WIDTH)].sort((a, b) => a[1].localeCompare(b[1]));
+          const people = [...accountNames(c.data.users.map((u) => [u.id, u.display_name]), choiceTextWidth())].sort((a, b) => a[1].localeCompare(b[1]));
           const options = [{ title: "Everyone", value: null }, ...people.map(([value, title]) => ({ title, value }))];
           void pick(c, "Show entries about whom?", options, query.person, (person) => ({ person }));
         },

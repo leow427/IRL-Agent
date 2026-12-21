@@ -1,6 +1,6 @@
 import type { Budgets, Notes, Section } from "../core/memory/notes";
 import type { CardText } from "./cards";
-import { SCREEN_TEXT_WIDTH } from "./profile";
+import { screenTextWidth } from "./profile";
 import { fitLine, widthOf, wrapText } from "./width";
 
 /** What `/memory` shows: the signed-in account's notes and switch. `notes` is null when the file does not parse. */
@@ -29,7 +29,7 @@ const count = (n: number, budget: number) => `${n.toLocaleString("en-US")} / ${b
 /** A heading with its count set to end at the design's column. */
 function heading(label: string, counted: string): string {
   const gap = Math.max(1, COUNT_END - widthOf(label) - widthOf(counted));
-  return fitLine(`${label}${" ".repeat(gap)}${counted}`, SCREEN_TEXT_WIDTH);
+  return fitLine(`${label}${" ".repeat(gap)}${counted}`, screenTextWidth());
 }
 
 /** The folders in screen order: this folder first, then the others as the file lists them. */
@@ -69,10 +69,10 @@ export function memoryScreen(m: MemoryShown, here: string, selected: number): { 
     }
     lines.push(...rows);
   };
-  const note = (text: string) => add(wrapText(`    ${text}`, SCREEN_TEXT_WIDTH), 4);
+  const note = (text: string) => add(wrapText(`    ${text}`, screenTextWidth()), 4);
   const n = m.notes;
   if (n === null) {
-    lines.push(...wrapText(m.problem ?? "", SCREEN_TEXT_WIDTH), ...wrapText("Your agent receives no notes until the file is fixed in an editor, or forgotten with f.", SCREEN_TEXT_WIDTH));
+    lines.push(...wrapText(m.problem ?? "", screenTextWidth()), ...wrapText("Your agent receives no notes until the file is fixed in an editor, or forgotten with f.", screenTextWidth()));
     lines.push("", m.enabled ? MEMORY_KEYS.on[1] : MEMORY_KEYS.off[1]);
     return { lines, selectedRow };
   }

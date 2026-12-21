@@ -1,5 +1,5 @@
 import type { AccountInfo, DeviceInfo, DeviceListResponse } from "@irl/shared";
-import { SCREEN_TEXT_WIDTH } from "./profile";
+import { screenTextWidth } from "./profile";
 import { formatLabTime, formatLocalTime, labDay } from "./time";
 import { cutName, fitLine } from "./width";
 
@@ -53,5 +53,5 @@ export function devicesView(list: DevicesShown, tz: string, now: number, selecte
     "",
     "Up and Down: select · d: remove it · g: generate a one-time code",
     "c: turn the one-time code on or off · Escape: back",
-  ].map((l) => fitLine(l, SCREEN_TEXT_WIDTH));
+  ].map((l) => fitLine(l, screenTextWidth()));
 }

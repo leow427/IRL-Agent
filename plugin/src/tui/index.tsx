@@ -6,6 +6,7 @@ import type { RpcOps } from "../rpc-ops";
 import { alertBanner } from "../view/admin";
 import { NOTICE_TITLE, noticeText, RECORDS_TITLE, UPDATE_DIALOG } from "../view/greeting";
 import { statusLine } from "../view/status-line";
+import { followColumns } from "../view/width";
 import { createAdminScreens } from "./admin";
 import { createBookScreen } from "./book";
 import { createScope } from "./booking-scope";
@@ -46,6 +47,11 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   // Countdowns move every second.
   const [now, setNow] = createSignal(Date.now());
   const tick = setInterval(() => (setNow(Date.now()), reactNow()), 1000);
+  // F-1: the views wrap their text to the terminal's width, and a screen draws again when it changes.
+  const [columns, setColumns] = createSignal(ctx.renderer.width);
+  const resized = (width: number) => setColumns(width);
+  ctx.renderer.on("resize", resized);
+  followColumns(columns);
 
   irl.onState((s) => (setState(s), reactNow()), events.signal);
   irl.onToast((t) => ctx.ui.toast.show(t), events.signal);
@@ -98,7 +104,10 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     react(state(), ctx.ui.model.current());
     profile.account(userId());
     memory.account(userId());
+    const moved = labMoved();
     if (bookings.set(userId())) (book.account(), calendar.account());
+    // O-5: an admin's change to the bookings shows in the status, and the booking screens on screen read again.
+    else if (moved) (book.refresh(), calendar.refresh());
     if (records.set(userId())) (usage.account(), devices.account(), noticeScreen.account(), admin.account());
     admin.alerts();
     cards.update();
@@ -107,6 +116,14 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     questions.retry();
   };
   const userId = () => state()?.account?.userId ?? null;
+  /** The last status but its clock, and whether the status has changed since it. */
+  let lab = "";
+  const labMoved = () => {
+    const status = state()?.status;
+    const seen = lab;
+    lab = status ? JSON.stringify({ ...status, now: null }) : "";
+    return lab !== seen;
+  };
 
   const cards = createRoot((disposeRoot) => {
     const shown = showCards(ctx, irl, state, now, (id) => run[id]?.());
@@ -256,6 +273,8 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     unclaimGreeting();
     cards.dispose();
     ctx.renderer.keyInput.off("keypress", finishGreeting);
+    ctx.renderer.off("resize", resized);
+    followColumns();
     greeting.dispose();
     notice.close();
     questions.dispose();

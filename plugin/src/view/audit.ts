@@ -1,7 +1,7 @@
 import type { AuditAction, AuditEntry, AuditVerifyResponse } from "@irl/shared";
 import { formatStamp } from "./devices";
-import { SCREEN_TEXT_WIDTH } from "./profile";
-import { type AdminListRow, ROW_TEXT_WIDTH } from "./table";
+import { screenTextWidth } from "./profile";
+import { type AdminListRow, rowTextWidth } from "./table";
 import { fitLine, widthOf, wrapText } from "./width";
 
 /** The kinds of entry the Audit log screen filters by. A prefix is the `action` of `GET /api/admin/audit`. */
@@ -160,13 +160,13 @@ export function auditView(o: {
   const empty = o.group === null && o.person === null ? "The audit log is empty." : "No entry matches. Press c to clear the filters.";
   return {
     header: [
-      ...(o.chain === null ? [] : wrapText(chainLine(o.chain), SCREEN_TEXT_WIDTH)),
-      ...wrapText(line(`Showing ${o.group ?? "everything"}${o.person === null ? "" : `, about ${o.person}`}, newest first.`), SCREEN_TEXT_WIDTH),
+      ...(o.chain === null ? [] : wrapText(chainLine(o.chain), screenTextWidth())),
+      ...wrapText(line(`Showing ${o.group ?? "everything"}${o.person === null ? "" : `, about ${o.person}`}, newest first.`), screenTextWidth()),
       o.tz === null ? "Times are in UTC." : `Times are in the lab's zone, ${tz}.`,
-      ...(o.entries.length === 0 ? [] : [o.more ? "Press ] for older entries." : "These are the oldest entries."]),
+      ...(o.entries.length === 0 ? [] : [o.more ? "Press ] for older entries." : "No older entries follow."]),
       "",
       ...(o.entries.length === 0 ? [empty] : []),
     ],
-    rows: o.entries.map((e) => ({ key: e.id, lines: stampedLines(e.at, tz, auditSentence(e, o.names, o.labels, tz), ROW_TEXT_WIDTH) })),
+    rows: o.entries.map((e) => ({ key: e.id, lines: stampedLines(e.at, tz, auditSentence(e, o.names, o.labels, tz), rowTextWidth()) })),
   };
 }

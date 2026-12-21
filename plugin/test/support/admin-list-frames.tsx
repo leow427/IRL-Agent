@@ -209,6 +209,22 @@ press("w");
 (out.figures as unknown[]).push(await firstLine());
 f.renderer.destroy();
 
+// O-1: a line as wide as the screen's text, 75 columns, keeps a blank column before the scroll bar.
+const wide = adminListScreen<number, number>(ctx as never, { account: () => 2, banner } as never, {
+  name: "admin_wide",
+  title: "Wide",
+  load: async () => ({ ok: true, value: 0 }),
+  view: () => ({ header: [], rows: Array.from({ length: 30 }, (_, i) => ({ key: i, lines: ["x".repeat(73)] })) }),
+  actions: [],
+});
+const w = await testRender(() => <Show when={route().name === "admin_wide"}>{render({})}</Show>, { width: 80, height: 12 });
+wide.open();
+await Bun.sleep(5);
+for (let i = 0; i < 3; i++) await w.renderOnce();
+const row = w.captureCharFrame().split("\n").find((l) => l.includes("> x"))!;
+out.wide = { text: row.lastIndexOf("x") + 1, bar: row.search(/[█▀▄]/) };
+w.renderer.destroy();
+
 // The Projects screen, which has a frame of its own.
 const projects = createReadScreen(ctx as never, { call: async () => ({ ok: true, output: { projects: [] } }) } as never, { account: () => 2 } as never, {
   name: "admin_projects",

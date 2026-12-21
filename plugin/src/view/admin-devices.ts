@@ -1,6 +1,6 @@
 import type { AdminDevice } from "@irl/shared";
 import { deviceLines } from "./devices";
-import { type AdminListRow, type Column, ROW_TEXT_WIDTH, table } from "./table";
+import { type AdminListRow, type Column, rowTextWidth, table } from "./table";
 import { cutName } from "./width";
 
 const COLUMNS: Column[] = [
@@ -26,7 +26,7 @@ export function devicesAdminView(
   const [heading, ...firstLines] = table(
     COLUMNS,
     shown.map((d) => [d.user_display_name, d.name, d.platform, d.id === o.currentDeviceId ? "this device" : ""]),
-    ROW_TEXT_WIDTH,
+    rowTextWidth(),
   );
   return {
     header: [

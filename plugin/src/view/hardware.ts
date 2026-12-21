@@ -1,7 +1,7 @@
 import type { AdminHardwareResponse, HardwareWindow } from "@irl/shared";
 import { sparkline, timeAxis } from "./chart";
 import { formatStamp } from "./devices";
-import { SCREEN_TEXT_WIDTH } from "./profile";
+import { screenTextWidth } from "./profile";
 import { formatCount, formatDuration, plural } from "./time";
 import { fitLine, wrapText } from "./width";
 
@@ -23,7 +23,7 @@ const ofTotal = (total: string | null) => (total === null ? " GiB" : ` of ${tota
 
 /** Why there is no reading of now, or nothing while the reads work and one is `known`. */
 export function noReading(failingSince: string | null, known: boolean, tz: string): string[] {
-  if (failingSince !== null) return wrapText(`No reading from the engine since ${formatStamp(Date.parse(failingSince), tz)}. It may be down or loading the model.`, SCREEN_TEXT_WIDTH);
+  if (failingSince !== null) return wrapText(`No reading from the engine since ${formatStamp(Date.parse(failingSince), tz)}. It may be down or loading the model.`, screenTextWidth());
   return known ? [] : ["No reading from the engine yet."];
 }
 
@@ -31,7 +31,7 @@ export function noReading(failingSince: string | null, known: boolean, tz: strin
 export function hardwareView(h: AdminHardwareResponse): string[] {
   const [from, to] = [Date.parse(h.from), Date.parse(h.to)];
   const stamp = (iso: string) => formatStamp(Date.parse(iso), h.time_zone);
-  const wrap = (line: string) => wrapText(line, SCREEN_TEXT_WIDTH);
+  const wrap = (line: string) => wrapText(line, screenTextWidth());
   const { current: c, series: s } = h;
   const failing = h.failing_since !== null;
 

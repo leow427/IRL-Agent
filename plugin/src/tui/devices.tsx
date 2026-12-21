@@ -2,7 +2,7 @@ import type { CodeResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
-import { CHOICE_TEXT_WIDTH } from "../view/booking";
+import { choiceTextWidth } from "../view/booking";
 import { DEVICES_COPY, devicesView } from "../view/devices";
 import { wrapText } from "../view/width";
 import { ask } from "./book";
@@ -29,7 +29,7 @@ export function createDevicesScreen(ctx: Plugin.Context, irl: IrlClient, choice:
   }
 
   async function remove(at: number, d: RpcOps["devices"]["output"]["devices"][number], requireCode: RpcOps["devices"]["output"]["require_code"]): Promise<void> {
-    const text = { title: DEVICES_COPY.removeTitle, lines: wrapText(DEVICES_COPY.remove(d, requireCode), CHOICE_TEXT_WIDTH), buttons: [...DEVICES_COPY.removeButtons] };
+    const text = { title: DEVICES_COPY.removeTitle, lines: wrapText(DEVICES_COPY.remove(d, requireCode), choiceTextWidth()), buttons: [...DEVICES_COPY.removeButtons] };
     if ((await ask(ctx, choice, scope, text, 1)) !== 0 || scope.account() !== at) return;
     await change("remove_device", { user_id: at, id: d.id });
   }

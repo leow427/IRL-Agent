@@ -1,6 +1,6 @@
 import type { UsageResponse } from "@irl/shared";
 import { codeLine, deviceLines, formatStamp } from "./devices";
-import { changeLine, SCREEN_TEXT_WIDTH } from "./profile";
+import { changeLine, screenTextWidth } from "./profile";
 import { addDays, formatCount, formatHours, formatLabTime, labDay, plural } from "./time";
 import { cutName, fitLine, wrapText } from "./width";
 
@@ -70,18 +70,18 @@ export function usageView(u: UsageResponse, tz: string, now: number): string[] {
     "",
     "Profile",
     ...(change === null ? [] : [`  ${change}`]),
-    ...(u.profile.body === "" ? ["  You have no profile."] : u.profile.body.split("\n").flatMap((l) => wrapText(`  ${l}`, SCREEN_TEXT_WIDTH))),
+    ...(u.profile.body === "" ? ["  You have no profile."] : u.profile.body.split("\n").flatMap((l) => wrapText(`  ${l}`, screenTextWidth()))),
     "",
     ...wrapText(
       u.requests.length >= USAGE_REQUEST_CAP
         ? `The service also keeps ${plural(u.daily.length, "daily total")} and may keep more request records than it sends. Only the newest ${formatCount(USAGE_REQUEST_CAP)} reach this laptop, and only they are saved. Save your records to see each one.`
         : `The service also keeps ${plural(u.requests.length, "request record")} and ${plural(u.daily.length, "daily total")}. Save your records to see each one.`,
-      SCREEN_TEXT_WIDTH,
+      screenTextWidth(),
     ),
     "",
     "s: save your records to a file · Escape: back",
   ];
-  return lines.map((l) => fitLine(l, SCREEN_TEXT_WIDTH));
+  return lines.map((l) => fitLine(l, screenTextWidth()));
 }
 
 /** PA-96: the file `/records` saves the records to, named for the lab day. */

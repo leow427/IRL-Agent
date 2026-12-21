@@ -2,7 +2,7 @@ import type { AdminUsageResponse, UsageDays } from "@irl/shared";
 import { accountNames } from "./admin";
 import { hourLabel } from "./calendar";
 import { hourChart } from "./chart";
-import { SCREEN_TEXT_WIDTH } from "./profile";
+import { screenTextWidth } from "./profile";
 import { type Column, table } from "./table";
 import { formatCount, formatDuration, formatHours, formatMonthDay, formatTokens, labDay, plural } from "./time";
 import { fitLine, widthOf, wrapText } from "./width";
@@ -18,7 +18,7 @@ const PROJECTS = [right("Booked", 7), right("Requests", 8), right("Machine time"
 
 /** A table whose first column holds names. A name wider than the column stands on its own line above its figures. */
 function namedTable(title: string, cols: Column[], rows: Array<[string, ...string[]]>): string[] {
-  const room = SCREEN_TEXT_WIDTH - cols.reduce((sum, c) => sum + Number(c.width) + 2, 0);
+  const room = screenTextWidth() - cols.reduce((sum, c) => sum + Number(c.width) + 2, 0);
   const long = rows.map(([name]) => widthOf(name) > room);
   const [head, ...body] = table([{ title, width: room }, ...cols], rows.map(([name, ...cells], i) => [long[i] ? "" : name, ...cells]));
   return [head!, ...body.flatMap((line, i) => (long[i] ? [rows[i]![0], line] : [line]))];
@@ -33,10 +33,10 @@ export function adminUsageView(u: AdminUsageResponse): string[] {
   });
   const years = ends[0]!.year !== ends[1]!.year;
   const title = `Last ${u.days} days (${ends.map((e) => (years ? `${e.day}, ${e.year}` : e.day)).join(" to ")}, lab time)`;
-  const none = (what: string) => wrapText(`No ${what} in these ${u.days} days, not counting cancelled bookings.`, SCREEN_TEXT_WIDTH);
+  const none = (what: string) => wrapText(`No ${what} in these ${u.days} days, not counting cancelled bookings.`, screenTextWidth());
   if (u.people.length === 0 && u.projects.length === 0) return [title, "", ...none("turns, bookings or requests")];
 
-  const names = accountNames(u.people.map((p) => [p.user_id, p.display_name]), SCREEN_TEXT_WIDTH);
+  const names = accountNames(u.people.map((p) => [p.user_id, p.display_name]), screenTextWidth());
   const { waits, median_ms, longest_ms } = u.queue;
   const most = Math.max(...u.hours);
   const busiest = u.hours.indexOf(most);
@@ -55,7 +55,7 @@ export function adminUsageView(u: AdminUsageResponse): string[] {
           : `Queue waits: ${formatCount(waits)}, median ${formatDuration(median_ms)}, longest ${formatDuration(longest_ms)}.`
       }`,
       `Requests ${formatCount(t.requests)}, machine time ${formatHours(t.busy_ms)}, tokens ${formatTokens(t.prompt_tokens)} in and ${formatTokens(t.completion_tokens)} out.`,
-    ].flatMap((l) => wrapText(l, SCREEN_TEXT_WIDTH)),
+    ].flatMap((l) => wrapText(l, screenTextWidth())),
     "",
     ...(most === 0
       ? []
@@ -86,7 +86,7 @@ export function adminUsageView(u: AdminUsageResponse): string[] {
           "",
           PROJECTS,
           u.projects.map((p) => [
-            fitLine(p.name ?? "No project", SCREEN_TEXT_WIDTH),
+            fitLine(p.name ?? "No project", screenTextWidth()),
             formatHours(p.booked_ms),
             formatCount(p.requests),
             formatHours(p.busy_ms),
