@@ -60,8 +60,10 @@ describe.skipIf(process.platform !== "win32" || !process.env.GITHUB_ACTIONS)("re
     const open = join(root, "open");
     mkdirSync(join(open, "irl-agent"), { recursive: true });
     await icacls(open, "/grant", "*S-1-5-11:(OI)(CI)M");
-    // Authenticated Users by name in any display language, not its SID.
-    await expect(checkOwners(spawnRun, [], [folder(join(open, "irl-agent", "config"))])).rejects.toThrow(/can be replaced by another account \((?!S-1-5-11\))[^)]+\)/);
+    // Authenticated Users by its name in the runner's display language, not its SID.
+    const [name] = await powershell(spawnRun, "(New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-11').Translate([System.Security.Principal.NTAccount]).Value");
+    expect(name).not.toBe("S-1-5-11");
+    await expect(checkOwners(spawnRun, [], [folder(join(open, "irl-agent", "config"))])).rejects.toThrow(`can be replaced by another account (${name})`);
   }, LIMIT);
 
   test("a folder is created closed, below one that lets Users write, and an existing one is refused unchanged", async () => {
