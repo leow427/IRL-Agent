@@ -26,7 +26,7 @@ afterEach(() => {
   t.cleanup();
 });
 
-const lastTurn = (c: SharingTestContext) => c.ctx.db.get<{ end_reason: string | null }>("SELECT end_reason FROM turns ORDER BY id DESC LIMIT 1")!;
+const lastTurn = (c: SharingTestContext) => c.ctx.db.get<{ end_reason: string | null; ended_at: number | null }>("SELECT end_reason, ended_at FROM turns ORDER BY id DESC LIMIT 1")!;
 const openTurns = (c: SharingTestContext) => c.ctx.db.get<{ n: number }>("SELECT count(*) AS n FROM turns WHERE ended_at IS NULL")!.n;
 const chat = (c: SharingTestContext, key: string) =>
   call(c.app, "POST", "/v1/chat/completions", { key, body: { model: "irl", messages: [{ role: "user", content: "hello" }] } });
@@ -368,5 +368,6 @@ test("a booked turn whose booking ended long before a restart still sees its boo
   }
   t2.sharing.scheduler.reconcile();
   expect(t2.engine.current()).toBeNull();
-  expect(lastTurn(t2).end_reason).toBe("booking_ended");
+  // Dated at the booking's end, not at the restart three days later (Phase 5 run, F-3).
+  expect(lastTurn(t2)).toMatchObject({ end_reason: "booking_ended", ended_at: endAt });
 });

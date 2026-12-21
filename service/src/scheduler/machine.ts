@@ -67,10 +67,13 @@ export interface MachineView {
 export type MachineAction =
   | { type: "remove_queue_entry"; entryId: number }
   | { type: "finish_handover"; turnId: number }
-  /** `at`, when set, is an end in the past: the end of the quiet time, not the moment the service noticed it. */
+  /**
+   * `at`, when set, dates the turn's end in the past: when the quiet time ran out or the start or end it reacts to happened,
+   * not when the service noticed it. A turn either action starts begins now.
+   */
   | { type: "end_turn"; turnId: number; reason: TurnEndReason; at?: number }
-  | { type: "continue_as_walk_up"; turnId: number; bookingId: number }
-  | { type: "start_own_booking"; turnId: number; bookingId: number }
+  | { type: "continue_as_walk_up"; turnId: number; bookingId: number; at?: number }
+  | { type: "start_own_booking"; turnId: number; bookingId: number; at?: number }
   | { type: "close_unstarted_booking"; bookingId: number }
   | { type: "cancel_for_maintenance"; bookingId: number }
   | { type: "withdraw_offer"; entryId: number }
@@ -101,7 +104,8 @@ const offeredEntry = (v: MachineView) => v.queue.find((e) => e.offeredAt !== nul
 const due = (v: MachineView, anchor: number, duration: number) => !v.paused && v.elapsed(anchor) >= duration;
 export const stillHere = (t: ViewTurn) => t.stillHereAt !== null && t.stillHereAt >= t.quietFrom;
 const endTurn = (turnId: number, reason: TurnEndReason): MachineAction => ({ type: "end_turn", turnId, reason });
-type EndTurn = Extract<MachineAction, { type: "end_turn" }>;
+type Dated = MachineAction & { at: number };
+const endTurnAt = (turnId: number, reason: TurnEndReason, at: number): Dated => ({ type: "end_turn", turnId, reason, at });
 /**
  * The wall time a timer from `anchor`, already due, ran out: the earliest t with `duration` of active time from `anchor`
  * to t. Active time to now only falls as t grows, so a binary search over whole milliseconds finds it.
@@ -120,12 +124,11 @@ const ranOutAt = (v: MachineView, anchor: number, duration: number) => {
  * A due quiet end, dated to the moment the quiet timer ran out, pausing with outages (S-22), rather than when the service
  * noticed it: a restart after downtime with no recorded outage, or a late pass, adds no held time (Phase 5 run, F-3).
  */
-const quietEnd = (v: MachineView, turn: ViewTurn, reason: TurnEndReason, quietMs: number): EndTurn | null =>
-  turn.inflight === 0 && due(v, turn.quietFrom, quietMs)
-    ? { type: "end_turn", turnId: turn.id, reason, at: ranOutAt(v, turn.quietFrom, quietMs) }
-    : null;
-/** F-3: a quiet end dated before what the other transition reacts to (a start, a booking's end) happened first. */
-const quietBefore = (quiet: EndTurn | null, at: number): quiet is EndTurn => quiet !== null && quiet.at! < at;
+const quietEnd = (v: MachineView, turn: ViewTurn, reason: TurnEndReason, quietMs: number): Dated | null =>
+  turn.inflight === 0 && due(v, turn.quietFrom, quietMs) ? endTurnAt(turn.id, reason, ranOutAt(v, turn.quietFrom, quietMs)) : null;
+/** F-3: the earliest dated end happened first; equal instants keep the PA-30 order of the list. */
+const earliest = (ends: (Dated | null)[]): Dated | null =>
+  ends.reduce<Dated | null>((a, e) => (e !== null && (a === null || e.at < a.at) ? e : a), null);
 
 /** The booking of the current booked turn. */
 export function currentBooking(v: MachineView): ViewBooking | null {
@@ -195,7 +198,7 @@ const closePassed = (v: MachineView): MachineAction | null => {
   return passed ? { type: "close_unstarted_booking", bookingId: passed.id } : null;
 };
 
-/** The first due transition in the PA-30 priority order, or null. */
+/** The first due transition in the PA-30 priority order, or null. Of a turn's due ends, the earliest dated one wins (F-3). */
 export function nextAction(v: MachineView): MachineAction | null {
   const { d, turn, now } = v;
 
@@ -209,19 +212,20 @@ export function nextAction(v: MachineView): MachineAction | null {
 
   if (turn?.kind === "walk_up") {
     if (v.maintenanceMode) return endTurn(turn.id, "maintenance");
-    const quiet = quietEnd(v, turn, "walk_up_quiet", d.walkUpQuietMs);
+    // A block or booking start and the S-08 limit are dated when they happened, like the quiet end.
     const block = v.blocks.find((b) => covers(b, now));
-    if (block) return quietBefore(quiet, block.startAt) ? quiet : endTurn(turn.id, "maintenance");
     const starting = v.bookings.find((b) => b.state === "scheduled" && covers(b, now));
-    if (starting) {
-      if (quietBefore(quiet, starting.startAt)) return quiet;
-      return starting.ownerUserId === turn.holderUserId
-        ? { type: "start_own_booking", turnId: turn.id, bookingId: starting.id }
-        : endTurn(turn.id, "booking_starting");
-    }
+    const startAt = starting && Math.max(turn.startedAt, starting.startAt);
     const anchor = limitAnchor(v);
-    if (anchor !== null && due(v, anchor, d.queueTurnMs)) return endTurn(turn.id, "queue_turn_over");
-    return quiet ?? closePassed(v);
+    const end = earliest([
+      block ? endTurnAt(turn.id, "maintenance", Math.max(turn.startedAt, block.startAt)) : null,
+      !starting ? null
+        : starting.ownerUserId === turn.holderUserId ? { type: "start_own_booking", turnId: turn.id, bookingId: starting.id, at: startAt! }
+        : endTurnAt(turn.id, "booking_starting", startAt!),
+      anchor !== null && due(v, anchor, d.queueTurnMs) ? endTurnAt(turn.id, "queue_turn_over", ranOutAt(v, anchor, d.queueTurnMs)) : null,
+      quietEnd(v, turn, "walk_up_quiet", d.walkUpQuietMs),
+    ]);
+    return end ?? closePassed(v);
   }
 
   if (turn) {
@@ -229,7 +233,8 @@ export function nextAction(v: MachineView): MachineAction | null {
     const b = currentBooking(v);
     const hold = stillHere(turn);
     const quiet = quietEnd(v, turn, hold ? "booked_quiet_final" : "booked_quiet", hold ? d.quietHoldMs : d.quietReleaseMs);
-    if (b && now >= b.endAt && !quietBefore(quiet, b.endAt)) {
+    if (b && now >= b.endAt) {
+      const at = Math.max(turn.startedAt, b.endAt);
       // PA-33: booked next is a booking that starts at this one's end, or another owner's already running after downtime.
       // The owner's own one whose whole window passed during an outage is not chained, and closes as a no-show (PA-47).
       const next = v.bookings.find(
@@ -237,14 +242,14 @@ export function nextAction(v: MachineView): MachineAction | null {
           n.state === "scheduled" &&
           (n.ownerUserId === turn.holderUserId ? n.startAt === b.endAt && n.endAt > now : n.startAt === b.endAt || covers(n, now)),
       );
-      if (next) {
-        return next.ownerUserId === turn.holderUserId
-          ? { type: "start_own_booking", turnId: turn.id, bookingId: next.id }
-          : endTurn(turn.id, "booking_ended");
-      }
-      return v.queue.length > 0 || blockNow(v)
-        ? endTurn(turn.id, "booking_ended")
-        : { type: "continue_as_walk_up", turnId: turn.id, bookingId: b.id };
+      const ended: Dated = next
+        ? next.ownerUserId === turn.holderUserId
+          ? { type: "start_own_booking", turnId: turn.id, bookingId: next.id, at }
+          : endTurnAt(turn.id, "booking_ended", at)
+        : v.queue.length > 0 || blockNow(v)
+          ? endTurnAt(turn.id, "booking_ended", at)
+          : { type: "continue_as_walk_up", turnId: turn.id, bookingId: b.id, at };
+      return earliest([ended, quiet]);
     }
     return quiet ?? closePassed(v);
   }

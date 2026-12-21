@@ -158,7 +158,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       dueAt: (anchor, duration) => ledger.dueAt(anchor, duration),
       d: readDurations(ctx.settings),
       maintenanceMode: getMaintenanceMode(db),
-      blocks: listBlocks(db, { from: now }).map((b) => ({ id: b.id, startAt: b.start_at, endAt: b.end_at })),
+      // A block may start earlier in its creation minute (PA-41): it acts, and dates a turn's end, from its creation.
+      blocks: listBlocks(db, { from: now }).map((b) => ({ id: b.id, startAt: Math.max(b.start_at, b.created_at), endAt: b.end_at })),
       turn,
       handover: handover && { ...handover, inflight: repliesOf(e, handover.endedTurnId, handover.holderUserId) },
       bookings: db.all<MachineView["bookings"][number]>(
@@ -217,14 +218,14 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       }
       // S-16, PA-33: the holder keeps the machine as a new walk-up turn.
       case "continue_as_walk_up": {
-        const ended = e.endTurn(action.turnId, "booking_ended_continued");
+        const ended = e.endTurn(action.turnId, "booking_ended_continued", { at: action.at });
         if (ended) e.admit(ended.holderUserId);
         return;
       }
       // PA-32: reservedRule turns the holder's next admission into the booked turn.
       case "start_own_booking": {
         const reason: TurnEndReason = e.current()?.kind === "walk_up" ? "booking_started_own" : "booking_chained";
-        const ended = e.endTurn(action.turnId, reason);
+        const ended = e.endTurn(action.turnId, reason, { at: action.at });
         if (ended) e.admit(ended.holderUserId);
         return;
       }

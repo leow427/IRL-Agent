@@ -222,6 +222,36 @@ test("F-3: a walk-up turn quiet before a block started during the downtime ends 
   expect(heldTime(t2.ctx, at(15), t2.clock.now())).toEqual(new Map([[a.user.id, 14 * MIN]]));
 });
 
+test("F-3: a booked turn active to 17:55 of a booking to 18:00, found after 18 days, ends at the booking's end", () => {
+  const booking = seedBooking(t, a.user.id, at(16), at(18));
+  t.clock.advance(HOUR);
+  t.engine.admit(a.user.id);
+  // A request every 5 minutes up to 17:55, so the booking ends before the quiet time runs out.
+  for (let i = 0; i < 23; i++) {
+    t.clock.advance(5 * MIN);
+    t.engine.admit(a.user.id);
+  }
+  const t2 = restartWithoutHeartbeat(t, 18 * DAY);
+  const booked = t2.ctx.db.get<{ end_reason: string; ended_at: number }>("SELECT end_reason, ended_at FROM turns WHERE kind = 'booked'")!;
+  expect(booked).toEqual({ end_reason: "booking_ended_continued", ended_at: at(18) });
+  expect(getBooking(t2.ctx.db, booking.id)).toMatchObject({ state: "completed", ended_at: at(18) });
+  // The walk-up continuation starts at the restart.
+  expect(lastTurn(t2)).toMatchObject({ kind: "walk_up", ended_at: null });
+  expect(t2.engine.current()?.startedAt).toBe(t2.clock.now());
+  expect(heldTime(t2.ctx, at(16), t2.clock.now())).toEqual(new Map([[a.user.id, 2 * HOUR]]));
+});
+
+test("F-3: a walk-up turn found after another person's booking started during the downtime ends at the booking's start", () => {
+  seedBooking(t, b.user.id, at(15, 5), at(17));
+  t.engine.admit(a.user.id);
+  t.clock.advance(MIN);
+  t.engine.admit(a.user.id);
+  // Quiet from 15:01, so the 10 minute quiet time would run out at 15:11, after the start at 15:05.
+  const t2 = restartWithoutHeartbeat(t, HOUR);
+  expect(lastTurn(t2)).toMatchObject({ holder_user_id: a.user.id, end_reason: "booking_starting", ended_at: at(15, 5) });
+  expect(heldTime(t2.ctx, at(15), t2.clock.now())).toEqual(new Map([[a.user.id, 5 * MIN]]));
+});
+
 test("PA-47: after a downtime past another person's booking a walk-up holder keeps the turn, and the booking is a no-show at once", () => {
   const booking = seedBooking(t, b.user.id, at(15, 30), at(16));
   t.engine.admit(a.user.id);
