@@ -37,6 +37,7 @@ export function systemSummary(ctx: ServiceContext, o: { statfs?: Statfs } = {}):
   const now = ctx.clock.now();
   const pragma = (name: "user_version" | "page_count" | "page_size") => db.get<Record<string, number>>(`PRAGMA ${name}`)![name]!;
   const latest = telemetry.latest();
+  const engine = telemetry.engineVersion();
   const failingSince = telemetry.failingSince();
   const down = ledger.outages(0, Infinity).find((x) => x.kind === "model" && x.endedAt === null);
   const events = (days: number) => countSecurityEvents(db, { types: [...SECURITY_EVENT_TYPES], since: now - days * DAY_MS }).count;
@@ -47,7 +48,8 @@ export function systemSummary(ctx: ServiceContext, o: { statfs?: Statfs } = {}):
       service: version,
       schema: pragma("user_version"),
       bun: Bun.version,
-      engine: latest?.reading.engineVersion ?? null,
+      engine: engine?.version ?? null,
+      engine_from_last_reading: engine !== null && engine.at !== latest?.at,
       model: config.model.public_name,
       upstream_model: config.engine.upstream_model,
       client_min: settings.get("client.min_version"),

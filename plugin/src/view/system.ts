@@ -2,7 +2,7 @@ import type { AdminBackupState, AdminSystemResponse, Alert, SecurityEventListRes
 import { line, stampedLines } from "./audit";
 import { formatStamp } from "./devices";
 import { gib, noReading, tenths } from "./hardware";
-import { SCREEN_TEXT_WIDTH } from "./profile";
+import { screenTextWidth } from "./profile";
 import { formatCount, formatDuration } from "./time";
 import { fitLine, wrapText } from "./width";
 
@@ -59,7 +59,7 @@ function alertLines(alerts: Alert[], tz: string): string[] {
   const cleared = alerts.filter((a) => a.cleared_at !== null);
   const more = cleared.length - CLEARED_SHOWN;
   return [
-    ...[...open, ...cleared.slice(0, CLEARED_SHOWN)].flatMap((a) => stampedLines(a.cleared_at ?? a.raised_at, tz, line(alertSentence(a)), SCREEN_TEXT_WIDTH)),
+    ...[...open, ...cleared.slice(0, CLEARED_SHOWN)].flatMap((a) => stampedLines(a.cleared_at ?? a.raised_at, tz, line(alertSentence(a)), screenTextWidth())),
     ...(more > 0 ? [`${more} more cleared in the last 30 days.`] : []),
   ];
 }
@@ -78,11 +78,11 @@ function alertSentence(a: Alert): string {
  */
 export function systemView(s: AdminSystemResponse, events: Events | string, names: ReadonlyMap<number, string> | null, alerts: Alert[] | string): string[] {
   const stamp = (iso: string) => formatStamp(Date.parse(iso), s.time_zone);
-  const wrap = (text: string) => wrapText(line(text), SCREEN_TEXT_WIDTH);
+  const wrap = (text: string) => wrapText(line(text), screenTextWidth());
   const { versions: v, health: h, disk } = s;
   const silent = noReading(h.engine_failing_since, h.engine_read_at !== null, s.time_zone);
   // What was read before the reads failed says nothing about now.
-  const engine = v.engine === null ? "unknown" : h.engine_failing_since === null ? v.engine : `${v.engine} at its last reading`;
+  const engine = v.engine === null ? "unknown" : h.engine_failing_since === null && !v.engine_from_last_reading ? v.engine : `${v.engine} at its last reading`;
   const database = `Database ${size(s.database_bytes)}.`;
   return [
     `As of ${stamp(s.now)} lab time`,
@@ -119,7 +119,7 @@ export function systemView(s: AdminSystemResponse, events: Events | string, name
       ? wrap(`The newest events could not be read. ${events}`)
       : [
           ...(names === null && events.some((e) => e.user_id !== null) ? ["Names could not be read, so accounts are shown by number."] : []),
-          ...events.flatMap((e) => stampedLines(e.at, s.time_zone, eventSentence(e, names), SCREEN_TEXT_WIDTH)),
+          ...events.flatMap((e) => stampedLines(e.at, s.time_zone, eventSentence(e, names), screenTextWidth())),
         ]),
   ];
 }

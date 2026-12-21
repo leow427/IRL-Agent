@@ -1,8 +1,9 @@
 import type { BookingInfo, BookingRules, CalendarResponse, OwnBookingsResponse } from "@irl/shared";
 import type { CardText } from "./cards";
-import { SCREEN_TEXT_WIDTH } from "./profile";
+import { screenTextWidth } from "./profile";
+import { keyLines } from "./table";
 import { addDays, formatDay, formatHours, formatLabTime, formatLocalTime, labDay, labInstant, labMinuteOfDay } from "./time";
-import { fitLine, wrapText } from "./width";
+import { fitLine, textWidth, wrapText } from "./width";
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -10,8 +11,11 @@ const span = (x: { start_at: string; end_at: string }): [number, number] => [Dat
 
 /** A calendar read spans at most 14 days (PA-48), so no choice is offered beyond what was read. */
 export const CALENDAR_SPAN_DAYS = 14;
-/** The text width of a medium dialog: OpenCode draws it 60 columns wide, and the card pads 2 columns on each side. */
-export const CHOICE_TEXT_WIDTH = 56;
+/**
+ * The text width of a medium dialog: OpenCode draws it 60 columns wide but at most the terminal's width less 2, and the
+ * card pads 2 columns on each side.
+ */
+export const choiceTextWidth = (): number => textWidth(56, 6);
 
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
@@ -94,7 +98,7 @@ export function bookConfirm(start: number, end: number, tz: string, project: str
       ? `This uses ${formatHours(end - start)} of your ${formatHours(left(parts[0]![0]))} left that day.`
       : `This uses ${parts.map(([d, ms]) => `${formatHours(ms)} of your ${formatHours(left(d))} left on ${formatDay(labInstant(d, 12 * 60, tz), tz)}`).join(" and ")}.`;
   const text = `Book ${when(start, end, tz)}${project === null ? "" : ` for ${project}`}? ${uses}`;
-  return { title: "Book the machine", lines: wrapText(text, CHOICE_TEXT_WIDTH), buttons: ["Book", "Not now"] };
+  return { title: "Book the machine", lines: wrapText(text, choiceTextWidth()), buttons: ["Book", "Not now"] };
 }
 
 /** The person's bookings that have not ended, soonest first. */
@@ -107,22 +111,28 @@ export function runningBooking(own: OwnBookingsResponse, now: number): BookingIn
   return upcoming(own, now).find((b) => Date.parse(b.start_at) <= now) ?? null;
 }
 
-export const BOOK_KEYS = ["Up and Down: select · b: book · c: cancel it · Escape: back"] as const;
+export const BOOK_KEYS = ["Up and Down: select", "b: book", "c: cancel it", "Escape: back"] as const;
 
 /** `/book`: the person's upcoming bookings, the `selected` one marked with `>`. */
 export function bookScreen(list: BookingInfo[], tz: string, selected: number): string[] {
   const rows = list.map((b, i) => {
     const [start, end] = span(b);
     const text = `${i === selected ? ">" : " "} ${formatDay(start, tz)}  ${formatLocalTime(start, tz)} to ${formatLabTime(end, tz, start)}`;
-    return fitLine(`${text}${b.state === "active" ? " · running" : ""}${b.project ? ` · ${b.project.name}` : ""}`, SCREEN_TEXT_WIDTH);
+    return fitLine(`${text}${b.state === "active" ? " · running" : ""}${b.project ? ` · ${b.project.name}` : ""}`, screenTextWidth());
   });
-  return [`Your bookings · times in the lab's zone, ${tz}`, "", ...(rows.length > 0 ? rows : ["You have no bookings coming up."]), "", ...BOOK_KEYS];
+  return [
+    ...wrapText(`Your bookings · times in the lab's zone, ${tz}`, screenTextWidth()),
+    "",
+    ...(rows.length > 0 ? rows : ["You have no bookings coming up."]),
+    "",
+    ...keyLines([...BOOK_KEYS]),
+  ];
 }
 
 /** The question before a booking is cancelled. "Keep it" is selected first (PA-108). */
 export function cancelText(b: BookingInfo, tz: string): CardText {
   const [start, end] = span(b);
-  return { title: "Cancel this booking?", lines: wrapText(when(start, end, tz), CHOICE_TEXT_WIDTH), buttons: ["Cancel the booking", "Keep it"] };
+  return { title: "Cancel this booking?", lines: wrapText(when(start, end, tz), choiceTextWidth()), buttons: ["Cancel the booking", "Keep it"] };
 }
 
 /** `/release`'s question (S-05, PA-98). "Keep it" is selected first. */

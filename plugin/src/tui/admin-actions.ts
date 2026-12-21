@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin/tui";
 import type { RpcOps } from "../rpc-ops";
-import { CHOICE_TEXT_WIDTH } from "../view/booking";
+import { choiceTextWidth } from "../view/booking";
 import { DISPLAY_NAME_MAX, PEOPLE_COPY } from "../view/people";
 import { wrapText } from "../view/width";
 import type { ListCtx } from "./admin-list";
@@ -51,7 +51,7 @@ export function createListActions(ctx: Plugin.Context, irl: IrlClient, choice: C
     },
     /** Asks with the button that is not `yes` selected. A list of `text` is drawn as its lines. */
     async confirmed(c: Ctx, title: string, text: string | string[], buttons: string[], yes: 0 | 1 = 0): Promise<boolean> {
-      const lines = typeof text === "string" ? wrapText(text, CHOICE_TEXT_WIDTH) : text;
+      const lines = typeof text === "string" ? wrapText(text, choiceTextWidth()) : text;
       const pressed = await ask(ctx, choice, scope, { title, lines, buttons }, 1 - yes);
       return pressed === yes && scope.account() === c.at;
     },

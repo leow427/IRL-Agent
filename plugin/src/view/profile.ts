@@ -1,16 +1,19 @@
 import type { ProfileResponse } from "@irl/shared";
 import type { CardText } from "./cards";
 import { formatDay, formatLocalTime } from "./time";
-import { cutName, wrapText } from "./width";
+import { cutName, textWidth, wrapText } from "./width";
 
-/** The columns of text in a large dialog at 80 columns, as the device notice measures it. */
-export const DIALOG_TEXT_WIDTH = 74;
 /**
- * The columns of text on a screen at 80 columns: inside its padding of two on each side, less the column of the
- * scrollbox's vertical bar. OpenTUI 0.9.13 shows that bar as soon as the text overflows, one column wide and not
- * drawn over the text, and it is kept as the only sign that a long profile scrolls.
+ * The columns of text in a large dialog: OpenCode draws it 88 columns wide but at most the terminal's width less 2, and
+ * the card pads 2 columns on each side. At most 74, its width at 80 columns.
  */
-export const SCREEN_TEXT_WIDTH = 75;
+export const dialogTextWidth = (): number => textWidth(74, 6);
+/**
+ * The columns of text on a screen: inside its padding of two on each side, less the column of the scrollbox's vertical
+ * bar. OpenTUI 0.9.13 shows that bar as soon as the text overflows, one column wide and not drawn over the text, and it
+ * is kept as the only sign that a long profile scrolls. At most 75, the width at 80 columns.
+ */
+export const screenTextWidth = (): number => textWidth(75, 5);
 /** shortcut: two very long, wholly different profiles are shown as all removed then all added, past this many cells. */
 const MAX_DIFF_CELLS = 4_000_000;
 /** How the service names the device of an own edit once that device is removed. */
@@ -90,7 +93,7 @@ export const dialogTextRows = (rows: number): number => rows - Math.ceil(rows / 
 
 /** A diff line wrapped to the dialog, its continuation rows set under its text, after the `+ ` or `- ` marker. */
 const wrapDiffLine = (line: string): string[] =>
-  wrapText(line.slice(2), DIALOG_TEXT_WIDTH - 2).map((row, i) => (i === 0 ? line.slice(0, 2) : "  ") + row);
+  wrapText(line.slice(2), dialogTextWidth() - 2).map((row, i) => (i === 0 ? line.slice(0, 2) : "  ") + row);
 
 /** The line that says the change scrolls, shown when it does not fit the dialog. */
 export const SCROLL_HINT = "Up and Down scroll the change.";
@@ -107,7 +110,7 @@ export function acceptanceText(accepted: string | null, p: ProfileResponse, tz: 
       ...(change === null ? [] : [change]),
       ...(isOwnEdit(p) ? ["Your agent gets it only after you accept it.", "If you did not make this change, remove that device with /devices."] : []),
     ],
-    DIALOG_TEXT_WIDTH,
+    dialogTextWidth(),
   );
   const diff = diffLines(accepted ?? "", p.body).flatMap(wrapDiffLine);
   // The blank row after the header separates it from the diff. No height given, everything fits.
@@ -148,7 +151,7 @@ export function profileScreen(o: { accepted: AcceptedProfile | null; current: Pr
     "",
     [...(waiting ? ["a: review and accept"] : []), ...(current === null ? [] : ["e: edit"]), "Escape: back"].join(" · "),
   ];
-  return wrapAll(lines, SCREEN_TEXT_WIDTH);
+  return wrapAll(lines, screenTextWidth());
 }
 
 /** PA-97: the full-screen editor of `/profile`. */

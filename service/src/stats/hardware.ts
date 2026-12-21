@@ -93,7 +93,8 @@ function currentReading(ctx: ServiceContext): AdminHardwareResponse["current"] {
     gpu_power_w: r.gpuPowerW,
     ram_used_gib: r.ramUsedGib,
     ram_total_gib: r.ramTotalGib,
-    engine_uptime_s: r.engineUptimeS,
+    // F-2: no engine uptime is known. The field stays for clients that require it, and null leaves their line out.
+    engine_uptime_s: null,
     engine_version: r.engineVersion,
   };
 }

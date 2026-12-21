@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { CHOICE_TEXT_WIDTH } from "../../src/view/booking";
+import { choiceTextWidth } from "../../src/view/booking";
 import { DEVICES_COPY, devicesView, type DevicesShown } from "../../src/view/devices";
 import { widthOf, wrapText } from "../../src/view/width";
 import { at, MIN, NOW, TZ } from "../support/status-fixtures";
@@ -73,5 +73,5 @@ test("the remove question says whether signing in again needs a one-time code, w
     expect(DEVICES_COPY.remove(other, r)).toBe(`Second laptop is signed out. ${code}`);
   }
   const long = { ...mine, name: "D".repeat(64) };
-  for (const line of wrapText(DEVICES_COPY.remove(long, { enabled: true, enforced_by_role: true }), CHOICE_TEXT_WIDTH)) expect(widthOf(line)).toBeLessThanOrEqual(CHOICE_TEXT_WIDTH);
+  for (const line of wrapText(DEVICES_COPY.remove(long, { enabled: true, enforced_by_role: true }), choiceTextWidth())) expect(widthOf(line)).toBeLessThanOrEqual(choiceTextWidth());
 });

@@ -1,8 +1,8 @@
 import type { AdminDevice, AdminUser, ProfileResponse } from "@irl/shared";
 import { accountNames } from "./admin";
 import { formatStamp } from "./devices";
-import { SCREEN_TEXT_WIDTH } from "./profile";
-import { type AdminListRow, type Column, ROW_TEXT_WIDTH, table } from "./table";
+import { screenTextWidth } from "./profile";
+import { type AdminListRow, type Column, rowTextWidth, table } from "./table";
 import { formatLocalTime, labDay } from "./time";
 import { cutName, wrapText } from "./width";
 
@@ -47,7 +47,7 @@ export function peopleView(
         off ? "-" : u.require_code.enabled || u.require_code.enforced_by_role ? "yes" : "no",
       ];
     }),
-    ROW_TEXT_WIDTH,
+    rowTextWidth(),
   );
   return {
     header: [
@@ -62,7 +62,7 @@ export function peopleView(
       const u = users.find((x) => x.id === id);
       if (u === undefined) return [];
       return [
-        ...wrapText(`${cutName(u.display_name, Infinity)} was added on ${day(u.created_at)}.`, SCREEN_TEXT_WIDTH),
+        ...wrapText(`${cutName(u.display_name, Infinity)} was added on ${day(u.created_at)}.`, screenTextWidth()),
         ...(u.disabled_at === null ? [] : [`Disabled on ${day(u.disabled_at)}.`, ADD_AGAIN]),
       ];
     },
@@ -103,7 +103,7 @@ export function profileLines(name: string, p: ProfileResponse, tz: string | null
     `The profile of ${cut(name)}.`,
     ...(when === null ? [] : [`Last changed by ${p.updated_by === "admin" ? "an admin" : "the person"} on ${when}.`]),
     "",
-    ...(p.body === "" ? ["The profile is empty."] : p.body.split(/\r?\n/).flatMap((l) => wrapText(l.replace(/[^\P{Cc}\t]/gu, " "), SCREEN_TEXT_WIDTH))),
+    ...(p.body === "" ? ["The profile is empty."] : p.body.split(/\r?\n/).flatMap((l) => wrapText(l.replace(/[^\P{Cc}\t]/gu, " "), screenTextWidth()))),
   ];
 }
 

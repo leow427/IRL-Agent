@@ -13,8 +13,8 @@ import {
   overlapping,
   removeBlockConfirm,
 } from "../../src/view/admin-bookings";
-import { CHOICE_TEXT_WIDTH } from "../../src/view/booking";
-import { ROW_TEXT_WIDTH } from "../../src/view/table";
+import { choiceTextWidth } from "../../src/view/booking";
+import { rowTextWidth } from "../../src/view/table";
 import { formatDay, formatLocalTime } from "../../src/view/time";
 import { widthOf } from "../../src/view/width";
 import { at, booking, MIN, NOW, status, TZ } from "../support/status-fixtures";
@@ -114,9 +114,12 @@ test("maintenance mode and blocks are written in words", () => {
   expect(on.rows).toEqual([
     { key: null, lines: ["No bookings in these days."] },
     { key: null, lines: ["", "Maintenance blocks"] },
-    { key: { kind: "block", id: 7 }, lines: ["Mon 14  5:00 PM to 7:00 PM"] },
+    { key: { kind: "block", id: 7 }, lines: ["Mon 14  5:00 PM to 7:00 PM                 planned"] },
     { key: { kind: "block", id: 8 }, lines: ["Mon 14  5:00 PM to Tue 15, 1:45 PM         removed"] },
   ]);
+  // O-2: a block that has started says so.
+  const started = view({ maintenance: { mode: false, blocks: [{ ...BLOCK, start_at: at(-HOUR) }] } });
+  expect(started.rows.at(-1)!.lines[0]).toEndWith("  under way");
 });
 
 test("the window starts at yesterday's lab-local midnight and spans 9 days, also across a clock change", () => {
@@ -200,7 +203,7 @@ test("the block preview lists the bookings a block would cancel", () => {
   const many = blockConfirm(start, end, Array.from({ length: 40 }, (_, i) => made(i, "W".repeat(80), B.start_at, B.end_at)), TZ);
   expect(many).toContain("and 35 more.");
   expect(many.length).toBeLessThanOrEqual(17);
-  for (const line of many) expect(widthOf(line)).toBeLessThanOrEqual(CHOICE_TEXT_WIDTH);
+  for (const line of many) expect(widthOf(line)).toBeLessThanOrEqual(choiceTextWidth());
 });
 
 test("every confirmation states its consequence", () => {
@@ -244,7 +247,7 @@ test("no bookings line is wider than 75 columns with an 80-character name and pr
   const held = status({ machine: { state: "held", holder: { display_name: "W".repeat(80) }, turn: { kind: "walk_up", started_at: at(-30 * 24 * HOUR) }, phase: "walk_up" } });
   const v = view({ bookings: [long(1, "W"), long(2, "名")], status: held, tz: "Europe/Berlin", maintenance: { mode: true, blocks: [{ ...BLOCK, start_at: "2026-10-24T20:45:00Z", end_at: "2026-10-25T01:15:00Z", removed_at: at(0) }] } });
   for (const line of v.header) expect(widthOf(line)).toBeLessThanOrEqual(75);
-  for (const line of v.rows.flatMap((r) => r.lines)) expect(widthOf(line)).toBeLessThanOrEqual(ROW_TEXT_WIDTH);
+  for (const line of v.rows.flatMap((r) => r.lines)) expect(widthOf(line)).toBeLessThanOrEqual(rowTextWidth());
   expect(v.rows[0]!.lines[0]).toContain("Sat 24  10:45 PM to Sun 25, 2:15 AM GMT+1  W");
   // Two lines in every state.
   expect(v.rows[0]!.lines).toHaveLength(2);

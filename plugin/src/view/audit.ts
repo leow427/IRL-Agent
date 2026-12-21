@@ -1,7 +1,7 @@
 import type { AuditAction, AuditEntry, AuditVerifyResponse } from "@irl/shared";
 import { formatStamp } from "./devices";
-import { SCREEN_TEXT_WIDTH } from "./profile";
-import { type AdminListRow, ROW_TEXT_WIDTH } from "./table";
+import { screenTextWidth } from "./profile";
+import { type AdminListRow, rowTextWidth } from "./table";
 import { fitLine, widthOf, wrapText } from "./width";
 
 /** The kinds of entry the Audit log screen filters by. A prefix is the `action` of `GET /api/admin/audit`. */
@@ -129,9 +129,13 @@ export const line = (text: string) => fitLine(text, Infinity);
 /** The columns of an entry's date and time, "2026-12-01 10:00 AM", and the two spaces after it. */
 const STAMP_WIDTH = 21;
 
-/** A sentence after its date and time, in lines of at most `width` columns that start below each other. */
+/**
+ * A sentence after its date and time, in lines of at most `width` columns that start below each other. With fewer than
+ * 20 columns beside the stamp, the sentence goes below it instead.
+ */
 export function stampedLines(at: string, tz: string, sentence: string, width: number): string[] {
   const stamp = formatStamp(Date.parse(at), tz);
+  if (width - STAMP_WIDTH < 20) return [stamp, ...wrapText(sentence, Math.max(1, width))];
   return wrapText(sentence, width - STAMP_WIDTH).map((l, i) => (i === 0 ? stamp + " ".repeat(STAMP_WIDTH - widthOf(stamp)) : " ".repeat(STAMP_WIDTH)) + l);
 }
 
@@ -160,13 +164,13 @@ export function auditView(o: {
   const empty = o.group === null && o.person === null ? "The audit log is empty." : "No entry matches. Press c to clear the filters.";
   return {
     header: [
-      ...(o.chain === null ? [] : wrapText(chainLine(o.chain), SCREEN_TEXT_WIDTH)),
-      ...wrapText(line(`Showing ${o.group ?? "everything"}${o.person === null ? "" : `, about ${o.person}`}, newest first.`), SCREEN_TEXT_WIDTH),
+      ...(o.chain === null ? [] : wrapText(chainLine(o.chain), screenTextWidth())),
+      ...wrapText(line(`Showing ${o.group ?? "everything"}${o.person === null ? "" : `, about ${o.person}`}, newest first.`), screenTextWidth()),
       o.tz === null ? "Times are in UTC." : `Times are in the lab's zone, ${tz}.`,
-      ...(o.entries.length === 0 ? [] : [o.more ? "Press ] for older entries." : "These are the oldest entries."]),
+      ...(o.entries.length === 0 ? [] : [o.more ? "Press ] for older entries." : "No older entries follow."]),
       "",
       ...(o.entries.length === 0 ? [empty] : []),
     ],
-    rows: o.entries.map((e) => ({ key: e.id, lines: stampedLines(e.at, tz, auditSentence(e, o.names, o.labels, tz), ROW_TEXT_WIDTH) })),
+    rows: o.entries.map((e) => ({ key: e.id, lines: stampedLines(e.at, tz, auditSentence(e, o.names, o.labels, tz), rowTextWidth()) })),
   };
 }

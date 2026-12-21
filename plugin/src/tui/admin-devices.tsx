@@ -5,7 +5,7 @@ import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
 import { accountNames } from "../view/admin";
 import { devicesAdminView, removeDeviceConfirm } from "../view/admin-devices";
-import { CHOICE_TEXT_WIDTH } from "../view/booking";
+import { choiceTextWidth } from "../view/booking";
 import { DEVICES_COPY } from "../view/devices";
 import { wrapText } from "../view/width";
 import { adminListScreen, type ListCtx, read } from "./admin-list";
@@ -27,7 +27,7 @@ export function createAdminDevicesScreen(ctx: Plugin.Context, irl: IrlClient, ch
 
   async function filter(c: ListCtx<Data, number>): Promise<void> {
     const named = new Map(c.data.devices.map((d) => [d.user_id, d.user_display_name]));
-    const people = [...accountNames(named, CHOICE_TEXT_WIDTH)].sort((a, b) => a[1].localeCompare(b[1]));
+    const people = [...accountNames(named, choiceTextWidth())].sort((a, b) => a[1].localeCompare(b[1]));
     const options = [{ title: "Everyone", value: null }, ...people.map(([value, title]) => ({ title, value }))];
     const picked = await scope.dialog(() => ctx.ui.dialog.select<number | null>({ title: "Show whose devices?", options, current: person() }));
     if (picked !== undefined && scope.account() === c.at) setPerson(picked);
@@ -37,7 +37,7 @@ export function createAdminDevicesScreen(ctx: Plugin.Context, irl: IrlClient, ch
     const current = c.data.current_device_id;
     // An admin's own device may be this one when the service does not name it.
     const isCurrent = current === null && d.user_id === c.at ? null : d.id === current;
-    const lines = wrapText(removeDeviceConfirm(d, isCurrent), CHOICE_TEXT_WIDTH);
+    const lines = wrapText(removeDeviceConfirm(d, isCurrent), choiceTextWidth());
     const pressed = await ask(ctx, choice, scope, { title: DEVICES_COPY.removeTitle, lines, buttons: [...DEVICES_COPY.removeButtons] }, 1);
     if (pressed !== 0 || scope.account() !== c.at) return;
     const r = await irl.call("admin_remove_device", { user_id: c.at, id: d.id });

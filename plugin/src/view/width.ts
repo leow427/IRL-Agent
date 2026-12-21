@@ -1,3 +1,12 @@
+/** The terminal's columns: the TUI part follows them with `followColumns`. Until then, and in the view tests, 80. */
+let columns = (): number => 80;
+export const followColumns = (get: () => number = () => 80): void => void (columns = get);
+/**
+ * The columns of text in a box that leaves `margin` of the terminal's columns, at most `max`, the width made for 80
+ * columns (F-1). Below 20 a terminal is too narrow to read anyway.
+ */
+export const textWidth = (max: number, margin: number): number => Math.max(20, Math.min(max, columns() - margin));
+
 /** The columns a terminal gives the text: a wide character, such as most CJK, takes two. */
 export const widthOf = (text: string): number => Bun.stringWidth(text);
 
@@ -33,6 +42,8 @@ export function expandTabs(text: string): string {
  * apart from the spaces at the breaks.
  */
 export function wrapText(text: string, width: number, indent = 0): string[] {
+  // A width below 1 is treated as 1: one character on each line, without indentation.
+  width = Math.max(1, width);
   const expanded = expandTabs(text);
   const spaces = /^ */.exec(expanded)![0].length;
   const rest = expanded.slice(spaces);
@@ -41,7 +52,8 @@ export function wrapText(text: string, width: number, indent = 0): string[] {
   const lines: string[] = [];
   const room = () => width - (lines.length === 0 ? first : next);
   let line = "";
-  for (const word of rest.split(" ")) {
+  // A time keeps its AM or PM on its line (O-4).
+  for (const word of rest.split(/(?<!\d) | (?![AP]M\b)/)) {
     const joined = line === "" ? word : `${line} ${word}`;
     if (widthOf(joined) <= room()) {
       line = joined;

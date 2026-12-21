@@ -1,6 +1,6 @@
 import type { CalendarResponse } from "@irl/shared";
 import { addDays, formatDay, formatLabTime, labInstant } from "./time";
-import { SCREEN_TEXT_WIDTH } from "./profile";
+import { screenTextWidth } from "./profile";
 import { cutName, fitLine, widthOf, wrapText } from "./width";
 
 const HOUR_MIN = 60;
@@ -118,7 +118,7 @@ export function slotDetails(cal: CalendarResponse, weekStartDay: string, day: nu
  * keys wrap to fit.
  */
 export function calendarScreen(cal: CalendarResponse, weekStartDay: string, rows: Rows, cursor: Cursor, width = GRID_WIDTH): string[] {
-  const text = Math.min(width, SCREEN_TEXT_WIDTH);
+  const text = Math.min(width, screenTextWidth());
   const title = wrapText(`Week from ${dayLabel(weekStartDay, cal.time_zone)} · times in the lab's zone, ${cal.time_zone}`, text);
   return [...title, "", ...weekGrid(cal, weekStartDay, rows, cursor, width), "", ...CALENDAR_KEYS.flatMap((k) => wrapText(k, text))];
 }

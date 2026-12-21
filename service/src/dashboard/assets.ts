@@ -85,6 +85,8 @@ svg .title { fill: var(--ink); }
   section > h2 { float: left; width: 11rem; }
   section > div { margin-left: 13rem; }
   li, tr, svg, p { break-inside: avoid; }
+  /* A section with a chart of its own is short: it moves whole, so the chart stays with its heading. */
+  section:has(> div > svg) { break-inside: avoid; }
   section:last-of-type p + p { break-before: avoid; margin-bottom: 0; }
   section > div > svg { max-width: 20rem; }
 }

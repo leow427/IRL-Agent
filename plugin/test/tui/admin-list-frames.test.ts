@@ -48,6 +48,10 @@ test("an admin list keeps its selected row on screen, whole, whatever changes bu
     long: ["Edit it", "A note.", "Ctrl+S: save · Escape: stop editing", "Line 1"],
     longEnd: ["Edit it", "A note.", "Ctrl+S: save · Escape: stop editing", "Line 69", "EndLine 70"],
     figures: ["Figures", "30 days, line 8, read 1", "30 days, line 8, read 2", "30 days, line 8, read 3", "Figures"],
+    // O-1: the text fills columns 3 to 77 and the scroll bar is drawn in column 79, with a blank column between them.
+    wide: { text: 77, bar: 78 },
+    // F-1: 75 columns of text at 80, and 45 once the terminal is 50 wide.
+    rewrapped: [75, 45],
     // Wrapped by the renderer, the link copies with no line break and no space.
     link: { rows: 3, whole: true },
   });

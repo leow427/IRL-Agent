@@ -372,6 +372,14 @@ test("the page uses no inline style or script and loads nothing from elsewhere",
   expect(STYLE_CSS).not.toMatch(/url\(|@import|@font-face/);
 });
 
+test("O-7: in print, the section with the hours chart moves whole, so its heading and chart stay on one page", async () => {
+  const a = person("Person A");
+  turn(a, "2026-12-14T16:00Z", "2026-12-14T18:00Z");
+  // The chart sits directly in the section's body, which the print rule keeps whole. Checked in Chrome's print to PDF.
+  expect(await get()).toMatch(/<section><h2>Is one machine enough\?<\/h2><div>(?:(?!<\/section>).)*<\/p>\s*<svg /s);
+  expect(STYLE_CSS).toContain("section:has(> div > svg) { break-inside: avoid; }");
+});
+
 test("the script shows the Print button, which opens the browser's print dialog", () => {
   let click = () => {};
   let printed = 0;

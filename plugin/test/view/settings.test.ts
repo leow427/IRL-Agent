@@ -4,8 +4,8 @@ import { SHARING_CONSTRAINTS } from "../../../service/src/scheduler/setting-cons
 import { SETTINGS, type SettingKey } from "../../../service/src/settings";
 import { settingsCatalog } from "../../../service/src/settings-info";
 import { allowedRange, CONSTRAINT_TEXT, confirmFor, formatSettingValue, parseSettingInput, refusalText, settingInput, settingsView } from "../../src/view/settings";
-import { ROW_TEXT_WIDTH } from "../../src/view/table";
-import { widthOf } from "../../src/view/width";
+import { rowTextWidth } from "../../src/view/table";
+import { followColumns, widthOf } from "../../src/view/width";
 
 const DEFAULTS = Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.default])) as Record<SettingKey, unknown>;
 /** The service's catalog, as the RPC carries it. */
@@ -30,6 +30,8 @@ test("values are written with their units, and a default is marked", () => {
   expect(formatSettingValue(setting("gateway.max_body_bytes", 65536))).toBe("65,536 bytes (64 KiB)");
   expect(formatSettingValue(setting("notice.usage_rules_text", `First line.\n${"x".repeat(1228)}`))).toBe("1,240 characters: First line.");
   expect(formatSettingValue(setting("machine.capacity"))).toBe("1 (fixed)");
+  // O-3: a fixed value is not also marked as the default.
+  expect(view(catalog({}), null).row("machine.capacity")).toEndWith("  1 (fixed)");
 
   const v = view(catalog({ "booking.daily_cap_minutes": 240 }), "booking.daily_cap_minutes");
   expect(v.row("booking.daily_cap_minutes")).toBe("Daily booking cap  240 minutes");
@@ -142,11 +144,29 @@ test("no settings line is wider than 75 columns", () => {
   for (const l of [list, long]) {
     for (const s of l) {
       const v = view(l, s.key);
-      for (const line of v.lines) expect(widthOf(line)).toBeLessThanOrEqual(ROW_TEXT_WIDTH);
+      for (const line of v.lines) expect(widthOf(line)).toBeLessThanOrEqual(rowTextWidth());
       for (const line of v.detail) {
         expect(widthOf(line)).toBeLessThanOrEqual(75);
         expect(line).not.toMatch(/\p{Cc}/u);
       }
     }
+  }
+});
+
+test("in a narrow terminal a value is not cut below its own width: the row grows, and the terminal wraps it", () => {
+  try {
+    for (const columns of [60, 50, 30]) {
+      followColumns(() => columns);
+      const v = view(catalog());
+      expect(v.row("gateway.max_body_bytes")).toEndWith("  16,777,216 bytes (16 MiB) (default)");
+      expect(v.row("booking.step_minutes")).toEndWith("  15 minutes (default)");
+      // A text is cut only to the width the other values already give the row.
+      const width = Math.max(...v.rows.filter((r) => r.key !== null).map((r) => widthOf(r.lines[0]!)));
+      const notice = v.rows.find((r) => r.key === "notice.recorded_text")!.lines[0]!;
+      expect(widthOf(notice)).toBe(width);
+      expect(notice).toMatch(/  \d+ characters: \S.*… \(default\)$/);
+    }
+  } finally {
+    followColumns();
   }
 });

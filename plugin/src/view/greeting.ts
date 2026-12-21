@@ -1,7 +1,7 @@
 import type { NoticeResponse } from "@irl/shared";
 import type { ToastEvent } from "../core/notify";
 import type { CardText } from "./cards";
-import { SCREEN_TEXT_WIDTH } from "./profile";
+import { screenTextWidth } from "./profile";
 import { cutName, wrapText } from "./width";
 
 /** D-51 and section 5.6 of the client plugin design: the sign-in dialog's two lines, each over its input. */
@@ -34,7 +34,7 @@ export const noticeText = (n: NoticeResponse, title = NOTICE_TITLE): CardText =>
 export const noticeScreen = (n: NoticeResponse): string[] => [
   "The notice and the usage rules",
   "",
-  ...[n.notice, "", n.usage_rules].flatMap((t) => t.split("\n")).flatMap((l) => wrapText(l, SCREEN_TEXT_WIDTH)),
+  ...[n.notice, "", n.usage_rules].flatMap((t) => t.split("\n")).flatMap((l) => wrapText(l, screenTextWidth())),
   "",
   "Memory notes stay on this laptop. See /memory.",
   "",

@@ -2,7 +2,7 @@ import type { ScrollBoxRenderable } from "@opentui/core";
 import type { Plugin } from "@opencode/plugin/tui";
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import type { RpcOps } from "../rpc-ops";
-import { SCREEN_TEXT_WIDTH } from "../view/profile";
+import { screenTextWidth } from "../view/profile";
 import { type AdminListRow, keyLines } from "../view/table";
 import { wrapText } from "../view/width";
 import type { Scope } from "./booking-scope";
@@ -58,7 +58,7 @@ export function adminListScreen<T, K extends number | string | object>(
     name: string;
     title: string;
     load(): Promise<Read<T>>;
-    /** `header` and `detail` lines are at most `SCREEN_TEXT_WIDTH` columns. */
+    /** `header` and `detail` lines are at most `screenTextWidth()` columns. */
     view(data: T, selected: K | null): { header: string[]; rows: AdminListRow<K>[]; detail?: string[] };
     actions: ListAction<T, K>[];
     enter?: Pick<ListAction<T, K>, "label" | "run">;
@@ -201,7 +201,7 @@ export function adminListScreen<T, K extends number | string | object>(
       "r: refresh",
       "Escape: back",
     ];
-    const foot = [...(c?.detail?.length ? ["", ...c.detail] : []), ...(m === null ? [] : ["", ...wrapText(m, SCREEN_TEXT_WIDTH)]), "", ...keyLines(hints)];
+    const foot = [...(c?.detail?.length ? ["", ...c.detail] : []), ...(m === null ? [] : ["", ...wrapText(m, screenTextWidth())]), "", ...keyLines(hints)];
     return { top: hasRow ? header : [], before, headings, selected, after, foot, key: c?.selected };
   };
   const renderList = () => {
@@ -216,7 +216,8 @@ export function adminListScreen<T, K extends number | string | object>(
     );
     createEffect(on(place, reveal));
     return (
-      <box flexDirection="column" flexGrow={1} paddingLeft={2} paddingRight={2}>
+      // One column on the right: the scroll bar takes the column after the gap that follows the text (O-1).
+      <box flexDirection="column" flexGrow={1} paddingLeft={2} paddingRight={1}>
         <box flexDirection="column" flexShrink={0}>
           {/* Always one row, so an alert that comes or goes moves nothing. */}
           <text>{scope.banner()}</text>

@@ -2,7 +2,7 @@ import { SECURITY_EVENT_TYPES, type AdminSystemResponse, type Alert, type Securi
 import { expect, test } from "bun:test";
 import { accountNames } from "../../src/view/admin";
 import { BACKUP_REASONS, SECURITY_EVENT_TEXT, systemView } from "../../src/view/system";
-import { widthOf } from "../../src/view/width";
+import { followColumns, widthOf } from "../../src/view/width";
 
 type Events = SecurityEventListResponse["events"];
 const GIB = 2 ** 30;
@@ -15,7 +15,7 @@ const system = (o: { [K in keyof AdminSystemResponse]?: AdminSystemResponse[K] e
   certificate: { state: "not_set_up" },
   backup: { state: "not_set_up" },
   ...(o as object),
-  versions: { service: "0.0.0", schema: 6, bun: "1.4.5", engine: "0.0.0-test", model: "irl", upstream_model: "fake-model", client_min: null, client_recommended: "1.3.0", ...o.versions },
+  versions: { service: "0.0.0", schema: 6, bun: "1.4.5", engine: "0.0.0-test", engine_from_last_reading: false, model: "irl", upstream_model: "fake-model", client_min: null, client_recommended: "1.3.0", ...o.versions },
   health: {
     service_started_at: "2020-12-14T15:00:00.000Z", model_available: true, model_down_since: null, maintenance: false,
     engine_read_at: "2020-12-20T21:02:00.000Z", engine_failing_since: null, ...o.health,
@@ -206,4 +206,20 @@ test("PA-330: every open alert is listed, and the 5 newest cleared ones with the
   const five = ["Cleared: Alert 10.", "Cleared: Alert 11.", "Cleared: Alert 12.", "Cleared: Alert 13.", "Cleared: Alert 14."];
   expect(section([...some(7, 1), ...some(5, 10, cleared)])).toEqual([...some(7, 1).map((a) => a.text), ...five]);
   expect(section(some(8, 10, cleared))).toEqual([...five, "3 more cleared in the last 30 days."]);
+});
+
+test("the System screen draws its events and alerts in a terminal too narrow for their stamps, down to a width of 0", () => {
+  try {
+    for (const columns of [25, 10, 0]) {
+      followColumns(() => columns);
+      const lines = view({}, [event("enroll_bad_code", { user_id: 2 })], NAMES, [alert(1, "The disk is 81 percent full.")]);
+      expect(lines.join(" ")).toContain("The disk is 81 percent");
+    }
+  } finally {
+    followColumns();
+  }
+});
+
+test("O-8: a version from an earlier reading, as with only the engine stopped, is named as of the last reading", () => {
+  expect(text({ versions: { engine_from_last_reading: true } })).toContain("Engine 0.0.0-test at its last reading, model irl");
 });
