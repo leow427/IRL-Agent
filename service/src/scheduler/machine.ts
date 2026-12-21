@@ -215,13 +215,17 @@ export function nextAction(v: MachineView): MachineAction | null {
     // A block or booking start and the S-08 limit are dated when they happened, like the quiet end.
     const block = v.blocks.find((b) => covers(b, now));
     const starting = v.bookings.find((b) => b.state === "scheduled" && covers(b, now));
-    const startAt = starting && Math.max(turn.startedAt, starting.startAt);
+    let bookingEnd: Dated | null = null;
+    if (starting) {
+      const at = Math.max(turn.startedAt, starting.startAt);
+      bookingEnd = starting.ownerUserId === turn.holderUserId
+        ? { type: "start_own_booking", turnId: turn.id, bookingId: starting.id, at }
+        : endTurnAt(turn.id, "booking_starting", at);
+    }
     const anchor = limitAnchor(v);
     const end = earliest([
       block ? endTurnAt(turn.id, "maintenance", Math.max(turn.startedAt, block.startAt)) : null,
-      !starting ? null
-        : starting.ownerUserId === turn.holderUserId ? { type: "start_own_booking", turnId: turn.id, bookingId: starting.id, at: startAt! }
-        : endTurnAt(turn.id, "booking_starting", startAt!),
+      bookingEnd,
       anchor !== null && due(v, anchor, d.queueTurnMs) ? endTurnAt(turn.id, "queue_turn_over", ranOutAt(v, anchor, d.queueTurnMs)) : null,
       quietEnd(v, turn, "walk_up_quiet", d.walkUpQuietMs),
     ]);

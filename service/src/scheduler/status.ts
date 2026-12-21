@@ -39,6 +39,8 @@ export function buildStatus(ctx: ServiceContext, userId: number): StatusResponse
   const offer = v.queue.find((q) => q.offeredAt !== null);
   const reserved = dl.phase === "reserved" ? reservedBooking(v) : null;
   const block = v.blocks.find((b) => b.startAt <= v.now && v.now < b.endAt) ?? null;
+  // The view starts a block at its creation if later (PA-41); status shows the stored minute, as the admin calendar does.
+  const storedStartAt = (id: number) => ctx.db.get<{ start_at: number }>("SELECT start_at FROM maintenance_blocks WHERE id = ?", id)!.start_at;
   const next = v.bookings.find((b) => b.state === "scheduled" && b.startAt > v.now) ?? null;
   const last = ctx.db.get<{ kind: TurnKind; ended_at: number; end_reason: string }>(
     "SELECT kind, ended_at, end_reason FROM turns WHERE holder_user_id = ? AND ended_at IS NOT NULL ORDER BY ended_at DESC, id DESC LIMIT 1",
@@ -75,7 +77,7 @@ export function buildStatus(ctx: ServiceContext, userId: number): StatusResponse
     },
     model: { name: ctx.config.model.public_name, available: model.available() },
     timers_paused: v.paused,
-    maintenance: { mode: v.maintenanceMode, block: block && { id: block.id, start_at: iso(block.startAt), end_at: iso(block.endAt) } },
+    maintenance: { mode: v.maintenanceMode, block: block && { id: block.id, start_at: iso(storedStartAt(block.id)), end_at: iso(block.endAt) } },
     your_turn: mine && {
       kind: mine.kind,
       ends_at: isoOrNull(dl.turnHardEnd),

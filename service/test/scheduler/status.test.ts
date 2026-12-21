@@ -203,6 +203,14 @@ test("status reports a covering block and the end of back-to-back blocks", () =>
   expect(st.maintenance).toEqual({ mode: false, block: { id: block.id, start_at: iso(now), end_at: iso(now + 30 * MIN) } });
 });
 
+test("a block created mid-minute is reported from its stored start, as the admin calendar shows it", () => {
+  const minute = t.clock.now() - (t.clock.now() % MIN);
+  t.clock.advance(30_000);
+  const { block } = s().addBlock({ startAt: minute, endAt: minute + 30 * MIN }, { kind: "user", userId: c.user.id, deviceId: null });
+  expect(s().view().blocks[0]!.startAt).toBe(minute + 30_000);
+  expect(status(a).maintenance).toEqual({ mode: false, block: { id: block.id, start_at: iso(minute), end_at: iso(minute + 30 * MIN) } });
+});
+
 test("a future block is not reported while the machine is free", () => {
   const now = t.clock.now();
   s().addBlock({ startAt: now + 30 * MIN, endAt: now + 60 * MIN }, { kind: "user", userId: c.user.id, deviceId: null });
