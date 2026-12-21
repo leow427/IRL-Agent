@@ -8,7 +8,7 @@ import { recordSecurityEvent } from "../../src/records/security-events";
 import { setMaintenanceModeRow } from "../../src/scheduler/maintenance";
 import { systemSummary } from "../../src/stats/system";
 import { FakeClock } from "../support/fake-clock";
-import { call, createTestContext, seedDevice, seedUser, TEST_ENGINE_KEY } from "../support/harness";
+import { call, createTestContext, seedDevice, seedUser, TEST_ENGINE_KEY, TEST_ENGINE_READING } from "../support/harness";
 import { createSharingTestContext, type SharingTestContext } from "../support/sharing-harness";
 
 const HOUR = 3_600_000;
@@ -23,12 +23,24 @@ afterEach(() => t.cleanup());
 const disk = (bavail: number, blocks = 1000) => systemSummary(t.ctx, { statfs: () => ({ bavail, bsize: 4096, blocks }) }).disk;
 
 test("versions name the service, the schema, Bun, the engine, the model and the client versions", async () => {
-  const versions = { service: version, schema: MIGRATIONS.length, bun: Bun.version, engine: null, model: "irl", upstream_model: "fake-model", client_min: null, client_recommended: null };
+  const versions = { service: version, schema: MIGRATIONS.length, bun: Bun.version, engine: null, engine_from_last_reading: false, model: "irl", upstream_model: "fake-model", client_min: null, client_recommended: null };
   expect(systemSummary(t.ctx).versions).toEqual(versions);
   await telemetryOf(t.ctx).sampleOnce();
   t.ctx.settings.set("client.recommended_version", "1.3.0", { kind: "setup" });
   t.ctx.settings.set("client.min_version", "1.2.0", { kind: "setup" });
   expect(systemSummary(t.ctx).versions).toEqual({ ...versions, engine: "0.0.0-test", client_min: "1.2.0", client_recommended: "1.3.0" });
+});
+
+test("O-8: a reading without an engine version, as with only the engine stopped, keeps the version last read and says so", async () => {
+  await telemetryOf(t.ctx).sampleOnce();
+  t.clock.advance(15_000);
+  t.engineStatus.set({ ...TEST_ENGINE_READING, engineVersion: null });
+  await telemetryOf(t.ctx).sampleOnce();
+  expect(systemSummary(t.ctx).versions).toMatchObject({ engine: "0.0.0-test", engine_from_last_reading: true });
+  t.clock.advance(15_000);
+  t.engineStatus.set(TEST_ENGINE_READING);
+  await telemetryOf(t.ctx).sampleOnce();
+  expect(systemSummary(t.ctx).versions).toMatchObject({ engine: "0.0.0-test", engine_from_last_reading: false });
 });
 
 test("health reports model availability, maintenance and the age of the engine reading", async () => {

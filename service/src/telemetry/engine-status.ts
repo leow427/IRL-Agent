@@ -8,7 +8,6 @@ export interface EngineReading {
   gpuPowerW: number | null;
   ramUsedGib: number | null;
   ramTotalGib: number | null;
-  engineUptimeS: number | null;
   engineVersion: string | null;
 }
 
@@ -28,7 +27,10 @@ const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v
 const num = (v: unknown) => (Number.isFinite(v) ? (v as number) : null);
 const str = (v: unknown, max: number) => (typeof v === "string" && v.length <= max ? v : null);
 
-/** Takes only the fields below from Basalt's status, so no other text in it can be kept (D-07). */
+/**
+ * Takes only the fields below from Basalt's status, so no other text in it can be kept (D-07). Its `uptime_s` is not
+ * taken: it does not start again when Basalt restarts (F-2 of the Phase 4 acceptance run).
+ */
 export function parseEngineStatus(body: unknown): EngineReading {
   const root = obj(body);
   const machine = obj(root.machine);
@@ -43,7 +45,6 @@ export function parseEngineStatus(body: unknown): EngineReading {
     gpuPowerW: num(gpu.power_w),
     ramUsedGib: num(ram.used_gib),
     ramTotalGib: num(ram.total_gib),
-    engineUptimeS: num(root.uptime_s),
     engineVersion: str(root.engine, 64),
   };
   // PA-203: with none of the stored fields, as after a renamed field in a Basalt update, there is no reading.

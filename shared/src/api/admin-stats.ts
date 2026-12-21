@@ -81,6 +81,7 @@ export const CurrentReading = z.object({
   gpu_power_w: z.number().nullable(),
   ram_used_gib: z.number().nullable(),
   ram_total_gib: z.number().nullable(),
+  /** Always null since F-2 of the Phase 4 acceptance run: Basalt gives no true uptime. Kept for older clients. */
   engine_uptime_s: z.number().nullable(),
   engine_version: z.string().nullable(),
 });
@@ -140,8 +141,10 @@ export const AdminSystemResponse = z.object({
     service: z.string(),
     schema: z.number(),
     bun: z.string(),
-    /** From the engine's last good reading, or null before the first. */
+    /** From the newest reading that named it, or null before the first. */
     engine: z.string().nullable(),
+    /** Whether a newer reading named no version, as Basalt's does while only its engine is stopped (O-8). An older service sends none. */
+    engine_from_last_reading: z.boolean().default(false),
     model: z.string(),
     upstream_model: z.string(),
     client_min: z.string().nullable(),

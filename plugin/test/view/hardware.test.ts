@@ -58,8 +58,8 @@ const nothing = (o: Partial<AdminHardwareResponse> = {}) =>
   });
 const text = (o: Partial<AdminHardwareResponse> = {}) => hardwareView(hardware(o)).join(" ");
 
-test("10.3: GPU load, video memory, temperature, power, tokens per second, time to first token, uptime and errors are each shown", () => {
-  const axis = `3:05 PM${" ".repeat(58)}3:05 PM`;
+test("10.3: GPU load, video memory, temperature, power, tokens per second, time to first token and errors are each shown", () => {
+  const axis = `Sat 19, 3:05 PM${" ".repeat(42)}Sun 20, 3:05 PM`;
   const chart = (blocks: string, blank = " ") => blank.repeat(72 - blocks.length) + blocks;
   expect(hardwareView(hardware())).toEqual([
     "Last 24 hours, to 2026-12-20 3:05 PM lab time",
@@ -99,7 +99,6 @@ test("10.3: GPU load, video memory, temperature, power, tokens per second, time 
     axis,
     "Errors: 3 model unavailable, 1 stalled.",
     "",
-    "Engine up 10 days 3 hours.",
     "Service up since 2026-12-14 9:00 AM.",
     "No outages recorded in this window.",
   ]);
@@ -130,7 +129,7 @@ test("blank columns are explained once, and a window with no reading says so", (
     expect(lines).toContain(`${metric}: no reading in this window.`);
   expect(lines).toContain("Requests: 0 in this window, 0 errors. Refused requests are not counted.");
   // The requests chart alone: a count of zero is known.
-  expect(lines.filter((l) => l.endsWith("3:05 PM") && l.startsWith("3:05 PM"))).toHaveLength(1);
+  expect(lines.filter((l) => l.endsWith("Sun 20, 3:05 PM") && l.startsWith("Sat 19, 3:05 PM"))).toHaveLength(1);
   expect(lines.join(" ")).not.toMatch(/Errors:|Engine up|null|NaN|Infinity/);
 });
 

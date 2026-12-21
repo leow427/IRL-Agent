@@ -163,7 +163,7 @@ Each item maps to the task and the named test that proves it. Service tests live
 | `machine.gpu.temp_c` | `gpuTempC` | Yes |
 | `machine.gpu.power_w` | `gpuPowerW` | Yes |
 | `machine.ram.used_gib`, `machine.ram.total_gib` | `ramUsedGib`, `ramTotalGib` | No, current reading only |
-| `uptime_s` | `engineUptimeS` | No, current reading only |
+| `uptime_s` | Not taken: it does not start again when Basalt restarts (F-2 of the acceptance run) | No |
 | `engine` (string, at most 64 characters) | `engineVersion` | No, current reading only |
 
 `last_timings`, `concurrency`, `activity` and every other field are ignored. `/metrics` is never read, because its request list was not checked for content (D-07).
@@ -481,7 +481,7 @@ Every new admin route sits under `/api/admin/*`, so the existing body limit, `re
 **Interfaces:**
 - Consumes: `Clock`, `Logger`, `ServiceContext`, `config.engine.base_url`, the engine key, `RequestRecord.busyMs`, `runRetention`.
 - Produces:
-  - `EngineReading = { gpuName: string | null, gpuUtilPct: number | null, vramUsedMib: number | null, vramTotalMib: number | null, gpuTempC: number | null, gpuPowerW: number | null, ramUsedGib: number | null, ramTotalGib: number | null, engineUptimeS: number | null, engineVersion: string | null }`.
+  - `EngineReading = { gpuName: string | null, gpuUtilPct: number | null, vramUsedMib: number | null, vramTotalMib: number | null, gpuTempC: number | null, gpuPowerW: number | null, ramUsedGib: number | null, ramTotalGib: number | null, engineVersion: string | null }`.
   - `EngineStatusReader = (signal: AbortSignal) => Promise<EngineReading>`, which throws when there is no reading.
   - `createEngineStatusReader(o: { baseUrl: string, apiKey: string, fetchImpl?: typeof fetch }): EngineStatusReader` and `parseEngineStatus(body: unknown): EngineReading`, which throws when `body` is not an object or when every stored field (load, video memory used and total, temperature, power) is null.
   - `insertSample(db: Db, at: number, r: EngineReading): void` (`INSERT OR IGNORE`) and `rollUpHours(db: Db, beforeMs: number): number`, which writes every complete hour after the newest hourly row and before `beforeMs`, with `INSERT OR IGNORE`, and returns how many it wrote.
@@ -1058,7 +1058,7 @@ test("admin_usage passes the window and validates the answer", async () => { /* 
     - For each of GPU load, video memory, GPU temperature and GPU power: the caption, the 72-column sparkline of the averages and the time axis. Captions: `GPU load: now {n} percent, average {a}, highest {m}.`, `Video memory: now {u} of {t} GiB, highest {m}.`, `GPU temperature: now {n} degrees C, highest {m}.`, `GPU power: now {n} W, average {a}, highest {m}.` While reads fail, `last` replaces `now`. A window with no reading has the caption `{metric}: no reading in this window.` and no chart.
     - Tokens per second and time to first token, with `latest` in place of `now`, and `by column`, since the service gives one value per column: `Tokens per second, by column: latest {n}, average {a}.`, `Time to first token, by column: latest {s} s, average {a} s, highest {m} s.` Before them, for a window longer than `requests_kept_days`: `Requests and their timings are kept for {n} days. Older columns are blank.`
     - `Requests: {n} in this window, {e} errors. Refused requests are not counted.`, with `in the columns below that are not blank` for a window longer than `requests_kept_days`, the request sparkline, and `Errors: {n} {code in words}, ...` with each code's underscores read as spaces.
-    - `Engine up {duration}.` from the current reading, left out while reads fail, `Service up since {time}.`, and for each outage kind `Model down {n} times in this window, {duration} in total.`, `The model has been down since {time}.` for an open one, or `No outages recorded in this window.`
+    - `Service up since {time}.` (an `Engine up {duration}.` line was dropped after F-2 of the acceptance run, because Basalt's `uptime_s` is not its uptime), and for each outage kind `Model down {n} times in this window, {duration} in total.`, `The model has been down since {time}.` for an open one, or `No outages recorded in this window.`
   - `IrlApi.adminHardware(window)`, RPC operation `admin_hardware`.
 
 `w` moves to the next window (1 hour, 24 hours, 7 days, 30 days, 365 days, then 1 hour). The screen opens on 24 hours, and a timer calls the list's `refresh()` every 15 seconds, which reads only while the screen is open.

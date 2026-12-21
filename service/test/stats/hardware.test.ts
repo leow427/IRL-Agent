@@ -225,7 +225,8 @@ test("current is the latest reading with its time, and failing_since is set whil
     gpu_power_w: TEST_ENGINE_READING.gpuPowerW,
     ram_used_gib: TEST_ENGINE_READING.ramUsedGib,
     ram_total_gib: TEST_ENGINE_READING.ramTotalGib,
-    engine_uptime_s: TEST_ENGINE_READING.engineUptimeS,
+    // F-2: Basalt's `uptime_s` is not its uptime, so none is given.
+    engine_uptime_s: null,
     engine_version: TEST_ENGINE_READING.engineVersion,
   };
   expect(hardwareStats(t.ctx, "1h")).toMatchObject({ current, failing_since: null });

@@ -82,7 +82,7 @@ export function systemView(s: AdminSystemResponse, events: Events | string, name
   const { versions: v, health: h, disk } = s;
   const silent = noReading(h.engine_failing_since, h.engine_read_at !== null, s.time_zone);
   // What was read before the reads failed says nothing about now.
-  const engine = v.engine === null ? "unknown" : h.engine_failing_since === null ? v.engine : `${v.engine} at its last reading`;
+  const engine = v.engine === null ? "unknown" : h.engine_failing_since === null && !v.engine_from_last_reading ? v.engine : `${v.engine} at its last reading`;
   const database = `Database ${size(s.database_bytes)}.`;
   return [
     `As of ${stamp(s.now)} lab time`,

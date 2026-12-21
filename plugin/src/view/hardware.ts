@@ -107,7 +107,6 @@ export function hardwareView(h: AdminHardwareResponse): string[] {
           ...(h.errors_by_code.length === 0 ? [] : wrap(`Errors: ${h.errors_by_code.map((e) => `${formatCount(e.count)} ${e.code.replaceAll("_", " ")}`).join(", ")}.`)),
           "",
         ]),
-    ...(failing || c === null || c.engine_uptime_s === null ? [] : [`Engine up ${formatDuration(c.engine_uptime_s * 1000)}.`]),
     `Service up since ${stamp(h.service_started_at)}.`,
     ...(outages.length === 0 ? ["No outages recorded in this window."] : outages),
   ];

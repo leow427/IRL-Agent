@@ -13,7 +13,6 @@ const READING = {
   gpuPowerW: 250.5,
   ramUsedGib: 30.5,
   ramTotalGib: 64,
-  engineUptimeS: 3600,
   engineVersion: "0.7.2",
 };
 
@@ -59,7 +58,6 @@ test("a missing or non-numeric field reads as null, and a body that is not an ob
     gpuPowerW: null,
     ramUsedGib: null,
     ramTotalGib: null,
-    engineUptimeS: null,
     engineVersion: null,
   });
   for (const body of [null, undefined, "text", 7, true, []]) expect(() => parseEngineStatus(body)).toThrow();

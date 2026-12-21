@@ -15,6 +15,8 @@ export interface Telemetry {
   sampleOnce(): Promise<void>;
   /** The last good reading, kept in memory only. */
   latest(): { at: number; reading: EngineReading } | null;
+  /** The engine version of the newest reading that named one, and that reading's time, kept in memory only (O-8). */
+  engineVersion(): { at: number; version: string } | null;
   /** When the first failed read of the current failing stretch started, or null. */
   failingSince(): number | null;
   /** When the service started. */
@@ -25,6 +27,7 @@ export interface Telemetry {
 export function installTelemetry(ctx: ServiceContext, opts: { read: EngineStatusReader; background: boolean }): Telemetry {
   const { clock, db, log } = ctx;
   let latest: { at: number; reading: EngineReading } | null = null;
+  let engineVersion: { at: number; version: string } | null = null;
   let failingSince: number | null = null;
   let lastHour = -Infinity;
   let timer: TimerId | null = null;
@@ -53,6 +56,7 @@ export function installTelemetry(ctx: ServiceContext, opts: { read: EngineStatus
     if (current !== controller) return;
     const at = clock.now();
     latest = { at, reading };
+    if (reading.engineVersion !== null) engineVersion = { at, version: reading.engineVersion };
     if (failingSince !== null) {
       log.info("telemetry.read_recovered", { seconds: Math.round((at - failingSince) / 1000) });
       failingSince = null;
@@ -88,6 +92,7 @@ export function installTelemetry(ctx: ServiceContext, opts: { read: EngineStatus
     },
     sampleOnce,
     latest: () => latest,
+    engineVersion: () => engineVersion,
     failingSince: () => failingSince,
     startedAt: clock.now(),
   });

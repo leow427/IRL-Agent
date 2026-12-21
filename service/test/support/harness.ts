@@ -188,7 +188,6 @@ export const TEST_ENGINE_READING: EngineReading = {
   gpuPowerW: 250,
   ramUsedGib: 30,
   ramTotalGib: 64,
-  engineUptimeS: 3600,
   engineVersion: "0.0.0-test",
 };
 

@@ -208,10 +208,10 @@ Repeat in the terminal inside VS Code, 80 columns wide: open the folder `~/irl-a
 **Step 14. Compare the Hardware screen with Basalt's status.** Workstation Window A. The command reads the key from its file and does not show it.
 
 ```powershell
-$ek = (Get-Content -Raw "<service-key-file>").Trim(); $st = Invoke-RestMethod http://127.0.0.1:8080/v1/status -Headers @{ Authorization = "Bearer $ek" }; Remove-Variable ek; $st.machine.gpu | Format-List name, util_pct, used_mib, total_mib, temp_c, power_w; $st.machine.ram | Format-List used_gib, total_gib; $st | Format-List engine, uptime_s
+$ek = (Get-Content -Raw "<service-key-file>").Trim(); $st = Invoke-RestMethod http://127.0.0.1:8080/v1/status -Headers @{ Authorization = "Bearer $ek" }; Remove-Variable ek; $st.machine.gpu | Format-List name, util_pct, used_mib, total_mib, temp_c, power_w; $st.machine.ram | Format-List used_gib, total_gib; $st | Format-List engine
 ```
 
-Expected: a value after every name. `engine` is Basalt's version, such as `0.7.2`. Window A: `/admin`, `6`. Expected: a line that starts with `Now (less than a minute ago):`, with the same GPU name and the same total video memory (`total_mib` divided by 1024, in GiB), and similar load, temperature, power and system memory. A line `Engine up` with the engine's uptime stands near the end. The screen reads again by itself every 15 seconds.
+Expected: a value after every name. `engine` is Basalt's version, such as `0.7.2`. Window A: `/admin`, `6`. Expected: a line that starts with `Now (less than a minute ago):`, with the same GPU name and the same total video memory (`total_mib` divided by 1024, in GiB), and similar load, temperature, power and system memory. The screen reads again by itself every 15 seconds.
 
 An empty value in the command's output means that Basalt names the field differently. Record the output of `$st.machine | ConvertTo-Json` as a finding. The matching figure is then missing on the screen, and if all five GPU figures are missing, the screen shows `No reading from the engine since`, and workstation Window S shows `telemetry.read_failed` with the reason `body`.
 

@@ -15,7 +15,7 @@ const system = (o: { [K in keyof AdminSystemResponse]?: AdminSystemResponse[K] e
   certificate: { state: "not_set_up" },
   backup: { state: "not_set_up" },
   ...(o as object),
-  versions: { service: "0.0.0", schema: 6, bun: "1.4.5", engine: "0.0.0-test", model: "irl", upstream_model: "fake-model", client_min: null, client_recommended: "1.3.0", ...o.versions },
+  versions: { service: "0.0.0", schema: 6, bun: "1.4.5", engine: "0.0.0-test", engine_from_last_reading: false, model: "irl", upstream_model: "fake-model", client_min: null, client_recommended: "1.3.0", ...o.versions },
   health: {
     service_started_at: "2020-12-14T15:00:00.000Z", model_available: true, model_down_since: null, maintenance: false,
     engine_read_at: "2020-12-20T21:02:00.000Z", engine_failing_since: null, ...o.health,
@@ -218,4 +218,8 @@ test("the System screen draws its events and alerts in a terminal too narrow for
   } finally {
     followColumns();
   }
+});
+
+test("O-8: a version from an earlier reading, as with only the engine stopped, is named as of the last reading", () => {
+  expect(text({ versions: { engine_from_last_reading: true } })).toContain("Engine 0.0.0-test at its last reading, model irl");
 });
