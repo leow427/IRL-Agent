@@ -6,7 +6,7 @@ import { parseAllowedSigners } from "@irl/shared";
 import * as sqlite from "../../src/db/sqlite";
 import { type InstallDeps, installRelease, windowsInstallDeps } from "../../src/ops/install-release";
 import { readInstalled, serviceSid } from "../../src/ops/windows-service";
-import { ADMINISTRATORS, CLOSED, fakeWindows, PERSON, SERVICE_SID } from "../support/fake-windows";
+import { ADMINISTRATORS, CLOSED, fakeWindows, PERSON, PERSON_NAME, SERVICE_SID } from "../support/fake-windows";
 import { makeRelease, releaseRoot, sign, signerLine } from "../support/release";
 
 const { openDb, openReadOnly } = sqlite;
@@ -377,7 +377,7 @@ test("an entry that Explorer added to a folder in use is named, with the repair"
   await install("0.5.0");
   const { owner, sddl } = w.access.get(at("logs"))!;
   w.access.set(at("logs"), { owner, sddl: `${sddl}(A;OICI;FA;;;${PERSON})` });
-  expect(await refused("0.5.1", `and the service account with Modify. It also lets in ${PERSON}.`)).toEqual([]);
+  expect(await refused("0.5.1", `and the service account with Modify. It also lets in ${PERSON_NAME}.`)).toEqual([]);
   expect(out).toContain('"Repairing a folder that is already set up" in docs/runbooks/workstation-install.md');
   expect(w.service?.state).toBe("Running");
   w.access.set(at("logs"), { owner, sddl });

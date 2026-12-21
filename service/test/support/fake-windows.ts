@@ -6,6 +6,7 @@ import { SERVICE_ACCOUNT, serviceSid } from "../../src/ops/windows-service";
 
 export const ADMINISTRATORS = "S-1-5-32-544";
 export const PERSON = "S-1-5-21-1-2-3-1001";
+export const PERSON_NAME = "WORKSTATION\\person";
 export const SERVICE_SID = serviceSid("irl-agent");
 export const CLOSED = "D:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)";
 /** What a folder has that nobody set up: other accounts may read it and create files in it. */
@@ -59,6 +60,7 @@ export function fakeWindows() {
             return `${owner} ${rules(sddl)} ${sddl}`;
           }));
         }
+        if (text.includes("NTAccount")) return result(0, ...o!.env!.IRL_SIDS!.split(",").map((sid) => (sid === PERSON ? PERSON_NAME : sid)));
         if (text.includes("CreateDirectory")) {
           const { IRL_FOLDER: dir, IRL_ACCESS: access } = o!.env!;
           const status = change(`create ${basename(dir!)}`);

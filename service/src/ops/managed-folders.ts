@@ -186,7 +186,7 @@ export async function inspectFolders(run: Run, folders: ManagedFolder[], record:
     if (!known && !f.fromRunbook) throw new Error(`${f.name}: ${f.dir} exists already, and this command did not create it. Choose a folder that does not exist yet.`);
   }
   const access = await checkOwners(run, present, folders.filter((f) => !present.includes(f)));
-  return folders.map((folder): Step => {
+  const stepOf = async (folder: ManagedFolder): Promise<Step> => {
     const known = record.folders[key(folder.dir)];
     const now = access.get(folder.dir);
     if (!now) return { folder, action: "create" };
@@ -196,7 +196,7 @@ export async function inspectFolders(run: Run, folders: ManagedFolder[], record:
         const service = folder.rights === null ? "" : `, and the service account with ${folder.rights === READ ? "Read" : "Modify"}`;
         const others = new Set(now.accounts.filter((sid) => ![ADMINISTRATORS, SYSTEM, folder.rights === null ? "" : SERVICE_SID].includes(sid)));
         throw new Error(
-          `${folder.name}: ${folder.dir} must let in only Administrators and SYSTEM with full control${service}.${others.size ? ` It also lets in ${[...others].join(", ")}.` : ""} ` +
+          `${folder.name}: ${folder.dir} must let in only Administrators and SYSTEM with full control${service}.${others.size ? ` It also lets in ${(await accountNames(run, [...others])).join(", ")}.` : ""} ` +
             `If the setting was changed, put the old value back. Otherwise follow "Repairing a folder that is already set up" in docs/runbooks/workstation-install.md.`,
         );
       }
@@ -213,7 +213,18 @@ export async function inspectFolders(run: Run, folders: ManagedFolder[], record:
     if (!isOurs(now)) throw new Error(`${folder.name}: ${folder.dir} was not made by this command, or was changed since. Look at what it holds, then delete the folder and run the command again.`);
     if (readdirSync(folder.dir).length > 0) throw new Error(`${folder.name}: another program wrote into the new folder ${folder.dir}. Look at what it holds, then delete the folder and run the command again.`);
     return { folder, action: "finish" };
-  });
+  };
+  const steps: Step[] = [];
+  // One at a time, so the first folder in order gives the error.
+  for (const folder of folders) steps.push(await stepOf(folder));
+  return steps;
+}
+
+/** The names of accounts, for a message. A SID that Windows cannot name stays a SID, and so do all if Windows does not answer. */
+async function accountNames(run: Run, sids: string[]): Promise<string[]> {
+  const text = "foreach ($s in $env:IRL_SIDS.Split(',')) { try { ([Security.Principal.SecurityIdentifier]$s).Translate([Security.Principal.NTAccount]).Value } catch { $s } }";
+  const names = await powershell(run, text, { IRL_SIDS: sids.join(",") }).catch(() => []);
+  return names.length === sids.length ? names : sids;
 }
 
 /**
