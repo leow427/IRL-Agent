@@ -6,7 +6,7 @@ Later releases need only Parts 1 and 3. The rollback of a later release is in `d
 
 ## How to use this runbook
 
-- **Window A** is a Windows PowerShell 5.1 window opened with "Run as administrator". **Window S** is the elevated window in which the Phase 4 service runs.
+- **Window A** is a Windows PowerShell 5.1 window opened with "Run as administrator". **Window S** is the elevated window in which the Phase 4 service runs. Both can be used over a desktop connection such as RustDesk. Not in an SSH session: there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature, `install-release` included, can finish.
 - Each command is one line. Replace every placeholder before pressing Enter.
 - Choose a time when nobody works or has a booking, because everyone loses the connection while the service is stopped.
 - Record the results in `docs/results/`, without paths inside a person's profile, keys or names.

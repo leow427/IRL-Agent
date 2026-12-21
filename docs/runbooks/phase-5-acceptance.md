@@ -10,7 +10,7 @@
 The run uses **the service in use and its real database**, because the move to a Windows service happens once. It uses two test releases, 0.4.90 and 0.4.91, signed with a test key. The real keys wait for Q-17 and Q-08.
 
 - **Order.** Each part ends with a working service. A step that can stop it says **Way back**. Do not begin a part that cannot be finished before people need the model.
-- **Windows on the workstation.** Windows PowerShell 5.1, opened with "Run as administrator". A click in a console window pauses it, and Esc continues. Both can be used over a remote connection.
+- **Windows on the workstation.** Windows PowerShell 5.1, opened with "Run as administrator". A click in a console window pauses it, and Esc continues. Both can be used over a desktop connection such as RustDesk. Not in an SSH session: there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature, `install-release` included, can finish.
 
   | Name | Used for |
   |---|---|

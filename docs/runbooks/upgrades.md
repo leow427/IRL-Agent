@@ -15,7 +15,7 @@ This runbook is for the administrators of the workstation. It covers every later
 
 ## How to use this runbook
 
-- **Window A** is a Windows PowerShell 5.1 window on the workstation, opened with "Run as administrator". It can be used over a remote connection.
+- **Window A** is a Windows PowerShell 5.1 window on the workstation, opened with "Run as administrator". It can be used over a desktop connection such as RustDesk. Not in an SSH session: there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature, `install-release` included, can finish.
 - Each command is one line. Replace every placeholder before pressing Enter.
 - There is one machine and no copy of it for testing. Choose a time when nobody works or has a booking, because everyone loses the connection while the service is stopped. A fixed window for updates waits for Q-12.
 - One service release and one client release have the same version, because both come from the same signed folder.

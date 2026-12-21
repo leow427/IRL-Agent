@@ -39,6 +39,7 @@ export async function verifyManifestSignature(o: {
   sshKeygen?: string;
 }): Promise<boolean> {
   const args = ["-Y", "verify", "-f", o.allowedSignersPath, "-I", SIGNER_PRINCIPAL, "-n", SIGNATURE_NAMESPACE, "-s", o.signaturePath];
+  // ssh-keygen reads the message only from stdin, and in an SSH session to OpenSSH for Windows 9.5p2 it then never returns (Phase 5 run, F-2).
   const r = await o.run(o.sshKeygen ?? "ssh-keygen", args, { stdin: o.manifest });
   // The status alone is not enough: on Windows some failures arrive as 0 (RunResult).
   return r.status === 0 && r.stdout.startsWith(`Good "${SIGNATURE_NAMESPACE}" signature`);

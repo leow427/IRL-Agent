@@ -120,6 +120,8 @@ Copy the whole folder to a second machine, preferably that of the other key hold
    cmd /c '%SystemRoot%\System32\OpenSSH\ssh-keygen.exe -Y verify -f "<clone>\release\allowed_signers" -I irl-release -n irl-release -s release.txt.sig < release.txt'
    ```
 
+   Run it on the desktop, directly or over a desktop connection such as RustDesk. In an SSH session to OpenSSH for Windows 9.5p2 the command does not return.
+
 3. Check every file.
 
    On macOS or Linux, each line must end in `OK`. On Linux, use `sha256sum -c` in place of `shasum -a 256 -c`.
