@@ -13,6 +13,8 @@ import type { IrlClient } from "./client";
 import { modal } from "./read-screen";
 
 type Ctx = ListCtx<AdminViewersResponse, number>;
+/** A browser that signs in or a link that is used shows without `r` (Phase 5 run, O-4). */
+const REFRESH_MS = 10_000;
 
 /** A viewer's name in questions, told apart from another's of the same name. */
 const nameOf = (viewers: AdminViewer[], id: number) => viewerNames(viewers, QUESTION_NAME_WIDTH).get(id)!;
@@ -83,5 +85,7 @@ export function createAdminViewersScreen(ctx: Plugin.Context, irl: IrlClient, ch
       onViewer("remove", "x", "remove", remove),
     ],
   });
-  return { open: list.open, account: () => (reset(), list.account()), unregister: list.unregister };
+  // Not while an action runs or a dialog is open: the action reads the list again itself.
+  const timer = setInterval(() => busy() || list.refresh(), REFRESH_MS);
+  return { open: list.open, account: () => (reset(), list.account()), unregister: () => (clearInterval(timer), list.unregister()) };
 }

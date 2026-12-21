@@ -4489,6 +4489,7 @@ const LINKED = (id: number, name: string) => ({ ok: true, output: { viewer: VIEW
 /** Person B, an admin, on the Viewers screen, opened with 0, with Person C and Person D. `answer` goes first. */
 async function withViewers(answer: (op: string, input: any) => unknown = () => undefined) {
   const data = { viewers: [VIEWER(3, "Person C"), VIEWER(4, "Person D", { browsers: 2, link_expires_at: at(10 * MIN) })], fail: null as unknown };
+  const started = spyOn(globalThis, "setInterval");
   const { d } = await withRecords("admin", (op, input) => {
     const first = answer(op, input);
     if (first !== undefined) return first;
@@ -4497,12 +4498,18 @@ async function withViewers(answer: (op: string, input: any) => unknown = () => u
     if (op === "admin_issue_viewer_link") return LINKED(input.id, data.viewers.find((v) => v.id === input.id)!.name);
     return undefined;
   });
+  const i = started.mock.calls.findIndex(([, ms]) => ms === 10_000);
+  const tick = started.mock.calls[i]![0] as () => void;
+  const timer = started.mock.results[i]!.value as ReturnType<typeof setInterval>;
+  started.mockRestore();
   d.command("irl.admin");
   d.key("irl.admin.open", "0");
   await until(() => marked(d, "admin_viewers").length > 0);
   return {
     d,
     data,
+    tick,
+    timer,
     press: (id: string, key: string) => d.key(`irl.admin_viewers.${id}`, key),
     text: () => listLines(d, "admin_viewers").join("\n"),
     question: () => d.shown.renders.at(-1)!().props.text() as { title: string; lines: string[]; buttons: string[] } | null,
@@ -4516,6 +4523,27 @@ test("0 opens the Viewers screen from /admin", async () => {
   expect(marked(d, "admin_viewers")).toEqual(["> Person C never 0 none"]);
   expect(text()).toContain("a: add · c: new link · x: remove");
   d.cleanup();
+});
+
+test("Viewers: the timer shows a browser that signed in, only on screen and with no dialog open, and stops with the plugin", async () => {
+  const { d, data, tick, timer, press } = await withViewers();
+  data.viewers[0] = VIEWER(3, "Person C", { browsers: 1, last_visit_at: at(-MIN) });
+  tick();
+  await until(() => marked(d, "admin_viewers")[0]!.includes(" 1 "));
+  expect(count(d, "admin_viewers")).toBe(2);
+  press("add", "a");
+  await until(() => d.shown.prompts.length === 1);
+  tick();
+  expect(count(d, "admin_viewers")).toBe(2);
+  d.pick("");
+  await settle();
+  press("back", "escape");
+  tick();
+  expect(count(d, "admin_viewers")).toBe(2);
+  const cleared = spyOn(globalThis, "clearInterval");
+  d.cleanup();
+  expect(cleared.mock.calls.map(([t]) => t)).toContain(timer);
+  cleared.mockRestore();
 });
 
 test("Viewers: a asks for the name, sends one request and shows the link, which is gone once the dialog closes", async () => {
