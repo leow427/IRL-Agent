@@ -4,6 +4,7 @@ import * as machine from "../../src/scheduler/machine";
 import type { Deadlines } from "../../src/scheduler/machine";
 import { chargedForOwner, extendBooking, getBooking } from "../../src/scheduler/bookings";
 import { listQueue } from "../../src/scheduler/queue";
+import { heldTime } from "../../src/stats/usage";
 import { crashAndRestart, createSharingTestContext, seedBooking, type SharingTestContext } from "../support/sharing-harness";
 
 const MIN = 60_000;
@@ -181,6 +182,44 @@ test("after a downtime past both of an owner's back-to-back bookings the open tu
   expect(t2.engine.current()).toBeNull();
   expect(t2.sharing.scheduler.phase()).toBe("offered");
   expect(listQueue(t2.ctx.db)).toMatchObject([{ user_id: b.user.id, offered_at: t2.clock.now() }]);
+});
+
+/** A restart after `downMs` with no heartbeat, as from a Phase 1 database: the downtime is no recorded outage (Phase 5 run, F-3). */
+const restartWithoutHeartbeat = (x: SharingTestContext, downMs: number) => {
+  x.ctx.db.run("UPDATE scheduler_state SET heartbeat_at = NULL");
+  return x.restart({ downMs });
+};
+
+test("F-3: a booked turn quiet before its booking's end, found after 18 days, ends and releases the booking when the quiet ran out", () => {
+  const booking = seedBooking(t, a.user.id, at(16), at(18));
+  t.clock.advance(HOUR);
+  t.engine.admit(a.user.id);
+  t.clock.advance(5 * MIN);
+  t.engine.admit(a.user.id);
+  const t2 = restartWithoutHeartbeat(t, 18 * DAY);
+  expect(lastTurn(t2)).toMatchObject({ end_reason: "booked_quiet", ended_at: at(16, 35) });
+  expect(getBooking(t2.ctx.db, booking.id)).toMatchObject({ state: "released", end_reason: "booked_quiet", ended_at: at(16, 35) });
+  expect(heldTime(t2.ctx, at(16), t2.clock.now())).toEqual(new Map([[a.user.id, 35 * MIN]]));
+});
+
+test("F-3: a walk-up turn quiet before another person's booking started during the downtime ends when the quiet ran out", () => {
+  seedBooking(t, b.user.id, at(15, 30), at(17));
+  t.engine.admit(a.user.id);
+  t.clock.advance(4 * MIN);
+  t.engine.admit(a.user.id);
+  const t2 = restartWithoutHeartbeat(t, HOUR);
+  expect(lastTurn(t2)).toMatchObject({ holder_user_id: a.user.id, end_reason: "walk_up_quiet", ended_at: at(15, 14) });
+  expect(heldTime(t2.ctx, at(15), t2.clock.now())).toEqual(new Map([[a.user.id, 14 * MIN]]));
+});
+
+test("F-3: a walk-up turn quiet before a block started during the downtime ends when the quiet ran out", () => {
+  t.ctx.db.run("INSERT INTO maintenance_blocks (start_at, end_at, created_at, created_by_user_id) VALUES (?, ?, ?, ?)", at(15, 30), at(17), at(15), a.user.id);
+  t.engine.admit(a.user.id);
+  t.clock.advance(4 * MIN);
+  t.engine.admit(a.user.id);
+  const t2 = restartWithoutHeartbeat(t, HOUR);
+  expect(lastTurn(t2)).toMatchObject({ holder_user_id: a.user.id, end_reason: "walk_up_quiet", ended_at: at(15, 14) });
+  expect(heldTime(t2.ctx, at(15), t2.clock.now())).toEqual(new Map([[a.user.id, 14 * MIN]]));
 });
 
 test("PA-47: after a downtime past another person's booking a walk-up holder keeps the turn, and the booking is a no-show at once", () => {

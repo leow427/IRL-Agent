@@ -181,7 +181,7 @@ Tokens per second and time to first token come from the service's own request re
 | Figure | Definition |
 |---|---|
 | Window | The last `days` lab-local days, today included: from the lab-local midnight `days - 1` days before today, to now. |
-| Held hours | For each turn, the part of `[started_at, ended_at]` (to now while open) inside the window. |
+| Held hours | For each turn, the part of `[started_at, ended_at]` (to now while open) inside the window, less the recorded outages in it. |
 | Turns | Turns that started in the window, counted by kind. |
 | Booked hours | For each booking whose `start_at` is in the window and whose state is `active`, `completed`, `released` or `no_show`: `end_at - start_at`. Scheduled bookings are not counted. Cancelled bookings, whoever cancelled them and whenever, are counted in neither booked nor used hours, and the screen says so. The turn of a booking cancelled under way still counts in held hours. |
 | Used hours | For the same bookings: from `started_at` to the earlier of `end_at` and `ended_at` (to now while active). A no-show uses nothing. |

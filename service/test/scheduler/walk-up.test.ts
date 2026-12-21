@@ -237,9 +237,11 @@ test("the harness restart keeps the holder's turn and extends the quiet lapse by
   expect(t2.engine.current()?.holderUserId).toBe(a.user.id);
   t2.clock.advance(1);
   expect(t2.engine.current()).toBeNull();
-  // Dated to the last activity plus the quiet time, so the outage is not held time (Phase 5 run, F-3).
-  expect(t2.ctx.db.get<{ ended_at: number }>("SELECT ended_at FROM turns ORDER BY id DESC LIMIT 1")!.ended_at).toBe(start + 10 * MIN);
+  // Dated to when the paused quiet timer ran out, never before the service last treated the turn as current, and the
+  // recorded outage is not held time (Phase 5 run, F-3).
+  expect(t2.ctx.db.get<{ ended_at: number }>("SELECT ended_at FROM turns ORDER BY id DESC LIMIT 1")!.ended_at).toBe(start + 30 * MIN);
   expect(t2.sharing.ledger.outages(0, Infinity)).toMatchObject([{ kind: "service", startedAt: start + 4 * MIN, endedAt: start + 24 * MIN }]);
+  expect(heldTime(t2.ctx, start, t2.clock.now())).toEqual(new Map([[a.user.id, 10 * MIN]]));
   // afterEach's t.cleanup() closes t2's database before removing the directory.
 });
 
@@ -350,7 +352,8 @@ test("a booked turn whose booking ended long before a restart still sees its boo
     "INSERT INTO bookings (owner_user_id, start_at, end_at, state, created_at, started_at) VALUES (?, ?, ?, 'active', ?, ?)",
     a.user.id, startAt, endAt, startAt - DAY, startAt,
   );
-  t.ctx.db.run("INSERT INTO turns (holder_user_id, kind, started_at, last_request_at) VALUES (?, 'booked', ?, ?)", a.user.id, startAt, startAt);
+  // The last request a minute before the end, so the booking ended before the quiet time ran out.
+  t.ctx.db.run("INSERT INTO turns (holder_user_id, kind, started_at, last_request_at) VALUES (?, 'booked', ?, ?)", a.user.id, startAt, endAt - MIN);
   // A block over now makes the booking's end a plain booking_ended: the walk-up continuation is Task 7's.
   t.ctx.db.run("INSERT INTO maintenance_blocks (start_at, end_at, created_at, created_by_user_id) VALUES (?, ?, ?, ?)", now - MIN, now + 60 * MIN, now - MIN, a.user.id);
   // Held off for the restart's first pass, so the state before the transition can be read.

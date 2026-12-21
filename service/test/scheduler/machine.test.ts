@@ -7,12 +7,14 @@ import {
   nextWake,
   phaseOf,
   reservedBooking,
+  type MachineAction,
   type MachineView,
   type ViewBooking,
   type ViewQueueEntry,
   type ViewTurn,
 } from "../../src/scheduler/machine";
 import { readDurations } from "../../src/scheduler/setting-constraints";
+import type { TurnEndReason } from "../../src/scheduler/types";
 import { SETTINGS, type Settings } from "../../src/settings";
 
 const SEC = 1000;
@@ -207,15 +209,33 @@ test("4.3 WalkUp to Free: quiet lapse at exactly 10 minutes", () => {
   expect(nextAction(view({ turn: walkUp({ quietFrom: NOW - 10 * MIN }) }))).toEqual({ type: "end_turn", turnId: 1, reason: "walk_up_quiet", at: NOW });
 });
 
-test("a quiet end noticed late is dated to the end of the quiet time", () => {
+test("a quiet end noticed late is dated to when the paused quiet timer ran out", () => {
   expect(nextAction(view({ turn: walkUp({ quietFrom: NOW - 3 * HOUR }) }))).toEqual({ type: "end_turn", turnId: 1, reason: "walk_up_quiet", at: NOW - 3 * HOUR + 10 * MIN });
-  // With an outage in the quiet time the timer pauses, but the end stays at the last activity plus the quiet time.
   const outages: Outage[] = [[NOW - 50 * MIN, NOW - 5 * MIN]];
   expect(nextAction(view({ turn: walkUp({ quietFrom: NOW - 54 * MIN }), outages }))).toBeNull();
   expect(nextAction(view({ turn: walkUp({ quietFrom: NOW - 60 * MIN }), outages }))).toEqual({ type: "end_turn", turnId: 1, reason: "walk_up_quiet", at: NOW - 50 * MIN });
+  // 5 quiet minutes before the outage and 5 after it: the timer paused, so the end is not the last activity plus 10 minutes.
+  const crossed: Outage[] = [[NOW - 50 * MIN, NOW - 20 * MIN]];
+  expect(nextAction(view({ turn: walkUp({ quietFrom: NOW - 55 * MIN }), outages: crossed }))).toEqual({ type: "end_turn", turnId: 1, reason: "walk_up_quiet", at: NOW - 15 * MIN });
   const booked = (stillHereAt: number | null) => view({ turn: bookedTurn({ quietFrom: NOW - 2 * HOUR, stillHereAt }), bookings: [runningB(NOW + HOUR)] });
   expect(nextAction(booked(null))).toEqual({ type: "end_turn", turnId: 1, reason: "booked_quiet", at: NOW - 90 * MIN });
   expect(nextAction(booked(NOW - 2 * HOUR))).toEqual({ type: "end_turn", turnId: 1, reason: "booked_quiet_final", at: NOW - HOUR });
+});
+
+test("F-3: a quiet time that ran out before a booking's end or a start comes first, dated to when it ran out", () => {
+  const quiet = (reason: TurnEndReason, at: number): MachineAction => ({ type: "end_turn", turnId: 1, reason, at });
+  // The booked turn went quiet at 13:05 and the booking ended at 14:00, both found at 15:00.
+  expect(nextAction(view({ turn: bookedTurn({ quietFrom: NOW - 115 * MIN }), bookings: [runningB(NOW - HOUR)] }))).toEqual(quiet("booked_quiet", NOW - 85 * MIN));
+  // A walk-up turn quiet from 14:00 before another person's booking or a block started at 14:30.
+  const walk = walkUp({ quietFrom: NOW - HOUR });
+  expect(nextAction(view({ turn: walk, bookings: [booking(20, B, NOW - 30 * MIN, NOW + HOUR)] }))).toEqual(quiet("walk_up_quiet", NOW - 50 * MIN));
+  expect(nextAction(view({ turn: walk, blocks: [{ id: 1, startAt: NOW - 30 * MIN, endAt: NOW + HOUR }] }))).toEqual(quiet("walk_up_quiet", NOW - 50 * MIN));
+  // Quiet from 14:25: the start at 14:30 came first.
+  const late = walkUp({ quietFrom: NOW - 35 * MIN });
+  expect(nextAction(view({ turn: late, bookings: [booking(20, B, NOW - 30 * MIN, NOW + HOUR)] }))).toEqual({ type: "end_turn", turnId: 1, reason: "booking_starting" });
+  expect(nextAction(view({ turn: late, blocks: [{ id: 1, startAt: NOW - 30 * MIN, endAt: NOW + HOUR }] }))).toEqual({ type: "end_turn", turnId: 1, reason: "maintenance" });
+  // A reply in flight keeps the turn from going quiet, so the booking's end applies.
+  expect(nextAction(view({ turn: bookedTurn({ quietFrom: NOW - 115 * MIN, inflight: 1 }), bookings: [runningB(NOW - HOUR)] }))).toMatchObject({ type: "continue_as_walk_up" });
 });
 
 test("PA-24: quiet time does not run while a reply is in flight", () => {
@@ -364,8 +384,8 @@ test("PA-30: simultaneous due transitions follow the priority order", () => {
     handover: { endedTurnId: 5, holderUserId: A, endedAt: NOW - 30 * SEC, graceUntil: NOW + 30 * SEC, inflight: 1 },
     queue: [entry(1, { lastContactAt: NOW - 3 * MIN })],
   }))).toEqual({ type: "remove_queue_entry", entryId: 1 });
-  // A booking's end comes before its quiet release.
-  expect(nextAction(view({ turn: bookedTurn({ quietFrom: NOW - 40 * MIN }), bookings: [runningB(NOW)] }))).toEqual({
+  // A booking's end comes before a quiet release due at the same instant.
+  expect(nextAction(view({ turn: bookedTurn({ quietFrom: NOW - 30 * MIN }), bookings: [runningB(NOW)] }))).toEqual({
     type: "continue_as_walk_up", turnId: 1, bookingId: 10,
   });
   // Unstarted bookings come before offers.

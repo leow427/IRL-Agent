@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { disableUser } from "../../src/identity/users";
 import { chargedForOwner, extendBooking, getBooking, type BookingRow } from "../../src/scheduler/bookings";
 import { listQueue } from "../../src/scheduler/queue";
+import { heldTime } from "../../src/stats/usage";
 import { createSharingTestContext, seedBooking, type SharingTestContext } from "../support/sharing-harness";
 
 const MIN = 60_000;
@@ -151,6 +152,26 @@ test("S-09: still-here holds the booking until 60 quiet minutes, then it is rele
   t.clock.advance(1);
   expect(lastTurn().end_reason).toBe("booked_quiet_final");
   expect(getBooking(t.ctx.db, b1.id)).toMatchObject({ state: "released", end_reason: "booked_quiet_final" });
+});
+
+test("S-22: still-here after an outage holds the turn, and the release is dated when the paused timer ran out", () => {
+  goTo(at(16));
+  admitTurn(a);
+  goTo(at(16, 10));
+  admitTurn(a);
+  t.sharing.heartbeat.beat();
+  // Down from 16:10 to 16:50: the card is due at 25 quiet minutes, 17:15, and still-here holds to 60, 17:50.
+  const t2 = t.restart({ downMs: 40 * MIN });
+  t2.clock.advance(25 * MIN);
+  expect(t2.sharing.scheduler.stillHere(a.user.id)).toEqual({ quietReleaseAt: at(17, 50) });
+  t2.clock.advance(35 * MIN - 1);
+  expect(t2.engine.current()?.kind).toBe("booked");
+  t2.clock.advance(1);
+  // Not 17:10, the last request plus 60 minutes in wall time, which is before the still-here at 17:15.
+  expect(t2.ctx.db.get("SELECT ended_at, end_reason FROM turns")).toEqual({ ended_at: at(17, 50), end_reason: "booked_quiet_final" });
+  expect(getBooking(t2.ctx.db, b1.id)).toMatchObject({ state: "released", ended_at: at(17, 50) });
+  // 16:00 to 17:50 less the 40 minutes down.
+  expect(heldTime(t2.ctx, at(16), t2.clock.now())).toEqual(new Map([[a.user.id, 70 * MIN]]));
 });
 
 test("S-09: any prompt resets the quiet timer and clears still-here", () => {

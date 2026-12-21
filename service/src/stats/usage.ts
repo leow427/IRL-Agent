@@ -1,5 +1,5 @@
 import type { AdminUsageResponse, ProjectUsage, UsageDays } from "@irl/shared";
-import type { ServiceContext } from "../context";
+import { sharingOf, type ServiceContext } from "../context";
 import type { BookingRow } from "../scheduler/bookings";
 import { localDayOf, localMidnight } from "../scheduler/lab-time";
 import type { TurnEndReason, TurnKind } from "../scheduler/types";
@@ -39,7 +39,7 @@ function entry<K, T>(map: Map<K, T>, key: K, empty: () => T): T {
   return v;
 }
 
-/** The part of each turn inside [from, to). An open turn counts to `to`. */
+/** The part of each turn inside [from, to). An open turn counts to `to`. Callers take out outages, as booking charges do (S-15). */
 const heldSpans = (ctx: ServiceContext, from: number, to: number): Array<{ userId: number; start: number; end: number }> =>
   ctx.db.all(
     `SELECT holder_user_id AS userId, MAX(started_at, ?1) AS start, MIN(COALESCE(ended_at, ?2), ?2) AS end
@@ -48,22 +48,26 @@ const heldSpans = (ctx: ServiceContext, from: number, to: number): Array<{ userI
     to,
   );
 
-/** Held milliseconds by user id in [from, to), for people with any. */
+/** Held milliseconds by user id in [from, to), less outages, for people with any. */
 export function heldTime(ctx: ServiceContext, from: number, to: number): Map<number, number> {
   const held = new Map<number, number>();
-  for (const s of heldSpans(ctx, from, to)) if (s.end > s.start) held.set(s.userId, (held.get(s.userId) ?? 0) + s.end - s.start);
+  const { ledger } = sharingOf(ctx);
+  for (const s of heldSpans(ctx, from, to)) {
+    if (s.end > s.start) held.set(s.userId, (held.get(s.userId) ?? 0) + s.end - s.start - ledger.overlap(s.start, s.end));
+  }
   return held;
 }
 
 /** Held time by lab-local hour. Every zone's offset is whole quarter hours, so no piece crosses a local hour. */
 function heldByHour(ctx: ServiceContext, from: number, to: number): number[] {
   const hours = new Array<number>(24).fill(0);
+  const { ledger } = sharingOf(ctx);
   // One formatter for the whole call: localMinuteOfDay builds one each time, and a year has tens of thousands of pieces.
   const hourOf = new Intl.DateTimeFormat("en-US", { timeZone: ctx.config.lab_time_zone, hourCycle: "h23", hour: "numeric" });
   for (const s of heldSpans(ctx, from, to)) {
     for (let at = s.start; at < s.end; ) {
       const end = Math.min(s.end, (Math.floor(at / QUARTER_MS) + 1) * QUARTER_MS);
-      hours[Number(hourOf.format(at))]! += end - at;
+      hours[Number(hourOf.format(at))]! += end - at - ledger.overlap(at, end);
       at = end;
     }
   }
