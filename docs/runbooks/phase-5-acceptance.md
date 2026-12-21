@@ -1,6 +1,6 @@
 # Phase 5 acceptance runbook
 
-- **Status:** Not run yet.
+- **Status:** Run on 2026-12-21, see `docs/results/phase-5-acceptance.md`. Passed for every step that was run, with three findings. Step 18, Steps 23 and 24 and the laptop parts of Step 29 are open, and the week of Step 47 has started.
 - **Purpose:** Show that the engineering half of Phase 5 works on the real workstation and on real laptops: the Windows service, the watchdog, signed releases, the installer, backups, alerts, and the way back from each.
 - **References:** D-nn, Q-nn, V-nn and section numbers refer to ARCHITECTURE.md. PA-nn and "Gaps" refer to `docs/plans/phase-5-rollout-engineering.md`. The runbooks named here lie in this folder. "Phase 1 runbook", "Phase 2 runbook", "Phase 3 runbook" and "Phase 4 runbook" are the earlier acceptance runbooks.
 - **Pass:** This part of Phase 5 is complete when every step gives its expected result. Any step that does not becomes a follow-up task.
