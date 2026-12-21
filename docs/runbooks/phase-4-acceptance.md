@@ -354,7 +354,7 @@ On the workstation, delete the test folders `<data-dir>` and `<secrets-dir>`, wh
 1. Choose a time when nobody works or has a booking, because everyone loses the connection while the service is stopped.
 2. Workstation: Steps 5 and 6 with the real folders and a new backup folder. Leave out `| Tee-Object ...` in Step 6 if the output is not needed. Expected: `user_version: 8`.
 
-   A configuration made before 2026-12-08, such as that of a Phase 1 setup, names the engine section `strata`. The Phase 4 service refuses that name and says so when it starts. Between Steps 5 and 6, open `<data-dir>\service.config.json` in Notepad, rename `"strata"` to `"engine"`, leave the rest of the section as it is, and save.
+   A configuration made before 2026-12-08, such as that of a Phase 1 setup, names the engine section `strata`. The Phase 4 service refuses that name with `Unrecognized key: "strata"` when it starts. Between Steps 5 and 6, open `<data-dir>\service.config.json` in Notepad, rename `"strata"` to `"engine"`, leave the rest of the section as it is, and save.
 3. Each laptop: quit every client, update the repository copy to the Phase 4 commit, and run the setup that installed the client again, with the same `--home` if one was used. Add `--vscode` if the extension is installed. A Phase 3 client keeps working with the Phase 4 service until then.
 4. If the service does not start or does not work, go back as in Step 7, with the real folders: stop it, restore the backup, and start the service from `<old-repo-dir>`. In a new window, first run `$bak = "<backup folder>"` with the full path of the backup made in item 2, because the variable exists only in the window that ran Step 5.
 

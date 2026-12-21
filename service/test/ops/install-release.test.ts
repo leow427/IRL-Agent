@@ -6,7 +6,7 @@ import { parseAllowedSigners } from "@irl/shared";
 import * as sqlite from "../../src/db/sqlite";
 import { type InstallDeps, installRelease, windowsInstallDeps } from "../../src/ops/install-release";
 import { readInstalled, serviceSid } from "../../src/ops/windows-service";
-import { ADMINISTRATORS, CLOSED, fakeWindows, PERSON, PERSON_NAME, SERVICE_SID } from "../support/fake-windows";
+import { ADMINISTRATORS, CLOSED, fakeWindows, OTHER, OTHER_NAME, PERSON, PERSON_NAME, SERVICE_SID } from "../support/fake-windows";
 import { makeRelease, releaseRoot, sign, signerLine } from "../support/release";
 
 const { openDb, openReadOnly } = sqlite;
@@ -300,7 +300,7 @@ test("a new folder that another program wrote into first is refused", async () =
 
 test("Review Focus 1: a new folder that another account made in between is refused, and deleting it is enough", async () => {
   const open = CLOSED.replace("D:PAI", "D:AI");
-  for (const access of [{ owner: "S-1-5-21-1-2-3-1002", sddl: CLOSED }, { owner: PERSON, sddl: CLOSED }, { owner: ADMINISTRATORS, sddl: open }]) {
+  for (const access of [{ owner: OTHER, sddl: CLOSED }, { owner: PERSON, sddl: CLOSED }, { owner: ADMINISTRATORS, sddl: open }]) {
     w.on = (change) => {
       if (change !== "create admin") return;
       mkdirSync(at("admin"));
@@ -326,8 +326,8 @@ test("Review Focus 1: a folder above a managed folder may belong only to an admi
   mkdirSync(at("shared"));
   config.logs_dir = at("shared", "logs");
   writeConfig();
-  w.access.set(at("shared"), { owner: "S-1-5-21-1-2-3-1002", sddl: CLOSED });
-  expect(await refused("0.5.0", /The folder above logs_dir: .*shared belongs to another account/)).toEqual([]);
+  w.access.set(at("shared"), { owner: OTHER, sddl: CLOSED });
+  expect(await refused("0.5.0", `shared belongs to another account (${OTHER_NAME}), so it is not used.`)).toEqual([]);
   // TrustedInstaller owns the root of the system drive, but no folder that the runbooks make.
   w.access.set(at("shared"), { owner: serviceSid("TrustedInstaller"), sddl: CLOSED });
   await install("0.5.0");
@@ -345,6 +345,8 @@ test("Review Focus 1: a folder above a managed folder that another account can r
     set(at("shared"), entry);
     expect(await refused("0.5.0", /The folder above logs_dir: .*shared can be replaced by another account \(S-1-5-.*directly below C:\\ProgramData/), entry).toEqual([]);
   }
+  set(at("shared"), `(A;;0x10000;;;${OTHER})`);
+  expect(await refused("0.5.0", `shared can be replaced by another account (${OTHER_NAME}).`)).toEqual([]);
   // Nobody can delete the root of a drive, but whoever may delete what lies in it can replace a folder there.
   const drive = parse(root).root;
   set(at("shared"));

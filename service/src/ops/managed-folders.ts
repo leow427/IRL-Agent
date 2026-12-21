@@ -117,19 +117,24 @@ export async function checkOwners(run: Run, folders: Pick<ManagedFolder, "name" 
   // No Windows path holds a bar.
   const [me, ...lines] = await powershell(run, READ_ACCESS, { IRL_FOLDERS: [...asked.keys()].join("|") });
   if (lines.length !== asked.size) throw new Error("Windows did not report the owners of the folders.");
-  return new Map(
-    [...asked].map(([dir, { name, above }], i) => {
-      const trusted = [ADMINISTRATORS, SYSTEM, me, ...(above ? [TRUSTED_INSTALLER] : [])];
-      const [, owner = "", allowed = "", sddl = ""] = /^(\S+) (\S*) (.*)$/.exec(lines[i]!) ?? [];
-      if (!trusted.includes(owner)) throw new Error(`${name}: ${dir} belongs to another account (${owner}), so it is not used.`);
-      // Nobody can delete or rename the root of a drive.
-      const harmful = dirname(dir) === dir ? REPLACE_BELOW : REPLACE_BELOW | DELETE;
-      const entries = allowed.split(",").filter(Boolean).map((entry) => entry.split(":") as [string, string]);
-      const other = above && entries.find(([sid, mask]) => !trusted.includes(sid) && Number(mask) & harmful);
-      if (other) throw new Error(`${name}: ${dir} can be replaced by another account (${other[0]}). Take that right away, or, before the first install, choose a folder directly below C:\\ProgramData.`);
-      return [dir, { owner, accounts: entries.map(([sid]) => sid), sddl }];
-    }),
-  );
+  const result = new Map<string, Access>();
+  // In order, so the first folder gives the error.
+  for (const [i, [dir, { name, above }]] of [...asked].entries()) {
+    const trusted = [ADMINISTRATORS, SYSTEM, me, ...(above ? [TRUSTED_INSTALLER] : [])];
+    const [, owner = "", allowed = "", sddl = ""] = /^(\S+) (\S*) (.*)$/.exec(lines[i]!) ?? [];
+    if (!trusted.includes(owner)) throw new Error(`${name}: ${dir} belongs to another account (${(await accountNames(run, [owner]))[0]}), so it is not used.`);
+    // Nobody can delete or rename the root of a drive.
+    const harmful = dirname(dir) === dir ? REPLACE_BELOW : REPLACE_BELOW | DELETE;
+    const entries = allowed.split(",").filter(Boolean).map((entry) => entry.split(":") as [string, string]);
+    const other = above && entries.find(([sid, mask]) => !trusted.includes(sid) && Number(mask) & harmful);
+    if (other) {
+      throw new Error(
+        `${name}: ${dir} can be replaced by another account (${(await accountNames(run, [other[0]]))[0]}). Take that right away, or, before the first install, choose a folder directly below C:\\ProgramData.`,
+      );
+    }
+    result.set(dir, { owner, accounts: entries.map(([sid]) => sid), sddl });
+  }
+  return result;
 }
 
 /** Administrators own the folder, nothing is inherited, and only they, SYSTEM and, with `rights`, the service account are let in. */
