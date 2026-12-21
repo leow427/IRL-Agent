@@ -19,6 +19,7 @@ export function hourChart(heldMs: number[]): string[] {
 /** The line below a Hardware chart: the window's start at the left and its end at the right, on the lab's clock (PA-209). */
 export function timeAxis(from: number, to: number, window: HardwareWindow, tz: string): string {
   // O-9: times alone repeat when the window spans two days, so each end then names its day.
+  // shortcut: an hour's window in the hour that comes twice when the clocks go back shows one time at both ends, left as it is.
   const time = labDay(from, tz) === labDay(to, tz) ? formatLocalTime : (ms: number, zone: string) => `${formatDay(ms, zone)}, ${formatLocalTime(ms, zone)}`;
   const label = { "1h": time, "24h": time, "7d": formatMonthDay, "30d": formatMonthDay, "365d": formatMonthYear }[window];
   const end = label(to, tz);

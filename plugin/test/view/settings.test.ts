@@ -160,6 +160,11 @@ test("in a narrow terminal a value is not cut below its own width: the row grows
       const v = view(catalog());
       expect(v.row("gateway.max_body_bytes")).toEndWith("  16,777,216 bytes (16 MiB) (default)");
       expect(v.row("booking.step_minutes")).toEndWith("  15 minutes (default)");
+      // A text is cut only to the width the other values already give the row.
+      const width = Math.max(...v.rows.filter((r) => r.key !== null).map((r) => widthOf(r.lines[0]!)));
+      const notice = v.rows.find((r) => r.key === "notice.recorded_text")!.lines[0]!;
+      expect(widthOf(notice)).toBe(width);
+      expect(notice).toMatch(/  \d+ characters: \S.*… \(default\)$/);
     }
   } finally {
     followColumns();
