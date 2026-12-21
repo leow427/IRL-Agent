@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AdminUsageResponse, PersonUsage, ProjectUsage } from "@irl/shared";
 import { adminUsageView } from "../../src/view/admin-usage";
-import { widthOf } from "../../src/view/width";
+import { followColumns, widthOf } from "../../src/view/width";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -153,4 +153,18 @@ test("no usage line is wider than 75 columns with 80-character names", () => {
   expect(lines.filter((l) => widthOf(l) > 75 || /\p{Cc}/u.test(l))).toEqual([]);
   // Only the names are ever cut.
   expect(lines.filter((l) => l.includes("…"))).toHaveLength(6);
+});
+
+test("in a narrow terminal the People and Projects tables keep their title and names whole: a name goes on its own line", () => {
+  try {
+    for (const columns of [70, 60, 50]) {
+      followColumns(() => columns);
+      const lines = adminUsageView(usage());
+      expect(lines.some((l) => l.startsWith("People "))).toBe(true);
+      for (const name of ["Person A", "Person B", "Robot arm", "No project"]) expect(lines.some((l) => l === name || l.startsWith(`${name} `))).toBe(true);
+      expect(lines.filter((l) => l.startsWith("…"))).toEqual([]);
+    }
+  } finally {
+    followColumns();
+  }
 });

@@ -5,7 +5,7 @@ import { SETTINGS, type SettingKey } from "../../../service/src/settings";
 import { settingsCatalog } from "../../../service/src/settings-info";
 import { allowedRange, CONSTRAINT_TEXT, confirmFor, formatSettingValue, parseSettingInput, refusalText, settingInput, settingsView } from "../../src/view/settings";
 import { rowTextWidth } from "../../src/view/table";
-import { widthOf } from "../../src/view/width";
+import { followColumns, widthOf } from "../../src/view/width";
 
 const DEFAULTS = Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.default])) as Record<SettingKey, unknown>;
 /** The service's catalog, as the RPC carries it. */
@@ -150,5 +150,18 @@ test("no settings line is wider than 75 columns", () => {
         expect(line).not.toMatch(/\p{Cc}/u);
       }
     }
+  }
+});
+
+test("in a narrow terminal a value is not cut below its own width: the row grows, and the terminal wraps it", () => {
+  try {
+    for (const columns of [60, 50, 30]) {
+      followColumns(() => columns);
+      const v = view(catalog());
+      expect(v.row("gateway.max_body_bytes")).toEndWith("  16,777,216 bytes (16 MiB) (default)");
+      expect(v.row("booking.step_minutes")).toEndWith("  15 minutes (default)");
+    }
+  } finally {
+    followColumns();
   }
 });

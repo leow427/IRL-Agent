@@ -2,7 +2,7 @@ import { SECURITY_EVENT_TYPES, type AdminSystemResponse, type Alert, type Securi
 import { expect, test } from "bun:test";
 import { accountNames } from "../../src/view/admin";
 import { BACKUP_REASONS, SECURITY_EVENT_TEXT, systemView } from "../../src/view/system";
-import { widthOf } from "../../src/view/width";
+import { followColumns, widthOf } from "../../src/view/width";
 
 type Events = SecurityEventListResponse["events"];
 const GIB = 2 ** 30;
@@ -206,4 +206,16 @@ test("PA-330: every open alert is listed, and the 5 newest cleared ones with the
   const five = ["Cleared: Alert 10.", "Cleared: Alert 11.", "Cleared: Alert 12.", "Cleared: Alert 13.", "Cleared: Alert 14."];
   expect(section([...some(7, 1), ...some(5, 10, cleared)])).toEqual([...some(7, 1).map((a) => a.text), ...five]);
   expect(section(some(8, 10, cleared))).toEqual([...five, "3 more cleared in the last 30 days."]);
+});
+
+test("the System screen draws its events and alerts in a terminal too narrow for their stamps, down to a width of 0", () => {
+  try {
+    for (const columns of [25, 10, 0]) {
+      followColumns(() => columns);
+      const lines = view({}, [event("enroll_bad_code", { user_id: 2 })], NAMES, [alert(1, "The disk is 81 percent full.")]);
+      expect(lines.join(" ")).toContain("The disk is 81 percent");
+    }
+  } finally {
+    followColumns();
+  }
 });

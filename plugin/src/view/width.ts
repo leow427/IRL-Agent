@@ -42,6 +42,8 @@ export function expandTabs(text: string): string {
  * apart from the spaces at the breaks.
  */
 export function wrapText(text: string, width: number, indent = 0): string[] {
+  // A width below 1 is treated as 1: one character on each line, without indentation.
+  width = Math.max(1, width);
   const expanded = expandTabs(text);
   const spaces = /^ */.exec(expanded)![0].length;
   const rest = expanded.slice(spaces);

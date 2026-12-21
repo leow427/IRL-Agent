@@ -70,3 +70,8 @@ test("O-4: a time is never broken from its AM or PM", () => {
   // Elsewhere, AM breaks as any word.
   expect(wrapText("I AM ok", 3)).toEqual(["I", "AM", "ok"]);
 });
+
+test("wrapText treats a width below 1 as 1, keeping every character and the indentation within it", () => {
+  for (const width of [1, 0, -5]) expect(wrapText("  ab cd", width)).toEqual(["a", "b", "c", "d"]);
+  expect(wrapText("ab", 1, 3)).toEqual(["a", "b"]);
+});

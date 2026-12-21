@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { AUDIT_GROUPS, auditSentence, auditView } from "../../src/view/audit";
 import { accountNames } from "../../src/view/admin";
 import { rowTextWidth } from "../../src/view/table";
-import { widthOf } from "../../src/view/width";
+import { followColumns, widthOf } from "../../src/view/width";
 import { at, TZ } from "../support/status-fixtures";
 
 const entry = (action: string, over: Partial<AuditEntry> = {}): AuditEntry => ({
@@ -164,4 +164,18 @@ test("no audit line is wider than 75 columns, and a long sentence wraps with an 
 
 test("every audit action belongs to one group", () => {
   for (const action of AUDIT_ACTIONS) expect([action, AUDIT_GROUPS.filter((g) => action.startsWith(g.prefix)).length]).toEqual([action, 1]);
+});
+
+test("the Audit log draws in a terminal too narrow for its stamps, down to a width of 0", () => {
+  try {
+    for (const columns of [27, 10, 0]) {
+      followColumns(() => columns);
+      const v = view();
+      // The sentence goes below its stamp, at the screen's width.
+      expect(v.rows[0]!.lines[0]).toStartWith("2026-12-14");
+      expect(v.rows[0]!.lines.slice(1).join(" ")).toContain("Person A disabled");
+    }
+  } finally {
+    followColumns();
+  }
 });

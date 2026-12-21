@@ -54,7 +54,8 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   followColumns(columns);
 
   irl.onState((s) => (setState(s), reactNow()), events.signal);
-  irl.onToast((t) => ctx.ui.toast.show(t), events.signal);
+  // O-5: a toast may tell of a booking an admin cancelled, which the status names only when it was the next one.
+  irl.onToast((t) => (ctx.ui.toast.show(t), book.refresh(), calendar.refresh()), events.signal);
   irl.onAsk((a) => asks[a.kind]?.(a.data), events.signal);
   // Read after subscribing, and used only if no newer state has arrived meanwhile.
   irl.snapshot().then(

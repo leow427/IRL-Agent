@@ -136,10 +136,16 @@ const DEFAULT_MARK = " (default)";
 export function settingsView(catalog: SettingInfo[], selectedKey: string | null): { header: string[]; rows: AdminListRow<string>[]; detail: string[] } {
   const labels = Math.min(LABEL_WIDTH, Math.max(0, ...catalog.map((s) => widthOf(s.label))));
   const room = rowTextWidth() - labels - 2;
-  const value = (s: SettingInfo) =>
-    // A fixed value is always the default, and says so as "fixed" (O-3).
-    Bun.deepEquals(s.value, s.default) && !("const" in s.schema) ? fitLine(formatSettingValue(s), room - DEFAULT_MARK.length) + DEFAULT_MARK : formatSettingValue(s);
-  const [, ...lines] = table([{ title: "", width: labels }, { title: "", width: "rest" }], catalog.map((s) => [s.label, value(s)]), rowTextWidth());
+  // Only a text is cut to the room. Another value keeps its own width: in a narrow terminal the row grows, and the terminal wraps it.
+  const cut = (s: SettingInfo, mark = "") => {
+    const text = formatSettingValue(s);
+    return (s.unit === "text" ? fitLine(text, Math.max(1, room - mark.length)) : text) + mark;
+  };
+  // A fixed value is always the default, and says so as "fixed" (O-3).
+  const value = (s: SettingInfo) => (Bun.deepEquals(s.value, s.default) && !("const" in s.schema) ? cut(s, DEFAULT_MARK) : cut(s));
+  const values = catalog.map(value);
+  const width = Math.max(rowTextWidth(), labels + 2 + Math.max(0, ...values.map(widthOf)));
+  const [, ...lines] = table([{ title: "", width: labels }, { title: "", width: "rest" }], catalog.map((s, i) => [s.label, values[i]!]), width);
   const rows = catalog.flatMap((s, i): AdminListRow<string>[] => [
     ...(s.group === catalog[i - 1]?.group ? [] : [{ key: null, lines: i === 0 ? [s.group] : ["", s.group] }]),
     { key: s.key, lines: [lines[i]!] },

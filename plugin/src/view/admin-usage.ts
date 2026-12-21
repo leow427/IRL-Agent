@@ -18,7 +18,8 @@ const PROJECTS = [right("Booked", 7), right("Requests", 8), right("Machine time"
 
 /** A table whose first column holds names. A name wider than the column stands on its own line above its figures. */
 function namedTable(title: string, cols: Column[], rows: Array<[string, ...string[]]>): string[] {
-  const room = screenTextWidth() - cols.reduce((sum, c) => sum + Number(c.width) + 2, 0);
+  // Never narrower than the title: in a narrow terminal the row grows, and the terminal wraps it.
+  const room = Math.max(widthOf(title), screenTextWidth() - cols.reduce((sum, c) => sum + Number(c.width) + 2, 0));
   const long = rows.map(([name]) => widthOf(name) > room);
   const [head, ...body] = table([{ title, width: room }, ...cols], rows.map(([name, ...cells], i) => [long[i] ? "" : name, ...cells]));
   return [head!, ...body.flatMap((line, i) => (long[i] ? [rows[i]![0], line] : [line]))];

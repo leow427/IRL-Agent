@@ -129,9 +129,13 @@ export const line = (text: string) => fitLine(text, Infinity);
 /** The columns of an entry's date and time, "2026-12-01 10:00 AM", and the two spaces after it. */
 const STAMP_WIDTH = 21;
 
-/** A sentence after its date and time, in lines of at most `width` columns that start below each other. */
+/**
+ * A sentence after its date and time, in lines of at most `width` columns that start below each other. With fewer than
+ * 20 columns beside the stamp, the sentence goes below it instead.
+ */
 export function stampedLines(at: string, tz: string, sentence: string, width: number): string[] {
   const stamp = formatStamp(Date.parse(at), tz);
+  if (width - STAMP_WIDTH < 20) return [stamp, ...wrapText(sentence, Math.max(1, width))];
   return wrapText(sentence, width - STAMP_WIDTH).map((l, i) => (i === 0 ? stamp + " ".repeat(STAMP_WIDTH - widthOf(stamp)) : " ".repeat(STAMP_WIDTH)) + l);
 }
 

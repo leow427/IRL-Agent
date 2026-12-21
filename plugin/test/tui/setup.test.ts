@@ -182,6 +182,8 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
   return {
     shown,
     send: (s: ClientState) => handlers.get("state")!({ data: s }),
+    /** A toast from the server part, as for a booking an admin cancelled. */
+    toast: (t: unknown) => handlers.get("toast")!({ data: t }),
     ask(kind: string, data: any) {
       if (kind === "profile") profile = { accepted: data.accepted === null ? null : { body: data.accepted }, current: data.profile };
       handlers.get("ask")!({ data: { kind, data } });
@@ -1522,6 +1524,38 @@ test("O-5: an open /book list is read again when the lab's status changes, and n
   d.send(state({ status: status({ next_booking: null }) }));
   await until(() => inputs(d, "own_bookings").length === reads + 2);
   d.cleanup();
+});
+
+test("O-5: an open /book list is read again when an admin cancels a booking that the status does not name", async () => {
+  const { d } = await withBookings([ownToday()]);
+  d.command("irl.book");
+  await until(() => d.shown.selects.length === 1);
+  d.escape();
+  await until(() => lines(d, "book").some((l) => l.startsWith(">")));
+  const reads = inputs(d, "own_bookings").length;
+  d.toast({ message: "An admin cancelled your booking on Mon 14, 11:00 PM.", variant: "warning" });
+  await until(() => inputs(d, "own_bookings").length === reads + 1);
+  expect(d.shown.toasts.at(-1)).toMatchObject({ variant: "warning" });
+  d.cleanup();
+});
+
+test("F-1: a resize while /book is open draws its lines again at the new width", async () => {
+  const { d } = await withBookings([{ ...ownToday(), project: { id: 1, name: "P".repeat(80) } }]);
+  try {
+    d.command("irl.book");
+    await until(() => d.shown.selects.length === 1);
+    d.escape();
+    await until(() => lines(d, "book").some((l) => l.startsWith(">")));
+    const row = () => lines(d, "book").find((l) => l.startsWith(">"))!;
+    expect(widthOf(row())).toBe(75);
+    d.resize(50);
+    expect(widthOf(row())).toBe(45);
+    d.resize(80);
+    expect(widthOf(row())).toBe(75);
+  } finally {
+    d.resize(80);
+    d.cleanup();
+  }
 });
 
 test("/calendar opens on the lab's hour at night and moves its rows, so a night booking can be reached", async () => {
