@@ -72,5 +72,7 @@ export type Admission =
 
 export type TurnEvent =
   | { type: "turn_started"; turn: Turn }
+  /** A request admitted on a turn already open. */
+  | { type: "request_admitted"; turn: Turn }
   | { type: "turn_ended"; turn: Turn }
   | { type: "inflight_drained"; turnId: number; at: number };

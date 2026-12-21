@@ -125,13 +125,14 @@ test("a rule returning null defers to the next, and the context carries now, the
   expect(() => createTurnEngine({ db, clock, rules: [spy] }).admit(alice.id)).toThrow();
 });
 
-test("events fire on start and end", () => {
+test("events fire on start, on a later admitted request and on end", () => {
   const seen = events(engine);
   const turn = admitted(engine.admit(alice.id)).turn;
-  engine.admit(alice.id);
+  const again = admitted(engine.admit(alice.id)).turn;
   const ended = engine.release(alice.id);
   expect(seen).toEqual([
     { type: "turn_started", turn },
+    { type: "request_admitted", turn: again },
     { type: "turn_ended", turn: ended! },
   ]);
 });

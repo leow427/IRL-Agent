@@ -91,7 +91,9 @@ export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionR
           db.run("UPDATE turns SET last_request_at = ? WHERE id = ?", now, current.id);
           const turn: Turn = { ...current, lastRequestAt: now };
           db.afterCommit(() => {
-            if (current?.id === turn.id) current = turn;
+            if (current?.id !== turn.id) return;
+            current = turn;
+            emit({ type: "request_admitted", turn });
           });
           return { ok: true, turn, started: false };
         }

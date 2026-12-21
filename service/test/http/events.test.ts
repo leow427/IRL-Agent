@@ -298,6 +298,47 @@ test("8.3: when the still-there card falls due a status lists it", () => {
   expect(ca.last().cards).toEqual([{ type: "still_there", release_at: new Date(now + 30 * MIN).toISOString() }]);
 });
 
+test("PA-401: a request admitted while the still-there card shows clears it in every window with one status", () => {
+  const start = t.clock.now();
+  seedBooking(t, a.user.id, start, start + 120 * MIN);
+  t.engine.admit(a.user.id);
+  const windows = [collect(a), collect(a)];
+  const other = collect(b);
+  t.clock.advance(25 * MIN);
+  for (const w of windows) expect(w.last().cards.map((c) => c.type)).toEqual(["still_there"]);
+  const before = [...windows, other].map((w) => w.statuses().length);
+
+  t.engine.admit(a.user.id);
+  for (const w of windows) {
+    expect(w.last().cards).toEqual([]);
+    expect(w.last().your_turn?.quiet_release_at).toBe(new Date(t.clock.now() + 30 * MIN).toISOString());
+  }
+  expect([...windows, other].map((w) => w.statuses().length)).toEqual(before.map((n) => n + 1));
+
+  // A request with no card to clear changes nothing visible and announces nothing.
+  t.clock.advance(MIN);
+  t.engine.admit(a.user.id);
+  expect([...windows, other].map((w) => w.statuses().length)).toEqual(before.map((n) => n + 1));
+  // The card comes back after the next 25 quiet minutes.
+  t.clock.advance(25 * MIN);
+  expect(windows[0]!.last().cards.map((c) => c.type)).toEqual(["still_there"]);
+});
+
+test("PA-401: a request admitted while the timers are paused clears the still-there card too", () => {
+  const start = t.clock.now();
+  seedBooking(t, a.user.id, start, start + 120 * MIN);
+  t.engine.admit(a.user.id);
+  const w = collect(a);
+  t.clock.advance(25 * MIN);
+  t.sharing.ledger.open("model", t.clock.now());
+  s().reconcile({ changed: true });
+  expect(w.last()).toMatchObject({ timers_paused: true, cards: [{ type: "still_there" }] });
+  const before = w.statuses().length;
+  t.engine.admit(a.user.id);
+  expect(w.last().cards).toEqual([]);
+  expect(w.statuses()).toHaveLength(before + 1);
+});
+
 test("a person's stream never carries another person's notifications", () => {
   const now = t.clock.now();
   const booking = seedBooking(t, a.user.id, now, now + 120 * MIN);

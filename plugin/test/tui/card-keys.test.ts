@@ -24,7 +24,7 @@ test("the card layer claims the modal mode of an open dialog, and only while a c
   expect(open.l.mode).toBe("modal");
   expect((open.l.enabled as () => boolean)()).toBe(true);
   expect((layer(null).l.enabled as () => boolean)()).toBe(false);
-  expect(open.l.commands!.map((c) => c.bind)).toEqual(["tab", "right", "shift+tab", "left", "return", "escape", "s", "r", "c"]);
+  expect(open.l.commands!.map((c) => c.bind)).toEqual(["tab", "right", "shift+tab", "left", "return", "escape"]);
 });
 
 test("the buttons follow the cards' copy, harmless button first", () => {
@@ -52,23 +52,12 @@ test("Tab and the arrows move, Enter presses the selected button", () => {
   expect(k.selected()).toBe(0);
 });
 
-test("PA-108: a letter presses a harmless button and only selects an irreversible one", () => {
-  const still = layer("still_there");
-  still.key("s");
-  expect(still.pressed).toEqual([0]);
-  still.key("r");
-  expect(still.pressed).toEqual([0]);
-  expect(still.selected()).toBe(1);
-  still.key("return");
-  expect(still.pressed).toEqual([0, 1]);
-
-  const rejoin = layer("rejoin");
-  rejoin.key("c");
-  expect(rejoin.pressed).toEqual([]);
-  expect(rejoin.selected()).toBe(1);
-  // A letter of another card passes on.
-  expect(rejoin.key("s")).toBe(false);
-  expect(rejoin.pressed).toEqual([]);
+test("PA-401: no card key is a letter, and Enter on a card that just opened neither releases nor cancels", () => {
+  for (const kind of Object.keys(CARD_BUTTONS) as CardKind[]) {
+    expect(layer(kind).l.commands!.filter((c) => /^(shift\+)?.$/.test(String(c.bind)))).toEqual([]);
+    const { buttons, initial } = CARD_BUTTONS[kind];
+    expect(["release", "cancel_hold"]).not.toContain(buttons[initial ?? 0]!.op);
+  }
 });
 
 test("Escape closes the I'm here and offer cards, but not the cards that need an answer", () => {

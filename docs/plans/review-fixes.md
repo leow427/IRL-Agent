@@ -1,0 +1,168 @@
+# Review Fixes Plan
+
+- **Status:** Approved by the owner on 2026-12-21, with every recommendation under "Owner decisions" accepted. In progress: a task is built when its commit is on the branch.
+- **Based on:** commit `96cb691` (Phases 0 to 5), reviewed on 2026-12-21 by nine independent reviewers: scheduler, gateway, data, HTTP and identity, operations, plugin core and client, terminal screens, architecture, and measurements.
+- **Method:** WORKFLOW.md governs. Each task is one worker, fresh reviewers and one commit. The tasks are briefs: the worker chooses files, names and tests from the code.
+
+## Result of the review
+
+The core design is sound and needs no restructuring. The state machine held about 20 invariants over 300 random runs, no route lacks an authorization check, and nine full test runs showed no flaky test.
+
+Speed needs little work. On a Mac with a fake engine, the gateway added about 0.3 ms before the first token for a small prompt and about 2 ms for a full context. Cancellation reached the engine in about 1 ms. A soak of 6,000 chats showed no leak. These figures are not from the workstation.
+
+The weaknesses are at the edges: cards that can cost a person their turn, windows with several folders, short connection failures, releases that differ between client and service, and recovery with nobody on site.
+
+**Evidence.** Each finding is marked:
+
+- **C:** a reviewer reported it, and the orchestrator confirmed the cause by reading the code.
+- **R:** a reviewer reproduced or traced it, and it was not checked a second time. The worker confirms it first.
+
+## Owner decisions
+
+All confirmed by the owner on 2026-12-21, as recommended.
+
+| No. | Question | Decision | Task |
+|---|---|---|---|
+| 1 | Should a short connection failure be retried instead of ending the agent's run? This changes the Phase 3 choice of status 400. | Yes. Answer 503, which OpenCode retries for about 80 seconds. | 3 |
+| 2 | Should a paused agent resume by itself when the machine is free and nobody waits? This changes S-27 and D-33. | Yes, after 5 minutes free with an empty queue. | 9 |
+| 3 | Should a booked turn warn its holder before it ends? This extends S-12. | Yes, with the same 5 and 1 minute warnings, when the turn will really end. | 9 |
+| 4 | Should an absent holder lose the machine at the end of a booking, without 10 more minutes? This changes S-16. | Leave as it is. The change conflicts with eight tests, most of which pin earlier owner decisions. | none |
+| 5 | Should a booking lost entirely to an outage stop counting as a no-show? This changes PA-47. | Yes. | 9 |
+| 6 | Should the watchdog keep trying after it gives up? This changes PA-309. | Yes, once every 2 hours, and again after a reboot. | 5 |
+| 7 | Should the watchdog restart a control service that hangs? This changes PA-311. | Yes, after 5 minutes without an answer, with a limit on attempts. | 5 |
+| 8 | May a backup with a broken audit chain be restored? | Yes, with an explicit flag and a clear warning. | 6 |
+| 9 | Should a backup made by hand leave that morning's backup in place? This changes PA-324. | Yes, until the next day's run. | 6 |
+| 10 | When should slow guessing of student IDs raise an alert? This changes PA-328. | At 20 unmatched attempts in 24 hours. | 10 |
+| 11 | May an admin correct a mistyped student ID? | Yes, audited without the value. | 10 |
+| 12 | May a second save replace a profile that was changed elsewhere? | Yes, after one refusal that says so. | 8 |
+| 13 | Should a check on the real OpenCode program be required before each release? | Yes. | 12 |
+| 14 | Should the service verify release signatures in its own code, so that upgrades work over SSH? | No. Keep `ssh-keygen` and add a timeout. | 6 |
+| 15 | Should the installer offer to add `irl` to the PATH? This changes PA-317. | Yes, asked once. | 11 |
+
+## Tasks, in order
+
+### Task 1: Cards cannot cost a person their turn (high)
+
+- **C:** `r` and then Enter on the "still there" card releases the booking, and `c` and then Enter on the Rejoin card cancels the request. A person who is typing a prompt when a card opens does this by accident (`plugin/src/tui/card-keys.ts`).
+- **C:** On a booked turn, the "still there" card stays on screen after the holder's next request is admitted, because admission sends no event (`service/src/scheduler/turns.ts`). "I'm still here" is then refused, and Release is the only button that works.
+
+**Done when:** no typed letter selects or presses a card button, and the card disappears as soon as a request is admitted. PA-108 is amended.
+
+### Task 2: Several folders in one window (high)
+
+- **C:** OpenCode runs the plugin's server part once per folder. The screens show the state of whichever instance spoke last, and send every button press to the launch folder's instance (`plugin/src/tui/client.ts`). With two folders open, Rejoin does nothing, or the card disappears while the agent waits.
+- **C:** A ninth live connection from one laptop closes the oldest, which reconnects and closes the next, without end (`service/src/scheduler/stream-hub.ts`). Each open folder counts as one.
+
+**Approach:** first route each call to the instance whose state is shown, and prefer the state that has a hold. Raise the connection limit to 32. One shared core per window is the better structure, but it is a separate step and is taken only if the routing proves insufficient.
+
+**Done when:** Rejoin and Cancel work for a request held in either of two folders, checked on the real OpenCode program.
+
+### Task 3: Lost connections (high)
+
+- **C:** Any failed connection becomes a 400, so a Wi-Fi drop or a service restart ends the agent's run (`plugin/src/core/hold.ts`). Decision 1. A cancel and the 900-second limit keep the 400. A person's own instruction stays an instruction when it is retried.
+- **C:** `model_unavailable` carries no `Retry-After`, so OpenCode gives up after about 86 seconds, when the watchdog has only just restarted Basalt. Send 30 seconds while the engine is not loaded.
+- **C:** Behind a reverse proxy, a stopped service reads as "a reply the client cannot read". Treat a 502, 503 or 504 without the service's error envelope as a failed connection.
+- **C:** `/release` says "You do not hold the machine" when the status is unknown.
+- **C:** The plugin writes no log, and a certificate error reads as "cannot be reached". Name certificate errors, and append failures to one small file of limited size: time, operation and code, never content.
+- **R:** While the lab cannot be reached, a prompt can wait without a message. Answer at once and mention the makerspace Wi-Fi.
+
+### Task 4: Setup commands and the database (medium)
+
+- **C:** Every `irl-setup` command, `import-roster --dry-run` included, migrates the live database. The older service then refuses to start. Refuse when the schema differs from the program's own. Only the service and `init` on a new database create or migrate.
+- **C:** When `irl.db` is missing, the service starts with an empty database and says nothing. Backups of it would gradually replace the good ones. Refuse to start.
+- **C:** `create-admin` refuses a person already on the roster as staff, and `issue-code` needs an account number that no setup command shows. Promote the existing account, and print the person's name.
+- **C:** The migration runner cannot rebuild a table that others reference without deleting or refusing rows. Turn foreign keys off for the run and check them before each commit.
+
+### Task 5: Watchdog (medium)
+
+- **C:** After about 34 minutes of failures it gives up for good, and a reboot does not reset it. Decision 6.
+- **C:** A hung control service is only noted. Decision 7. Act only when Windows reports the service as running with an automatic start, so that upgrades and restores are left alone.
+- **C:** A refused configuration is printed where nobody sees it. Show on the System screen when the watchdog last ran, with a warning after 10 minutes.
+- **C:** A wrong Basalt task name is found only after Basalt has been stopped. Check it in `install-release`, and again before anything is stopped.
+
+### Task 6: Backups, restore and upgrades (medium)
+
+- **C:** A broken audit chain makes every backup unrestorable while the nightly run reports success. Check the chain each night and raise an alert, but still write the backup. Decision 8.
+- **C:** The signature check has no time limit, so `install-release` hangs without a message over SSH. Add one, and say to use the desktop connection.
+- **R:** A backup made by hand deletes the backup made that morning. Decision 9.
+- **R:** The copy made before an upgrade and `folders.json` are not flushed to disk before they are relied on.
+- **R:** A migration that fails on real data is found only after the switch. Try it on a copy first.
+- **R:** Security advisories are checked only on a push. Add a weekly run.
+
+### Task 7: Clients and services of different releases (medium)
+
+- **C:** One new card type, phase or error code makes an older client reject the whole reply, and the status line stays on "connecting". Keep the service's message for an unknown error code, drop unknown cards, and say that the versions do not match when a status cannot be read.
+- Keep one set of replies per release as fixtures, and test that current schemas read them.
+
+### Task 8: Staff screens (medium)
+
+- **C:** In a short terminal, `/calendar` drops rows, booked ones included. `/queue` and the admin menu use the same plain box.
+- **C:** A late reply can overwrite a newer one on `/calendar`, `/book`, `/devices`, `/profile` and `/memory`. Use one shared guarded reader, which also gives every screen a loading line and a refresh key.
+- **C:** After one "changed elsewhere" refusal, a profile can never be saved. Decision 12.
+- **C:** `/book` shows nothing between End and Project, and can end without booking.
+- **R:** The first sign-in notice cannot scroll, so OK can be off the screen with longer usage rules.
+- **R:** A device notice replaces an open dialog and loses its input. Let it wait.
+- **R:** Smaller: the sign-in hint does not work after Escape, countdowns trust the laptop's clock, `/book` reads twice, a late sign-in closes the wrong dialog, and `/memory` text wraps badly.
+
+### Task 9: Sharing rules (medium and low)
+
+- Decisions 2, 3 and 5.
+- **C:** "In use until" is too early when the holder's own booking follows.
+- **C:** If the second write at the end of a turn fails, the booking stays active until a restart. Repair it on each pass.
+- **C:** Remove `cancelScheduledBooking`, whose tests assert a rule the product does not have. **R:** Remove the other unused parts of the scheduler.
+- **R:** Say in the confirmation that ending a turn does not stop an unattended agent when nobody waits.
+- Keep the reviewer's random test of the scheduler as a regression test.
+
+### Task 10: Sign-in and accounts (medium)
+
+- **C:** Guessing student IDs just under the limit never raises an alert. Decision 10.
+- **C:** A mistyped student ID cannot be corrected, and a mistyped second admin cannot be removed. Decision 11.
+- **R:** A `HEAD` request to the event stream leaves a connection open.
+
+### Task 11: Client start and installation (medium and low)
+
+- **C:** Every start away from the lab waits 3 seconds, even for another model. Keep the last known limits and wait only when there are none.
+- **C:** The plugin's file writes do not retry on Windows, although the installer's do. The effect on Windows is inferred.
+- **R:** `irl-update` cancels a waiting request in an open window, and `irl mini` waits silently when a turn ends.
+- Decision 15.
+
+### Task 12: Service internals and code structure (low)
+
+- **C:** Year-long statistics pages delay a streaming reply. Skip outages outside the range. The fix cut the longest delay from 119 to 43 ms in a test.
+- **C:** Each authenticated request writes `last_used_at`. Write it at most once a minute, and do not fail the request if that write fails.
+- **C:** Shortening "Booking records kept" inflates held hours after a restart, because outages are deleted before the turns that need them.
+- **C:** A reply that ends without a finish reason is recorded as complete. Engine failures are not in the service log. **R:** A client that stops reading is recorded as an engine stall, and a clock change can store a negative duration.
+- **R:** Add two indexes with the next migration, and refresh only the 1-hour and 24-hour hardware windows by themselves.
+- **C:** Type the screens' operations against their handlers, move shared helpers out of the plugin and the client into `shared`, and send only known headers.
+- Add the check on the real OpenCode program. Decision 13.
+
+### Task 13: Documentation (medium)
+
+- **C:** ARCHITECTURE.md still says that Phases 4 and 5 are not built, and its module list, data model and several rows of section 13 no longer match the code. README.md needs the same check.
+- **R:** The upgrade runbook excludes a rollback over SSH that should work. Try it once on the workstation, then correct the text. Add the deletion of copied releases.
+- State that cancelled replies count no tokens.
+- Add a step to WORKFLOW.md that carries each plan's Gaps back into ARCHITECTURE.md at the end of a phase.
+
+## Needs evidence from the workstation first
+
+- **A Basalt that lists its model but cannot generate** is not detected, because the health check reads only the model list. Nobody has seen this happen.
+- **Keep-alive comments** restart the 60-second limit for a stalled reply. Whether Basalt sends them is not known.
+
+Record the raw stream of one long prompt and of one large file write on the workstation before changing either limit.
+
+## Not planned
+
+- An index or cache for the status broadcast beyond Task 12, and any other speed work.
+- Recording prompt-cache hits, a repeatable enrollment (it belongs with signed requests, D-48), and separate context types for setup and service.
+
+## Not covered by the review
+
+Real Windows behaviour, the real Basalt, a reverse proxy, a real laptop sleep or Wi-Fi change, and a soak lasting days.
+
+## Plan assumptions
+
+Each task records here the behaviour it settles, numbered from PA-401. A row that replaces an earlier assumption names it, and the earlier row gains only the words "Amended by PA-4xx". Task 13 carries the results into ARCHITECTURE.md.
+
+| No. | Assumption |
+|---|---|
+| PA-401 | Replaces the letter keys of PA-108. No letter selects or presses a button on a card: Tab and the arrow keys move between the buttons, and Enter presses the selected one. The harmless button is still selected when a card opens, so an Enter meant for a prompt keeps the booking or rejoins the queue, and never releases a turn or cancels a request. A request admitted while the "still there" card shows clears the card and sends one new status to every open window. A request admitted with no such card sends nothing by itself. |

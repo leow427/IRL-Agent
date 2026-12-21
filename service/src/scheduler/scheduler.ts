@@ -95,6 +95,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
   let again = false;
   // A change not yet announced with a `changed` event.
   let pending = false;
+  // Whether the still-there card showed at the last pass, so that an admitted request knows if it clears one (PA-401).
+  let cardUp = false;
   // Ended turns whose replies still run, by holder: S-16 continuation and PA-32 conversion and chaining end a turn with
   // no handover, and the holder's next turn counts those replies and their drain as its own.
   const carried = new Map<number, number>();
@@ -329,6 +331,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         // Against the view the pass acts on: the clock can reach the armed deadline during the pass.
         if (armedAt !== null && v.now >= armedAt) pending = true;
         emitDueNotifications(v);
+        cardUp = cardShowing(v);
         scheduleWake(nextWake(v));
       } while (again);
     } finally {
@@ -360,6 +363,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       unsubscribe();
       engine = next;
       unsubscribe = next.subscribe((e) => {
+        // The pass before the admission (A-4) set `cardUp`. Without a card nothing visible changes, so nothing is sent.
+        if (e.type === "request_admitted" && !cardUp) return;
         if (e.type === "turn_started") {
           // PA-38: starting any turn leaves the queue, and the wait is kept on the turn.
           const entry = deleteQueueEntry(db, e.turn.holderUserId);
@@ -376,7 +381,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
           if (graceUntil !== null) handover = { endedTurnId: t.id, holderUserId: t.holderUserId, endedAt: t.endedAt!, graceUntil };
           if (t.kind === "booked") finishBookedTurn(t);
           notify(t.holderUserId, { type: "turn_ended", turn_id: t.id, reason: t.endReason!, grace_until: graceUntil === null ? null : iso(graceUntil) });
-        } else {
+        } else if (e.type === "inflight_drained") {
           const holder = carried.get(e.turnId);
           carried.delete(e.turnId);
           const current = next.current();

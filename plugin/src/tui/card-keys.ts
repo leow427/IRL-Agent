@@ -9,18 +9,18 @@ export const cardId = (c: DialogCard): CardId => (c.type === "device_notice" ? `
 export const kindOf = (id: CardId): CardKind => id.split(":")[0] as CardKind;
 
 /**
- * Each card's buttons, in the order `cardText` gives them: the operation each presses, and the letter for it. PA-108: a
- * letter presses a harmless button, but only selects an irreversible or costly one (`press` false), which Enter then
- * presses, so a stray letter typed as the card opens cannot release a booking or cancel a request. The harmless button
- * is selected when the card opens: the first, or `initial`. Escape closes only the cards that need no answer. A button
- * with `open` runs that slash command's screen in place of an operation. `size` is the dialog's, medium by default.
+ * Each card's buttons, in the order `cardText` gives them, and the operation each presses. No button has a letter
+ * (PA-401): a person may be typing a prompt when a card opens. The harmless button is selected then, the first or
+ * `initial`, so a stray Enter cannot release a booking or cancel a request. Escape closes only the cards that need no
+ * answer. A button with `open` runs that slash command's screen in place of an operation. `size` is the dialog's, medium
+ * by default.
  */
 export const CARD_BUTTONS: Record<
   CardKind,
-  { buttons: Array<{ op?: keyof RpcOps; open?: string; letter?: string; press?: boolean }>; escape: boolean; initial?: number; size?: "large" }
+  { buttons: Array<{ op?: keyof RpcOps; open?: string }>; escape: boolean; initial?: number; size?: "large" }
 > = {
-  still_there: { buttons: [{ op: "still_here", letter: "s", press: true }, { op: "release", letter: "r" }], escape: false },
-  rejoin: { buttons: [{ op: "rejoin" }, { op: "cancel_hold", letter: "c" }], escape: false },
+  still_there: { buttons: [{ op: "still_here" }, { op: "release" }], escape: false },
+  rejoin: { buttons: [{ op: "rejoin" }, { op: "cancel_hold" }], escape: false },
   here: { buttons: [{ op: "here" }], escape: true },
   offer: { buttons: [{ op: "here" }], escape: true },
   // PA-112: a stray Enter opens /devices and never acknowledges a notice unread. Its line needs a large dialog.
@@ -47,14 +47,6 @@ export function cardKeyLayer(d: CardKeyDeps): Plugin.KeymapLayer {
     const n = k === null ? 0 : CARD_BUTTONS[k].buttons.length;
     if (n > 0) d.select((d.selected() + step + n) % n);
   };
-  const letter = (l: string) => () => {
-    const k = d.shown();
-    const i = k === null ? -1 : CARD_BUTTONS[k].buttons.findIndex((b) => b.letter === l);
-    if (i < 0) return false;
-    if (CARD_BUTTONS[k!].buttons[i]!.press) d.press(i);
-    else d.select(i);
-  };
-  const letters = [...new Set(Object.values(CARD_BUTTONS).flatMap((c) => c.buttons.flatMap((b) => (b.letter ? [b.letter] : []))))];
   return {
     mode: "modal",
     enabled: () => d.shown() !== null,
@@ -73,7 +65,6 @@ export function cardKeyLayer(d: CardKeyDeps): Plugin.KeymapLayer {
           if (k !== null && CARD_BUTTONS[k].escape) d.dismiss();
         },
       },
-      ...letters.map((l) => ({ id: `irl.card.key.${l}`, bind: l, run: letter(l) })),
     ],
   };
 }
