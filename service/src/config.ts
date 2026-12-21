@@ -121,6 +121,9 @@ const ServiceConfigSchema = z.strictObject({
 export type ServiceConfig = z.infer<typeof ServiceConfigSchema>;
 
 export function parseConfig(raw: unknown): ServiceConfig {
+  // A Phase 1 configuration names the engine section "strata" (renamed on 2026-12-08).
+  if (raw !== null && typeof raw === "object" && "strata" in raw)
+    throw new Error('The configuration has a section named "strata". Rename it to "engine" in the configuration file, then try again.');
   return ServiceConfigSchema.parse(raw);
 }
 

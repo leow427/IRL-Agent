@@ -98,6 +98,8 @@ In Notepad, add these keys beside `data_dir`, and leave the others as they are. 
 "release": { "allowed_signers_file": "<config-dir>/allowed_signers" },
 ```
 
+If the configuration has a section named `strata`, as a configuration made before 2026-12-08 does, rename it to `engine` in the same edit. The service refuses the old name.
+
 `engine.api_key_file` must lie in `<secrets-dir>`. If it points somewhere else, copy that file into `<secrets-dir>` and change the value. Do not add the `backup` section yet. It is described in `docs/runbooks/backup-and-restore.md`.
 
 **Step 8. Check the permissions of the three folders.** Window A.

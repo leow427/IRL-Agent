@@ -73,6 +73,11 @@ test("refuses unknown keys at every level", () => {
   expect(() => parseConfig({ ...valid, model: { ...valid.model, extra: 1 } })).toThrow();
 });
 
+test("names the rename when a Phase 1 configuration still has a strata section", () => {
+  const { engine, ...rest } = valid;
+  expect(() => parseConfig({ ...rest, strata: engine })).toThrow('Rename it to "engine"');
+});
+
 test("refuses bad ports and token limits", () => {
   for (const port of [-1, 65536, 80.5]) expect(() => parseConfig({ ...valid, listen: { host: "127.0.0.1", port } })).toThrow();
   expect(() => parseConfig({ ...valid, model: { ...valid.model, max_output_tokens: 0 } })).toThrow();
