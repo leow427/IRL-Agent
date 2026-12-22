@@ -29,9 +29,9 @@ test("a stamp is a UTC time that reads back, and anything else is null", () => {
 test("pre-upgrade copies older than 30 days go by the stamp in their name, and other names stay", () => {
   const dir = join(admin, "pre-upgrade");
   const old = NOW - 30 * DAY - 1000;
-  const kept = [preUpgradeName("0.4.0", "0.5.0", NOW - 30 * DAY), "notes.txt", `${preUpgradeName("0.4.0", "0.5.0", old)}.bak`].sort();
-  for (const name of [...kept, preUpgradeName("0.4.0", "0.5.0", old), preUpgradeName(null, "0.5.0", old)]) writeFileSync(join(dir, name), "");
-  expect(prune()).toEqual({ deleted: 2 });
+  const kept = [preUpgradeName("0.4.0", "0.5.0", NOW - 30 * DAY), `${preUpgradeName("0.4.0", "0.5.0", NOW)}.partial`, "notes.txt", `${preUpgradeName("0.4.0", "0.5.0", old)}.bak`].sort();
+  for (const name of [...kept, preUpgradeName("0.4.0", "0.5.0", old), preUpgradeName(null, "0.5.0", old), `${preUpgradeName("0.4.0", "0.5.0", old - 1000)}.partial`]) writeFileSync(join(dir, name), "");
+  expect(prune()).toEqual({ deleted: 3 });
   expect(readdirSync(dir).sort()).toEqual(kept);
 });
 

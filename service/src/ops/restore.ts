@@ -5,7 +5,7 @@ import { isInside, loadConfig, type ServiceConfig } from "../config";
 import { MIGRATIONS } from "../db/migrations";
 import { type Db, openBytes, openReadOnly } from "../db/sqlite";
 import { DB_FILE } from "../main";
-import { appendAudit, verifyAuditChain } from "../records/audit";
+import { appendAudit, checkAuditChain } from "../records/audit";
 import { readStudentIdKey, STUDENT_ID_KEY_FILE } from "../secrets";
 import { toStamp } from "./admin-files";
 import { keyId, keysBackupName } from "./backup";
@@ -20,15 +20,14 @@ const count = (db: Db, table: string) => db.get<{ n: number }>(`SELECT COUNT(*) 
 /**
  * The database of a decrypted backup, checked, in memory. The file is read once and never opened as a database, so
  * nothing is written beside it, and what was checked is what a restore puts in place.
- * shortcut: holds the whole database in memory, as a backup does, and SQLite ends such a database at 1 GiB.
+ * `brokenAt` is the first entry at which its audit chain is broken.
+ * shortcut: holds the whole database in memory, as a backup does.
  */
-function openCopy(file: string): { db: ReturnType<typeof openBytes>; summary: string } {
+function openCopy(file: string): { db: ReturnType<typeof openBytes>; summary: string; brokenAt: number | undefined } {
   const bytes = readFileSync(file);
   if (bytes.toString("latin1", 0, 16) !== "SQLite format 3\0") throw new Error("The file is not a database. A backup is decrypted first, on a key holder's machine.");
   for (const suffix of ["-wal", "-journal"])
     if (lstatSync(file + suffix, { throwIfNoEntry: false })?.size) throw new Error(`${file}${suffix} lies beside the file, so the file alone is not the whole database.`);
-  // The mark of a database in use. Write-ahead logging does not exist in memory, and there is no log to lose.
-  bytes.fill(1, 18, 20);
   const db = openBytes(bytes);
   try {
     const pragma = (name: string) => Number(Object.values(db.get<Record<string, number>>(`PRAGMA ${name}`)!)[0]);
@@ -38,27 +37,32 @@ function openCopy(file: string): { db: ReturnType<typeof openBytes>; summary: st
     const schema = pragma("user_version");
     if (schema < 1) throw new Error("The database is not one of this service.");
     if (schema > MIGRATIONS.length) throw new Error(`The database has schema ${schema}, which is newer than this release (${MIGRATIONS.length}). Use the irl-setup of a newer release.`);
-    const chain = verifyAuditChain(db);
-    if (!chain.ok) throw new Error(`The audit chain is broken at entry ${chain.brokenAtId}.`);
+    const { checked, brokenIds } = checkAuditChain(db);
+    const chain = brokenIds.length === 0 ? "ok" : `BROKEN at entry ${brokenIds.slice(0, 5).join(", ")}${brokenIds.length > 5 ? ` and ${brokenIds.length - 5} more` : ""}`;
     const last = db.get<{ at: number }>("SELECT at FROM audit_log ORDER BY id DESC LIMIT 1");
     const newest = last ? `${new Date(last.at).toISOString().slice(0, 16).replace("T", " ")} UTC` : "none";
     const summary =
-      `schema ${schema} (this release ${MIGRATIONS.length}), integrity ok, audit chain ok (${chain.checked} entries), ` +
+      `schema ${schema} (this release ${MIGRATIONS.length}), integrity ok, audit chain ${chain} (${checked} entries), ` +
       `${count(db, "users")} accounts, ${count(db, "devices")} devices, newest audit entry ${newest}.`;
-    return { db, summary };
+    return { db, summary, brokenAt: brokenIds[0] };
   } catch (e) {
     db.close();
     throw e;
   }
 }
 
-/** `irl-setup verify-backup`: checks a decrypted copy and changes nothing. Returns the exit code. */
-export function verifyBackup(file: string, write: Write): 0 | 1 {
+const CHAIN_FLAG = "--allow-broken-chain";
+const CHAIN_HELP = `"A broken audit chain" in docs/runbooks/backup-and-restore.md`;
+
+/** `irl-setup verify-backup`: checks a decrypted copy and changes nothing. Returns the exit code, 3 when only the audit chain is broken. */
+export function verifyBackup(file: string, write: Write): 0 | 1 | 3 {
   try {
-    const { db, summary } = openCopy(resolve(file));
+    const { db, summary, brokenAt } = openCopy(resolve(file));
     db.close();
     write(`Backup check: ${summary}\n`);
-    return 0;
+    if (brokenAt === undefined) return 0;
+    write(`The backup is complete and can be read, but its audit log was changed or damaged. A restore refuses it without ${CHAIN_FLAG}. Read ${CHAIN_HELP} first.\n`);
+    return 3;
   } catch (e) {
     write(`Backup check failed: ${messageOf(e)}\n`);
     return 1;
@@ -140,8 +144,11 @@ function moveAside(file: string, to: string): void {
   }
 }
 
+/** As the runbooks stop the service. Without the first part, Windows or the watchdog could start it again. */
+const STOP = `sc.exe config ${SERVICE_NAME} start= disabled; Stop-Service ${SERVICE_NAME}`;
+
 /** `irl-setup restore`: puts a decrypted backup in the place of the database (Phase 5 plan, Task 10). Returns the exit code. */
-export async function restoreDatabase(o: { configPath: string; from: string; keys?: string }, d: InstallDeps, write: Write): Promise<0 | 1> {
+export async function restoreDatabase(o: { configPath: string; from: string; keys?: string; allowBrokenChain?: boolean }, d: InstallDeps, write: Write): Promise<0 | 1> {
   let advice = "";
   let copy: ReturnType<typeof openCopy>["db"] | undefined;
   try {
@@ -157,7 +164,7 @@ export async function restoreDatabase(o: { configPath: string; from: string; key
     const dbFile = join(data_dir, DB_FILE);
     const keyFile = join(secrets_dir, STUDENT_ID_KEY_FILE);
     if (installed) {
-      if (!(await stopped())) throw new Error(`The service ${SERVICE_NAME} is not stopped. Run Stop-Service ${SERVICE_NAME}, then run the restore again.`);
+      if (!(await stopped())) throw new Error(`The service ${SERVICE_NAME} is not stopped. Run ${STOP}, then run the restore again.`);
       // After a restore that stopped halfway, the service refuses to start.
       advice = [dbFile, keyFile].every((file) => existsSync(file))
         ? ` Nothing was moved. To start the service ${SERVICE_NAME} again with the old database, run sc.exe config ${SERVICE_NAME} start= auto, then Start-Service ${SERVICE_NAME}.`
@@ -169,7 +176,10 @@ export async function restoreDatabase(o: { configPath: string; from: string; key
 
     // By their real names, which decide at the end whether they are deleted.
     const given = [o.from, ...(o.keys === undefined ? [] : [o.keys])].map((file) => realpathSync.native(resolve(file)));
-    const db = (copy = openCopy(given[0]!).db);
+    const { db, brokenAt } = openCopy(given[0]!);
+    copy = db;
+    if (brokenAt !== undefined && !o.allowBrokenChain)
+      throw new Error(`The audit chain of this copy is broken at entry ${brokenAt}: its audit log was changed or damaged. Read ${CHAIN_HELP}. To restore it nevertheless, add ${CHAIN_FLAG}.`);
     let key: Uint8Array;
     try {
       key = readStudentIdKey(given[1] ?? keyFile);
@@ -181,13 +191,15 @@ export async function restoreDatabase(o: { configPath: string; from: string; key
     // 0: made before the first backup.
     if (application_id !== 0 && copyKey !== keyId(key)) throw new Error(`The student ID key does not belong to this backup. Decrypt ${keysBackupName(copyKey)} and give it with --keys.`);
 
+    if (brokenAt !== undefined)
+      write(`Warning: the audit chain of this copy is broken at entry ${brokenAt}. Its audit log was changed or damaged, so do not rely on what it says about the time before this restore. The audit log will record that ${CHAIN_FLAG} was used.\n`);
     if (installed) {
       // A crashed service reads as stopped until Windows starts it again.
       await setStartType(d.run, "disabled");
       if (!(await stopped())) {
         await setStartType(d.run, "auto");
         advice = "";
-        throw new Error(`The service ${SERVICE_NAME} was started in the meantime, and nothing was changed. Run Stop-Service ${SERVICE_NAME}, then run the restore again.`);
+        throw new Error(`The service ${SERVICE_NAME} was started in the meantime, and nothing was changed. Run ${STOP}, then run the restore again.`);
       }
     }
 
@@ -195,7 +207,7 @@ export async function restoreDatabase(o: { configPath: string; from: string; key
       // PA-333. Databases from before the dashboard have neither table.
       for (const table of ["viewer_links", "viewer_sessions"])
         if (db.get("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", table)) db.run(`DELETE FROM ${table}`);
-      appendAudit(db, d, { actor: { kind: "setup" }, action: "database.restored" });
+      appendAudit(db, d, { actor: { kind: "setup" }, action: "database.restored", details: brokenAt === undefined ? {} : { allowed_broken_chain_at: brokenAt } });
     });
 
     const fresh = (file: string) => `${file}.restoring`;

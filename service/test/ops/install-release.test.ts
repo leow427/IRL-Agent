@@ -1,9 +1,11 @@
 import { Database } from "bun:sqlite";
+import * as fs from "node:fs";
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, parse } from "node:path";
-import { parseAllowedSigners } from "@irl/shared";
+import { parseAllowedSigners, spawnRun } from "@irl/shared";
+import { MIGRATIONS } from "../../src/db/migrations";
 import * as sqlite from "../../src/db/sqlite";
 import { type InstallDeps, installRelease, windowsInstallDeps } from "../../src/ops/install-release";
 import { readInstalled, serviceSid } from "../../src/ops/windows-service";
@@ -470,7 +472,7 @@ test("a bad signature or a changed, missing or interrupted file leaves no releas
   };
   const none = () => expect(installedReleases()).toEqual([]);
   const manifest = (dir: string) => join(dir, "release.txt");
-  expect(await refused("0.5.0", "not signed by a key", { dir: bad((d) => writeFileSync(manifest(d), readFileSync(manifest(d), "utf8").replace("schema 10", "schema 11"))) })).toEqual([]);
+  expect(await refused("0.5.0", "not signed by a key", { dir: bad((d) => writeFileSync(manifest(d), readFileSync(manifest(d), "utf8").replace("commit 0", "commit 1"))) })).toEqual([]);
   none();
   await refused("0.5.0", "service/irl-service.exe does not match the signed release", { dir: bad((d) => writeFileSync(join(d, "service/irl-service.exe"), "changed")) });
   none();
@@ -579,7 +581,7 @@ test("an older release needs --allow-older, and a database that is not newer tha
   expect(await refused("0.5.0", "Release 0.5.0 is older than the installed release 0.5.1")).toEqual([]);
   expect(installedReleases()).toEqual(["0.5.1"]);
   const db = openDb(at("data", "irl.db"));
-  db.exec("PRAGMA user_version = 11");
+  db.exec(`PRAGMA user_version = ${MIGRATIONS.length + 1}`);
   db.close();
   mkdirSync(at("admin", "pre-upgrade"), { recursive: true });
   for (const name of ["irl-0.5.0-to-0.5.1-20261201T000000Z.db", "irl-0.5.0-to-0.6.0-20261101T000000Z.db"]) writeFileSync(at("admin", "pre-upgrade", name), "");
@@ -666,20 +668,122 @@ test("a program that still answers on the service's port, or a service that does
   expect(await refused("0.5.1", "did not stop within 30 seconds")).toEqual(["config start= disabled", "stop"]);
 });
 
+const OLDER = MIGRATIONS.length - 1;
+/** Puts the database of an older release in place, in use and with a log beside it, as one that crashed leaves it. */
+function olderDb(sql = ""): void {
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(at("data", `irl.db${suffix}`), { force: true });
+  const file = join(mkdtempSync(at("older ")), "irl.db");
+  const db = new Database(file);
+  db.run("PRAGMA synchronous = OFF");
+  db.run("PRAGMA journal_mode = WAL");
+  for (const m of MIGRATIONS.slice(0, OLDER)) db.run(m);
+  db.run(`PRAGMA user_version = ${OLDER}`);
+  db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+  db.run("INSERT INTO users (id, display_name, role, status, created_at) VALUES (1, 'Person A', 'admin', 'active', 1)");
+  db.run("INSERT INTO alerts (kind, raised_at, acknowledged_by_user_id, details) VALUES ('disk_full', 1, 1, '{\"used_pct\":80}')");
+  if (sql) db.run(sql);
+  for (const suffix of ["", "-wal"]) cpSync(`${file}${suffix}`, at("data", `irl.db${suffix}`));
+  db.close();
+}
+
+test("a database that cannot be migrated is found on a copy, before the release is switched", async () => {
+  await install("0.5.0");
+  // A row that refers to nobody, as a repair by hand can leave it.
+  olderDb("PRAGMA foreign_keys = OFF; INSERT INTO viewer_sessions VALUES ('s', 99, 1)");
+  const files = () => ["irl.db", "irl.db-wal"].map((name) => readFileSync(at("data", name)).toString("base64"));
+  const before = [files(), record(), copies(), trust()];
+  expect(await refused("0.5.1", "The database cannot be upgraded for this release. This was tried on a copy, and the database itself was not changed. database migration")).toEqual(["config start= disabled", "stop"]);
+  expect(out).toContain("in viewer_sessions (to viewers) Correct the cause and run the same command again. If the service is stopped, sc.exe config irl-agent start= auto and then Start-Service irl-agent start the installed release again.");
+  expect(readInstalled(at("program"))?.version).toBe("0.5.0");
+  // The copy holds personal data and has no use.
+  expect([files(), record(), copies(), trust()]).toEqual(before);
+  // The same data without the fault.
+  olderDb();
+  await install("0.5.1");
+  expect(copies()).toHaveLength(2);
+});
+
+test("a setup program of another release does not install one with another schema", async () => {
+  await install("0.5.0");
+  const dir = mkdtempSync(at("later "));
+  cpSync(releases["0.5.1"]!, dir, { recursive: true });
+  writeFileSync(join(dir, "release.txt"), readFileSync(join(dir, "release.txt"), "utf8").replace(/^schema .*$/m, `schema ${MIGRATIONS.length + 1}`));
+  expect(await refused("0.5.1", `Run the command with the setup program of that release, ${join(dir, "service", "irl-setup.exe")}.`, { dir })).toEqual([]);
+  expect(w.service!.state).toBe("Running");
+});
+
+test("the copy and the record are on the disk before they get their names", async () => {
+  const real = fs.fsyncSync;
+  const flushed: string[] = [];
+  const spy = spyOn(fs, "fsyncSync").mockImplementation((fd) => {
+    // What has a temporary name now has just been written.
+    for (const dir of [at("config"), at("admin", "pre-upgrade")]) if (existsSync(dir)) flushed.push(...readdirSync(dir).filter((name) => /\.(new|partial)$/.test(name)));
+    real(fd);
+  });
+  try {
+    await install("0.5.0");
+  } finally {
+    spy.mockRestore();
+  }
+  expect([...new Set(flushed)]).toEqual(["folders.json.new", `${copies()[0]}.partial`]);
+});
+
+test("a signature check that never ends is stopped, says to use the desktop, and leaves the service running", async () => {
+  await install("0.5.0");
+  const original = AbortSignal.timeout;
+  let child = 0;
+  deps.run = (cmd, args, o) => {
+    if (!cmd.endsWith("ssh-keygen.exe")) return w.run(cmd, args, o);
+    child++;
+    // A real program that reads its input and does not end, as in an SSH session on Windows.
+    return spawnRun(process.execPath, ["-e", "setInterval(() => {}, 1000)"], o);
+  };
+  const spy = spyOn(AbortSignal, "timeout").mockImplementation((ms) => original.call(AbortSignal, ms === 30_000 ? 200 : ms));
+  try {
+    expect(await refused("0.5.1", "ssh-keygen did not finish the signature check. In an SSH session it never does. Run this command on the workstation's desktop")).toEqual([]);
+  } finally {
+    spy.mockRestore();
+  }
+  expect([child, w.service!.state, installedReleases()]).toEqual([1, "Running", ["0.5.0"]]);
+});
+
+test("a command of Windows that hangs ends the run, and the steps that can take long have no limit", async () => {
+  const original = AbortSignal.timeout;
+  const unlimited = new Set<string>();
+  let hangs = "";
+  deps.run = (cmd, args, o) => {
+    if (!o?.signal) unlimited.add([cmd.split(/[\\/]/).at(-1), args[0] === "-NoProfile" ? /\w+(?=\(\$env:IRL_FOLDER)/.exec(args.at(-1)!)?.[0] : args[0]].join(" "));
+    return hangs && args.join(" ").includes(hangs) ? new Promise(() => {}) : w.run(cmd, args, o);
+  };
+  await install("0.5.0");
+  expect([...unlimited].sort()).toEqual(["irl-agent.exe install", "powershell.exe CreateDirectory", "powershell.exe SetAccessControl", "sc.exe start"]);
+  const spy = spyOn(AbortSignal, "timeout").mockImplementation((ms) => original.call(AbortSignal, ms === 120_000 ? 200 : ms));
+  try {
+    for (const [what, message] of [
+      ["Win32_Service", "A PowerShell command failed. It did not end within 120 seconds."],
+      ["config irl-agent start= disabled", "could not be set to disabled"],
+      ["/L APPLICATION", "did not accept an entry"],
+    ] as const) {
+      hangs = what;
+      await refused("0.5.1", message);
+    }
+  } finally {
+    spy.mockRestore();
+  }
+});
+
 test("a release that migrates the database gets a copy even when an earlier run installed it", async () => {
   await install("0.5.0");
-  const db = openDb(at("data", "irl.db"));
-  db.exec("PRAGMA user_version = 9");
-  db.close();
+  olderDb();
   w.healthy = false;
   await install("0.5.0", { code: 1 });
   expect(copies()).toHaveLength(2);
   const copy = openReadOnly(at("admin", "pre-upgrade", copies().sort().at(-1)!));
-  expect(copy.get<{ user_version: number }>("PRAGMA user_version")).toEqual({ user_version: 9 });
+  expect(copy.get<{ user_version: number }>("PRAGMA user_version")).toEqual({ user_version: OLDER });
   copy.close();
   // Reading did not migrate the original.
   const original = openReadOnly(at("data", "irl.db"));
-  expect(original.get<{ user_version: number }>("PRAGMA user_version")).toEqual({ user_version: 9 });
+  expect(original.get<{ user_version: number }>("PRAGMA user_version")).toEqual({ user_version: OLDER });
   original.close();
 });
 

@@ -15,7 +15,7 @@ This runbook is for the administrators of the workstation. It covers every later
 
 ## How to use this runbook
 
-- **Window A** is a Windows PowerShell 5.1 window on the workstation, opened with "Run as administrator". It can be used over a desktop connection such as RustDesk. Not in an SSH session: there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature, `install-release` included, can finish.
+- **Window A** is a Windows PowerShell 5.1 window on the workstation, opened with "Run as administrator". It can be used over a desktop connection such as RustDesk. Not in an SSH session: there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature can finish. `install-release` then stops after 30 seconds, says so, and changes nothing.
 - Each command is one line. Replace every placeholder before pressing Enter.
 - There is one machine and no copy of it for testing. Choose a time when nobody works or has a booking, because everyone loses the connection while the service is stopped. A fixed window for updates waits for Q-12.
 - One service release and one client release have the same version, because both come from the same signed folder.
@@ -55,6 +55,8 @@ From now on, use the `irl-setup.exe` of the installed release for `create-admin`
 **If the command fails,** it prints one sentence that starts with `Installation failed:`.
 
 - Without `Release <new> is in place`, the installed release was not changed. Do what the sentence says. It names the two commands that start the installed release again when the service is stopped.
+- With `The database cannot be upgraded for this release`, the new release could not take over a copy of the lab's records. Nothing was lost. Start the installed release again with the two commands, and send the sentence to the developers. Only a corrected release or a repaired database helps.
+- With `It did not end within 120 seconds`, a command of Windows hung. Run the same command again. If it hangs again, restart the workstation first.
 - With `Release <new> is in place`, the new release has taken the place of the old one. Correct the cause and run the same command again. If that does not help, go back with Part 2. Do not start the service by hand when the sentence says so.
 
 ## Part 2: Go back to the release before
@@ -89,13 +91,19 @@ Use this when release `<new>` does not work and the lab needs the service now. A
    Get-ChildItem "<admin-dir>\pre-upgrade" | Sort-Object LastWriteTime | Format-Table Name, Length
    ```
 
-   Take the newest whose name starts with `irl-<old>-to-<new>-`. The time in the name is in UTC. Use the setup program of the **old** release.
+   A name that ends in `.partial` belongs to a run that was cut short, and is of no use. Take the newest whose name starts with `irl-<old>-to-<new>-`. The time in the name is in UTC. Use the setup program of the **old** release.
 
    ```powershell
    & "C:\Program Files\IRL Agent\releases\<old>\service\irl-setup.exe" restore --config "<config-dir>\service.config.json" --from "<admin-dir>\pre-upgrade\<copy>"
    ```
 
    Expected: `Database restored.` and `The service irl-agent is disabled.` **Do not enable or start the service now.** Go on with item 4 at once. If the command prints `Restore failed:`, the cases under item 6 of Part 3 in `docs/runbooks/backup-and-restore.md` apply.
+
+   If it prints `Restore failed: The audit chain`, the audit log was already changed or damaged when the copy was made. Read "A broken audit chain" in the same file. When `<old>` does not know the option `--allow-broken-chain`, run the same restore with the setup program of the **new** release, and then go on with item 4.
+
+   ```powershell
+   & "C:\Program Files\IRL Agent\releases\<new>\service\irl-setup.exe" restore --config "<config-dir>\service.config.json" --from "<admin-dir>\pre-upgrade\<copy>" --allow-broken-chain
+   ```
 
    The watchdog deletes a copy after 30 days. After that, a key holder has to decrypt a nightly backup from before the upgrade, with items 1 to 4 and 6 of the same Part 3 and the old release's setup program.
 4. **Install the old release.** Window A.
@@ -237,7 +245,7 @@ Basalt is upgraded by hand and outside lab hours, with the previous version kept
 |---|---|---|
 | WinSW and age | `release/pins.json`: version, address and SHA-256 | "Record the pin of a tool" in `docs/runbooks/release.md`. Both reach the workstation with the next release. |
 | Bun | `packageManager` in `package.json`, and `@types/bun` beside it | Its runtime is part of every program of a release. The build refuses any other version. Install it on the machines of the key holders first. |
-| npm packages | `bun.lock` | `bun audit` must pass, because the build refuses a release without it. |
+| npm packages | `bun.lock` | `bun audit` must pass, because the build refuses a release without it. CI also runs it every Monday, and GitHub sends an e-mail to the person who last changed the schedule when it fails. |
 | OpenCode | `client/pin.json` | Part 6 |
 | Basalt | The start script of `<engine-task>` on the workstation | Part 7 |
 

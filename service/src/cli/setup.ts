@@ -44,7 +44,7 @@ const USAGE = `usage:
   bun run setup issue-code --config <path> [--user <account id>]
   bun run setup import-roster --config <path> [--dry-run] <file>
   irl-setup install-release --config <path> --release-dir <dir> [--allow-older]
-  irl-setup restore --config <path> --from <file> [--keys <file>]
+  irl-setup restore --config <path> --from <file> [--keys <file>] [--allow-broken-chain]
   irl-setup verify-backup --from <file>
 create-admin, and issue-code without --user, read the student ID from standard input. It is never accepted as an argument.
 `;
@@ -58,6 +58,7 @@ const OPTIONS = {
   "allow-older": { type: "boolean" },
   from: { type: "string" },
   keys: { type: "string" },
+  "allow-broken-chain": { type: "boolean" },
 } as const;
 
 type Flag = keyof typeof OPTIONS;
@@ -68,7 +69,7 @@ const COMMANDS: Record<string, { required: Flag[]; optional: Flag[]; files: numb
   "issue-code": { required: ["config"], optional: ["user"], files: 0 },
   "import-roster": { required: ["config"], optional: ["dry-run"], files: 1 },
   "install-release": { required: ["config", "release-dir"], optional: ["allow-older"], files: 0 },
-  restore: { required: ["config", "from"], optional: ["keys"], files: 0 },
+  restore: { required: ["config", "from"], optional: ["keys", "allow-broken-chain"], files: 0 },
   "verify-backup": { required: ["from"], optional: [], files: 0 },
 };
 
@@ -318,7 +319,7 @@ export async function runSetup(argv: string[], io: SetupIo): Promise<number> {
       io.write(`${sub} runs only on Windows.\n`);
       return 1;
     }
-    if (sub === "restore") return restoreDatabase({ configPath: values.config!, from: values.from!, keys: values.keys }, io.install, io.write);
+    if (sub === "restore") return restoreDatabase({ configPath: values.config!, from: values.from!, keys: values.keys, allowBrokenChain: values["allow-broken-chain"] }, io.install, io.write);
     return installRelease({ configPath: values.config!, releaseDir: values["release-dir"]!, allowOlder: values["allow-older"] ?? false }, io.install, io.write);
   }
   try {

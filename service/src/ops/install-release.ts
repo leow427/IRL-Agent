@@ -5,15 +5,16 @@ import { checkFiles, parseAllowedSigners, parseManifest, type ReleaseManifest, t
 import { removeIfFree, rename, writeWhole } from "../../../client/src/home";
 import { isInside, loadConfig, type ServiceConfig } from "../config";
 import { holdsData, missingDatabase } from "../db/existing";
-import { openReadOnly } from "../db/sqlite";
+import { MIGRATIONS, migrate } from "../db/migrations";
+import { openBytes, openReadOnly } from "../db/sqlite";
 import { DB_FILE } from "../main";
 import { preUpgradeName } from "./admin-files";
 import type { HealthDetail } from "./health-detail";
-import { EMPTY_RECORD, type FolderRecord, inspectFolders, isOrdinaryFile, managedFolders, readRecord, recordFile, requireRealFolder, setUpFolders, writeRecord } from "./managed-folders";
+import { EMPTY_RECORD, type FolderRecord, inspectFolders, isOrdinaryFile, managedFolders, readRecord, recordFile, renameFlushed, requireRealFolder, setUpFolders, writeRecord } from "./managed-folders";
 import { decode, publishClient, published } from "./publish";
 import { engineTaskProblem, readHealth } from "./watchdog";
 import { installWatchdogTask } from "./watchdog-task";
-import { system32, writeEvent } from "./windows";
+import { limited, system32, TIMED_OUT, writeEvent } from "./windows";
 import { checkServiceAccount, createService, hasOwnAccount, INSTALL_ROOT, queryService, readInstalled, SERVICE_NAME, setServiceAccount, setStartType, startWindowsService, stopService, writeWinsw } from "./windows-service";
 
 const HEALTH_WAIT_MS = 60_000;
@@ -118,7 +119,14 @@ async function storeRelease(d: InstallDeps, source: string, r: ReturnType<typeof
       manifest: r.bytes,
       signaturePath: join(partial, "release.txt.sig"),
       allowedSignersPath: trustFile,
-      run: d.run,
+      run: async (...command) => {
+        const r = await limited(d.run)(...command);
+        if (r.status === TIMED_OUT)
+          throw new Error(
+            "ssh-keygen did not finish the signature check. In an SSH session it never does. Run this command on the workstation's desktop, directly or over a desktop connection such as RustDesk.",
+          );
+        return r;
+      },
       sshKeygen: system32("OpenSSH\\ssh-keygen.exe"),
     });
     if (!signed) throw new Error(`The release is not signed by a key in ${trustFile}.`);
@@ -185,8 +193,26 @@ function copyDatabase(db: ReturnType<typeof openReadOnly>, folder: string, name:
   } finally {
     copy.close();
   }
-  rename(`${file}.partial`, file);
+  renameFlushed(`${file}.partial`, file);
   return file;
+}
+
+/**
+ * Runs this program's migrations on a copy in memory, so that nothing more is written to the disk. A copy that cannot be
+ * migrated is deleted, because no release will change the database that it was made of.
+ */
+function tryMigration(copied: string): void {
+  try {
+    const db = openBytes(readFileSync(copied));
+    try {
+      migrate(db);
+    } finally {
+      db.close();
+    }
+  } catch (e) {
+    removeIfFree(copied);
+    throw new Error(`The database cannot be upgraded for this release. This was tried on a copy, and the database itself was not changed. ${messageOf(e)}`);
+  }
 }
 
 async function waitForHealth(d: InstallDeps, port: number, since: number): Promise<void> {
@@ -245,6 +271,9 @@ export async function installRelease(o: { configPath: string; releaseDir: string
     const source = resolve(o.releaseDir);
     const release = readManifest(source);
     const { version, schema } = release.manifest;
+    // The migrations are part of this program, so only that of the release itself can try them.
+    if (schema !== MIGRATIONS.length)
+      throw new Error(`Release ${version} has database schema ${schema}, and this setup program has ${MIGRATIONS.length}. Run the command with the setup program of that release, ${join(source, "service", "irl-setup.exe")}.`);
     if (installed && !o.allowOlder && Bun.semver.order(version, installed) < 0)
       throw new Error(`Release ${version} is older than the installed release ${installed}. To go back to it, follow docs/runbooks/upgrades.md, which adds --allow-older.`);
     try {
@@ -279,6 +308,7 @@ export async function installRelease(o: { configPath: string; releaseDir: string
       if (installed !== version || current < schema) {
         const from = installed !== version ? installed : record.release !== version ? record.release : null;
         copied = copyDatabase(db, copies, preUpgradeName(from, version, d.now()));
+        if (current < schema) tryMigration(copied);
       }
     } finally {
       db.close();

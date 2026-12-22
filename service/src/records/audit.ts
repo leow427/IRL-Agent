@@ -114,18 +114,25 @@ export function listAudit(
     .map(parse);
 }
 
-export function verifyAuditChain(db: Db): { ok: true; checked: number } | { ok: false; brokenAtId: number } {
+/** Every entry that was changed, or that follows a missing one. An entry that comes later is checked against what is there. */
+export function checkAuditChain(db: Db): { checked: number; brokenIds: number[] } {
   const rows = db.all<StoredRow>("SELECT * FROM audit_log ORDER BY id").map((r) => ({ ...r, details: parseDetails(r.details) }));
   const checkpoint = rows.findLast((r) => r.action === "audit.checkpoint");
   const firstPrev = new Set([GENESIS_HASH]);
   if (typeof checkpoint?.details?.last_removed_hash === "string") firstPrev.add(checkpoint.details.last_removed_hash);
   let prev: string | undefined;
+  const brokenIds: number[] = [];
   for (const r of rows) {
     const linked = prev === undefined ? firstPrev.has(r.prev_hash) : r.prev_hash === prev;
-    if (!linked || r.details === null || entryHash({ ...r, details: r.details }) !== r.hash) return { ok: false, brokenAtId: r.id };
+    if (!linked || r.details === null || entryHash({ ...r, details: r.details }) !== r.hash) brokenIds.push(r.id);
     prev = r.hash;
   }
-  return { ok: true, checked: rows.length };
+  return { checked: rows.length, brokenIds };
+}
+
+export function verifyAuditChain(db: Db): { ok: true; checked: number } | { ok: false; brokenAtId: number } {
+  const { checked, brokenIds } = checkAuditChain(db);
+  return brokenIds.length === 0 ? { ok: true, checked } : { ok: false, brokenAtId: brokenIds[0]! };
 }
 
 export function pruneAudit(db: Db, clock: Clock, cutoffMs: number): number {

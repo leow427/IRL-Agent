@@ -276,6 +276,22 @@ CREATE TABLE alerts (
 );
 CREATE UNIQUE INDEX alerts_open_kind ON alerts(kind) WHERE cleared_at IS NULL;
 `,
+  // 0011: the alert about a broken audit chain (PA-418). SQLite changes a CHECK only with a new table.
+  `
+CREATE TABLE alerts_new (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('model_down', 'backup', 'disk_full', 'enroll_failures', 'audit_chain')),
+  raised_at INTEGER NOT NULL,
+  cleared_at INTEGER,
+  acknowledged_at INTEGER,
+  acknowledged_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  details TEXT NOT NULL
+);
+INSERT INTO alerts_new SELECT * FROM alerts;
+DROP TABLE alerts;
+ALTER TABLE alerts_new RENAME TO alerts;
+CREATE UNIQUE INDEX alerts_open_kind ON alerts(kind) WHERE cleared_at IS NULL;
+`,
 ];
 
 /**

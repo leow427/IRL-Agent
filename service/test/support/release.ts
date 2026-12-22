@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { formatManifest, spawnRun } from "@irl/shared";
+import { MIGRATIONS } from "../../src/db/migrations";
 
 const BOOTSTRAP = join(import.meta.dir, "../../../client/bootstrap");
 
@@ -28,7 +29,7 @@ export function makeRelease(root: string, version: string, extra: Record<string,
     writeFileSync(join(releaseDir, path), data);
     return { path, sha256: createHash("sha256").update(data).digest("hex") };
   });
-  return { releaseDir, manifest: new TextEncoder().encode(formatManifest({ version, commit: "0".repeat(40), opencode: "2.5.1", schema: 10, files: listed })) };
+  return { releaseDir, manifest: new TextEncoder().encode(formatManifest({ version, commit: "0".repeat(40), opencode: "2.5.1", schema: MIGRATIONS.length, files: listed })) };
 }
 
 /** The signature over the manifest by one of the root's keys. */

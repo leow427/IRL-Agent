@@ -44,14 +44,18 @@ export function openReadOnly(path: string): Pick<Db, "get" | "all" | "close"> {
 }
 
 /**
- * A database in memory, made from the bytes of a file. Its schema is not trusted, and no file is ever written beside it.
- * Deleted content is overwritten, so it is not in `bytes()` either.
+ * A database in memory, made from the bytes of a file, which are changed. Its schema is not trusted, and SQLite writes
+ * no file for it, not even a temporary one. Deleted content is overwritten, so it is not in `bytes()` either.
+ * shortcut: SQLite ends such a database at 1 GiB, use a file once a database comes near that.
  */
 export function openBytes(bytes: Uint8Array): Db & { bytes(): Uint8Array } {
+  // The mark of a database in use. Write-ahead logging does not exist in memory, and the file alone has no log to lose.
+  bytes.fill(1, 18, 20);
   const sqlite = Database.deserialize(bytes);
   try {
     sqlite.run("PRAGMA trusted_schema = OFF");
     sqlite.run("PRAGMA secure_delete = ON");
+    sqlite.run("PRAGMA temp_store = MEMORY");
   } catch (e) {
     sqlite.close();
     throw e;

@@ -88,7 +88,7 @@ const AUDIT_SENTENCES: Record<AuditAction, (w: Words, e: AuditEntry) => string> 
   "viewer.link_used": (w) => `A browser signed in to the web dashboard with the link of ${w.viewer}.`,
   "viewer.removed": (w) => `${w.who} removed ${w.viewer} from the viewers of the web dashboard.`,
   "backup.requested": (w) => `${w.who} started a backup.`,
-  "database.restored": (w) => `${w.who} replaced the database with an earlier copy.`,
+  "database.restored": (w) => `${w.who} replaced the database with an earlier copy${"allowed_broken_chain_at" in w.details ? `, whose audit log was already changed or damaged at entry ${w.detail("allowed_broken_chain_at")}` : ""}.`,
   "alert.acknowledged": (w) => `${w.who} marked alert ${w.id} as read.`,
 };
 

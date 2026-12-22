@@ -14,7 +14,7 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
 /** PA-323. */
-const BACKUP_FROM_MINUTE = 3 * 60;
+export const BACKUP_FROM_MINUTE = 3 * 60;
 export const BACKUP_OVERDUE_MS = 36 * HOUR_MS;
 /** An encryption that hangs must not block every later run. The client waits a little longer than this (PA-339). */
 export const BACKUP_DEADLINE_MS = 4 * 60_000;
@@ -218,13 +218,14 @@ export function installBackups(ctx: ServiceContext, o: { run: Run }): Backups {
     }
   }
 
-  async function runOnce(backup: NonNullable<ServiceConfig["backup"]>): Promise<RunBackupResponse> {
+  async function runOnce(backup: NonNullable<ServiceConfig["backup"]>, nightly = false): Promise<RunBackupResponse> {
     const mine = (running = new AbortController());
     const deadline = clock.setTimeout(() => mine.abort(), BACKUP_DEADLINE_MS);
     try {
       const startedAt = clock.now();
       const r = await write(backup, backupName(startedAt, tz, id), mine.signal);
-      if (r.ok) await rotate(backup.destination_dir, r.file);
+      // PA-420: one made by hand, perhaps after an accident, must not take the place of the last good one.
+      if (r.ok && nightly) await rotate(backup.destination_dir, r.file);
       if (!stopped) {
         db.transaction(() => {
           const id = db.run(
@@ -261,7 +262,7 @@ export function installBackups(ctx: ServiceContext, o: { run: Run }): Backups {
     if (running) return;
     clearWork();
     try {
-      if (config.backup && due()) runOnce(config.backup).catch((e) => log.error("backup.not_recorded", { cause: causeOf(e) }));
+      if (config.backup && due()) runOnce(config.backup, true).catch((e) => log.error("backup.not_recorded", { cause: causeOf(e) }));
     } catch (e) {
       log.error("backup.not_started", { cause: causeOf(e) });
     }

@@ -97,7 +97,7 @@ run(title("a changed manifest runs nothing"), async () => {
   const manifest = await publish();
   writeFileSync(join(installDir, "release.txt"), Buffer.from(manifest).toString().replaceAll("\n", "\r\n"));
   await expectRefused(message);
-  writeFileSync(join(installDir, "release.txt"), Buffer.from(manifest).toString().replace("schema 10", "schema 11"));
+  writeFileSync(join(installDir, "release.txt"), Buffer.from(manifest).toString().replace(/^schema .*$/m, "schema 99"));
   await expectRefused(message);
 }, SLOW);
 

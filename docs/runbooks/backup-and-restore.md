@@ -60,10 +60,10 @@ On the key holder's own machine, never on the workstation.
 
 3. Save, and run `install-release` again with the installed release, as in Step 9 of `docs/runbooks/workstation-install.md`. The service stops for a moment.
 4. On a laptop, open `/admin`, the System screen, and press `b`. Expected: `Backup finished: irl-backup-<date>-<time>-<key id>.db.age.`
-5. Look in the destination. Expected: that file and `irl-keys-<key id>.age`.
-6. Each key holder decrypts both files once, as in Part 3, items 1 and 2, and deletes the result. A backup that nobody has opened is not yet a backup.
+5. Look in the destination. Expected: that file, `irl-keys-<key id>.age`, and usually one earlier backup, which the service made when it started in item 3.
+6. Each key holder decrypts the file that `b` named and the `irl-keys` file once, as in Part 3, items 1 and 2, and deletes the result. A backup that nobody has opened is not yet a backup.
 
-From then on the service makes a backup each night after 3:00 AM. The System screen shows the last one, and admins get an alert when one fails.
+From then on the service makes a backup each night after 3:00 AM. A backup made with `b` deletes no other one. The nightly run removes what is no longer kept: of each day before it, only the newest backup stays. After an accident, copy that morning's backup to another folder before the next night. The System screen shows the last one, and admins get an alert when one fails.
 
 ## Part 3: Restore a backup
 
@@ -87,7 +87,9 @@ From then on the service makes a backup each night after 3:00 AM. The System scr
    & "<irl-setup>" verify-backup --from "<admin-dir>\restore\irl.db"
    ```
 
-   Expected: `Backup check: schema`, then `integrity ok`, `audit chain ok`, and numbers of accounts and devices that fit the lab. The newest audit entry, in UTC, shows how old the copy is. **If it says `Backup check failed`, stop** and use the backup before it.
+   Expected: `Backup check: schema`, then `integrity ok`, `audit chain ok`, and numbers of accounts and devices that fit the lab. The newest audit entry, in UTC, shows how old the copy is.
+   - **`Backup check failed`:** the copy cannot be used. **Stop** and use the backup before it.
+   - **`audit chain BROKEN at entry <n>`:** the copy is complete, but its audit log was changed or damaged. Read "A broken audit chain" below before you go on.
 5. Disable and stop the service. Everyone loses the connection.
 
    ```powershell
@@ -100,6 +102,8 @@ From then on the service makes a backup each night after 3:00 AM. The System scr
    ```powershell
    & "<irl-setup>" restore --config "<config-dir>\service.config.json" --from "<admin-dir>\restore\irl.db"
    ```
+
+   Add `--allow-broken-chain` only after "A broken audit chain" below. Without it, the command refuses such a copy and changes nothing.
 
    Expected: `Database restored. The replaced files are in <admin-dir>\replaced-<time>. Every manager needs a new dashboard link.` and `The service irl-agent is disabled.` The command has deleted the decrypted files from `restore\`.
 
@@ -166,6 +170,20 @@ The service never creates a database. When `irl.db` is missing or empty, it writ
 
 Run `irl-setup init` only for a new installation. Everyone would have to be added again, and backups of the empty database would in time replace the good ones.
 
+### A broken audit chain
+
+Each entry of the audit log carries a check value of the entry before it. The service checks this chain at each start and every night after 3:00 AM. When an entry was changed, or one before it is missing, admins get the alert `The audit log was changed or damaged at entry <n>`, and the Application log gets event 140. The cause can be a repair of the database by hand, a fault, or somebody who wanted to hide an action. Entries that were removed at the end of the log leave no gap, so they are not found.
+
+The service keeps running, and the nightly backups are still made. They hold the same break.
+
+1. Copy the newest backup from before the alert, with its `irl-keys` file, to a folder outside the destination. Rotation would delete it in time, and it holds the log as it was before.
+2. Find out who changed the database or could have. On the Audit log screen, look at the entries around `<n>`. Do not rely on the log alone for the time before the alert.
+3. Decide between the two:
+   - **Keep the present database.** Mark the alert as read. It stays in the list until the entry is so old that the service deletes it. A break at another entry raises a new alert. Entries deleted directly before `<n>` do not, because the break stays at `<n>`.
+   - **Restore the backup from before the alert** with Part 3. Everything recorded since then is lost.
+
+If the database is lost and every copy has the break, restore the newest one with `--allow-broken-chain`. The command prints a warning, and the audit log records `whose audit log was already changed or damaged at entry <n>`. Entries after the restore form a whole chain again, but the old break stays visible: the alert comes back, the Audit log screen names the same entry, and a later restore of such a backup needs the option again.
+
 ## Part 4: Check after every restore
 
 The copy brings back everything that was true when it was made. That includes viewers, accounts and devices that were removed since, and earlier roles and settings. The service cannot know about them, so a person compares them. The restore has already ended every dashboard link and every browser session.
@@ -176,7 +194,7 @@ The copy brings back everything that was true when it was made. That includes vi
    - **People:** disable every account that should be disabled, and check each role.
    - **Devices:** remove every device that is lost, returned or unknown.
    - **Settings:** check every value, the oldest client version allowed (`client.min_version`) included.
-3. Open the Audit log. Expected: `intact`, and `The setup tool replaced the database with an earlier copy.` as one of the newest entries. The entry before it has the time of the copy, and every change made after that time is missing.
+3. Open the Audit log. Expected: `intact`, or after `--allow-broken-chain` the entry that `verify-backup` named, and `The setup tool replaced the database with an earlier copy.` as one of the newest entries. The entry before it has the time of the copy, and every change made after that time is missing.
 4. Issue a new link to each remaining viewer.
 5. Tell people who enrolled a laptop after the copy was made that they have to enroll it again.
 

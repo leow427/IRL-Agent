@@ -7,7 +7,7 @@ import * as home from "../../../client/src/home";
 import { runSetup } from "../../src/cli/setup";
 import { MIGRATIONS } from "../../src/db/migrations";
 import { type Db, openDb } from "../../src/db/sqlite";
-import { appendAudit, listAudit, verifyAuditChain } from "../../src/records/audit";
+import { appendAudit, checkAuditChain, listAudit, verifyAuditChain } from "../../src/records/audit";
 import { keyId } from "../../src/ops/backup";
 import type { InstallDeps } from "../../src/ops/install-release";
 import { restoreDatabase, verifyBackup } from "../../src/ops/restore";
@@ -96,9 +96,9 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-async function restore(o: { from?: string; keys?: string; config?: string; code?: 0 | 1 } = {}): Promise<void> {
+async function restore(o: { from?: string; keys?: string; config?: string; code?: 0 | 1; allowBrokenChain?: boolean } = {}): Promise<void> {
   out = "";
-  const code = await restoreDatabase({ configPath: o.config ?? at("config", "service.config.json"), from: o.from ?? given("irl.db"), keys: o.keys }, deps, write);
+  const code = await restoreDatabase({ configPath: o.config ?? at("config", "service.config.json"), from: o.from ?? given("irl.db"), keys: o.keys, allowBrokenChain: o.allowBrokenChain }, deps, write);
   expect(code, out).toBe(o.code ?? 0);
 }
 const contents = () => Object.fromEntries(["data", "secrets", "admin"].map((name) => [name, readdirSync(at(name)).sort()]));
@@ -159,7 +159,7 @@ test("a copy from before the dashboard keeps its schema, and the service migrate
 
 test("a service that is not stopped, or starts in the meantime, is refused and keeps starting by itself", async () => {
   w.service!.state = "Running";
-  await refused("The service irl-agent is not stopped. Run Stop-Service irl-agent");
+  await refused("The service irl-agent is not stopped. Run sc.exe config irl-agent start= disabled; Stop-Service irl-agent, then run the restore again.");
   expect(w.changes).toEqual([]);
   w.service!.state = "Stopped";
   w.on = (name) => void (name === "config start= disabled" && (w.service!.state = "Start Pending"));
@@ -424,7 +424,6 @@ test("a copy that is damaged, not whole, encrypted, too new or changed is refuse
     ["database", () => writeFileSync(file, Buffer.from(good).fill(0x41, 4096, 12_288))],
     ["newer than this release", () => edit(`PRAGMA user_version = ${MIGRATIONS.length + 1}`)],
     ["not one of this service", () => edit("PRAGMA user_version = 0")],
-    ["audit chain is broken at entry 2", () => edit("DROP TRIGGER audit_log_no_update; UPDATE audit_log SET at = at + 1 WHERE id = 2")],
     ["is not the whole database", () => (writeFileSync(file, good), writeFileSync(`${file}-wal`, "x"))],
   ];
   for (const [reason, spoil] of cases) {
@@ -434,5 +433,56 @@ test("a copy that is damaged, not whole, encrypted, too new or changed is refuse
     expect(out).toStartWith("Backup check failed: ");
     expect(out).toContain(reason);
     await refused(reason);
+    // The flag is only for the audit chain.
+    await refused(reason, { allowBrokenChain: true });
   }
+});
+
+test("a copy with a broken audit chain is told apart by the check, and restored only with the flag, which the audit log records", async () => {
+  const file = given("irl.db");
+  const good = readFileSync(file);
+  const cases: Array<[number, string, string]> = [
+    [2, "the first entry is missing", "DELETE FROM audit_log WHERE id = 1"],
+    [1, "the first entry was changed", "UPDATE audit_log SET at = at + 1 WHERE id = 1"],
+    [3, "one in the middle is missing", "DELETE FROM audit_log WHERE id = 2"],
+    [2, "one in the middle was changed", "UPDATE audit_log SET action = 'user.created' WHERE id = 2"],
+    [4, "the last one was changed", "UPDATE audit_log SET details = 'x' WHERE id = 4"],
+  ];
+  for (const [entry, name, sql] of cases) {
+    writeFileSync(file, good);
+    const raw = new Database(file);
+    const db = { get: (q: string) => raw.query(q).get() ?? undefined, run: (q: string, ...p: string[]) => raw.query(q).run(...p), transaction: (fn: () => unknown) => fn() } as unknown as Db;
+    for (let i = 0; i < 2; i++) appendAudit(db, { now: () => at0 }, { actor: { kind: "system" }, action: "device.removed" });
+    raw.run("DROP TRIGGER audit_log_no_update");
+    raw.run(sql);
+    raw.close();
+
+    out = "";
+    expect(verifyBackup(file, write), name).toBe(3);
+    expect(out).toStartWith(`Backup check: schema ${MIGRATIONS.length} (this release ${MIGRATIONS.length}), integrity ok, audit chain BROKEN at entry ${entry} (`);
+    expect(out).toContain("The backup is complete and can be read, but its audit log was changed or damaged. A restore refuses it without --allow-broken-chain.");
+    w.service = { state: "Stopped", start: "Auto", account: "NT SERVICE\\irl-agent" };
+    await refused(`The audit chain of this copy is broken at entry ${entry}: its audit log was changed or damaged.`);
+    expect(out).toContain(`add --allow-broken-chain. ${START_OLD}`);
+
+    // As typed, so that the option is seen to arrive.
+    const typed = ["restore", "--config", at("config", "service.config.json"), "--from", file];
+    expect(await setup(typed, deps), name).toBe(1);
+    out = "";
+    expect(await setup([...typed, "--allow-broken-chain"], deps), name).toBe(0);
+    expect(out, name).toStartWith(`Warning: the audit chain of this copy is broken at entry ${entry}. `);
+    withDb((db) => {
+      expect(listAudit(db, { limit: 10 }).at(-1), name).toMatchObject({ actor_kind: "setup", action: "database.restored", details: { allowed_broken_chain_at: entry } });
+      appendAudit(db, { now: () => at0 }, { actor: { kind: "system" }, action: "user.created" });
+      // Nothing after the old break is broken.
+      expect(checkAuditChain(db).brokenIds, name).toEqual([entry]);
+    });
+    writeFileSync(at("data", "irl.db"), "the old database");
+  }
+});
+
+test("the flag changes nothing for a copy whose chain is whole", async () => {
+  expect(await setup(["restore", "--config", at("config", "service.config.json"), "--from", given("irl.db"), "--allow-broken-chain"], deps)).toBe(0);
+  expect(out).toStartWith("Database restored.");
+  withDb((db) => expect(listAudit(db, { limit: 10 }).at(-1)).toMatchObject({ action: "database.restored", details: {} }));
 });

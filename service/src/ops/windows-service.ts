@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Run } from "@irl/shared";
 import { rename, writeNew } from "../../../client/src/home";
 import { isRealFolder } from "./admin-files";
-import { escapeXml, powershell, system32 } from "./windows";
+import { escapeXml, powershell, setupLimited, system32 } from "./windows";
 
 export const SERVICE_NAME = "irl-agent";
 /** The virtual account of the service (PA-301). Windows knows it only while the service is installed. */
@@ -49,7 +49,7 @@ export async function serviceCodes(run: Run, name = SERVICE_NAME): Promise<Servi
 }
 
 /** The exit status of sc.exe can be a false 0 (Run), so callers look at the service afterwards. */
-const sc = (run: Run, ...args: string[]) => run(system32("sc.exe"), args);
+const sc = (run: Run, ...args: string[]) => setupLimited(run)(system32("sc.exe"), args);
 
 export async function setStartType(run: Run, type: "auto" | "disabled"): Promise<void> {
   const r = await sc(run, "config", SERVICE_NAME, "start=", type);
@@ -85,7 +85,8 @@ export async function stopService(d: { run: Run; now: () => number; sleep: (ms: 
 }
 
 export async function startWindowsService(run: Run): Promise<void> {
-  const r = await sc(run, "start", SERVICE_NAME);
+  // Without a time limit: Windows waits for the new program, which a virus scanner may hold, and has a limit of its own.
+  const r = await run(system32("sc.exe"), ["start", SERVICE_NAME]);
   if (r.status !== 0) throw new Error(`Windows did not start the service ${SERVICE_NAME} (sc.exe status ${r.status}).`);
 }
 
@@ -127,6 +128,7 @@ export function writeWinsw(installRoot: string, o: { releaseDir: string; configP
 
 /** Creates the Windows service, which must not exist yet. */
 export async function createService(run: Run, installRoot: string): Promise<void> {
+  // Without a time limit: a virus scanner may look at the new program first.
   const r = await run(winswFile(installRoot, "exe"), ["install"]);
   if (!(await queryService(run))) throw new Error(`WinSW did not install the service ${SERVICE_NAME} (status ${r.status}). ${r.stderr.trim()}`);
 }

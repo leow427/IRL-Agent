@@ -25,7 +25,8 @@ const stampIn = (pattern: RegExp, name: string): number | null => {
   const stamp = pattern.exec(name)?.[1];
   return stamp === undefined ? null : parseStamp(stamp);
 };
-const preUpgradeTime = (name: string) => stampIn(/^irl-(?:none|\d+\.\d+\.\d+)-to-\d+\.\d+\.\d+-(\d{8}T\d{6}Z)\.db$/, name);
+/** Also of a copy that a killed run left half written. */
+const preUpgradeTime = (name: string) => stampIn(/^irl-(?:none|\d+\.\d+\.\d+)-to-\d+\.\d+\.\d+-(\d{8}T\d{6}Z)\.db(?:\.partial)?$/, name);
 const replacedTime = (name: string) => stampIn(/^replaced-(\d{8}T\d{6}Z)$/, name);
 
 /** True when the path and every folder above it are real folders, not links or junctions (PA-301). */

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { Db } from "../../src/db/sqlite";
-import { appendAudit, GENESIS_HASH, listAudit, pruneAudit, verifyAuditChain } from "../../src/records/audit";
+import { appendAudit, checkAuditChain, GENESIS_HASH, listAudit, pruneAudit, verifyAuditChain } from "../../src/records/audit";
 import { FakeClock } from "../support/fake-clock";
 import { cleanupTestDbs, openTestDb } from "../support/test-db";
 
@@ -92,6 +92,16 @@ test("an edited column outside details is detected", () => {
   db.exec("DROP TRIGGER audit_log_no_update");
   db.run("UPDATE audit_log SET actor_user_id = 5 WHERE id = 2");
   expect(verifyAuditChain(db)).toEqual({ ok: false, brokenAtId: 2 });
+});
+
+test("every break is found, and entries after one are checked against what is there", () => {
+  append(9);
+  db.exec("DROP TRIGGER audit_log_no_update");
+  db.run("DELETE FROM audit_log WHERE id IN (1, 4)");
+  db.run("UPDATE audit_log SET at = at + 1 WHERE id IN (7, 9)");
+  expect(checkAuditChain(db)).toEqual({ checked: 7, brokenIds: [2, 5, 7, 9] });
+  append(2);
+  expect(checkAuditChain(db)).toEqual({ checked: 9, brokenIds: [2, 5, 7, 9] });
 });
 
 test("listAudit pages in id order after afterId", () => {

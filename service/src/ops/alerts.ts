@@ -2,11 +2,11 @@ import type { AdminBackupState, Alert, Run } from "@irl/shared";
 import type { TimerId } from "../clock";
 import { sharingOf, type ServiceContext } from "../context";
 import type { Db } from "../db/sqlite";
-import { appendAudit, type AuditActor } from "../records/audit";
+import { appendAudit, type AuditActor, checkAuditChain } from "../records/audit";
 import { formatLocalTime, localDayOf } from "../scheduler/lab-time";
 import { maintenanceNow } from "../scheduler/machine";
 import { DISK_WARN_USED_PCT, usedPctOf } from "../stats/system";
-import { BACKUP_OVERDUE_MS } from "./backup";
+import { BACKUP_FROM_MINUTE, BACKUP_OVERDUE_MS } from "./backup";
 import { writeEvent } from "./windows";
 
 const MIN_MS = 60_000;
@@ -32,11 +32,13 @@ interface Details {
   disk_full: { used_pct: number };
   /** `service` when a pause of every sign-in is among them, not only pauses of single student IDs. */
   enroll_failures: { at: number; scope: "id" | "service" };
+  /** Every entry of the audit log at which its chain is broken. */
+  audit_chain: { entries: number[] };
 }
 type AlertKind = keyof Details;
 
 /** The raise's Event Log ID. The clear's is the next one (PA-329). */
-const EVENT_IDS: Record<AlertKind, number> = { model_down: 100, backup: 110, disk_full: 120, enroll_failures: 130 };
+const EVENT_IDS: Record<AlertKind, number> = { model_down: 100, backup: 110, disk_full: 120, enroll_failures: 130, audit_chain: 140 };
 
 // As BACKUP_REASONS of the client's System screen says them.
 const BACKUP_FAILED: Record<Exclude<BackupReason, "overdue">, string> = {
@@ -53,6 +55,7 @@ const TEXTS: { [K in AlertKind]: (d: Details[K], tz: string) => string } = {
     d.error === "overdue" ? `No backup has succeeded since ${localDayOf(d.since, tz)} ${formatLocalTime(d.since, tz)}.` : `Backups are failing: ${BACKUP_FAILED[d.error]}.`,
   disk_full: (d) => `The disk is ${d.used_pct} percent full.`,
   enroll_failures: (d, tz) => `Sign-ins were paused after repeated failures, most recently at ${formatLocalTime(d.at, tz)}.`,
+  audit_chain: ({ entries: [first, ...more] }) => `The audit log was changed or damaged at entry ${first}${more.length > 0 ? ` and at ${more.length} more` : ""}.`,
 };
 const textOf = (kind: AlertKind, details: string, tz: string) => (TEXTS[kind] as (d: unknown, tz: string) => string)(JSON.parse(details), tz);
 
@@ -125,7 +128,7 @@ export interface Alerts {
 // A message can hold a path, so only the name is logged.
 const nameOf = (e: unknown) => (e instanceof Error ? e.name : typeof e);
 
-/** Raises and clears the four alerts of PA-328 and sends each change to the channels: the log and, on Windows, the Event Log. */
+/** Raises and clears the alerts of PA-328 and PA-418 and sends each change to the channels: the log and, on Windows, the Event Log. */
 export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: ReadDisk; windows: boolean }): Alerts {
   const { db, clock, log, config } = ctx;
   const stopping = new AbortController();
@@ -244,7 +247,21 @@ export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: Read
     set("enroll_failures", at === null ? null : { at, scope }, (was) => was.scope === "id" && scope === "service");
   }
 
-  const checks: Array<[AlertKind, () => void | Promise<void>]> = [["model_down", checkModel], ["backup", checkBackup], ["disk_full", checkDisk], ["enroll_failures", checkEnrollments]];
+  // PA-418: at each start and after 3:00 AM, or an hour off in the night the clock changes. An alert stays open meanwhile.
+  let chainCheckedFor: string | null = null;
+  function checkChain(): void {
+    const night = localDayOf(clock.now() - BACKUP_FROM_MINUTE * MIN_MS, config.lab_time_zone);
+    if (night === chainCheckedFor) return;
+    const { brokenIds } = checkAuditChain(db);
+    // A break at another entry is a new problem. Retention only takes breaks away.
+    set("audit_chain", brokenIds.length === 0 ? null : { entries: brokenIds }, (was) => {
+      const known = new Set(was.entries);
+      return brokenIds.some((id) => !known.has(id));
+    });
+    chainCheckedFor = night;
+  }
+
+  const checks: Array<[AlertKind, () => void | Promise<void>]> = [["model_down", checkModel], ["backup", checkBackup], ["disk_full", checkDisk], ["enroll_failures", checkEnrollments], ["audit_chain", checkChain]];
   const failing = new Set<AlertKind>();
   /** Never rejects. A check that fails changes nothing and is logged once until it works again. */
   async function runCheck(kind: AlertKind, check: () => void | Promise<void>): Promise<void> {

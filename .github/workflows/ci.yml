@@ -3,6 +3,9 @@ name: CI
 on:
   push:
   pull_request:
+  # Mondays, for security advisories that appear while nothing is pushed.
+  schedule:
+    - cron: "17 6 * * 1"
 
 permissions:
   contents: read

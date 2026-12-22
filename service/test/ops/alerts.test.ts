@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { AlertListResponse, StatusResponse, type Run } from "@irl/shared";
 import { installAlerts, listAlerts, type Alerts } from "../../src/ops/alerts";
 import type { Backups } from "../../src/ops/backup";
+import { appendAudit, pruneAudit } from "../../src/records/audit";
 import { runRetention } from "../../src/records/retention";
 import { recordSecurityEvent } from "../../src/records/security-events";
 import { sharingOf } from "../../src/context";
@@ -264,6 +265,84 @@ test("nothing is written or sent after a stop", async () => {
   await flush();
   await minute(2);
   expect(rows()).toEqual([]);
+});
+
+test("a broken audit chain raises an alert at the start or after 3:00 AM, again for a further break, and not for the same one", async () => {
+  const add = (n: number) => {
+    for (let i = 0; i < n; i++) appendAudit(t.ctx.db, t.clock, { actor: { kind: "system" }, action: "user.created" });
+  };
+  /** Moves to a time of the lab's day, where the test starts at 9:00 AM, and lets the checks run. */
+  const to = async (hours: number) => {
+    t.clock.jump(hours * HOUR);
+    await minute();
+  };
+  add(9);
+  await install();
+  expect(rows()).toEqual([]);
+  t.ctx.db.run("DELETE FROM audit_log WHERE id = 5");
+  await to(17); // 2:00 AM
+  // At midnight a day began, but no night's check.
+  const before = rows();
+  await to(1.1);
+  expect([before, rows()]).toEqual([[], ["audit_chain open"]]);
+  expect(written()).toEqual(["140 WARNING The audit log was changed or damaged at entry 6."]);
+  // The next night, and after a restart, it is the same problem.
+  t.ctx.db.run("UPDATE alerts SET acknowledged_at = 1");
+  await to(24);
+  alerts.stop();
+  await install();
+  expect([rows(), written().length]).toEqual([["audit_chain open"], 1]);
+  t.ctx.db.run("DELETE FROM audit_log WHERE id = 8");
+  await to(24);
+  expect(listAlerts(t.ctx).map((a) => [a.text, a.acknowledged_at])).toEqual([
+    ["The audit log was changed or damaged at entry 6 and at 1 more.", null],
+    ["The audit log was changed or damaged at entry 6.", new Date(1).toISOString()],
+  ]);
+  // The entries up to the second break grow old and are deleted, as retention does.
+  t.ctx.db.run("DELETE FROM audit_log");
+  await to(24);
+  expect(rows()).toEqual(["audit_chain cleared", "audit_chain cleared"]);
+  expect(written().at(-1)).toBe("141 INFORMATION Cleared: The audit log was changed or damaged at entry 6 and at 1 more.");
+});
+
+test("a break at an entry that was not named raises a new alert, whatever their number, and retention raises none", async () => {
+  const add = (n: number) => {
+    for (let i = 0; i < n; i++) appendAudit(t.ctx.db, t.clock, { actor: { kind: "system" }, action: "user.created" });
+  };
+  const remove = (...ids: number[]) => ids.forEach((id) => t.ctx.db.run("DELETE FROM audit_log WHERE id = ?", id));
+  /** What the next night's check raises, after an admin has read the alert. */
+  const next = async () => {
+    t.ctx.db.run("UPDATE alerts SET acknowledged_at = 1");
+    const before = written().length;
+    t.clock.jump(24 * HOUR);
+    await minute();
+    return written().slice(before).filter((line) => line.startsWith("140"));
+  };
+  add(9);
+  t.clock.jump(HOUR);
+  const later = t.clock.now();
+  add(3);
+  remove(5);
+  await install();
+  expect(rows()).toEqual(["audit_chain open"]);
+  // The same number of breaks, at another place.
+  remove(6, 7);
+  expect(await next()).toEqual(["140 WARNING The audit log was changed or damaged at entry 8."]);
+  // Directly before the entry that is named: the check cannot tell it from the first deletion.
+  remove(4);
+  expect(await next()).toEqual([]);
+  remove(10);
+  expect(await next()).toHaveLength(1);
+
+  // Retention alone: the break at 8 goes, and the one at 11 stays.
+  add(3);
+  pruneAudit(t.ctx.db, t.clock, later);
+  expect(await next()).toEqual([]);
+  expect(listAlerts(t.ctx)[0]!.text).toBe("The audit log was changed or damaged at entry 11.");
+  // One went, and one came.
+  pruneAudit(t.ctx.db, t.clock, later + 1);
+  remove(14);
+  expect(await next()).toEqual(["140 WARNING The audit log was changed or damaged at entry 15."]);
 });
 
 test("only Windows has an Event Log", async () => {

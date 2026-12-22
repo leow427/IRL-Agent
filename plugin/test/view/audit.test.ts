@@ -73,6 +73,12 @@ const CASES: Record<AuditAction, [Partial<AuditEntry>, string]> = {
   "alert.acknowledged": [{ target_kind: "alert", target_id: "3", details: { kind: "disk_full" } }, "Person A marked alert 3 as read."],
 };
 
+test("a restore of a copy with a broken audit chain says so", () => {
+  expect(say(entry("database.restored", { actor_kind: "setup", actor_user_id: null, target_kind: null, target_id: null, details: { allowed_broken_chain_at: 4 } }))).toBe(
+    "The setup tool replaced the database with an earlier copy, whose audit log was already changed or damaged at entry 4.",
+  );
+});
+
 test("every audit action has a sentence in words, with names resolved at view time", () => {
   for (const action of AUDIT_ACTIONS) {
     const [over, sentence] = CASES[action];

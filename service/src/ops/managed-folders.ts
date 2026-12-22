@@ -1,8 +1,8 @@
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { closeSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { Run } from "@irl/shared";
 import { z } from "zod";
-import { writeWhole } from "../../../client/src/home";
+import { rename, writeNew } from "../../../client/src/home";
 import type { ServiceConfig } from "../config";
 import { isRealFolder } from "./admin-files";
 import { powershell } from "./windows";
@@ -37,7 +37,28 @@ export function readRecord(configPath: string): FolderRecord | null {
   }
 }
 
-export const writeRecord = (configPath: string, record: FolderRecord): void => writeWhole(recordFile(configPath), `${JSON.stringify(record, null, 2)}\n`);
+function flush(path: string, flags: "r" | "r+"): void {
+  const fd = openSync(path, flags);
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Gives a finished file its name once its content is on the disk, so that a power cut leaves no half of it under that name. */
+export function renameFlushed(from: string, to: string): void {
+  flush(from, "r+");
+  rename(from, to);
+  // Windows opens no folder this way. NTFS keeps a journal of its names.
+  if (process.platform !== "win32") flush(dirname(to), "r");
+}
+
+export function writeRecord(configPath: string, record: FolderRecord): void {
+  const file = recordFile(configPath);
+  writeNew(file, `${JSON.stringify(record, null, 2)}\n`);
+  renameFlushed(`${file}.new`, file);
+}
 
 // Rights of the service account, as SDDL writes them.
 const READ = "FR";
@@ -141,8 +162,9 @@ export async function checkOwners(run: Run, folders: Pick<ManagedFolder, "name" 
 const accessFor = (rights: string | null) => `O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)${rights === null ? "" : `(A;OICI;${rights};;;${SERVICE_SID})`}`;
 
 async function withAccess(run: Run, f: Pick<ManagedFolder, "name" | "dir">, rights: string | null, command: string): Promise<void> {
+  // May take long: Windows changes every file in the folder, and must not be stopped between two of them.
   const text = `$a = New-Object Security.AccessControl.DirectorySecurity; $a.SetSecurityDescriptorSddlForm($env:IRL_ACCESS, 'Owner, Access'); ${command}; 'done'`;
-  const lines = await powershell(run, text, { IRL_FOLDER: f.dir, IRL_ACCESS: accessFor(rights) });
+  const lines = await powershell(run, text, { IRL_FOLDER: f.dir, IRL_ACCESS: accessFor(rights) }, true);
   if (lines.at(-1) !== "done") throw new Error(`${f.name}: Windows did not set the permissions of ${f.dir}.`);
 }
 

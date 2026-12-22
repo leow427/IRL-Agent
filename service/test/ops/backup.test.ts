@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../../src/db/sqlite";
 import { BACKUP_DEADLINE_MS, backupName, backupsToDelete, BACKUP_WORK_DIR, installBackups, keyId, keysBackupName, type Backups } from "../../src/ops/backup";
-import { verifyAuditChain } from "../../src/records/audit";
+import { appendAudit, verifyAuditChain } from "../../src/records/audit";
 import { decrypted, encrypted, HEADER } from "../support/fake-age";
 import { FakeClock } from "../support/fake-clock";
 import { call, createTestContext, seedDevice, seedUser, TEST_STUDENT_ID_KEY } from "../support/harness";
@@ -306,18 +306,45 @@ test("rotation keeps the newest copy of 14 days and of 8 ISO weeks before them, 
   expect(backupsToDelete([...all, ...others], ID).filter((n) => others.includes(n))).toEqual([]);
 
   for (const n of [...all.slice(40), ...others]) writeFileSync(join(dest, n), "");
-  await backups.request({ kind: "setup" });
-  // The run of 2026-12-12 at 2:30 AM and the older copies: 14 days, 8 weeks, the keys and the other files.
+  backups.start();
+  await hours(1);
+  // The run of 2026-12-12 at 3:30 AM and the older copies: 14 days, 8 weeks, the keys and the other files.
   expect(files()).toHaveLength(14 + 8 + 1 + others.length);
-  expect(files()).toContain(backupName(NIGHT, TZ, ID));
+  expect(files()).toContain(backupName(NIGHT + HOUR, TZ, ID));
+});
+
+test("a backup made by hand deletes none, and the next night's run leaves the newest of the day before", async () => {
+  backups.start();
+  await hours(1);
+  const night = nameOf("2026-12-12", "0330");
+  await hours(11);
+  await backups.request({ kind: "setup" });
+  // After midnight, but before the next night's run.
+  await hours(10);
+  await backups.request({ kind: "setup" });
+  const made = [night, nameOf("2026-12-12", "1430"), nameOf("2026-12-13", "0030")];
+  expect(files()).toEqual([...made, KEYS_BACKUP_FILE]);
+  await hours(3);
+  expect(files()).toEqual([made[1]!, nameOf("2026-12-13", "0330"), KEYS_BACKUP_FILE]);
+});
+
+test("a backup of a database whose audit chain is broken is still written", async () => {
+  for (let i = 0; i < 3; i++) appendAudit(t.ctx.db, clock, { actor: { kind: "system" }, action: "user.created" });
+  t.ctx.db.run("DELETE FROM audit_log WHERE id = 2");
+  backups.start();
+  await hours(1);
+  expect(backups.state()).toMatchObject({ state: "ok", file: nameOf("2026-12-12", "0330") });
+  expect(files()).toHaveLength(2);
 });
 
 test("a rotation that fails does not fail the run, and a run never deletes its own file", async () => {
   // A folder cannot be unlinked.
   mkdirSync(join(dest, nameOf("2026-12-12", "0100")));
   writeFileSync(join(dest, nameOf("2026-12-12", "2300")), "");
-  expect(await backups.request({ kind: "setup" })).toEqual({ ok: true, file: nameOf("2026-12-12", "0230") });
-  expect(files()).toContain(nameOf("2026-12-12", "0230"));
+  backups.start();
+  await hours(1);
+  expect(rows()).toEqual([{ ok: 1, file: nameOf("2026-12-12", "0330"), error: null }]);
+  expect(files()).toContain(nameOf("2026-12-12", "0330"));
   expect(t.logLines.join("\n")).toContain("backup.rotation_failed");
 });
 

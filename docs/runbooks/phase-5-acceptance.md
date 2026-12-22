@@ -412,9 +412,21 @@ Do Parts 7 and 8 in one sitting. Part 8 deletes everything recorded since Step 2
 
 **Step 26. Prepare two dashboard links.** Window A: `/admin`, `0`, then `a` for `Viewer A`. Open the link in Chrome and press `Open the dashboard`. Expected: the dashboard. Add `Viewer B`, open that link in Safari, and **do not press the button.** Leave both pages open.
 
+**Step 26a. Let the signature check run out of time (PA-419).** This shows that Windows ends an `ssh-keygen` that hangs. The release must not be in `C:\Program Files\IRL Agent\releases` yet, because the signature of one that is there is not checked again. So do this **before Step 27**. Window M: `ssh <ssh-target> powershell`, and in that session the command of item 3 in Part 1 of `upgrades.md`.
+
+Expected after 30 seconds: `Installation failed: ssh-keygen did not finish the signature check. In an SSH session it never does.` and the advice to use the desktop. Then, in the same session:
+
+```powershell
+Get-Process ssh-keygen -ErrorAction SilentlyContinue; Get-ChildItem "C:\Program Files\IRL Agent\releases" | ForEach-Object Name; (Get-Service irl-agent).Status
+```
+
+Expected: no process, no folder `0.4.91` or `0.4.91.partial`, and `Running`. If the check succeeds instead, OpenSSH no longer has the fault. Record its version, and leave out Step 27, which this has done.
+
 **Step 27. Upgrade the service to 0.4.91.** Workstation Window A: Part 1 of `upgrades.md`, with `<test-releases>\0.4.91`, which is already copied. Expected: the three sentences of item 3 there. Record the name of the copy. On the System screen, `Service 0.4.91`.
 
 **Way back:** Part 2 of `upgrades.md`, which Step 31 tries in any case.
+
+**Step 27a. Upgrade across a change of the schema (PA-421).** Only for a pair of releases whose `release.txt` files name different schemas. After Step 27, the service runs, the System screen shows the new schema, and the copy in `<admin-dir>\pre-upgrade` is the only new file there. Record the size of the database and how long the command took.
 
 **Step 28. Change one file that laptops download.** Workstation Window A.
 
@@ -469,7 +481,7 @@ Expected: `Database restored.`, then `Release 0.4.90 is installed, and the servi
 age-keygen -o ~/irl-acceptance/backup-key.txt
 ```
 
-Expected: `Public key: age1pq1` and a long line. Then Part 2 of `backup-and-restore.md`, items 2 to 5, with `<destination>` and this one key. The installed release is `C:\Program Files\IRL Agent\releases\0.4.91`. Expected: `Backup finished:` on the System screen, and two files in `<destination>`. This shows that the real age works under the service account. Record how long the backup took, and its size.
+Expected: `Public key: age1pq1` and a long line. Then Part 2 of `backup-and-restore.md`, items 2 to 5, with `<destination>` and this one key. The installed release is `C:\Program Files\IRL Agent\releases\0.4.91`. Expected: `Backup finished:` on the System screen. `<destination>` holds the file that it names, `irl-keys-<key id>.age`, and usually one earlier backup, which the service made when it started. This shows that the real age works under the service account. Record how long the backup took, and its size.
 
 If Q-08 has been answered with a network share, do this step with the share as well, and record whether the service account can write to it (Gaps, item 9). If `<admin-dir>` lies on another drive than `<data-dir>`, Step 31 has also shown that replaced files move between drives. Record which case applied.
 
@@ -543,6 +555,17 @@ Start-ScheduledTask -TaskName "<engine-task>"; Enable-ScheduledTask "IRL Agent w
 ```
 
 Expected: `Ready` or `Running`. When the model is loaded, the System screen shows `Cleared:` before the sentence, and the events show 101.
+
+**Step 40a. Break the audit chain, in the drill (PA-418).** Never do this to the database in use. Do Step 37 up to item 4 with fresh copies of the decrypted files. Before item 5, delete one entry in the drill's database. Workstation Window A:
+
+```powershell
+$env:IRL_DB = "<drill>\data\irl.db"; 'const { Database } = require("bun:sqlite"); const db = new Database(process.env.IRL_DB); console.log(db.query("DELETE FROM audit_log WHERE id = (SELECT id FROM audit_log ORDER BY id LIMIT 1 OFFSET 1) RETURNING id").get()); db.close();' | bun run -
+```
+
+1. Start the second service (item 5 of the drill). Expected: a line `alert.raised` with `The audit log was changed or damaged at entry <n>`, where `<n>` is the entry after the deleted one. The events show 140 with the same sentence.
+2. Stop it with Ctrl+C. Copy the database to `<drill>\admin\restore\irl.db`, and run `verify-backup` on it. Expected: `audit chain BROKEN at entry <n>`, and `$LASTEXITCODE` is `3`.
+3. Run the restore of item 4 of the drill without `--keys`. Expected: `Restore failed: The audit chain of this copy is broken at entry <n>`. Run it again with `--allow-broken-chain`. Expected: `Warning:` and then `Database restored.`
+4. Finish with item 8 of the drill.
 
 ## Part 11: The settings of Windows
 
