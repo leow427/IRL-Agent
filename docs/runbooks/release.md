@@ -187,7 +187,7 @@ Copy the whole folder to a second machine, preferably that of the other key hold
 
 ## Copy a release to the workstation
 
-Copy the complete folder `0.5.0`, with `release.txt.sig`, over the administrators' remote connection or on a USB drive. Put it in a folder that only administrators can write. The signing key never goes with it. The workstation checks the signature and every file again before it installs anything.
+Copy the complete folder `0.5.0`, with `release.txt.sig`, over the administrators' remote connection or on a USB drive. With `scp`, add `-C`, which compresses the programs on the way. Put it in a folder that only administrators can write. The signing key never goes with it. The workstation checks the signature and every file again before it installs anything.
 
 ## Replace a key
 

@@ -1,6 +1,17 @@
 # Review Fixes Plan
 
-- **Status:** Approved by the owner on 2026-12-21, with every recommendation under "Owner decisions" accepted. In progress: a task is built when its commit is on the branch.
+- **Status:** Approved by the owner on 2026-12-21, with every recommendation under "Owner decisions" accepted. All tasks are built on the branch `claude/review-fixes`. These steps are open:
+  - `docs/runbooks/phase-5-acceptance.md`, Step 13 on the Mac (the offer to add `irl` to the `PATH`), and the steps below. They need a release that holds these changes.
+    - Step 26a (the signature check runs out of time): before the next release is installed, because it needs a release that is not yet in `releases\`. Its text names 0.4.91: read the new version.
+    - Step 27a (an upgrade across a change of the schema): at the first upgrade to this branch, which takes the schema from 10 to 12.
+    - Steps 22a to 22g (the watchdog, and the raw end of a reply).
+    - Steps 40a (a broken audit chain) and 40b (unmatched sign-ins): once the backup keys exist (Q-08).
+  - `docs/runbooks/phase-4-acceptance.md`, Step 16: the two People rows that correct a student ID, and the Bookings row that ends a turn.
+  - `docs/runbooks/phase-3-acceptance.md`, Steps 23, 33 and 34: the new texts of the Rejoin card and of the signed-out status line. Step 23a: a paused agent resumes by itself.
+  - `docs/runbooks/upgrades.md`, Part 2: once over SSH.
+  - Basalt's configuration: check that `totals-file` is `none`, as section 7.1 of `ARCHITECTURE.md` requires. In the Phase 1 run Basalt wrote its totals file (`docs/results/phase-1-acceptance.md`, "Cache folders").
+  - The workstation's page file: set `ClearPageFileAtShutdown` to `1` (section 13.2 of `ARCHITECTURE.md`). The Phase 5 run found it `0` (`docs/results/phase-5-acceptance.md`).
+  - For the owner to decide, not a workstation step: protection of the main branch on GitHub.
 - **Based on:** commit `96cb691` (Phases 0 to 5), reviewed on 2026-12-21 by nine independent reviewers: scheduler, gateway, data, HTTP and identity, operations, plugin core and client, terminal screens, architecture, and measurements.
 - **Method:** WORKFLOW.md governs. Each task is one worker, fresh reviewers and one commit. The tasks are briefs: the worker chooses files, names and tests from the code.
 

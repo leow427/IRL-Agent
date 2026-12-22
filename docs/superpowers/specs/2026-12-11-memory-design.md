@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-11
 - **Status:** Approved by the owner on 2026-12-11
+- **Current source:** [ARCHITECTURE.md](../../../ARCHITECTURE.md). This design is kept as approved, and the built client differs from it in some details.
 - **Changes:** Answers Q-23. Adds D-53, D-54 and V-26. Rewrites V-20 and V-23 in place.
 - **Facts checked:** OpenCode source (master, 2026-12-11). Each mechanism is checked again against the version phase 3 pins.
 

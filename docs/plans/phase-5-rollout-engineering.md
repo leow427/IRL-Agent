@@ -54,7 +54,7 @@ No assumption of this plan has been reviewed by the owner. The owner is asked to
 
 | First version | In the code | Matters to tasks |
 |---|---|---|
-| The plugin re-exports a shared `parseServiceUrl` | `plugin/src/view/viewers.ts` imports `LOOPBACK` from `plugin/src/core/service-url.ts` at runtime, so `parseServiceUrl` stays there, with no shared copy. The service and the client import it from that file | 1, 5, 6 |
+| The plugin re-exports a shared `parseServiceUrl` | The first build kept `parseServiceUrl` in the plugin. It is in `shared/src/service-url.ts` since PA-460 (`docs/plans/review-fixes.md`), and every part imports it from `shared` | 1, 5, 6 |
 | `.gitattributes` is created | It exists with one rule, for `client/launcher/irl` | 4 |
 | The VS Code extension is copied to the extensions folder | It is installed as a VSIX file through `code --install-extension` | 5, 7 |
 | `irl` only sets folders and runs OpenCode | It also records and clears twelve variables, asks before repository plugins run, names the terminal for `irl run`, and omits `--standalone` for some subcommands | 5 |
@@ -330,7 +330,7 @@ Configuration, not settings (D-30), because each value is a path or a key that a
 - Consumes: `startService`, `stop()`, `scheduleRetention`, `createLogger`, `Clock`, `lab_time_zone`, Phase 3's `parseServiceUrl`.
 - Produces:
   - Every key of the Configuration added table, with its rules, in `ServiceConfig`, and `checkFolders`, called by `loadConfig` with the platform's path module.
-  - `parseServiceUrl` stays in `plugin/src/core/service-url.ts`, with no shared copy, because a plugin view imports from that file at runtime. The service imports it from there, and so does Task 5.
+  - `parseServiceUrl` is in `shared/src/service-url.ts` (PA-460, `docs/plans/review-fixes.md`), and every part imports it from `shared`.
   - `LOG_RETENTION_DAYS = 14`.
   - `logFilesToDelete(names: readonly string[], today: string, keepDays = LOG_RETENTION_DAYS): string[]`. `today` is `YYYY-MM-DD`. Only names matching `^irl-agent_(\d{8})\.(out|err)\.log$` or `^watchdog\.(\d{8})\.log$` are candidates, and one is returned when its date is earlier than `today` minus `keepDays` days.
   - `pruneLogs(ctx: ServiceContext, fs?: { list(dir: string): string[]; remove(path: string): void }): number`, a no-op without `logs_dir`. It logs `logs.pruned { count }` when it deletes any and `logs.prune_failed { error_name }` on an error, and is called by the daily retention schedule after `runRetention`.

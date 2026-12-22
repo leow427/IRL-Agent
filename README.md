@@ -2,7 +2,7 @@
 
 A self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University.
 
-> **Status: Phases 0 to 4 and the engineering half of Phase 5 built.** Phases 1 and 2 passed their acceptance runs on the workstation on 2026-12-11. Phase 3, the client, passed its acceptance run on 2026-12-16, except Part 10, a probe from a second laptop, which is still to run. Phase 4, the admin screens and the managers' dashboard, is built, and its acceptance run is still to do. The engineering half of Phase 5, which prepares the staff rollout, is built and tested offline, and its acceptance run follows that of Phase 4. The network path, the pilot and the penetration test are still to come. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
+> **Status: Phases 0 to 4 and the engineering half of Phase 5 built.** Phases 1 to 5 passed their acceptance runs on the workstation between 2026-12-11 and 2026-12-21, except for the steps that each results file lists as not run. The network path, the first release for staff, the pilot and the penetration test are still to come. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
 
 ## Why
 
@@ -38,7 +38,7 @@ You use the agent in a terminal, including the terminal inside VS Code. Booking,
 - If you have not started within 5 minutes, your booking is released.
 - If the machine is free and nothing is booked, sending a prompt takes it.
 - If someone is waiting, walk-up turns are 15 minutes.
-- An agent left running does not rejoin the line by itself. If your turn passes to someone else, it pauses until you come back. Book the time for long unattended work.
+- An agent left running does not rejoin the line by itself. If your turn passes to someone else, it pauses until you come back, or until the machine has been free with nobody waiting for 5 minutes. Book the time for long unattended work.
 - If you send no prompt for 30 minutes during a booking, an "Are you still there?" card appears.
 
 The client always shows your current status.
@@ -86,7 +86,7 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 
 - The agent runs on staff laptops.
 - One person holds the machine at a time, through bookings and walk-up turns.
-- An agent left running does not take turns by itself.
+- An agent left running never joins the line by itself. It resumes only on a machine that nobody else wants.
 - Access is lab-only, with no campus IT changes.
 - Staff reach the workstation directly through the makerspace router, with no extra equipment, if the network test passes.
 - The terminal interface is the only interface for staff and admins. Every staff and admin function is in it. The lab's managers get a read-only web dashboard, each with a personal link.
@@ -101,13 +101,13 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 
 **Built**
 
-Phases 0 to 4 and the engineering half of Phase 5 are built and tested offline. Phases 1 to 3 were also checked on the workstation in an acceptance run. The runs for Phases 4 and 5 are still to do.
+Phases 0 to 4 and the engineering half of Phase 5 are built, tested offline, and checked on the workstation in acceptance runs. The corrections made after a review of the whole code on 2026-12-21 still have a few steps to run there ([docs/plans/review-fixes.md](docs/plans/review-fixes.md)).
 
 - **Phase 1, the control service core:** accounts, student ID enrollment with rate limits, one-time codes, device keys, new-device notices, first-day limits, the client and admin account API, the gateway to the model engine, walk-up turns, request records, retention, and the setup command with the roster import.
 - **Phase 2, the sharing rules:** bookings, the queue, turn and quiet timers, the still-there card, maintenance blocks and the daily cap.
 - **Phase 3, the client:** the `irl` launcher and its setup script, the IRL plugin on stock OpenCode v2.5.1 (sign-in and greeting, the status line, the cards, the booking, calendar and queue screens, the profile, memory, the notice, records, and the `/admin` entry with the Projects screen), and the VS Code extension.
 - **Phase 4, administration:** ten screens under `/admin` (people, devices, bookings, projects, usage, hardware, settings, the audit log, the system summary and dashboard viewers), readings of the graphics card from Basalt, and the managers' dashboard: a web page with a print version that shows who used the machine, when and for which project. Until the network path exists, a dashboard link opens only on a computer that reaches the service through a port forward, or on the workstation itself.
-- **Phase 5, rollout engineering:** signed releases, an installer and `irl-update` for macOS, Linux and Windows, the control service as a Windows service under its own account, a watchdog that restarts the model engine, nightly encrypted backups with a restore command, and alerts for admins. No real release has been made yet, because the owners of the signing and backup keys are not decided.
+- **Phase 5, rollout engineering:** signed releases, an installer and `irl-update` for macOS, Linux and Windows, the control service as a Windows service under its own account, a watchdog that restarts the model engine, or a control service that hangs, nightly encrypted backups with a restore command, and alerts for admins. No real release has been made yet, because the owners of the signing and backup keys are not decided.
 
 The build plans, with the owner decisions made during each build, are in [docs/plans/](docs/plans/). The acceptance results are in [docs/results/](docs/results/).
 
@@ -121,14 +121,14 @@ Twelve questions are still open, including the hostname and where backups go. No
 
 ## Roadmap
 
-Building follows the owner's approval of the design. The core is built first and used by the owner alone. Decisions about how staff get access wait until it works.
+The core is built first and used by the owner alone. Decisions about how staff get access wait until it works.
 
 - [x] Phase 0: the project scaffold and the test toolkit, with nothing that needs the workstation
 - [x] Phase 1: control service core on the workstation (accounts, student ID enrollment, device keys, the gateway, walk-up turns). The acceptance run on the workstation passed on 2026-12-11.
 - [x] Phase 2: the full sharing rules (bookings, queue, timers). The acceptance run on the workstation passed on 2026-12-11, with one finding about Basalt's reload.
 - [x] Phase 3: the client (the `irl` launcher and setup, the IRL plugin with sign-in and greeting, the status line, cards, the calendar, booking and queue screens, profile, memory, notice and records, and the VS Code extension). The acceptance run on the workstation passed on 2026-12-16, except Part 10, a probe from a second laptop. The agent red team (V-23), signed requests (V-25) and the memory check on the real model (V-26) are follow-ups and are not done.
-- [ ] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log), and a read-only web dashboard for the lab's managers (D-58). Built and tested offline. The acceptance run on the workstation is still to do.
-- [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test). The installer, signed releases, backups and alerts are built and tested offline. Their acceptance run is still to do, and the rest waits for open questions.
+- [x] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log), and a read-only web dashboard for the lab's managers (D-58). The acceptance run on the workstation passed on 2026-12-21.
+- [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test). The installer, signed releases, the Windows service, the watchdog, backups and alerts are built, and passed their acceptance run on 2026-12-21, except the restart of the workstation, the parts that need a Linux or Windows laptop, and a week in use, which has started. The rest waits for open questions.
 - [ ] Later, if staff ask: booking from a phone or from off campus
 
 ## Repository layout
@@ -139,17 +139,17 @@ IRL-Agent/
 ├── README.md
 ├── WORKFLOW.md       How each task is built and reviewed
 ├── package.json      Bun workspaces and the root scripts
-├── .github/          CI: typecheck, tests and dependency audit on Linux and Windows
+├── .github/          CI on Linux and Windows: typecheck, tests and dependency audit, also every Monday
 ├── docs/
 │   ├── plans/        Build plans and the Phase 1 progress record
 │   ├── results/      Workstation test results and their data
-│   ├── runbooks/     Workstation procedures, such as the Phase 1 acceptance run
+│   ├── runbooks/     Acceptance runs, installation, releases, upgrades, backups and client settings
 │   ├── security/     Security reports, starting with the privacy verification
 │   └── superpowers/  Design specs and plans for changes to the architecture
-├── service/          The control service, with the managers' dashboard (Phases 1, 2 and 4)
-├── shared/           Schemas and helpers used by the service, the bench, the plugin and the client
+├── service/          The control service, with the managers' dashboard, the setup command and the watchdog (Phases 1, 2, 4 and 5)
+├── shared/           Schemas and helpers used by the service, the bench, the plugin, the client and the release build
 ├── bench/            Test toolkit: fake model server, probes, disk scanner (Phase 0)
-├── client/           The irl launcher, its installer and install scripts, the shipped configuration and the VS Code extension (Phase 3)
+├── client/           The irl launcher, its installer and install scripts, the shipped configuration and the VS Code extension (Phases 3 and 5)
 ├── plugin/           The IRL plugin for the client, with its server and TUI parts (Phases 3 and 4)
 └── release/          The build of a signed release, the release keys and the pins of its tools (Phase 5)
 ```

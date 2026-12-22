@@ -236,6 +236,12 @@ Type `0000001` and press Enter twice. Expected: `Hello, Person B`, the welcome d
 
    Expected: one line, `IRL · in use by Person A until <time> or later · you're 1st in line`. When the minute ends, the command starts to work. Window A: send a short message at once. Expected when the shell command ends: `Error: Your turn ended. Run the command again to wait for the machine.` and `exit 1`. Window A's message is answered.
 
+**Step 23a. Let a paused agent resume by itself.** Nobody may join the queue or send a message during the wait, because each starts the 5 minutes again.
+
+1. Window A: send `Run the shell command sleep 90, then tell me that it is done.` and choose `Allow once`. Window B: send a short message at once. Expected: Window B's message is answered when Window A's turn ends, and Window A then shows the card `Your turn has ended`.
+2. Window B: `/release`, then `End my turn`. Note the time. Expected: Window B reads `IRL · free · nothing booked`, and Window A keeps its card.
+3. Press nothing in either window. Expected 5 minutes after the release: the card closes, Window A's agent finishes its answer, and Window A reads `IRL · yours · nobody waiting`.
+
 **Step 24. Take an offer.**
 
 1. Window B: type `/queue` and press `j`. Expected: `1. Person B (you)` under `Waiting:`.
@@ -291,7 +297,7 @@ Window C:
 cd ~/irl-acceptance/project && HTTPS_PROXY=http://127.0.0.1:8899 HTTP_PROXY=http://127.0.0.1:8899 ~/irl-acceptance/c/bin/irl
 ```
 
-Expected: the status line under the sign-in dialog reads `IRL · not signed in · send a message to sign in`. Type `0000001` and press Enter twice. Expected: `Hello again, Person B` and no welcome dialog, because this is Person B's second device.
+Expected: the status line under the sign-in dialog reads `IRL · not signed in · send a message to sign in`. Type `0000001` and press Enter twice. Expected: `Hello again, Person B`, then the dialog `What IRL Agent records` in place of the welcome dialog, because this is Person B's second device. Press Enter for `OK`.
 
 Send `Show a short Python function and the same function in Rust.` While it runs, list the client's connections in another terminal window:
 

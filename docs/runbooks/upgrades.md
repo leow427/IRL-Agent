@@ -15,7 +15,8 @@ This runbook is for the administrators of the workstation. It covers every later
 
 ## How to use this runbook
 
-- **Window A** is a Windows PowerShell 5.1 window on the workstation, opened with "Run as administrator". It can be used over a desktop connection such as RustDesk. Not in an SSH session: there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature can finish. `install-release` then stops after 30 seconds, says so, and changes nothing.
+- **Window A** is a Windows PowerShell 5.1 window on the workstation, opened with "Run as administrator". It can be used over a desktop connection such as RustDesk. **An SSH session is not enough for Part 1:** there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature can finish. `install-release` then stops after 30 seconds, says so, and changes nothing.
+- **Part 2 and Part 5 should also work in an elevated SSH session.** They install a release that is already in `C:\Program Files\IRL Agent\releases\`. Its signature was checked when it was put there, so `install-release` compares only the hashes of its files and does not start `ssh-keygen`. In an SSH session, edit the configuration in another way than with `notepad`, which opens no window there. **This has not been tried.** Try Part 2 over SSH once on the workstation, with a test release and before it is needed, and record the result in `docs/results/`.
 - Each command is one line. Replace every placeholder before pressing Enter.
 - There is one machine and no copy of it for testing. Choose a time when nobody works or has a booking, because everyone loses the connection while the service is stopped. A fixed window for updates waits for Q-12.
 - One service release and one client release have the same version, because both come from the same signed folder.
@@ -32,7 +33,7 @@ The current release and the one before it are kept in `C:\Program Files\IRL Agen
 ## Part 1: Upgrade the service
 
 1. Build, sign and check the release as `docs/runbooks/release.md` describes.
-2. Copy it to the workstation and check it there by hand. Window A: `docs/runbooks/workstation-install.md`, Part 1, Steps 1, 4 and 5. Steps 2 and 3 belong to the first install only. The trust file already holds the keys, and `install-release` replaces them when a newer release brings new ones.
+2. Copy it to the workstation and check it there by hand. Window A: `docs/runbooks/workstation-install.md`, Part 1, Steps 1, 4 and 5. Steps 2 and 3 belong to the first install only. The trust file already holds the keys, and `install-release` replaces them when a newer release brings new ones. For the first release after the acceptance run, do Step 3 too, because the trust file was renamed.
 3. Install it. Window A.
 
    ```powershell
@@ -49,6 +50,13 @@ The current release and the one before it are kept in `C:\Program Files\IRL Agen
 
    Keep the name of the copy. Part 2 needs it.
 4. Check the result with Step 10 of `docs/runbooks/workstation-install.md`, and send one message from a laptop.
+5. Delete the copied release. It takes about 1 GB, and nothing uses it any more, because the installed release has its own copy. Leave this out in the acceptance run of Phase 5, which installs from the same folder again. Window A.
+
+   ```powershell
+   Remove-Item -LiteralPath "<release-dir>" -Recurse; Test-Path -LiteralPath "<release-dir>"
+   ```
+
+   Expected: `False`.
 
 From now on, use the `irl-setup.exe` of the installed release for `create-admin`, `issue-code` and `import-roster`. That of another release refuses when the schema differs, and says whether the database is newer or older than the program.
 

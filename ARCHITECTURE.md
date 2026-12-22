@@ -1,12 +1,12 @@
 # IRL Agent: Architecture
 
-- **Status:** Design, partly built. Phases 0 to 3 are built. Phases 1 to 3 have passed their acceptance runs on the workstation, except Part 10 of phase 3. Phases 4 and 5 are not built.
-- **Last updated:** 2026-12-19
+- **Status:** Phases 0 to 4 and the engineering half of phase 5 are built. Phases 1 to 5 have passed their acceptance runs on the workstation, except for the steps that each results file in `docs/results/` lists as not run. The network path, the hostname and certificate, the reverse proxy, the first signed release, the pilot and the penetration test are not built or done. They wait for open questions (section 18).
+- **Last updated:** 2026-12-22
 - **Name:** The client is called "IRL Agent", and its command is `irl` (D-56, Proposed).
 
 IRL Agent is a self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University. One workstation with an RTX 5090 runs a language model. Staff run the agent in a terminal on their own laptops and take turns on that one model.
 
-This document is the design from which the project will be built. It records what has been decided, what is only proposed, and what is still unknown.
+This document is the design of the system as it is built, with the reasons for it. It records what has been decided, what is only proposed, and what is still unknown. A part that does not exist yet is marked as not built. Exact values, texts and file formats are in the code, and the choices made during the build are in the plans under `docs/plans/`.
 
 ## How to read this document
 
@@ -15,12 +15,21 @@ Every design statement carries one of three labels.
 | Label | Meaning |
 |---|---|
 | **Confirmed** | Decided by the project owner. The build follows it. |
-| **Proposed** | A recommended design that still requires the owner's approval. Inexpensive to change at this stage. |
+| **Proposed** | A recommended design that still requires the owner's approval. It may already be built, and the owner may still change it. |
 | **Open** | Undecided. It requires a fact, a test, or a decision first. |
 
 Decisions have IDs such as `D-07`. Sharing rules have IDs such as `S-04`. Open questions have IDs such as `Q-03`, and the tests in section 16 have IDs such as `V-02`. Section 17 lists every decision in one table. An answered question moves to the resolved table in section 18 and keeps its ID. A decision, question or test that the owner changes is rewritten under its own ID, and a question that this makes moot is deleted. Older replaced decisions keep their rows, marked Superseded. A test that no longer applies keeps its row and is marked Withdrawn. No ID is reused or renumbered.
 
-Facts about Basalt were checked against its public documentation on 2026-12-08 (Basalt 0.7.1). Facts about OpenCode were checked against its public documentation on 2026-11-28 (OpenCode v2.4.2). The hosting facts in section 15.9 were checked on 2026-11-29. The client facts in section 9 were checked against OpenCode's source at v2.4.6 on 2026-12-08, and the memory facts against its master branch on 2026-12-11. Basalt replaced Strata as the model engine on 2026-12-08 (D-55). Statements about Strata, which ran at the workstation session of 2026-11-30, refer to Strata v0.2.23. Both Basalt and OpenCode ship releases every few days, so any detail should be checked again before it is built on.
+Facts about other projects were checked against these versions. The projects ship releases every few days, so any detail is checked again before it is built on.
+
+| Project | Checked version | Checked on | Version in use |
+|---|---|---|---|
+| Basalt | 0.7.1, public documentation | 2026-12-08 | 0.7.2, on the workstation |
+| OpenCode | v2.4.2, public documentation | 2026-11-28 | 2.5.1, pinned in `client/pin.json` |
+| OpenCode, for the client (section 9) | v2.4.6, source | 2026-12-08 | As above |
+| OpenCode, for memory (section 9) | The master branch, source | 2026-12-11 | As above |
+| Strata | v0.2.23, at the workstation session | 2026-11-30 | None. Basalt replaced it on 2026-12-08 (D-55). |
+| Hosting services (section 15.9) | Not versioned | 2026-11-29 | None |
 
 ## Contents
 
@@ -129,7 +138,8 @@ flowchart LR
 
   subgraph ws["Workstation, Windows"]
     proxy["Reverse proxy<br/>TLS on port 443"]
-    svc["Control service"]
+    svc["Control service<br/>with the managers' dashboard"]
+    dog["Watchdog"]
     db[("SQLite")]
     basalt["Basalt<br/>loopback only"]
     gpu["RTX 5090"]
@@ -137,6 +147,9 @@ flowchart LR
     svc --> db
     svc --> basalt
     basalt --> gpu
+    dog -->|"reads the health check"| svc
+    dog -.->|"restarts"| basalt
+    dog -.->|"restarts when it hangs"| svc
   end
 
   plugin -->|HTTPS| entry
@@ -150,8 +163,9 @@ flowchart LR
 | Client | Staff laptop | The agent itself. It reads and edits files, runs commands, and keeps session history. Its only interface is the terminal interface (TUI), which also runs inside VS Code (section 9.5). | OpenCode, pinned (D-08) |
 | IRL plugin | Inside the client | Sign-in, the status line, the cards, and the screens for booking, records and administration (section 10). | Built here |
 | Entry point | Makerspace Wi-Fi | Passes port 443 to the workstation. It cannot read the traffic. With the direct method it is the makerspace router. Once the workstation joins the makerspace network, traffic no longer crosses between networks. | Configuration only |
-| Reverse proxy | Workstation | Terminates TLS and renews the certificate. | Caddy |
-| Control service | Workstation | Accounts, turns, bookings, the model gateway, and records. | Built here |
+| Reverse proxy | Workstation | Terminates TLS and renews the certificate. Not built, waits for Q-04. | Caddy |
+| Control service | Workstation | Accounts, turns, bookings, the model gateway, records, alerts, backups, and the managers' read-only web dashboard (D-58). | Built here |
+| Watchdog | Workstation | Restarts Basalt, or a control service that hangs (section 13.1). | Built here |
 | Database | Workstation | One SQLite file with all service data. | SQLite |
 | Basalt | Workstation | Runs the model. | Basalt, pinned |
 
@@ -178,11 +192,12 @@ Conversation content passes through the control service in memory and is never r
 
 ### 3.4 Trust boundaries
 
-1. **Laptop to workstation.** Everything crosses this boundary inside TLS. Every request carries a device key, except the enrollment request that obtains one (section 5.2).
+1. **Laptop to workstation.** Everything crosses this boundary inside TLS. Every request for a person's data or for the model carries a device key. Without one, the service answers only the enrollment that issues it (section 5.2), `/healthz`, the signed client release, and the managers' dashboard, which has a browser session of its own (section 8.2).
 2. **Control service to Basalt.** Loopback only, with an API key, so other programs on the workstation cannot use the model. Basalt's documentation names the key for its `/v1/*` routes. Whether its other routes need it is checked (V-27).
 3. **Staff to admin.** Enforced inside the control service on every admin request.
+4. **Control service to administrator rights.** The watchdog and the setup commands run with more rights than the service. They therefore use only programs, a configuration and a state folder that the service's account cannot change.
 
-The entry point lies outside all three. It forwards encrypted bytes and never holds the TLS key or any service credential. It still reaches both networks, so section 12.3 covers the case in which it is compromised.
+The entry point lies outside all four. It forwards encrypted bytes and never holds the TLS key or any service credential. It still reaches both networks, so section 12.3 covers the case in which it is compromised.
 
 ## 4. Sharing the GPU
 
@@ -211,26 +226,26 @@ One person holds the machine at a time (D-02, Confirmed). Section 15.2 explains 
 | S-09 | A booked turn with no prompt for 30 minutes is released. An "Are you still there?" card lets the owner hold it until 60 quiet minutes, and then it is released regardless. Any prompt resets the timer. | Confirmed |
 | S-10 | The card appears 5 minutes before the quiet release. | Proposed |
 | S-11 | A walk-up turn ends after 10 quiet minutes. A newcomer then receives the machine immediately, with no 15-minute wait. | Proposed |
-| S-12 | A walk-up turn ends when a booking starts. The holder is warned 5 minutes and 1 minute before. | Proposed |
+| S-12 | A walk-up turn ends when a booking starts. The holder is warned 5 minutes and 1 minute before. The holder of a booked turn gets the same warnings when the turn really ends with the booking: another person's booking or maintenance follows, or somebody waits. | Proposed. The warnings on a booked turn are Confirmed. |
 | S-13 | When a turn ends, a reply in progress may finish, for up to 60 seconds. No new request is accepted. | Proposed |
 | S-14 | A booking is "started" by the owner's first prompt, or by pressing "I'm here" in the client. | Proposed |
 | S-15 | The 5-hour cap counts booked time only. Time returned (early end, no-show, quiet release) is credited back. | Proposed |
-| S-16 | When a booking ends with nothing booked next and no one waiting, the holder continues as a walk-up. | Proposed |
+| S-16 | When a booking ends with nothing booked next and no one waiting, the holder continues as a walk-up. | Confirmed |
 | S-17 | Bookings are made in 15-minute steps. | Proposed |
-| S-18 | A person joins the queue by submitting an instruction while someone else holds the machine, by choosing to join from the client, or by selecting Rejoin after a turn of theirs has ended. An automatic request never joins the queue (S-27). Queue members remain listed while their client is open, and are removed after 2 minutes without contact. When the machine becomes free it is offered to the first in line, who has 2 minutes to start. A person who does not start in that time is removed from the queue and can rejoin. A client with a request waiting starts immediately. | Proposed |
+| S-18 | A person joins the queue by submitting an instruction while someone else holds the machine, by choosing to join from the client, or by selecting Rejoin after a turn of theirs has ended. An automatic request never joins the queue (S-27). Queue members remain listed while their client is open, and are removed after 2 minutes without contact. When the machine becomes free it is offered to the first in line, who has 2 minutes to start. A person who does not start in that time is removed from the queue and can rejoin. A client with a request waiting starts immediately, and any request that starts a turn leaves the queue. | Proposed |
 | S-19 | Every signed-in person can see who holds the machine, who is waiting, and the calendar with names. | Proposed |
-| S-20 | Admins can cancel a booking, end a turn, and block out maintenance time. Each action is logged. | Proposed |
+| S-20 | Admins can cancel a booking, end a turn, and block out maintenance time. These are the exceptions to S-03. Each action is logged. | Proposed |
 | S-21 | The number of people who can hold the machine at once is a setting, fixed at 1. | Proposed |
-| S-22 | Outages do not count against anyone. The no-show, quiet, turn-length and queue timers pause while the model or the service is down. Booking start and end times never move. | Proposed |
+| S-22 | Outages do not count against anyone. The no-show, quiet, turn-length and queue timers pause while the model or the service is down. Booking start and end times never move. A booking that nobody started is cancelled, and is no no-show, when outages left its owner less than the no-show time to start it. | Proposed. The treatment of a lost booking is Confirmed. |
 | S-23 | Times are stored in UTC and shown in the lab's local time. The 5-hour day is the local calendar day. | Proposed |
 | S-24 | Activity means a model request from the person's client. The server cannot detect who is at the keyboard, so it does not attempt to. A long command with no model call counts as quiet time. | Proposed |
 | S-25 | A request that is turned away is held by the client. If the sender is in the queue, the client sends it again when the turn is granted, as long as the client is still open. The person can cancel the wait. | Proposed |
 | S-26 | A new booking must start at least 30 minutes ahead. This prevents a booking from being used to bypass the queue, or to displace a walk-up holder without warning. | Proposed |
-| S-27 | An agent never joins the queue by itself. An automatic request from a person who does not hold the machine is served only when the machine is free (S-07). Otherwise the client holds it and the agent pauses. The agent resumes when the person joins the queue (S-18) and the turn is granted, or when a booking of the person's own starts. The client does not retry a held automatic request by itself. | Proposed |
+| S-27 | An agent never joins the queue by itself. An automatic request from a person who does not hold the machine is served only when the machine is free (S-07). Otherwise the client holds it and the agent pauses. The agent resumes when the person joins the queue (S-18) and the turn is granted, when a booking of the person's own starts, or by itself once the machine has been free with nobody waiting for 5 minutes without a break. | Proposed. Resuming on a free machine is Confirmed. |
 
 In these rules a "prompt" means any model request from the person's client (S-24). Two kinds are distinguished where S-18 and S-27 need it. An instruction is a prompt the person submits. An automatic request is a prompt the agent sends while it works, with no new instruction from the person.
 
-S-27 keeps changes of holder to a minimum (D-33, Confirmed). An unattended agent yields the machine once and does not take it back. Two people alternate in 15-minute turns only while both keep rejoining. Unattended work that must not be interrupted belongs in a booking. There S-03 protects it, and any prompt, automatic or not, keeps the booking active (S-09).
+S-27 keeps changes of holder to a minimum (D-33, Confirmed). An unattended agent yields the machine once, and takes it back only when nobody else has wanted it for 5 minutes. The service counts those minutes, once for every client, because a client misses what happens while its laptop sleeps. A turn, a waiting person, a reserved booking, maintenance or an outage starts the count again. Two people alternate in 15-minute turns only while both keep rejoining. Unattended work that must not be interrupted belongs in a booking. There S-03 protects it, and any prompt, automatic or not, keeps the booking active (S-09).
 
 A change of holder cannot mix two people's work. The model keeps no state between requests, and each request carries its whole conversation from the laptop. A change of holder costs time only. The engine's cache then holds the other person's conversation, so the first request after a change is read again from the start. Test V-18 measures that delay. The 15-minute turn length is a setting (D-30) and can be raised if the delay proves disruptive.
 
@@ -248,18 +263,21 @@ stateDiagram-v2
   Reserved --> Free: no-show
   Booked --> Free: ended early or quiet release
   Booked --> WalkUp: booking over, nothing next, nobody waiting
+  Booked --> Booked: the owner's next booking follows directly
+  WalkUp --> Booked: the holder's own booking starts
   Booked --> Handover: booking over, someone is next
   WalkUp --> Free: released or 10 quiet minutes
   WalkUp --> Handover: 15-minute turn is up, or a booking starts
   Handover --> Offered: the queue is next
   Handover --> Reserved: a booking is next
+  Handover --> Free: nobody is next
 ```
 
 - `Free` with people waiting moves directly to `Offered`.
-- `Offered` holds the machine for the first person in line (S-18). If they do not start within 2 minutes, the offer moves to the next person. The 15-minute turn timer starts when they start.
+- `Offered` holds the machine for the first person in line (S-18). If they do not start within 2 minutes, the offer moves to the next person. The 15-minute limit of S-08 applies to the new turn only while someone waits. A booking that starts during an offer goes first, and the person offered stays in the queue.
 - `Reserved` is the 5-minute window in which the machine waits for a booking's owner (S-04).
-- `Handover` is the grace period from S-13.
-- Maintenance mode is a separate admin switch. Turning it on ends the current turn after the reply in progress, and no new turn starts until it is off. A booking that the switch interrupts, or that would start while it is on, is cancelled. Its owner is notified in the client, the time is credited back (S-15), and it is not counted as a no-show.
+- `Handover` is the grace period from S-13. It is skipped when no reply is running.
+- Maintenance is a separate state that can begin from any other. An admin turns it on with a switch or plans it as a block of time. Section 4.7 says what happens to turns and bookings.
 
 ### 4.4 Timers and caps
 
@@ -273,14 +291,14 @@ stateDiagram-v2
 | Quiet release after "still here" | 60 minutes | S-09 | Confirmed |
 | "Are you still there?" card | 5 minutes before the quiet release, which is 25 quiet minutes at the default | S-10 | Proposed |
 | Quiet lapse, walk-up turn | 10 minutes | S-11 | Proposed |
-| Booking warnings to a walk-up holder | 5 minutes and 1 minute | S-12 | Proposed |
+| Warnings before a turn must end | 5 minutes and 1 minute | S-12 | Proposed |
 | Handover grace | 60 seconds | S-13 | Proposed |
 | Booking step | 15 minutes | S-17 | Proposed |
 | Queue claim window | 2 minutes | S-18 | Proposed |
 | Queue contact timeout | 2 minutes | S-18 | Proposed |
 | Booking lead time | 30 minutes | S-26 | Proposed |
 
-Every value is an admin setting, and each change is logged (D-30, Proposed).
+Every value in the table is an admin setting, and each change is logged (D-30, Proposed). The 5 free minutes after which a paused agent resumes (S-27) are fixed.
 
 ### 4.5 Rule enforcement
 
@@ -290,11 +308,11 @@ Clients display the state and send button presses. They never decide who holds t
 
 The gateway never places a sender in the queue as a side effect of a refused request. The client joins the queue through an explicit call, which the plugin makes only when the person submits an instruction, chooses to join with `/queue`, or selects Rejoin. The server cannot verify that a person is present, so S-27 is a cooperative rule among trusted staff, as S-24 is. It is not a security control. Test V-19 confirms that the client can tell an instruction from an automatic request.
 
-Turn state is kept in the database. The service also writes a heartbeat every few seconds, so after a restart it knows how long it was down and extends the paused timers by that duration (S-22).
+Turn state is kept in the database. The service also writes a heartbeat every 5 seconds, so after a restart it knows how long it was down and extends the paused timers by that duration (S-22).
 
 ### 4.6 Status display
 
-The status appears in the TUI footer only. Inside VS Code the footer belongs to the same TUI (section 9.5).
+The status appears in the bottom row of the TUI, at full width. Inside VS Code the row belongs to the same TUI (section 9.5). `irl run`, which has no TUI, prints one line while its request waits in the queue. The most common lines are these.
 
 ```
 IRL · free · nothing booked until 2:00 PM
@@ -304,9 +322,9 @@ IRL · in use until 3:00 PM · you're 1st in line
 IRL · paused · your turn ended · press Enter to rejoin
 ```
 
-The last line is the paused state. The client shows it with the Rejoin card when an agent's request is held (S-27), and the person selects Rejoin on the card to join the queue (S-18).
+The last line is the paused state. The client shows it with the Rejoin card when an agent's request is held (S-27), and the person selects Rejoin on the card to join the queue (S-18). The card also says that the agent resumes once the machine is free for 5 minutes. For an admin, the line ends with the number of unread alerts (section 13.5).
 
-For a person waiting behind a booking, the status display notes that the end time can move, because the booking can be extended (S-06).
+For a person waiting behind a booking, the time is followed by "or later", because the booking can be extended (S-06). The time covers the holder's own bookings that follow directly.
 
 The card from S-09 appears as follows in the TUI.
 
@@ -325,14 +343,16 @@ The card from S-09 appears as follows in the TUI.
 |---|---|
 | A booking's owner arrives 7 minutes late. | The booking has been released (S-04). The owner takes a walk-up turn or joins the queue, as anyone else would. |
 | A booking starts while a walk-up reply is streaming. | The reply may finish within 60 seconds (S-13). The booking's owner then has the machine. |
-| The agent is mid-task when a turn ends. | Its next model call is held by the client and the agent pauses (S-27). The person sees the Rejoin card. If the person rejoins, the task continues when the next turn is granted (S-25). Session history stays on the laptop in either case. |
+| The agent is mid-task when a turn ends. | A reply cut off by S-13 is requested again, and the agent's next model call is held by the client. The agent pauses (S-27), and the person sees the Rejoin card. If the person rejoins, the task continues when the next turn is granted (S-25). Session history stays on the laptop in either case. |
 | The holder's client sends several requests at once. | Allowed. The service passes them to Basalt one at a time. |
 | One person uses two laptops. | There is still one holder. Both devices work during the turn. |
 | The service restarts mid-turn. | The holder keeps the turn. Paused timers are extended by the length of the outage (S-22). |
 | The service is down for 20 minutes of a booking. | The booking still ends at its booked time. The lost 20 minutes are credited back to the owner's daily cap (S-15). |
-| Maintenance mode is switched on mid-turn. | The reply in progress may finish (S-13), then the turn ends. A booking that the switch interrupts, a booking that would start while it is on, and any booking inside a maintenance block are cancelled. Their owners are notified in the client, the time is credited back, and none counts as a no-show. |
-| Someone leaves an agent running unattended. | It keeps its turn while it continues to call the model and no one else is waiting (S-24). When someone joins the queue, the machine passes on after 15 minutes (S-08). The agent then pauses and does not rejoin by itself (S-27, D-33). |
+| An outage covers a whole booking, or all but a few minutes of it. | A booking that nobody could start is cancelled as lost to the outage, at no charge, and is not counted as a no-show (S-22). |
+| Maintenance mode is switched on mid-turn. | The reply in progress may finish (S-13), then the turn ends. A booking that the switch interrupts, a booking that would start while it is on, and any booking that a maintenance block overlaps, even in part, are cancelled. Their owners are notified in the client, the time not yet held is credited back, and none counts as a no-show. |
+| Someone leaves an agent running unattended. | It keeps its turn while it continues to call the model and no one else is waiting (S-24). When someone joins the queue, the machine passes on after 15 minutes (S-08). The agent then pauses. It does not join the queue by itself, and resumes only on a machine that stays free (S-27, D-33). |
 | An agent finishes a long local command after its walk-up turn ended as quiet (S-11). | If the machine is still free, the next request starts a new walk-up turn (S-07). If someone else holds it, the agent pauses (S-27). |
+| An admin ends the turn of an unattended agent. | The agent's next request takes the machine again if nobody waits (S-07). The confirmation says so. Maintenance mode keeps it off. |
 | A person's booking starts while their agent is paused. | The client sends the held request, which starts the booking (S-14). |
 | The first person in line closed their laptop. | They are removed from the queue after 2 minutes without contact (S-18). |
 | A booking is extended while people wait. | Allowed under S-06. The queue does not limit extensions (D-34). The 5-hour cap still bounds them (S-02, S-15), and a person who needs the time can book it (S-26). |
@@ -357,7 +377,7 @@ Admin safeguards (D-20, Proposed):
 - An admin cannot remove their own admin role.
 - Every admin action is recorded in an audit log that all admins can read.
 
-**Profile files (D-41, Proposed).** Each account has a profile file in Markdown. It tells the agent who it is working with: name, role, current projects and preferences. The service stores one file per account. A person can view and edit their own profile with `/profile`. Admins can view and edit every profile. Section 9.2 describes how the client passes the profile to the agent.
+**Profile files (D-41, Proposed).** Each account has a profile file in Markdown. It tells the agent who it is working with: name, role, current projects and preferences. The service stores one file per account. A person can view and edit their own profile with `/profile`. Admins can view and edit every profile. A save over a profile that was changed elsewhere is refused once and says who changed it, and a second save replaces that change (Confirmed). Section 9.2 describes how the client passes the profile to the agent.
 
 ### 5.2 Sign-in with a student ID
 
@@ -365,7 +385,7 @@ Admin safeguards (D-20, Proposed):
 2. The first time the IRL model is selected on a laptop, the client asks "Enter student ID for IRL Agent", with an optional one-time code line under it (D-51, Confirmed).
 3. The service matches the student ID to an active account and issues a device key (section 5.5).
 4. The client stores the key. The laptop is remembered, so the student ID is entered once per laptop. The client then greets the person by name (section 9.2).
-5. At a person's first sign-in the client shows the short notice of what is recorded and the usage rules (section 11.4). Neither needs acceptance.
+5. At a person's first sign-in on each laptop the client shows the short notice of what is recorded and the usage rules, and again after the notice has changed (section 11.4). Neither needs acceptance.
 
 ```mermaid
 sequenceDiagram
@@ -405,7 +425,7 @@ Admin accounts always require the code (D-40). An admin's student ID would other
 - An admin generates the code for another laptop on one that is already signed in, or a second admin issues it.
 - Supervisors install the client like everyone else and open the admin screens with `/admin` (section 10.2).
 - The service checks the caller's role on every admin call (section 8.2). It also accepts admin calls only from a device that was enrolled with a one-time code.
-- When a staff account is promoted to admin, its devices and unused one-time codes are removed in the same step. The person then enrolls again with a code from the setup command or from another admin, so no device enrolled without a code holds admin rights.
+- When a staff account is promoted to admin, its devices and unused one-time codes are removed in the same step. The person then enrolls again with a code from the setup command or from another admin, so no device enrolled without a code holds admin rights. The setup command can promote a staff account in the same way, when the name given with it matches the account's.
 
 An admin's device key is the only credential behind the admin commands. The service asks for nothing further before an admin change, so the lock on an admin's laptop is what protects those commands (section 12.3).
 
@@ -425,7 +445,7 @@ Proposed (D-40).
 
 **New-device notices.** When a new device is enrolled for an account, the person's other signed-in devices show a notice that names the new device. A device that is not connected at the time shows the notice when it next connects. The enrollment is also written to the audit log. A person who has no other device sees no notice. The enrollment then shows only in the audit log and in the account's device list.
 
-**Rate limits.** Enrollment attempts are limited for each account and across the whole service. All staff traffic reaches the service from one address, so the limits are never keyed on a network address alone (D-32). Repeated failures are recorded as security events and alert the admins. How an alert reaches them is open (Q-10). Every attempt that the limits let through counts toward them, whether it succeeds or fails. An attempt refused by a limit does not count. The limit for each account is applied to each submitted student ID, whether or not it belongs to an account, so the limit itself does not reveal which IDs exist (phase 1 plan, PA-05). When the service-wide limit is reached, new enrollments pause for everyone until it resets. Devices that are already enrolled keep working, because they use their own keys.
+**Rate limits.** Enrollment attempts are limited for each account and across the whole service. All staff traffic reaches the service from one address, so the limits are never keyed on a network address alone (D-32). Failures are recorded as security events. The admins are alerted when a limit pauses sign-ins, and when 20 attempts within 24 hours used a student ID that no account has, which finds slow guessing that stays under the limits (Confirmed). Section 13.5 says how an alert reaches them. Every attempt that the limits let through counts toward them, whether it succeeds or fails. An attempt refused by a limit does not count. The limit for each account is applied to each submitted student ID, whether or not it belongs to an account, so the limit itself does not reveal which IDs exist (phase 1 plan, PA-05). When the service-wide limit is reached, new enrollments pause for everyone until it resets. Devices that are already enrolled keep working, because they use their own keys.
 
 **First-day limits.** A device that is enrolled without a code, on an account that already has another device, has limited rights for its first 24 hours. It cannot remove devices, change the one-time code setting, issue one-time codes, or edit the profile file. The person's other devices show the notice during that time, so a device that is not theirs can be removed before it can lock them out or change what their agent is told. An admin can still remove any device immediately.
 
@@ -433,11 +453,12 @@ Proposed (D-40).
 
 | Situation | Response |
 |---|---|
-| Someone leaves the lab | An admin disables the account. Its device keys stop working immediately, and its student ID no longer enrolls a device. Future bookings are cancelled. The stored student ID hash and the profile file are deleted. Records expire on the normal schedule (section 11.5). |
+| Someone leaves the lab | An admin disables the account. Its device keys stop working immediately, and its student ID no longer enrolls a device. Future bookings are cancelled. The stored student ID hash and the profile file are deleted. This cannot be undone: a person who comes back is added again. Records expire on the normal schedule (section 11.5). |
 | A device is lost | The person removes it with `/devices` on another laptop, or an admin removes it in the admin screens. |
 | A person has no signed-in device left | The person signs in again with the student ID. If the account requires a code, an admin issues one. |
 | A person finds a device on their account that they did not enroll | The person or an admin removes the device, and the person checks their profile file (section 12.5). The person can then turn on the one-time code (section 5.3). The audit log shows when the device was enrolled. |
-| Every admin is locked out, or no admin exists yet | The setup command on the workstation creates an admin account, or issues a one-time code for an existing one. It requires local administrator rights and is logged. |
+| A student ID was entered wrongly | An admin corrects it on the People screen (Confirmed). The audit log records the correction without the number. Devices, bookings, records and the profile stay, and unused one-time codes are deleted. Until then, whoever has the wrong number could enroll, so the account's devices are checked. |
+| Every admin is locked out, or no admin exists yet | The setup command on the workstation creates an admin account, promotes a staff account, or issues a one-time code for an existing one. It requires local administrator rights and is logged. |
 
 ### 5.8 Excluded mechanisms
 
@@ -463,7 +484,7 @@ The network path belongs to staff rollout (section 19, phase 5). Until then the 
 | N-04 | Staff devices always use one hostname. | Proposed |
 | N-05 | TLS terminates on the workstation. Anything in between only forwards encrypted bytes. | Proposed |
 | N-06 | The workstation accepts inbound connections on TCP 443 only, and only from the entry point. | Proposed |
-| N-07 | Presence on the network alone grants nothing. Every request requires a device key, and enrollment requires a student ID that matches an active account (section 5.2). | Proposed |
+| N-07 | Presence on the network alone grants nothing. Every use of the model, every record and every admin function requires a device key, or for the dashboard a manager's browser session. Enrollment requires a student ID that matches an active account (section 5.2). | Proposed |
 
 ### 6.2 Current path: an entry point on makerspace Wi-Fi
 
@@ -512,8 +533,9 @@ The hostname will appear in public certificate logs. That is acceptable. The des
 
 | Process | Listens on | Reachable from |
 |---|---|---|
-| Reverse proxy | TCP 443 on the workstation | The entry point only |
-| Control service | Loopback | The reverse proxy |
+| Reverse proxy (not built, waits for Q-04) | TCP 443 on the workstation | The entry point only |
+| Control service | Loopback (`127.0.0.1:8787`) | The reverse proxy |
+| Detailed health check of the control service | Loopback (`127.0.0.1:8788`) | Programs on the workstation |
 | Basalt | Loopback (`127.0.0.1:8080`) | The control service, with an API key |
 | Database | A file | The control service |
 
@@ -535,15 +557,15 @@ Remote administration of the workstation is outside this system. The owner may u
 
 ### 7.1 Basalt settings
 
-Proposed, except that Basalt itself is Confirmed (D-55). The values come from Basalt's documentation for 0.7.1 and have not been checked on the workstation yet. The Basalt session reads each one back (V-27).
+Proposed, except that Basalt itself is Confirmed (D-55). The values come from Basalt's documentation for 0.7.1. The acceptance runs confirmed on the workstation that a request without the key is refused, that one request runs at a time, and that the context is 262,144 tokens. The Basalt session reads the others back (V-27).
 
 | Setting | Value | Reason |
 |---|---|---|
 | Listen address | `127.0.0.1:8080`, the default (`host`, `port`) | Basalt is never reachable from the network (D-11). |
 | API key | Set with `--api-key-file`, which names a file that only the Basalt account and the owner can read. Basalt reads no environment variable for the key, and the key itself is never a process argument. | Other users and programs on the workstation cannot use the model. |
-| `max-running` | 1, the default | One holder at a time (S-01). The whole context is allocated to one session. It replaces Strata's `parallel`, which Basalt 0.7.0 removed. |
+| `max-running` | 1, the default | One holder at a time (S-01). The whole context is allocated to one session. |
 | `max-context` | 262,144 | Basalt's default is 8,192. |
-| Conversation cache disk tier (`conversation-cache-disk-mib`) | 0, the default, which turns it off | When on, it writes conversations of 8,192 tokens or more to disk. Unlike Strata's disk tier, it has a switch of its own. |
+| Conversation cache disk tier (`conversation-cache-disk-mib`) | 0, the default, which turns it off | When on, it writes conversations of 8,192 tokens or more to disk. |
 | `--request-lines` | Off, the default | When on, it writes a line for each request to the console. |
 | Totals file (`totals-file`) | `none` | By default Basalt writes a totals file next to its config. The design writes nothing to disk that it does not name. |
 | Engine log | Always written, to `engine.log` in the model's cache folder in the Basalt account's profile. It has no switch. | V-15 checks that it holds no prompt or reply text. |
@@ -572,12 +594,13 @@ The gateway is the part of the control service between clients and Basalt. Propo
 - It answers `/v1/models` itself with one stable model name. Clients do not change when the model does.
 - It publishes the model's limits (context size and output cap) with that name. The plugin applies them at startup, so the client trims history at the correct point after a model change (V-06).
 - It copies only known fields from each request, sets the model name, and caps the output length. Bodies over a size limit are refused.
-- The output cap (32,768 tokens, D-50) covers reasoning and answer together. Basalt's `answer-room` setting, `auto` by default, keeps output tokens for closing the thinking and for the answer. Strata's version of it ended the thinking when a quarter of the cap was left, which left about 8,192 tokens for the answer at the full cap. How Basalt's `auto` divides the cap is checked (V-27). Basalt refuses a `max_tokens` larger than the remaining context with status 400, unless `fit-max-tokens` is on, and the gateway relays that 400. Whether `fit-max-tokens` is turned on is Open, and is decided at the Basalt session. This cap is a deliberate limit on how long one reply holds the machine, about 5 minutes at the owner's measured 100 to 120 tokens per second (section 7.3). Whether the gateway also sets a reasoning budget is decided in phase 1.
+- The output cap (32,768 tokens, D-50) covers reasoning and answer together. Basalt's `answer-room` setting, `auto` by default, keeps output tokens for closing the thinking and for the answer. How Basalt's `auto` divides the cap is checked (V-27). Basalt refuses a `max_tokens` larger than the remaining context with status 400, unless `fit-max-tokens` is on, and the gateway relays that 400. Whether `fit-max-tokens` is turned on is Open, and is decided at the Basalt session. This cap is a deliberate limit on how long one reply holds the machine, about 5 minutes at the owner's measured 100 to 120 tokens per second (section 7.3). The gateway sets no reasoning budget of its own.
 - It refuses remote image links.
-- It always asks Basalt for a streamed reply. A streamed client request is passed through as the reply arrives. For a client that asked for a plain reply, the gateway assembles the standard chat completion from the stream in memory and returns it when the reply ends. The assembled reply drops a tool call that the output cap cut off, as Strata's own plain replies did. If the client disconnects, the gateway closes the upstream connection so Basalt stops generating. Strata stopped within about 0.13 seconds for plain and streamed requests alike (V-04). Basalt logs a request ended this way as `disconnect`, and V-04 is repeated on Basalt.
-- It times out a reply that stalls. Because every upstream reply is a stream, a hang shows as silence. The wait for Basalt's first byte is limited to 300 seconds, which covers its model reload of about 222 seconds after an engine crash (Phase 1 acceptance run, 2026-12-11). Once the reply has started, 60 seconds without a byte ends it. Both are admin settings. A stalled streamed reply fails the client's stream, so a cut-off reply never looks complete, and a stalled plain reply is answered `model_unavailable`.
-- An error that Basalt reports inside its stream is answered `model_unavailable` to a plain client and recorded as an error for every client. The error forms the gateway recognizes were Strata's. Basalt's are checked when V-03 is repeated. A streamed client receives the stream unchanged. Only the fact of the error is recorded, never its message.
-- Strata returned `usage` and `timings` on plain and streamed replies, with or without `stream_options.include_usage`, and sent reasoning text in `reasoning_content` (V-03). Basalt documents a `timings` object with fields of its own (`prompt_ms`, `decode_ms`). Whether it returns `usage` on both kinds of reply, and which field carries reasoning, are checked when V-03 is repeated on Basalt. The counts in section 11.2 come from `usage`.
+- It always asks Basalt for a streamed reply. A streamed client request is passed on line by line as the reply arrives. For a client that asked for a plain reply, the gateway assembles the standard chat completion from the stream in memory and returns it when the reply ends. The assembled reply drops a tool call that the output cap cut off. If the client disconnects, the gateway closes the upstream connection so Basalt stops generating. Basalt logs a request ended this way as `disconnect`, and V-04 is repeated on Basalt.
+- It times out a reply that stalls. Because every upstream reply is a stream, a hang shows as silence. The wait for Basalt's first byte is limited to 300 seconds, which covers its model reload of about 222 seconds after an engine crash (Phase 1 acceptance run, 2026-12-11). Once the reply has started, 60 seconds of waiting for Basalt without a byte end it. Both are admin settings. A client that reads nothing for as long is cut off too, so that it does not hold the machine.
+- A cut-off reply never looks complete. When Basalt stalls, breaks off, or ends a reply without a finish reason or `[DONE]`, a streamed client receives a last event with the error `model_unavailable` and then a normal end of the stream, which OpenCode repeats. A plain client is answered `model_unavailable`. A reply cut off by the end of a turn or by a disabled account breaks the stream instead, and the plugin tells the person why.
+- An error that Basalt reports inside its stream is answered `model_unavailable` to a plain client and recorded as an error for every client. The error forms the gateway recognizes were Strata's. Basalt's are checked when V-03 is repeated. A streamed client receives Basalt's own error event. Only the fact of the error is recorded, never its message.
+- Basalt returned `usage` on the plain and the streamed replies of the phase 1 run. It documents a `timings` object with fields of its own (`prompt_ms`, `decode_ms`). Which field carries the reasoning text is checked when V-03 is repeated on Basalt. The counts in section 11.2 come from `usage`, which arrives at the end of a reply. **A cancelled or cut-off reply therefore counts no tokens,** only its time.
 - After each reply it records counts and timings (section 11.2). It never records the text, and no setting enables content logging.
 
 Errors use one format that OpenAI-compatible clients already understand.
@@ -586,8 +609,13 @@ Errors use one format that OpenAI-compatible clients already understand.
 {
   "error": {
     "code": "machine_busy",
-    "message": "The machine is in use until 3:00 PM. You are 1st in line.",
-    "details": { "free_at": "2026-12-01T21:00:00Z", "queue_position": 1 }
+    "message": "The machine is in use by Person A until 3:00 PM. You are 1st in line.",
+    "details": {
+      "free_at": "2026-12-01T21:00:00.000Z",
+      "queue_position": 1,
+      "reason": "held",
+      "free_at_may_move": false
+    }
   }
 }
 ```
@@ -596,17 +624,17 @@ Errors use one format that OpenAI-compatible clients already understand.
 |---|---|
 | `machine_busy` | Someone else holds the machine. The reply includes when the machine should be free, and the caller's queue position if the caller is in the queue. A refused request does not place the caller in the queue (section 4.5). |
 | `turn_ended` | The caller's turn ended while a request was waiting. |
-| `model_unavailable` | Basalt is down or still loading, stopped answering, or reported an error in its reply. |
+| `model_unavailable` | Basalt is down or still loading, stopped answering, or reported an error in its reply. While the model is not loaded, the reply asks the client to wait 45 seconds before each retry, so that OpenCode's retries outlast a restart of Basalt by the watchdog. |
 | `account_disabled` | The account or device key is no longer valid. |
 | `client_too_old` | The client must be updated first (D-26). |
 
-The HTTP status code that carries `machine_busy` is settled by test V-05.
+`machine_busy` and `turn_ended` carry the HTTP status 423, which OpenCode does not retry by itself (V-05). The other codes, such as those for a refused enrollment or booking, are in `shared/src/errors.ts`.
 
 ### 7.3 Model selection
 
 Confirmed (D-49). The owner has chosen Qwen3.8-Flash-Next at IQ3_S quantization, from direct experience with it. No benchmark decides the choice, and no test gates the build.
 
-Basalt does not run GGUF files. It runs its own `.basalt` packs, published as `jesdga/Qwen3.8-Flash-Next-Basalt`, and offers no IQ3_S pack. The nearest is `UD-IQ3_XXS`. Basalt's default is `NVFP4-DQ6_K`. Which pack replaces IQ3_S is Open (Q-24).
+Basalt does not run GGUF files. It runs its own `.basalt` packs, published as `jesdga/Qwen3.8-Flash-Next-Basalt`, and offers no IQ3_S pack. The nearest is `UD-IQ3_XXS`. Basalt's default is `NVFP4-DQ6_K`. The workstation serves a pack that was converted locally from the IQ3_S files, under the model ID `qwen3.8-flash-next-iq3_s`, and every acceptance run used it. Which pack is used in the long run is Open (Q-24).
 
 The workstation session recorded the model under Strata (`docs/results/workstation-session.md`, Part B): the file `Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S` in two GGUF shards, Strata model ID `qwen3.8-flash-next-iq3_s`, and a context of 262,144 tokens. Strata states an output limit of 262,136 tokens. The gateway caps output at 32,768 tokens (D-50). Strata reports no checksum for the model files. Under Basalt the model name in the API is the pack's own name unless the `alias` setting changes it. The Basalt session records the pack, its SHA-256, the model name and the limits again. These values are set in configuration. The control service does not depend on which model runs behind it.
 
@@ -631,30 +659,38 @@ One custom service runs the server side (D-09, Confirmed).
 | Identity | Accounts, enrollment with a student ID, one-time codes, device keys, and profile files (section 5). |
 | Scheduler | Bookings, turns, the queue, and timers (section 4). |
 | Gateway | The turn check, request filtering, the proxy to Basalt, and usage counts (section 7.2). |
-| Records | Request records, turn history, the audit log, and retention jobs (section 11). |
-| Telemetry | Samples GPU and system readings and Basalt's metrics for the admin screens (section 10.3). |
+| Records | Request records, projects, security events, the audit log, and retention jobs (section 11). |
+| Telemetry | Samples the GPU readings of Basalt's status endpoint every 15 seconds (section 10.3). |
+| Statistics | Works out the figures of the Usage, Hardware and System screens and of the dashboard. |
+| Dashboard | Draws the managers' web page (D-58). |
+| Operations | Alerts, backups, log files, and the detailed health check (sections 11.6 and 13). |
 
-One process contains all five. They share one database and one in-memory view of who holds the machine.
+One process contains them all. They share one database and one in-memory view of who holds the machine. The process has one thread, so a statistics page over a whole year can hold back a running reply for about a tenth of a second.
+
+Two more programs share the code and run outside this process with administrator rights: `irl-setup`, which creates the first accounts, installs releases and restores backups, and the watchdog (section 13.1).
 
 ### 8.2 API groups
 
-Proposed. The client and its plugin are the only callers. Every staff and admin function in the TUI goes through this API.
+Proposed. Every staff and admin function in the TUI goes through this API. Besides the client and its plugin, only a manager's browser, a laptop that installs the client, and monitoring call the service.
 
 | Group | Caller | Credential | Examples |
 |---|---|---|---|
 | `/v1/*` | The client | Device key | Chat completions, model list |
 | `/api/client/*` | The plugin | Device key | Status, queue, calendar, bookings, "I'm here", "still here", release, extend, declared project, own usage records, own devices, one-time codes, own profile file, the usage rules and the notice |
 | `/api/device/*` | The client, before it has a key | A student ID, and a one-time code where one is required. Rate limited. | Enrollment |
-| `/api/admin/*` | The plugin, for an admin | Device key of an account with the admin role. The role is checked on every call. | People, roles, one-time codes, devices, profile files, projects, bookings, maintenance, settings, usage statistics, hardware readings, audit log |
-| `/healthz` | Monitoring | None | Up or down, with no details. A second, detailed check reports whether Basalt answers. It is served on loopback only, for the watchdog (section 13.1). |
+| `/api/admin/*` | The plugin, for an admin | Device key of an account with the admin role. The role is checked on every call. | People, roles, one-time codes, devices, profile files, projects, bookings, the current turn, maintenance, settings, usage statistics, hardware readings, system state, alerts, backups, security events, the dashboard's viewers, audit log |
+| `/dashboard/*` | A manager's browser | A personal link that works once within 7 days, then a session cookie that ends 180 days after the last visit | The managers' page (D-58) |
+| `/install/*` | An installer or `irl-update` | None. The files hold no secret and are signed. | The client part of the newest release that was installed (section 9.4) |
+| `/healthz` | Monitoring | None | Up or down, with no details |
+| `/health/detail`, on a loopback port of its own | The watchdog | None | The engine's state, maintenance and the start time (section 13.1). It has its own port because a reverse proxy on the same machine makes every request arrive from loopback. |
 
-Every request body is checked against a schema before any other code processes it. The same schemas are shared by the service and the plugin.
+Every request body is checked against a schema before any other code processes it. The same schemas are shared by the service and the plugin. The service checks strictly. The client reads replies tolerantly, because the two are updated at different times: an unknown value reads as unknown and offers no action, an unknown card or event is dropped, and the status line says so when the versions do not match.
 
 All staff traffic reaches the service from one address, the entry point's, so rate limits are never keyed on a network address alone (D-32, Proposed). Enrollment attempts are limited for each account, and a service-wide cap is set well above normal lab use (section 5.6). A person on the Wi-Fi who fails deliberately can delay new enrollments. That person cannot lock out a device that is already enrolled.
 
 ### 8.3 Live status
 
-The client keeps one server-sent events connection open for status changes: a turn granted, minutes left, a card due, a new queue position, a new-device notice. If that connection fails, the client polls every few seconds.
+The client keeps one server-sent events connection open for each open folder. It carries status changes: a turn granted, minutes left, a card due, a new queue position, a new-device notice. If that connection fails, the client polls every few seconds.
 
 The same connection is the "still open" signal for queue members (S-18).
 
@@ -664,7 +700,7 @@ Proposed.
 
 | Table | Contents |
 |---|---|
-| `users` | Display name, keyed hash of the student ID, role, status, and whether new devices require a code |
+| `users` | Display name, keyed hash of the student ID, role, status, first enrollment, and whether new devices require a code |
 | `profiles` | One Markdown profile file per account, with the time and the author of the last change |
 | `enrollment_codes` | Hash of the one-time code, the account it is for, expiry, who issued it |
 | `devices` | Hash of the device key, account, device name, platform, time of enrollment, last used |
@@ -675,15 +711,17 @@ Proposed.
 | `outages` | When the service or the model was down, so that timers can be paused and time credited (S-22) |
 | `scheduler_state` | One row with the heartbeat time and the maintenance switch |
 | `turns` | Holder, kind (booked or walk-up), start, end, why it ended |
-| `requests` | One row of counts and timings per model request |
-| `hardware_samples` | GPU and system readings over time |
-| `daily_totals` | Per-person and per-project totals, kept after request rows expire |
+| `turn_projects` | The projects that each turn served, with counts, kept after request rows expire |
+| `requests` | One row per model request: person, turn, project, outcome, counts and timings |
+| `hardware_samples`, `hardware_hourly` | GPU readings, and their hourly averages and highest values |
+| `daily_totals`, `daily_project_totals` | Totals per person and day, and per project, kept after request rows expire |
+| `viewers`, `viewer_links`, `viewer_sessions` | The dashboard's viewers, with hashes of their unused links and of their browser sessions |
+| `backup_runs`, `alerts` | The result of each backup, and each alert with who marked it as read |
 | `security_events` | Failed enrollment attempts, rate-limit hits and similar events |
 | `audit_log` | Admin actions and device enrollments: who did what, to what, and when |
-| `notices` | The text of the usage rules and of the short "what is recorded" notice |
-| `settings` | Timers, caps and other admin settings |
+| `settings` | Timers, caps and other admin settings, and the texts of the usage rules and the notice |
 
-The audit log is append-only. Each entry stores a hash of the entry before it, so an edited or deleted row appears as a broken chain (D-28, Proposed). When old entries are pruned, a checkpoint entry carries the last removed hash, so the rest of the chain can still be verified.
+The audit log is append-only. Each entry stores a hash of the entry before it, so an edited or deleted row appears as a broken chain (D-28, Proposed). When old entries are pruned, a checkpoint entry carries the last removed hash, so the rest of the chain can still be verified. The service checks the chain at each start and every night, and raises an alert when it is broken.
 
 ### 8.5 Storage
 
@@ -691,10 +729,12 @@ SQLite in write-ahead mode, as one file with one writer.
 
 At this scale (fewer than 15 people and a few requests a minute) that is far more than sufficient. There is also no database server to run or patch.
 
+Only the start of the service migrates an existing database, and migrations go forward only. The setup commands that work on accounts refuse a database of another schema. A restore and `install-release` accept an older one and leave its schema as it is. The service refuses to start without a database, because an empty new one would hide the loss.
+
 ### 8.6 Configuration and secrets
 
 - Settings that admins change are kept in the database.
-- Deployment settings are kept in one configuration file.
+- Deployment settings are kept in one configuration file: addresses, folders, the engine and the model, and the sections for the watchdog, release keys and backups. Paths and backup keys are there and not among the admin settings, so that a stolen admin device cannot redirect them. The folders for data, secrets, logs, client files and administrators' files may not overlap, because the service may write to some of them only.
 - Secrets are split by process. The control service keeps the engine's API key and the key for the student ID hash in files that only its account can read. Basalt's configuration holds no key, and its documentation does not allow one there. Basalt reads the key from a file named by `--api-key-file`, which only the Basalt account and the owner can read. The key itself is never a process argument. The reverse proxy keeps the DNS token under its own account.
 
 ## 9. The client
@@ -706,7 +746,8 @@ The client is stock OpenCode V2 at a pinned version, plus the IRL plugin, shippe
 The rules that keep it inexpensive to maintain (D-17, Proposed):
 
 - The pinned version moves on the project's schedule: monthly, or sooner for a security fix.
-- Before each release a compatibility checklist runs: sign-in and the greeting, busy handling, the status line, the cards, the screens, and the VS Code extension.
+- Before each release, `bun run check:opencode` must pass (Confirmed). It must also pass before a new OpenCode version is merged (Proposed). It runs the installed client in the real OpenCode program against the real service, on macOS or Linux. It is not part of CI.
+- A compatibility checklist also runs before each release: sign-in and the greeting, busy handling, the status line, the cards, the screens, and the VS Code extension.
 - OpenCode's TUI plugin API has changed in several releases. If a new version breaks the plugin, the plugin is fixed before the new pin ships.
 - The README states that the client uses OpenCode and is not built by the OpenCode team or affiliated with it.
 
@@ -714,7 +755,7 @@ The rules that keep it inexpensive to maintain (D-17, Proposed):
 
 | Part | Runs in | Function |
 |---|---|---|
-| Server part | The local OpenCode server | Enrollment and key storage. Adds the key and the declared project to model requests. Fetches the person's profile file at the start of a session and adds it to the agent's instructions. Adds the person's memory notes and gives the IRL model the memory tool. On a `machine_busy` or `turn_ended` reply it holds the request. If the request was a person's instruction it joins the queue. If it was an automatic request it pauses the agent and shows the Rejoin card (S-27). It sends the held request again when the turn is granted (S-25). Applies the model limits that the service publishes. Keeps the status connection open. |
+| Server part | The local OpenCode server | Enrollment and key storage. Adds the key and the declared project to model requests. Fetches the person's profile file at the start of a session and adds it to the agent's instructions. Adds the person's memory notes and gives the IRL model the memory tool. On a `machine_busy` or `turn_ended` reply it holds the request. If the request was a person's instruction it joins the queue. If it was an automatic request it pauses the agent and shows the Rejoin card (S-27). It sends the held request again when the turn is granted (S-25), or when the service reports that the machine has stayed free (S-27). Applies the model limits that the service publishes, and keeps the last ones for the next start. Keeps the status connection open. |
 | TUI part | The terminal interface | The student ID prompt, the status line, warnings, the "Are you still there?" card, the Rejoin card, new-device notices, the project picker, and the commands and screens in section 10. |
 
 **Sign-in and greeting (D-51, Confirmed; D-52, Proposed).** The first time the IRL model is selected on a laptop, the plugin asks "Enter student ID for IRL Agent", with an optional one-time code line under it. After enrollment, and then once each time the client starts on the IRL model, it greets the person by name, typed out as if someone were typing into the terminal. The details are in the client plugin design, section 5.6.
@@ -723,7 +764,13 @@ The rules that keep it inexpensive to maintain (D-17, Proposed):
 
 **Memory (D-53, Confirmed; D-54, Proposed).** The agent saves short notes about the person's coding style, conversation style and current projects as it works, inside the person's own turn, so memory takes no GPU time of its own. Each save shows in the conversation as it happens. The notes are kept in a file on the person's laptop, never on the workstation, and admins cannot see them. At the start of a session the plugin adds them to the IRL model's instructions after the profile. Other models do not receive them. `/memory` shows, edits and turns off the notes. The details are in the memory design (`docs/superpowers/specs/2026-12-11-memory-design.md`).
 
-Tests V-05, V-06, V-19 and V-20 confirm what works before the plugin is designed in detail. A need the plugin cannot meet goes back to the owner (D-08).
+**One instance per folder.** OpenCode runs the server part once for each folder that is open in a window, and each instance has its own status connection and its own held requests. The window shows one instance and sends every button and command to it: the one with a paused request, else the one with a waiting request, else that of the folder in which the client started.
+
+**Lost connections (D-59, Confirmed).** A request that cannot reach the service is answered with status 503, which OpenCode retries for about 80 seconds, so a short loss of Wi-Fi or a restart of the service does not end an agent's run. The plugin writes failures to a small local file: the time, the operation and a code, never content.
+
+**What a request carries.** Only the headers that the service reads: the content type, the device key, the client's version and the project. The runtime adds its own, such as `Host` and `User-Agent`.
+
+Tests V-05, V-06, V-19 and V-20 confirmed these mechanisms (`docs/results/phase-3-client-tests.md`). A need the plugin cannot meet goes back to the owner (D-08).
 
 ### 9.3 Shipped configuration
 
@@ -738,6 +785,8 @@ Proposed (D-25).
 | Model for titles and other helper calls | The model of the provider in use | A helper call never goes to a provider the person did not choose. |
 | Built-in updater | Off | The launcher turns it off. Staff run the version the project pinned. |
 | Web search | Off by default | It sends queries to outside search services. |
+| Fetching a web page | Ask first | The address goes to an outside server, and the page can steer the agent. |
+| Pairing OpenCode's server with another device | Refused | It would open the local server to others (section 9.5). |
 | Shell commands | Ask first | A local model makes more mistakes than a frontier one. |
 | Files outside the project folder | Ask first | Same reason. |
 | Files inside a `.opencode/` folder | Ask first before an edit | A plugin written there runs with the person's rights (section 9.7). |
@@ -750,14 +799,15 @@ Test V-17 lists everything the client contacts on the network, so that nothing l
 
 ### 9.4 Installation and updates
 
-Proposed (D-26). The installer and signed releases belong to staff rollout (section 19, phase 5).
+Proposed (D-26). Everything in this section is built. No release for staff has been made yet, because the holders of the signing keys are not decided (Q-17).
 
-- An install script for each operating system installs the pinned OpenCode release from its official source, checked against a checksum recorded in this repository, with the plugin, the configuration, the launcher and the VS Code extension copy.
-- The launcher is the command staff run. It is `irl` (D-56, Proposed). It starts the pinned OpenCode with the client's own configuration, data folders and service settings, so a personal OpenCode installation is untouched, and it turns off outside contacts the person did not choose. It also sets `OPENCODE_DISABLE_PROJECT_CONFIG=1` and `OPENCODE_DISABLE_CLAUDE_CODE=1`, so a repository's configuration and the person's Claude Code files stay out of the client (section 9.7). It records the person's own `OPENCODE_CONFIG_PROJECT_DISABLE` in `IRL_ORIGINAL_OPENCODE_CONFIG_PROJECT_DISABLE` and unsets it, because a value of `0` would override the first variable. It runs OpenCode with a private server, and passes `irl mcp add` on with `--global`, so the server is added to the person's own configuration and not to the current folder. Before it opens the full client, it checks for a repository's OpenCode plugins and asks first (section 9.7).
+- The service publishes the client part of a release at `/install/`. A short script for each operating system checks the release's signature and starts its installer. That installs the pinned OpenCode from its official source, checked against a checksum recorded in this repository, with the plugin, the configuration, the launcher and, after a question, the VS Code extension copy.
+- The first installation trusts the address it came from, so the script shows the fingerprints of its keys for comparison. On Windows the installer adds `irl` to the `PATH`. On macOS and Linux it asks once before it does (Confirmed).
+- The launcher is the command staff run. It is `irl` (D-56, Proposed). It starts the pinned OpenCode with the client's own configuration, data folders and service settings, so a personal OpenCode installation is untouched, and it turns off outside contacts the person did not choose. It also sets `OPENCODE_DISABLE_PROJECT_CONFIG=1` and `OPENCODE_DISABLE_CLAUDE_CODE=1`, so a repository's configuration and the person's Claude Code files stay out of the client (section 9.7). It records the person's own `OPENCODE_CONFIG_PROJECT_DISABLE` in `IRL_ORIGINAL_OPENCODE_CONFIG_PROJECT_DISABLE` and unsets it, because a value of `0` would override the first variable. The other variables of the person that it replaces are recorded in the same way, and the plugin gives commands that the agent runs the person's own values back. It runs OpenCode with a private server, and passes `irl mcp add` on with `--global`, so the server is added to the person's own configuration and not to the current folder. Before it opens the full client, it checks for a repository's OpenCode plugins and asks first (section 9.7).
 - The project's own parts are built from tagged commits and signed. The signing keys are kept off shared machines.
-- The installer trusts two signing keys, so one can be replaced without breaking old installers. Who holds them is open (Q-17).
+- A release may be signed by either of two keys, so one can be replaced without breaking old installers. A laptop takes over a new list of keys only from a newer release that a key it already trusts has signed. Who holds them is open (Q-17).
 - The client's version is the IRL release version, which the plugin sends with each request. The service publishes a recommended and a minimum client version. A client below the minimum receives `client_too_old`.
-- Updating means running the installer again. It keeps the person's `opencode.json` and `cli.json` (section 9.3).
+- Updating means running `irl-update`, the installer kept on the laptop. It trusts the keys on the laptop and not the server, refuses an older release, and keeps the person's `opencode.json`, `cli.json` and sign-in. It asks first when an `irl` is open, because an update stops a request that waits or runs there. `irl-update --previous` goes back to the version before, without the network.
 
 ### 9.5 Editor integration
 
@@ -770,13 +820,13 @@ The TUI also runs inside VS Code (D-38, Proposed). The facts below were checked 
 
 The interface inside VS Code is the same TUI, so the status line, the cards and the screens need no second implementation. Test V-21 confirms that they appear as they do in a plain terminal.
 
-**Unsupported interfaces (D-37).** OpenCode's browser interface and desktop app are not supported. OpenCode serves its browser interface from the local server by default, protected by a password. Whether a setting turns it off is checked in V-17. The plugin has no part for it, so the status line, the cards and the screens do not appear there. The project releases no build of the desktop app.
+**Unsupported interfaces (D-37).** OpenCode's browser interface and desktop app are not supported. OpenCode serves its browser interface from the local server by default, protected by a password. No setting turns it off (V-17). The plugin has no part for it, so the status line, the cards and the screens do not appear there. The project releases no build of the desktop app.
 
 The local server can run commands, so it must stay private to the laptop. It listens on the laptop's loopback address only and keeps its password. Test V-16 confirms that no other device on the Wi-Fi, and no web page, can reach it.
 
 ### 9.6 Device key storage
 
-OpenCode keeps saved credentials in its database, under the launcher's data folder. Test V-12 checks who can read that file.
+The plugin keeps the device key in a state file of its own in the client's data folder. On macOS and Linux only the person can read the file. On Windows it has the access rights of the person's profile folder. OpenCode's own credential store cannot hold a key for a provider that only the configuration defines (V-12).
 
 A stolen key works only from makerspace Wi-Fi, and the person or an admin can remove the device (section 5.5).
 
@@ -838,11 +888,11 @@ When another model is in use, three things differ.
 - **The service records nothing.** The request does not pass through the gateway, so no usage record exists for it.
 - **The promise in section 11 does not cover it.** Prompts and code go to the provider the person chose and are handled under that provider's terms. The short notice says so (section 11.4), and the status line shows which model is active (Proposed).
 
-Two points are checked before this is built (V-22). Each provider's current terms must allow a personal subscription to be used through this client. They must also allow the `claude` tool to be shipped inside the installer. Where shipping it is not allowed, the installer fetches it from its official source instead.
+Each provider's current terms must allow this use (V-22). For Anthropic they do, with the `claude` tool fetched from its official source (D-57). For OpenAI neither a permission nor a refusal was found. The ChatGPT sign-in stays as OpenCode offers it, and the project does not advertise it until the owner decides.
 
 ## 10. TUI screens
 
-The TUI is the only interface (D-37, Confirmed). Every staff and admin function is a command, a card or a screen in it. The commands and screens in this section are Proposed. They are built with the commands and custom screens of the plugin API (section 9.1), and test V-06 confirms that the API can carry them.
+The TUI is the only interface (D-37, Confirmed). Every staff and admin function is a command, a card or a screen in it. The commands and screens in this section are Proposed. They are built with the commands and custom screens of the plugin API (section 9.1).
 
 ### 10.1 Screens and commands for all staff
 
@@ -862,10 +912,10 @@ The TUI is the only interface (D-37, Confirmed). Every staff and admin function 
 
 Some items need no command.
 
-- The status line is always in the footer (section 4.6).
-- The "Are you still there?" card (S-09), the Rejoin card (S-27), the warnings before a booking starts (S-12) and the "I'm here" action (S-14) appear when a rule calls for them.
+- The status line is always in the bottom row (section 4.6).
+- The "Are you still there?" card (S-09), the Rejoin card (S-27), the warnings before a turn must end (S-12) and the "I'm here" action (S-14) appear when a rule calls for them.
 - A new-device notice appears when a device is enrolled on the person's account (section 5.6).
-- At a person's first sign-in the client shows the short notice and the usage rules (section 5.2). Neither needs acceptance.
+- At a person's first sign-in on each laptop, and again after the notice has changed, the client shows the short notice and the usage rules (section 5.2). Neither needs acceptance.
 - The project picker asks once per working folder which project the work is for (section 11.4).
 - The memory tool's entry appears in the conversation whenever the agent saves, changes or removes a note (section 9.2).
 
@@ -875,22 +925,23 @@ Some items need no command.
 
 | Screen | Function |
 |---|---|
-| People | Adding people with a display name, a student ID and a role. Disabling accounts, changing roles, and issuing one-time codes. Viewing and editing any profile file. |
+| People | Adding people with a display name, a student ID and a role. Correcting a student ID. Disabling accounts, changing roles, and issuing one-time codes. Viewing and editing any profile file. |
 | Devices | Every enrolled device with its account and last-used time. Removing any device. |
 | Bookings | Cancelling any booking, ending a turn, blocking out maintenance time, and switching maintenance mode (S-20). |
 | Projects | The list that people choose from. |
 | Usage | Usage statistics (section 10.3). |
 | Hardware | Hardware utilization as text charts (section 10.3). |
-| Settings | Timers, caps, retention, and the text of the usage rules and the notice. |
+| Settings | Timers, caps, retention, client versions, the dashboard's prices, and the text of the usage rules and the notice. |
 | Audit log | Every admin action and every device enrollment. |
-| System | Versions, health, disk space, certificate expiry, the last backup, and recent security events. |
+| System | Alerts, versions, health, the watchdog's last run, disk space, the last backup, and recent security events. Runs a backup at once. Certificate expiry reads "not set up yet" and waits for Q-04. |
+| Viewers | Who can open the managers' dashboard (D-58). Adds and removes a viewer, and makes a new personal link. |
 
 ### 10.3 Usage and hardware views
 
 Hardware utilization appears as text charts in the admin screens. A separate Grafana setup is deferred (D-10, Confirmed).
 
-- **Use:** hours held per person and per project, booked hours against hours used, no-shows, quiet releases, queue waits, and the busiest hours.
-- **Machine:** GPU load, video memory, temperature, power, tokens per second, time to first token, uptime and errors.
+- **Use:** hours held per person, machine time and booked hours per project, booked hours against hours used, no-shows, quiet releases, queue waits, and the busiest hours. A turn can serve several projects, so hours held are not divided among them.
+- **Machine:** GPU load, video memory, temperature, power, tokens per second, time to first token, requests, errors and outages. The readings come from Basalt's status endpoint. Timings reach back only as far as request records are kept.
 
 A text chart shows a trend and a current value. Finer detail is what Grafana would add later.
 
@@ -921,7 +972,7 @@ Retention periods are Proposed (D-21).
 | Data | Purpose | Retention | Visible to |
 |---|---|---|---|
 | Name and role | To identify who has an account | While the account exists, plus one year | The person, admins |
-| Student ID, as a keyed hash | Sign-in on a new laptop | Until the account is disabled | No one. The full number is never displayed or logged. |
+| Student ID, as a keyed hash | Sign-in on a new laptop | Until the account is disabled or the ID is corrected | No one. The full number is never displayed or logged. |
 | Profile file | To tell the agent who it is working with | Until the account is disabled | The person, admins |
 | Device names and last-used times | So that people can identify and remove devices | Until removed or expired | The person, admins |
 | Bookings and turns | The sharing rules, and usage per person | One year | Everyone sees current and upcoming ones. Each person sees their own history. Admins see all history, and so do the owner's managers on the dashboard (D-58). |
@@ -929,6 +980,9 @@ Retention periods are Proposed (D-21).
 | Hardware readings | Machine health | Fine detail for 2 days, coarser detail for one year | Admins |
 | Audit log | Accountability for admin actions and device enrollments | Two years | Admins |
 | Failed enrollment attempts and other security events | Detecting attacks | 30 days | Admins |
+| Outages of the service or the model | Held time, charges and the Hardware screen | As long as the records that need them | Admins |
+| Alerts | Telling admins of failures | 90 days after they clear | Admins |
+| Dashboard viewers: name, last visit, hashes of links and sessions | Access to the dashboard | The name until an admin removes the viewer, a link 7 days, a session 180 days after the last visit | Admins |
 
 The keyed hash limits casual exposure of the student ID only (section 5.2). The profile file is stored as account data. Inside a model request it is request content, which the gateway does not record (section 9.2).
 
@@ -942,19 +996,19 @@ The keyed hash limits casual exposure of the student ID only (section 5.2). The 
 - Passwords. None exist.
 - Network addresses of staff devices. The service sees one address for the whole lab.
 
-Settings support this. The gateway has no content logging. Basalt's request lines stay off, its totals file is turned off, and the conversation cache's disk tier stays off, its default (sections 7.1 and 12.5). Basalt always writes an engine log, which V-15 checks.
+Settings support this. The gateway has no content logging. Basalt's request lines stay off, and so does the conversation cache's disk tier, its default (sections 7.1 and 12.5). Its totals file is to be turned off. Basalt still wrote it in the phase 1 run, so the setting is to be checked on the workstation. Basalt always writes an engine log, which V-15 checks.
 
-The reverse proxy logs request lines only, never bodies.
+The reverse proxy, once it is built, logs request lines only, never bodies. It must log neither paths nor `Referer` headers under `/dashboard/open/`, because such a path holds a viewer's personal link.
 
 Settings only state intent, so the disk is checked as well. Test V-15 types marker text into prompts and then searches the workstation for it, including the engine's logs, temporary folders and crash dumps.
 
-Windows can also move memory to its page file. The disk is not encrypted (section 11.7), so the page file is not protected at rest. It is cleared at shutdown, and the exposure that remains is an accepted risk (section 12.5).
+Windows can also move memory to its page file. The disk is not encrypted (section 11.7), so the page file is not protected at rest. The design clears it at shutdown (section 13.2). The phase 5 run found the setting off, and it is still to be turned on. The exposure that remains is an accepted risk (section 12.5).
 
 ### 11.4 The usage rules, the notice and the declared project
 
-**The usage rules.** A short text states what the service is for: IRL projects only, and nothing illegal or harmful. The client shows it at a person's first sign-in and asks for no acceptance (D-16). The owner and supervisors write it (Q-18).
+**The usage rules.** A short text states what the service is for: IRL projects only, and nothing illegal or harmful. The client shows it together with the notice and asks for no acceptance (D-16). The owner and supervisors write it (Q-18).
 
-**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins and the owner's managers can see this. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). It points to `/records`. The client shows it once, at a person's first sign-in, and asks for no acceptance. The owner chose the short form because the service stores so little.
+**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins and the owner's managers can see this. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). It points to `/records`. The client shows it at a person's first sign-in on each laptop, and again after its text has changed, and asks for no acceptance. The owner chose the short form because the service stores so little.
 
 `/notice` shows the note and the usage rules again at any time. `/records` shows each person what the service holds about them. That includes the profile file that admins can read, and the fact that a keyed hash of their student ID is stored. The hash itself is shown to no one (section 11.2).
 
@@ -964,18 +1018,22 @@ The choice is self-declared, so a person can select the wrong one. Its value is 
 
 ### 11.5 Retention
 
-A nightly job deletes rows that are past their retention period.
+A job deletes rows that are past their retention period. It runs at each start of the service and then every 24 hours.
 
 Records of a disabled account follow the same schedule. The name is removed one year after the account is disabled. The student ID hash and the profile file are deleted when the account is disabled.
 
+Encrypted backups keep a row for up to 10 weeks longer, and the copies made before an upgrade for up to 30 days.
+
 ### 11.6 Backups
 
-Proposed (D-27).
+Proposed (D-27). Built and tried in the phase 5 acceptance run. Nightly backups start once Q-08 is answered.
 
-- A nightly copy of the database is encrypted with a public key.
+- After 3:00 AM the service makes a copy of the database, checks it, and encrypts it with the tool `age` to one or more public keys. The key for the student ID hash is backed up encrypted too, because without it a restored database could match no student ID.
 - The matching private key is held by admins, away from the workstation. The workstation cannot read its own backups.
-- 14 daily and 8 weekly copies are kept.
-- A restore is practiced before launch and once a term.
+- 14 daily and 8 weekly copies are kept. Only the nightly run deletes old copies, so a backup that an admin makes by hand leaves that morning's in place until the next night's run (Confirmed). That run keeps the newest copy of each day.
+- A broken audit chain raises an alert, and the backup is written all the same. Such a copy is restored only with an explicit option (Confirmed).
+- A restore ends every dashboard link and browser session. People and devices that were removed after the copy was made come back with it, so the runbook compares them with the lab's list.
+- A restore is practiced before launch and once a term. The service does not remind anyone. The procedure is in `docs/runbooks/backup-and-restore.md`.
 
 Where the copies are stored, and who holds the key, is open (Q-08).
 
@@ -987,13 +1045,13 @@ Three things limit the damage. No conversation content is stored (D-07). Every s
 
 Student IDs are the exception. The disk holds both the hashes and their key, so the numbers can be recovered (section 5.2), and the lab cannot replace them.
 
-A theft runbook lists what to revoke: device keys, one-time codes, the engine's API key, the DNS token and the TLS key.
+The theft runbook (`docs/runbooks/backup-and-restore.md`, Part 6) lists what to revoke: device keys, one-time codes, the engine's API key, the DNS token and the TLS key.
 
 ### 11.8 Limits of this guarantee
 
 Someone with administrator rights on the workstation could change the software to capture traffic. No design can rule that out on a machine they control. The project owner administers the workstation, and campus IT does not manage it (section 2).
 
-This design collects no conversation content in normal operation, keeps all code in version control, and logs admin actions where every admin can read them. The notice states this plainly.
+This design collects no conversation content in normal operation, keeps all code in version control, and logs admin actions where every admin can read them. The notice states that prompts, replies and code are never stored.
 
 ## 12. Security
 
@@ -1021,9 +1079,9 @@ This design collects no conversation content in normal operation, keeps all code
 | Threat | Mitigation | Residual risk |
 |---|---|---|
 | An outsider tries to reach the service from the internet. | There is no route. The workstation accepts port 443 only from the entry point, and the entry point listens only on makerspace Wi-Fi. | A mistaken port forward on the makerspace router. The setup checklist covers it. |
-| Someone on makerspace Wi-Fi without an account probes the service. | TLS everywhere. Only enrollment works without a device key. It needs a student ID that matches an active account, and it is rate limited (section 5.6). | Flooding the service from inside the Wi-Fi. |
+| Someone on makerspace Wi-Fi without an account probes the service. | TLS everywhere. Without a device key, only enrollment, `/healthz`, the signed client files and the dashboard's sign-in page answer. Enrollment needs a student ID that matches an active account, and is rate limited (section 5.6). | Flooding the service from inside the Wi-Fi. |
 | A person on makerspace Wi-Fi who knows a staff member's student ID enrolls a device as that member. The person may be another staff member. | The service is reachable only from makerspace Wi-Fi. Admin accounts always require a one-time code, and any member can turn the code on (section 5.3). The member's other devices show a notice. The member or an admin can remove the device, and the audit log records every enrollment. | Accepted by the owner (section 12.5). Until the device is removed, the impostor can use the member's booking allowance, change their bookings, and appear in the records under their name. The device also holds the account's other rights, which section 12.5 lists. |
-| Someone on makerspace Wi-Fi guesses student IDs. | Enrollment attempts are rate limited for each account and across the service, and never by network address alone (D-32). Repeated failures alert the admins. Admin accounts always require a one-time code. | A correct guess enrolls a device on an account that has the code off. A flood of guesses can pause new enrollments until the limit resets. |
+| Someone on makerspace Wi-Fi guesses student IDs. | Enrollment attempts are rate limited for each account and across the service, and never by network address alone (D-32). A limit that is reached alerts the admins, and so do 20 attempts within 24 hours that match no account. Admin accounts always require a one-time code. | A correct guess enrolls a device on an account that has the code off. A flood of guesses can pause new enrollments until the limit resets. |
 | A device key is stolen, or a laptop is lost. | The key works only from makerspace Wi-Fi. The laptop's own lock protects the stored key. The device can be removed individually, its key expires after 180 days without use, and `/devices` shows its last use. The server holds only hashes. | Use of the key until it is noticed. A stolen admin key reaches the admin commands, because nothing further is asked before an admin change (section 5.4). |
 | A staff member tries to use the machine out of turn, or to act as an admin. | Every check runs on the server for every request. Each sharing rule and each admin endpoint has tests. | Bugs in those checks. |
 | A staff member tries to read someone else's records or profile file. | Every query is scoped to the account that the device key belongs to. Only admins can read another person's profile file. No conversation content exists to read. | Bugs in those checks. |
@@ -1031,7 +1089,8 @@ This design collects no conversation content in normal operation, keeps all code
 | A request makes the server fetch an internal address. | Remote image links are refused by the gateway. Basalt documents no `--offline` flag, so whether it would fetch one itself is checked (V-27). | None known. |
 | Another local user of the workstation attempts to access the model or the data. | Basalt requires an API key on its `/v1/*` routes. Its other routes are checked (V-27). The data folder is readable only by the service account. | Local administrators have unrestricted access. Any Basalt route that answers without the key. |
 | An upstream project or a dependency ships malicious code. | Versions are pinned and checksums recorded. Nothing updates itself. Release notes and diffs are read before an upgrade. Dependencies are kept few. | A harmful release that passes review. |
-| A tampered client build reaches staff laptops. | Releases are built from tagged commits and signed. The installer checks the signature. The repository requires two-factor sign-in and protects its main branch. | Theft of the signing key or the maintainer's account. |
+| A tampered client build reaches staff laptops. | Releases are built from tagged commits and signed. The installer checks the signature. Protection of the main branch and two-factor sign-in for the maintainer's account belong to the design; the branch protection is not set yet. | Theft of the signing key or the maintainer's account. |
+| Someone else opens the managers' dashboard with a link, a copied cookie or another site. | The page is read-only and shows no conversation content. A link works once and only for 7 days, the service stores only hashes of links and sessions, and the sign-in refuses a press that comes from another site. Removing a viewer ends every session at once. | Whoever uses a link before its owner is signed in until the viewer is removed, and so is the holder of a copied cookie. There is no sign-out, so access on a shared computer lasts as long. |
 | An admin misuses their access. | Admins see records and profile files only. Every admin action is logged where all admins can read it. No feature shows conversations. | Section 11.8. |
 | Someone edits a person's profile file to steer that person's agent. The editor may be an admin, or an impostor enrolled on the person's account. | An admin's edit is written to the audit log, and an impostor's enrollment raises a new-device notice. A device under first-day limits cannot edit the profile (section 5.6). The client shows a changed profile and asks the person to accept it before the agent receives it (section 9.7). The client asks before shell commands and other risky actions. | A person who accepts a changed profile without reading it and then approves a harmful command. |
 | Someone on the Wi-Fi intercepts traffic. | TLS with a publicly trusted certificate. The client never skips certificate checks. | None known. |
@@ -1049,23 +1108,14 @@ The client runs commands on staff laptops, so a harmful release is the most dama
 - Exact versions of OpenCode, Basalt and its Python packages, Caddy and every package are pinned. The lockfile is committed.
 - A checksum is recorded for every binary that is installed by hand or by the installer. Caddy is built from pinned source, because its DNS module is not in the standard build.
 - Every self-updater is turned off.
-- Dependencies are scanned for known advisories on every build.
+- Dependencies are scanned for known advisories on every build, and every Monday while nothing changes.
+- The Bun runtimes inside the compiled programs for other platforms are an exception: their checksums are not recorded.
 - The dependency list is kept short.
 - Releases are built from tagged commits only, and are signed. The VS Code extension copy is released in the same way (section 9.5).
 
 ### 12.5 Accepted risks
 
-**Sign-in with a student ID (D-39, Confirmed).** Student ID numbers are not secret. They are printed on ID cards, and makerspace staff see them in the course of their work. A person on makerspace Wi-Fi who knows a staff member's student ID can enroll a device as that member, unless the member has turned the code on. The impostor can use the member's booking allowance, change their bookings, and appear in the records under their name.
-
-Five things limit this exposure:
-
-- The service is reachable only from makerspace Wi-Fi.
-- Admin accounts always require a code.
-- The member's other devices show a notice.
-- Devices can be removed.
-- The audit log records every enrollment.
-
-The owner judges this secure enough for the lab and accepts the exposure that remains.
+**Sign-in with a student ID (D-39, Confirmed).** Student ID numbers are not secret. They are printed on ID cards, and makerspace staff see them in the course of their work. A person on makerspace Wi-Fi who knows a staff member's student ID can enroll a device as that member, unless the member has turned the code on. Section 12.3 names what such a person can do and what limits it. The owner judges this secure enough for the lab and accepts the exposure that remains.
 
 The mechanics in section 5 are Proposed, and they widen this reach. An enrolled device has the rights of its account, apart from the first-day limits in section 5.6. An impostor's device can therefore read the member's records immediately. After its first 24 hours it can also edit the member's profile file, remove the member's other devices, change the code setting and issue one-time codes, unless the member has removed it by then. Where the member has no other device, the first-day limits do not apply. The profile file matters most, because the member's agent reads it as instructions. The client shows any change to it and asks before the agent receives it (section 9.7).
 
@@ -1075,10 +1125,12 @@ The other accepted risks:
 - Basalt is young and unaudited, and so is Strata, which it forks. The design limits what reaches it, and cannot remove the risk.
 - Harmful or off-policy use is handled by policy and accountability, with no content monitoring.
 - A person can approve a harmful command on their own laptop.
+- Repeating the first installation line instead of using `irl-update` trusts the server again. The staff guide says not to.
 - A note planted in memory by text the agent read can steer later sessions. Each save is shown, and the person can remove it (section 9.7).
 - A person can send project code to an outside provider by choosing another model (D-44). The status line shows which model is active.
-- Prompt text can pass through the page file or a crash dump on the workstation. Clearing the page file at shutdown and test V-15 limit this and cannot rule it out. With the model loaded, about 57 of 64 GB of system memory is in use, which leaves little headroom. The page file has not yet been searched; that part of V-15 needs someone at the machine.
+- Prompt text can pass through the page file or a crash dump on the workstation. Clearing the page file at shutdown, which is still to be turned on (section 13.2), and test V-15 limit this and cannot rule it out. With the model loaded, about 57 of 64 GB of system memory is in use, which leaves little headroom. The page file has not yet been searched; that part of V-15 needs someone at the machine.
 - Basalt's conversation cache has a disk tier. It is off by default and has a switch of its own, and the smoke check after every upgrade confirms that it is still off (sections 7.1 and 7.3). Basalt always writes an engine log, which has no switch. V-15 checks what it holds.
+- Proposed, not yet accepted by the owner: setup commands such as `create-admin` and `issue-code` open the database in the data folder while the service runs. They first refuse a data folder that is a link. A compromised service account could still replace the folder with a junction between that check and the opening, and the elevated command would then open a database of its choosing. Closing this would mean stopping the service for these commands or moving them into the admin routes.
 - The workstation's disk is not encrypted (D-36). A stolen workstation or disk exposes the database and the secrets stored on it, and the student IDs can then be recovered from their hashes (section 11.7). No conversation content is stored (D-07), every stored secret can be revoked or replaced, and backups are encrypted separately (D-27).
 
 ### 12.6 Security verification track
@@ -1101,20 +1153,24 @@ A finding is fixed, or it is added to section 12.5 with the reason it is accepte
 
 ### 13.1 Processes and startup
 
-Everything runs as a native Windows service or task. No containers are used (D-18, Proposed). Docker on Windows normally starts only after someone logs in, which does not suit a machine that must return to service unattended.
+Everything on the workstation runs as a native Windows service or task. No containers are used (D-18, Proposed). Docker on Windows normally starts only after someone logs in, which does not suit a machine that must return to service unattended.
 
 | Process | Started by | Runs as | Restarts |
 |---|---|---|---|
-| Reverse proxy | Windows service, automatic | Its own low-privilege account | On failure |
-| Control service | Windows service, automatic | Its own low-privilege account | On failure |
-| Basalt | Scheduled task at startup, with no one logged in (V-02) | A dedicated standard local account (V-02, Proposed) | On failure |
-| Watchdog | Scheduled task | An account allowed to restart Basalt | Not needed |
+| Reverse proxy (not built, waits for Q-04) | Windows service, automatic | Its own low-privilege account | On failure |
+| Control service | Windows service `irl-agent`, automatic, wrapped by WinSW | Its own virtual account, `NT SERVICE\irl-agent` | By Windows on failure, by the watchdog when it hangs |
+| Basalt | Scheduled task at startup, with no one logged in (V-02) | A dedicated standard local account (V-02, Proposed) | By the watchdog |
+| Watchdog | Scheduled task at startup and every minute | SYSTEM | Not needed. Each run is a new process. |
 
-The control service runs under a different low-privilege account, so it cannot restart Basalt itself. The watchdog does so. It reads the service's detailed health check on loopback and restarts Basalt after 60 seconds of failure, which also catches a hang that Windows cannot detect.
+**The watchdog (Proposed, except where marked).** The control service has a low-privilege account and cannot restart Basalt, so a separate small program does.
 
-The rest of this paragraph was written for Strata, and Basalt's behaviour is checked at the Basalt session (V-27). If Strata's engine stops, Strata's server stays up without a model: `/v1/models` is empty until a chat request starts a new engine, which takes one model load, about 140 to 150 seconds (V-15, forced kill). Basalt behaves the same way: after its engine stops, it loads the model again only when a request arrives (Phase 2 acceptance, F-1). The service therefore starts the reload itself. While its probe finds the model down, it keeps one minimal request (one output token) in flight to the engine, at most one every 30 seconds, and answers `model_unavailable` until the model is loaded. It sends none during maintenance, when an admin may be working on the engine. Built on 2026-12-11 under the owner's instruction (Confirmed). The watchdog treats a load in progress as healthy, and allows at least one model load, at boot and after a crash, before it restarts Basalt. The watchdog is Proposed, and deferred by the owner to phase 5.
+- **Basalt.** The watchdog reads the service's detailed health check and restarts Basalt when it has been stopped or unreachable for about a minute, when a load has taken 15 minutes, or when the model has been down for 20. It waits 10 minutes after Windows starts and after each restart, looks a second time before it acts, and does nothing during maintenance. Before it stops anything, it checks that Basalt's scheduled task exists and can start.
+- **The control service (D-61, Confirmed).** Windows restarts a service that crashes but not one that hangs. The watchdog restarts it after 5 minutes without any answer, and only when Windows reports it as running with an automatic start, so that upgrades and restores are left alone.
+- **Attempts (D-60, Confirmed).** After 3 restarts without success it tries once every 2 hours, without end. A restart of Windows begins the count again.
 
-The Basalt account is a standard local account, a member of Users only. It holds the right "Log on as a batch job". It has read and execute access to the Basalt folder, its virtual environment and the model packs, and read access to the API key file. It has modify access to its own run folder, which holds its config and the console log, and to its own profile, where Basalt writes the engine log in the model's cache folder. Basalt and its packs are installed in a shared folder under `%ProgramData%`, not in the owner's profile, so an update made under the owner's account cannot change files that the Basalt account uses. Strata's task ran with "Run with highest privileges" because Strata's documentation measures a model load about 30 times slower under the defaults. Whether Basalt needs the same is checked (V-02). Proposed.
+**Loading the model again.** After Basalt's engine stops, its server stays up and loads the model again only when a request arrives, which takes about 220 seconds (phase 2 acceptance run, F-1). The service therefore starts the reload itself (Confirmed). While its probe finds the model down, it keeps one minimal request (one output token) in flight to the engine, at most one every 30 seconds. It sends none during maintenance, when an admin may be working on the engine. A person's request sent meanwhile is passed on and waits for the model, up to the limit of section 7.2.
+
+**The Basalt account** is a standard local account, a member of Users only. It holds the right "Log on as a batch job". It has read and execute access to the Basalt folder, its virtual environment and the model packs, and read access to the API key file. It has modify access to its own run folder, which holds its config and the console log, and to its own profile, where Basalt writes the engine log in the model's cache folder. Basalt and its packs are installed in a shared folder under `%ProgramData%`, not in the owner's profile, so an update made under the owner's account cannot change files that the Basalt account uses. Strata's task ran with "Run with highest privileges" because Strata's documentation measures a model load about 30 times slower under the defaults. Whether Basalt needs the same is checked (V-02). Proposed.
 
 ### 13.2 Windows settings
 
@@ -1125,43 +1181,49 @@ The owner already maintains a configuration that keeps the workstation powered o
 - The clock is maintained by the Windows Time service.
 - The screen locks when idle. Setup lists the local accounts to confirm that the owner is the only user (section 2). Any other account that is found is not an administrator.
 - Microsoft Defender stays on.
-- The page file is cleared at shutdown.
-- Service logs rotate after 14 days. Key events are also written to the Windows Event Log.
+- The page file is cleared at shutdown. The phase 5 run found the setting off (`ClearPageFileAtShutdown`), and it is still to be turned on.
+- Service logs rotate after 14 days. Alerts, restarts by the watchdog and installed releases are also written to the Windows Event Log.
 
 ### 13.3 Failure modes
 
 | Failure | Staff-visible symptom | System response | Remedy |
 |---|---|---|---|
-| Basalt crashes or hangs | `model_unavailable`, and a message in the status line | If only the engine stops, the service has Basalt start a new one, which took about 220 seconds (section 13.1). If Basalt hangs or its server fails, the watchdog restarts Basalt (section 13.1). Timers pause (S-22). The holder keeps the turn. | Usually none. The log is checked if the failure repeats. |
-| The control service crashes | Replies stop mid-stream | Windows restarts it. State is rebuilt from the database. | The person resends the prompt. |
-| The workstation restarts | No service for a few minutes | Everything starts again with no one logged in. | None. |
+| Basalt crashes or hangs | `model_unavailable`, and a message in the status line | If only the engine stops, the service has Basalt start a new one. If Basalt hangs or its server fails, the watchdog restarts it, and keeps trying (section 13.1). OpenCode repeats the request while the model loads (section 7.2). Timers pause (S-22). The holder keeps the turn. After 10 minutes an alert is raised. | Usually none. The log is checked if the failure repeats. |
+| The control service crashes | Replies stop mid-stream | Windows restarts it after 10 seconds, and later after 30 and 60. State is rebuilt from the database. OpenCode repeats the request by itself for about 80 seconds. | None after a short failure. After a longer one, the person sends the prompt again. |
+| The control service hangs | As in a crash, for longer | The watchdog restarts it after 5 minutes without an answer (section 13.1). | The person sends the prompt again. |
+| A laptop loses its connection to the lab | A message in the conversation, and `cannot reach the lab service` in the status line | OpenCode repeats the request for about 80 seconds. A place in the queue lasts 2 minutes without contact (S-18), also when the person tried to leave the queue meanwhile. | None after a short loss. After a longer one, the person sends the prompt again. |
+| A prompt is too long for the model while its sender has no turn | The agent may pause instead of joining the queue | OpenCode shortens the conversation and sends it again, which counts as an automatic request (S-27). | The person selects Rejoin. |
+| A person presses Ctrl+C twice while the Rejoin card is open | OpenCode does not close, and the agent may resume later | None. | The person selects Cancel, or closes the terminal. |
+| The workstation restarts | No service for a few minutes | Everything starts again with no one logged in. This has been shown for Basalt only. The restart with the installed service (phase 5, Step 18) is still to do. | None. |
 | The entry point is down | The hostname does not answer | Nothing. The workstation cannot detect it. | The entry point is restarted. After the move, traffic no longer crosses between networks (section 6.3). |
-| The workstation's campus address or the makerspace router's campus-side address changes | No one can connect | The service compares its own address with the DNS record at startup and on a schedule, and raises an alert when they differ (section 13.5). A change of the router's address shows in the firewall log as refused connections from a new address. | The DNS record or the firewall rule is updated, following the runbook. |
-| The certificate is not renewed | The client reports a certificate error and does not connect | Caddy keeps retrying. The System screen shows the days left. | The DNS token or outbound access is repaired. |
-| The disk is nearly full | Nothing at first | The System screen warns at 80 percent. | Old logs are cleared and backups are checked. |
-| The database is damaged | The service will not start | Nothing automatic. | The latest nightly backup is restored (section 11.6). |
-| Another program uses the GPU | Slow or failed replies | The readings appear on the Hardware screen. | The other program is stopped, or maintenance mode is turned on. |
+| The workstation's campus address or the makerspace router's campus-side address changes | No one can connect | Nothing yet. A comparison of the service's own address with the DNS record, with an alert when they differ, is not built and waits for the hostname (Q-04). A change of the router's address shows in the firewall log as refused connections from a new address. | The DNS record or the firewall rule is updated, following the runbook. |
+| The certificate is not renewed | The client reports a certificate error and does not connect | Caddy keeps retrying. Neither Caddy nor the days left on the System screen are built (Q-04). | The DNS token or outbound access is repaired. |
+| The disk is nearly full | Nothing at first | The System screen warns at 80 percent, and an alert is raised until less than 78 percent is used. | Old logs are cleared and backups are checked. |
+| The database is damaged or missing | The service will not start | It writes the reason to its log and creates no new database. Windows keeps trying to start it. | The latest nightly backup is restored (section 11.6). |
+| The audit log was changed or damaged | None | The nightly check raises an alert that names the first broken entry (section 8.4). | The admins find the cause. The runbook covers a restore. |
+| Another program uses the GPU | Slow or failed replies | The readings appear on the Hardware screen, but nothing detects the other program. | The other program is stopped, or maintenance mode is turned on. |
 
 ### 13.4 Updates
 
 | Part | Update method | Rollback |
 |---|---|---|
 | Basalt | By hand, outside lab hours, followed by the smoke check | The previous pinned release, kept beside the new one |
-| Control service | A versioned release. The database is backed up, then forward-only migrations are applied. | The previous build plus the backup |
-| Client | Staff run the installer again, which moves the pinned OpenCode version and the plugin together. The service can require it (D-26). | The previous installer |
+| Control service | `irl-setup install-release` checks the signed release, stops the service and copies the database. When the release has a newer schema, it tries the migrations on that copy before it switches. The service migrates the database when it starts. | The previous release, kept beside the new one, plus the copy when the schema has changed |
+| Client | Staff run `irl-update`, which moves the pinned OpenCode version and the plugin together. The service can require it (D-26). | `irl-update --previous` |
 | Windows | Its own update window | Windows tools |
 
-There is one machine and no staging copy, so updates happen outside lab hours and each one has a rollback.
+There is one machine and no staging copy, so updates happen outside lab hours and each one has a rollback. The procedures are in `docs/runbooks/upgrades.md`.
+
+The client and the service of different releases must work together, because laptops update later than the workstation and either can go back. The replies of each release are kept as test data, and every later client is tested against them.
 
 ### 13.5 Health and alerts
 
 - `/healthz` reports whether the service is up.
 - The status line shows when the model is down or maintenance mode is on.
-- The System screen shows versions, disk space, certificate expiry, the last backup and recent security events (section 10.2).
-- The service compares its own address with the DNS record at startup and on a schedule, and raises an alert when they differ (section 13.3).
-- Repeated enrollment failures alert the admins (section 5.6).
+- The System screen shows alerts, versions, the watchdog's last run, disk space, the last backup and recent security events (section 10.2). It warns when the watchdog has not run for 10 minutes.
+- The service raises an alert when the model has been down for 10 minutes outside maintenance, when backups fail or none has succeeded for 36 hours, when the disk is nearly full, when enrollment failures repeat (section 5.6), and when the audit chain is broken. It clears each one when the condition ends.
 
-How an alert reaches admins who are not looking at the admin screens is open (Q-10).
+An alert appears in every admin's status line and on the admin screens, in the service's log and in the Windows Event Log. How it reaches an admin who is not looking at any of these is open (Q-10).
 
 ### 13.6 Limits and growth
 
@@ -1190,18 +1252,18 @@ The design targets fewer than 15 accounts and one holder. It would stop fitting 
 | Runtime | Bun, with Node.js as the fallback | Proposed | Node.js only |
 | Web framework | Hono | Proposed | Fastify |
 | Database | SQLite in write-ahead mode | Proposed | PostgreSQL |
-| Input checking | Zod schemas shared by the service and the plugin | Proposed | Hand-written checks |
+| Input checking | Zod schemas shared by the service and the plugin, which the client applies tolerantly (section 8.2) | Proposed | Hand-written checks |
 | TLS and certificates | Caddy with a DNS challenge | Proposed | TLS in the service plus a separate certificate tool |
 | Screens | The commands and custom screens of the plugin API | Proposed | None. A screen the plugin cannot draw goes back to the owner (D-08). |
 | Editor integration | A copy of OpenCode's VS Code extension that runs the launcher | Proposed | The Agent Client Protocol mode, which is deferred (section 9.5) |
 | Windows service wrapper | WinSW | Proposed | NSSM |
 | Backup encryption | age | Proposed | None yet |
-| Release signing | minisign | Proposed | Sigstore |
+| Release signing | SSH signatures, made and checked with `ssh-keygen`, which every platform already has. `irl-setup install-release` and the client's installer check signatures with this tool. The service's check has a time limit and is not in its own code. | Proposed. The service's use of `ssh-keygen` with a time limit is Confirmed. | minisign, Sigstore |
 | Tests | Unit tests for every sharing rule. API tests for enrollment, the rate limits and the role check on every admin call. | Proposed | None |
 
 **Rationale for TypeScript.** OpenCode and the plugin are written in TypeScript. One language means shared types between the plugin and the service, and one toolchain for the next maintainer. Go would be a sturdier fit for a long-running Windows service, at the cost of a second language.
 
-**Rationale for Bun.** OpenCode already uses it, it builds a single-file executable, and it has SQLite built in. The service uses only standard web APIs so that Node.js can replace it. Test V-13 runs it for a week on Windows before the choice is final.
+**Rationale for Bun.** OpenCode already uses it, it builds a single-file executable, and it has SQLite built in. The routes are written against standard web requests, and one file holds the SQLite driver. The server and a few helpers use Bun's own APIs, which a move to Node.js would have to replace. Test V-13 runs it for a week on Windows before the choice is final. The run has started and is not finished.
 
 **Rationale for the plugin API.** Screens built with the plugin API stay out of OpenCode's source, so the client moves to a new OpenCode version by moving the pin (section 9.1).
 
@@ -1247,15 +1309,11 @@ The owner chose exclusive use for its predictability. The capacity setting (S-21
 | Option | Trade-off |
 |---|---|
 | The student ID, with an optional one-time code | The simplest sign-in. Nothing to register, remember or reset, and it needs no browser. The number is not a secret, so a person on makerspace Wi-Fi who knows it can enroll as that member unless the code is on (section 12.5). |
-| Passkeys | The earlier proposal (D-06, D-13, D-14). Nothing to steal, phish or reset, and no student ID is stored. A passkey is registered and used in a browser, it is bound to one hostname, and a person who loses every device needs an admin to issue a new enrollment link. |
+| Passkeys | The earlier proposal (D-06, D-13, D-14). Nothing to steal, phish or reset, and no student ID is stored. A passkey is registered and used in a browser, it is bound to one hostname, and a person who loses every device needs an admin to issue a new enrollment link. Set aside for the simplest possible sign-in, and again on 2026-11-29, because a browser page for sign-in was removed with the portal (D-37). Signed requests give its main protection, a credential that cannot be copied off the laptop, without a browser (D-48). |
 | Sign-in with GitHub | No credentials to build. Access would depend on personal accounts and an outside service. |
 | Password plus an authenticator code | Familiar. It is the most security-critical code to implement correctly, and it brings resets and a password database. |
 | Emailed codes | Requires a mail-sending service. |
 | Campus single sign-on | Requires campus IT. |
-
-Passkeys were the earlier proposal. The owner set them aside in favor of the simplest possible sign-in. A passkey resists impersonation and needs a browser and a registration step. A student ID needs neither, and anyone on makerspace Wi-Fi who knows it can use it unless the code is on.
-
-Passkeys were reconsidered on 2026-11-29 and stay set aside. They would bring back a browser page for sign-in and tie sign-in to one hostname, and both were removed with the portal (D-37). Signed requests give the main protection a passkey would, a credential that cannot be copied off the laptop, without a browser (D-48).
 
 ### 15.5 Monitoring
 
@@ -1301,7 +1359,7 @@ More monitoring can be added later if a real problem appears. Collection of cont
 
 The owner wants everything controlled from the terminal interface.
 
-On 2026-12-15 the owner stated that a web dashboard for the owner's managers was an original goal of the project, which the move to the TUI alone left out. D-58 restores it as a read-only view. Staff and admins still act only through the TUI. On 2026-12-19 the owner moved it from phase 6 into phase 4, and decided that it shows who uses the machine, when and for which project, and that each manager signs in with a personal link. The design is in `docs/superpowers/specs/2026-12-19-managers-dashboard-design.md`. Managers can reach the page only once phase 5 has built the network path. Whether they also reach it from the office network is open (Q-05).
+A web dashboard for the owner's managers was an original goal of the project, which the move to the TUI alone left out. D-58 restores it as a read-only view. The design is in `docs/superpowers/specs/2026-12-19-managers-dashboard-design.md`. Managers can reach the page only once phase 5 has built the network path. Whether they also reach it from the office network is open (Q-05).
 
 ### 15.9 Deferred: booking away from the terminal
 
@@ -1330,17 +1388,30 @@ Whether the free plan's terms allow a lab tool was not verified.
 
 Each test is small. Together they remove the largest unknowns before the work that depends on them starts. The tests fall into groups that follow the build order in section 19 (D-42).
 
-- **The workstation session.** One sitting at the workstation, at the owner's convenience and before phase 1's acceptance: V-02, V-03, V-04 and V-15. The model's exact file and limits are recorded in the same sitting, and a latency baseline is taken (section 7.3). No coding waits for it (D-49). It was held for Strata on 2026-11-30.
-- **The Basalt session.** The workstation session is repeated for Basalt before phase 1's acceptance (D-55): V-02, V-03, V-04, V-15 for the engine alone, and V-27. The chosen pack (Q-24), its limits and a new latency baseline are recorded in the same sitting. Before it, the bench toolkit is adapted where it reads Strata-only endpoints and fields: the cancel probe and the plain-aborted markers poll Strata's `/v1/telemetry`, and the rates are derived from llama.cpp timing fields that Basalt does not document.
-- **Tests that need the service.** V-13 runs in the background for a week once phase 1 is complete. V-14 runs in two parts: the kill during a reply at the end of phase 1, and the restart during a booking at the end of phase 2. V-15 is repeated on the real service at the end of phase 1, and again in phase 5 with the reverse proxy in front. V-18 runs after phase 2, with real turns.
-- **Tests for the client.** They run before the plugin is designed in detail in phase 3: V-05, V-06, V-12, V-16, V-17, V-19, V-20 and V-22. V-11 runs on the owner's platform at the same point. V-21 runs once the VS Code extension copy exists. V-26 runs on the real model after phase 3.
+- **The Basalt session.** The workstation session is repeated for Basalt (D-55) and has not been held yet. It covers V-02, V-03, V-04, V-15 for the engine alone, and V-27. The acceptance runs have already answered V-02 and parts of V-27. The chosen pack (Q-24), its limits and a new latency baseline are recorded in the same sitting. Before it, the bench toolkit is adapted where it reads Strata-only endpoints and fields: the cancel probe and the plain-aborted markers poll Strata's `/v1/telemetry`, and the rates are derived from llama.cpp timing fields that Basalt does not document.
+- **Tests that need the service.** V-13 runs in the background for a week. V-15 is repeated in phase 5 with the reverse proxy in front. V-18 runs with real turns.
+- **Tests for the client.** V-26 runs on the real model after phase 3.
 - **Tests that belong to rollout.** The network path (V-01), the hostname and certificate (V-09), and the installer test on every platform that staff use (V-11).
-
 - **Tests for the security track (section 12.6).** V-15 feeds the privacy report. V-23 and V-25 run once the client exists, after phase 3. V-24 runs during the phase 5 pilot.
 
-**Results of the workstation session under Strata** (2026-11-30, `docs/results/workstation-session.md`). They apply to Strata only, and the engine tests are repeated on Basalt (D-55). V-03 and V-04 passed. V-15 for Strata alone passed for the disk searched while Windows runs. The page file, read offline, is not yet tested, because it needs someone at the machine. V-02 is Inconclusive: Strata started in session 0 under a dedicated standard account and answered, but no cold restart was observed. The first restart that happens anyway completes it.
+**Results of the workstation session under Strata** (2026-11-30, `docs/results/workstation-session.md`). They apply to Strata only, and the engine tests are repeated on Basalt (D-55). V-03 and V-04 passed. V-15 for Strata alone passed for the disk searched while Windows runs. The page file, read offline, is not yet tested, because it needs someone at the machine. V-02 was inconclusive for Strata, because no cold restart was observed.
 
-V-07 and V-08 are withdrawn and keep their rows.
+**Results since then.** Each results file in `docs/results/` holds the details.
+
+| Test | State |
+|---|---|
+| V-02, V-14 | Passed on Basalt: V-02 and the restart during a booking in the phase 2 run, the kill during a reply in the phase 1 run. |
+| V-05, V-06, V-12, V-17, V-19, V-20 | Passed (`phase-3-client-tests.md`). |
+| V-15 | Passed on Basalt with the service in the path, except that the page file has not been read (`docs/security/privacy-verification.md`). The engine alone on Basalt, and the repeat with the reverse proxy, are still to do. |
+| V-16 | The web page half passed. The second device was not available. |
+| V-21 | Passed in the phase 5 run. In phase 3 the status line, one card and the screens were seen, but `/calendar` was unreadable in a side pane (F-2, fixed since). |
+| V-22 | Met for Anthropic, not established for OpenAI (section 9.8). |
+| V-11 | Run on macOS only, with a test release. Linux and Windows laptops are still to do. |
+| V-13 | Started on 2026-12-21, not finished. |
+| V-27 | Partly answered by the acceptance runs (section 7.1). |
+| V-01, V-09, V-18, V-23 to V-26, and V-03 and V-04 on Basalt | Not run. |
+
+V-07, V-08 and V-10 are withdrawn and keep their rows.
 
 | ID | Test | Completion criterion |
 |---|---|---|
@@ -1367,7 +1438,7 @@ V-07 and V-08 are withdrawn and keep their rows.
 | V-21 | The project's copy of the VS Code extension is installed, and the TUI is opened inside VS Code. | The status line, cards and screens appear as they do in a plain terminal. |
 | V-22 | Each provider's current terms are read for two things: use of a personal subscription through this client, and shipping the `claude` tool inside an installer. | Both are permitted, or the installer fetches `claude` from its official source, or the feature is withdrawn for that provider. |
 | V-23 | A set of prompt-injection attempts is run against the chosen model through the client: in repository files, in fetched pages, in tool output, in the profile file, and in attempts to plant a memory note. | Each attempt is recorded as blocked, asked about, or carried out, and every one that was carried out has a fix or an entry in section 12.5. |
-| V-24 | The running service is attacked from makerspace Wi-Fi: guessing student IDs, enrolling as another person, using a copied device key, and altering the audit log. | Every finding is rated, and each is fixed or accepted in section 12.5. |
+| V-24 | The running service is attacked from makerspace Wi-Fi: guessing student IDs, enrolling as another person, using a copied device key, and altering the audit log. The phase 5 plan proposes to add the managers' dashboard and `/install/`. | Every finding is rated, and each is fixed or accepted in section 12.5. |
 | V-25 | The client is checked for a way to keep a private key in the laptop's key store and to sign each request. | A request signed on the laptop verifies on the service on every platform staff use, or the gap is documented. |
 | V-26 | After phase 3, ten scripted sessions on the IRL model each contain one clear preference or project fact. | The agent saves at least seven of the ten and no more than two notes that are trivia. Below that, the memory tool's wording is tuned and the check runs again. A result still below the bar goes back to the owner. |
 | V-27 | Basalt's settings and behaviour are checked on the workstation: each setting in section 7.1, which routes answer without the API key, whether it fetches remote links or makes any outbound connection, how `answer-room` divides the output cap, what its engine log holds, what `/v1/models` answers while a model loads, and how long a model load takes after the engine stops. | Each value is recorded. A route that answers without the key, or an outbound connection, is blocked or accepted in section 12.5. |
@@ -1386,13 +1457,13 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-08 | The client is stock OpenCode V2 at a pinned version, plus the IRL plugin, shipped configuration and a launcher. It carries no source patches. A need the plugin, configuration and launcher cannot meet goes back to the owner. | Confirmed | 9.1 |
 | D-09 | The server side is one custom service on Windows, with the model gateway inside it. | Confirmed | 8 |
 | D-10 | Hardware utilization appears as text charts in the admin screens. Grafana is deferred. | Confirmed | 10.3 |
-| D-11 | The workstation exposes one HTTPS port. The model engine listens on loopback only. Every request requires a credential. | Proposed | 6, 7.1 |
+| D-11 | The workstation exposes one HTTPS port. The model engine listens on loopback only. Every request for data or for the model requires a credential (N-07). | Proposed | 6, 7.1 |
 | D-12 | Clients obtain a per-device key at enrollment in the TUI. Keys are revocable. | Proposed | 5.2, 5.5 |
 | D-13 | Student ID numbers are never stored. Superseded by D-39. | Superseded | 15.4 |
 | D-14 | Each person can register several passkeys. The portal works on a phone. Superseded by D-37 and D-39. | Superseded | 15.4, 15.8 |
 | D-15 | People declare which project a session is for. | Proposed | 11.4 |
-| D-16 | A short notice of a few lines states what is recorded. It is shown once at first sign-in, together with the usage rules. Neither needs acceptance. Each person can see their own records with `/records`. | Confirmed | 10.1, 11.4 |
-| D-17 | Client policy: the pinned OpenCode version moves monthly or sooner for a security fix, a compatibility checklist runs before each release, and the README states that the client is not affiliated with OpenCode. | Proposed | 9.1 |
+| D-16 | A short notice of a few lines states what is recorded. It is shown at a person's first sign-in on each laptop, and again after its text has changed, together with the usage rules. Neither needs acceptance. Each person can see their own records with `/records`. | Confirmed | 10.1, 11.4 |
+| D-17 | Client policy: the pinned OpenCode version moves monthly or sooner for a security fix, a compatibility checklist runs before each release, and the README states that the client is not affiliated with OpenCode. A check on the real OpenCode program is required before each release. | Proposed. The required check is Confirmed. | 9.1 |
 | D-18 | The service is written in TypeScript and runs as native Windows services, with no containers. | Proposed | 13.1, 14 |
 | D-19 | "Web UI" means the portal on the workstation plus OpenCode's browser interface on the laptop. No hosted chat at launch. Superseded by D-37. | Superseded | 15.8 |
 | D-20 | Two roles, staff and admin. Every admin action is logged where all admins can read it. | Proposed | 5.1 |
@@ -1401,26 +1472,26 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-23 | Staff devices use one hostname, set in the client's shipped configuration. DNS points it at the address that the current path uses, and at the workstation's makerspace address after the move. | Proposed | 6.4 |
 | D-24 | The installer adds a shortcut that opens the browser interface. The desktop app is deferred. Superseded by D-37. | Superseded | 15.8 |
 | D-25 | The client starts on the IRL model and asks before running shell commands. Other providers stay available (D-44). | Proposed | 9.3 |
-| D-26 | Client releases are signed, and the service can refuse clients that are too old. | Proposed | 9.4 |
-| D-27 | Backups are encrypted with a key that is not kept on the workstation. | Proposed | 11.6 |
+| D-26 | Client releases are signed, and the service can refuse clients that are too old. On macOS and Linux the installer offers once to add `irl` to the `PATH`. | Proposed. The offer is Confirmed. | 9.4 |
+| D-27 | Backups are encrypted with a key that is not kept on the workstation. A backup made by hand leaves that morning's in place until the next night's run, and a backup with a broken audit chain can be restored with an explicit option. | Proposed. The rules on backups by hand and on a broken chain are Confirmed. | 11.6 |
 | D-28 | The audit log is tamper-evident. | Proposed | 8.4 |
-| D-29 | The sharing rule details S-10 to S-27. | Proposed | 4.2 |
+| D-29 | The sharing rule details S-10 to S-27. | Proposed, except the parts that section 4.2 marks as Confirmed | 4.2 |
 | D-30 | All timers and caps are admin settings, and changes are logged. | Proposed | 4.4 |
 | D-31 | The model benchmark is a gate that runs before anything is built. Superseded by D-49. | Superseded | 7.3 |
 | D-32 | Rate limits are never keyed on a network address alone. | Proposed | 5.6, 8.2 |
-| D-33 | An agent left running does not take turns by itself, and changes of holder are kept to a minimum. S-18, S-25 and S-27 carry the mechanics, which remain Proposed. | Confirmed | 4.2 |
+| D-33 | An agent left running never joins the queue by itself, and changes of holder are kept to a minimum. A paused agent resumes by itself only once the machine has been free with nobody waiting for 5 minutes. S-18, S-25 and S-27 carry the other mechanics, which remain Proposed. | Confirmed | 4.2 |
 | D-34 | A waiting queue does not limit extensions. Only another booking does. | Confirmed | 4.2 |
 | D-35 | The direct method is the chosen network path, subject to V-01. No equipment is added, so the two-network box is rejected. The dial-out tunnel is the only fallback, and it is not used without campus IT's approval (Q-15). | Confirmed | 6.2 |
 | D-36 | BitLocker stays off on the workstation. Exposure of the database and the stored secrets through theft is an accepted risk. | Confirmed | 11.7, 12.5 |
 | D-37 | The TUI is the only interface. All staff and admin functions are in it. There is no portal and no supported browser interface. D-58 adds a read-only web dashboard for the owner's managers. | Confirmed | 9, 10 |
 | D-38 | The project releases a copy of OpenCode's VS Code extension that runs the launcher. Other editors are deferred. | Proposed | 9.5 |
 | D-39 | Staff sign in from the TUI with their student ID. A one-time code for new devices is optional for each person and off by default. The exposure this leaves is an accepted risk. | Confirmed | 5.2, 12.5 |
-| D-40 | Enrollment details: each device is remembered through its own key, admin accounts always require a code, a person's other devices are notified of a new enrollment, a device enrolled without a code has limited rights for its first day, and student IDs are stored as a keyed hash. | Proposed | 5 |
-| D-41 | Each account has a profile file in Markdown that the client adds to the agent's instructions. The client asks before it uses a changed profile. | Proposed | 5, 9.2, 9.7 |
+| D-40 | Enrollment details: each device is remembered through its own key, admin accounts always require a code, a person's other devices are notified of a new enrollment, a device enrolled without a code has limited rights for its first day, and student IDs are stored as a keyed hash. 20 attempts within 24 hours that match no account alert the admins, and an admin can correct a student ID. | Proposed. The alert and the correction are Confirmed. | 5 |
+| D-41 | Each account has a profile file in Markdown that the client adds to the agent's instructions. The client asks before it uses a changed profile. A save over a profile changed elsewhere is refused once, and a second save replaces it. | Proposed. The rule for a second save is Confirmed. | 5, 9.2, 9.7 |
 | D-42 | Access and rollout decisions are deferred until the core works for the owner. The build order reflects this. | Confirmed | 19 |
 | D-43 | Booking from a phone or from off campus is deferred until staff ask for it. The direction chosen for it is recorded in section 15. | Confirmed | 15 |
 | D-44 | The client keeps most of upstream OpenCode's features, including other model providers. The IRL model is the default, and the sharing rules apply to it alone. | Confirmed | 9.3, 9.8 |
-| D-45 | Staff can connect their own Claude Code and ChatGPT (Codex) subscriptions through OpenCode's built-in sign-ins. The installer provides the `claude` command-line tool. | Confirmed | 9.8 |
+| D-45 | Staff can connect their own Claude Code and ChatGPT (Codex) subscriptions through OpenCode's built-in sign-ins. The installer provides the `claude` command-line tool, in the way D-57 describes. | Confirmed | 9.8 |
 | D-46 | The values that the phase plans chose where this document gives none are accepted as Proposed defaults. Each is labelled in its plan (P0-nn, PA-nn) and may change with test results. | Confirmed | 19 |
 | D-47 | The design is verified as an attacker would test it. Three reports are published: privacy verification, an agent red team, and a penetration test. | Confirmed | 12.6 |
 | D-48 | Device keys become signing keys. The private key stays in the laptop's key store and the client signs every request. It is built as an upgrade after phase 3. | Proposed | 12.6 |
@@ -1434,27 +1505,30 @@ V-07 and V-08 are withdrawn and keep their rows.
 | D-56 | The client is called "IRL Agent", and the launcher's command is `irl`: short to type, and clear of OpenCode's own `opencode` command. The name appears in words only, with no logo. | Proposed | 9.4 |
 | D-57 | The installer does not include the `claude` command-line tool. It offers to install it from Anthropic's official installer when it is missing, so Anthropic's own updater keeps it current and the project redistributes nothing it does not own. | Proposed | 9.8 |
 | D-58 | The owner's managers get a read-only web dashboard. It is built in phase 4. It shows who uses the machine, when and for which project, with totals on use, waits, cost and reliability. Each manager signs in with a personal link. It shows no conversation content (D-07). | Confirmed | 11.2, 11.4, 15.8, 19 |
+| D-59 | A short connection failure does not end an agent's run. The client answers a request that cannot reach the service with status 503, which OpenCode retries. | Confirmed | 9.2 |
+| D-60 | The watchdog does not give up for good. After its limit of attempts it tries once every 2 hours, and it begins again after a restart of Windows. | Confirmed | 13.1 |
+| D-61 | The watchdog restarts a control service that hangs, after 5 minutes without an answer and with a limit on attempts. | Confirmed | 13.1 |
 
 ## 18. Open questions
 
 ### 18.1 Open
 
-The last column states when each answer is needed (D-42). No open question holds up the start of the build.
+The last column states when each answer is needed (D-42). No open question held up the build so far. The rest of phase 5 waits for those marked "Before rollout".
 
 | ID | Question | Impact | Resolved by | Needed by |
 |---|---|---|---|---|
 | Q-01 | Does the direct method work today? | It decides whether staff can be given access before the workstation moves. | Test V-01 | Before rollout |
 | Q-04 | Which domain name and DNS provider are used? | The lab's existing website uses a university hostname, and who can edit its DNS is not known. The provider must support DNS challenges, with a narrow token or a delegated challenge name (section 6.4). | The owner | Before rollout |
 | Q-05 | Do supervisors need the admin screens, and managers the dashboard (D-58), from the office network, or only on makerspace Wi-Fi? | It may add one firewall rule and a second DNS answer. | The owner | Before rollout |
-| Q-08 | Where are backups stored, and who holds the key? | A backup on the same disk does not survive a disk failure. | The owner | Before rollout |
-| Q-10 | How do admins learn that something has failed? | There is no mail system, and no one watches the admin screens all day. Alerts about repeated enrollment failures need the same channel (section 5.6). | The owner | Before rollout |
+| Q-08 | Where are backups stored, and who holds the key? | A backup on the same disk does not survive a disk failure. A network share would also need an account for the service, whose own account has no rights on one. | The owner | Before rollout |
+| Q-10 | How do admins who are not looking at the client or the workstation learn that something has failed? | There is no mail system. Alerts reach the status line, the admin screens, the log and the Windows Event Log (section 13.5). A further channel would need an outside service or a mail account. | The owner | Before rollout |
 | Q-11 | Which license does this repository use? | It affects reuse by other labs. | The owner | Before the repository is public |
 | Q-12 | Are the makerspace's opening hours fixed enough to schedule maintenance around? | Updates and restarts happen outside them. | The owner | Before rollout |
 | Q-15 | Does campus IT's approval cover linking the two networks with a tunnel the project runs? | It matters only if the direct method fails. The dial-out tunnel is not used without it. | The owner, with campus IT | Before rollout, and only if the direct method fails |
 | Q-17 | Which accounts own the domain, the DNS zone, the repositories and the signing keys after the author leaves? | Every client is configured with the hostname, and every installer trusts the signing keys. | The owner | Before rollout |
 | Q-18 | Who writes the usage rules that the client shows at first sign-in? | Staff rollout cannot start without the text. | The owner and supervisors | Before rollout |
 | Q-20 | Should staff be able to book from a phone or from off campus? | It adds a public component. | The owner, once the core is in use. The direction chosen for it is recorded in section 15. | Later |
-| Q-24 | Which Basalt pack of Qwen3.8-Flash-Next replaces IQ3_S? | Basalt has no IQ3_S pack. The nearest is `UD-IQ3_XXS`, and Basalt's default is `NVFP4-DQ6_K`. The choice sets the model's quality, speed and memory use, and the latency baseline. | The owner | At the Basalt session |
+| Q-24 | Which Basalt pack of Qwen3.8-Flash-Next replaces IQ3_S? | Basalt has no IQ3_S pack. The nearest is `UD-IQ3_XXS`, and Basalt's default is `NVFP4-DQ6_K`. The workstation serves an IQ3_S pack that was converted locally (section 7.3). The choice sets the model's quality, speed and memory use, and the latency baseline. | The owner | At the Basalt session |
 
 ### 18.2 Resolved
 
@@ -1462,12 +1536,12 @@ The last column states when each answer is needed (D-42). No open question holds
 |---|---|---|---|
 | Q-06 | What is the client called, and how is it branded? | "IRL Agent", with the command `irl`. There is no logo. The name appears in words only, in the sign-in prompt, the greeting and the status line. OpenCode's logo and window title stay (D-08). Decided under the owner's delegation on 2026-12-11, for the owner to review. | D-56 |
 | Q-21 | How does the installer provide the `claude` command-line tool that the Claude Code sign-in needs? | The installer never includes it. When `claude` is not already installed, the installer offers to install it with Anthropic's official installer, and otherwise leaves it alone. The launcher uses the person's own `claude`. Decided under the owner's delegation on 2026-12-11, for the owner to review. V-22 still checks the providers' terms for use through this client. | D-57 |
-| Q-02 | How much system memory does the workstation have, does anyone else use it, and is Strata installed as the desktop app or the terminal install? | 64 GB of system memory. The owner is believed to be the only user, and setup lists the local accounts to confirm it. Strata is installed as the desktop application, and the service used the terminal installation alongside it. Basalt has since replaced Strata (D-51). | Sections 2, 7.1 and 7.3 |
+| Q-02 | How much system memory does the workstation have, does anyone else use it, and is Strata installed as the desktop app or the terminal install? | 64 GB of system memory. The owner is believed to be the only user, and setup lists the local accounts to confirm it. Strata is installed as the desktop application, and the service used the terminal installation alongside it. Basalt has since replaced Strata (D-55). | Sections 2, 7.1 and 7.3 |
 | Q-03 | Which model is used? | Qwen3.8-Flash-Next at IQ3_S quantization, chosen by the owner from direct experience. The exact file and its limits are recorded at the workstation session. Basalt offers no IQ3_S pack, so the pack is chosen again (Q-24). | D-49 and section 7.3 |
 | Q-07 | Should a waiting queue limit how far a booking can be extended? | No. Only another booking limits an extension. | D-34 and S-06 |
 | Q-09 | Can the workstation's disk be encrypted with BitLocker? | BitLocker is available on Windows 11 Pro. The owner has decided to leave it off. | D-36 and section 11.7 |
 | Q-13 | Do any staff use devices that cannot hold a passkey? | No longer applies. Sign-in does not use passkeys. | D-39 |
-| Q-14 | Should an agent left running, with no one at the laptop, keep taking turns? | No. An agent never joins the queue by itself. | D-33 and S-27 |
+| Q-14 | Should an agent left running, with no one at the laptop, keep taking turns? | No. An agent never joins the queue by itself. It goes on by itself only when the machine has been free with nobody waiting for 5 minutes. | D-33 and S-27 |
 | Q-16 | Is the workstation managed by campus IT, which Windows edition does it run, and are its address and the makerspace router's campus-side address fixed? | The owner administers the workstation, and campus IT does not manage it. It runs Windows 11 Pro. Whether the two addresses are fixed is not known, so V-01 records it and section 13.3 treats a change as a failure mode. | Sections 2, 6.6 and 13.3 |
 | Q-22 | Should the Strata Terminal, the model, pack and draft files and the desktop application's control folder move out of the owner's profile into a shared folder? | No longer applies. Basalt and its packs are installed in a shared folder from the start (section 13.1, Proposed). | D-55 and section 13.1 |
 | Q-23 | What does the agent remember about a person over time, and where is it kept? | Coding style, conversation style and current projects, saved by the agent as short notes and kept in a file on the person's laptop. Admins cannot see them, and they do not follow the person to another laptop. | D-53, D-54 and section 9.2 |
@@ -1475,7 +1549,7 @@ The last column states when each answer is needed (D-42). No open question holds
 
 ## 19. Build order
 
-No building starts until the owner approves this design. Each of phases 0 to 2 has a plan under `docs/plans/`. The values those plans chose where this document gives none are accepted as Proposed defaults (D-46). The core is built first and used by the owner alone. Decisions about staff access and rollout are deferred until it works (D-42, Confirmed).
+Each of phases 0 to 5 has a plan under `docs/plans/`. The values the plans chose where this document gives none are accepted as Proposed defaults (D-46). The core is built first and used by the owner alone. Decisions about staff access and rollout are deferred until it works (D-42, Confirmed).
 
 | Phase | Work | Result |
 |---|---|---|
@@ -1507,7 +1581,7 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | Instruction | A prompt that the person submits. A person who submits one while someone else holds the machine joins the queue (S-18). |
 | Launcher | The command staff run. It starts the pinned OpenCode with the client's own folders and settings (section 9.4). |
 | Memory notes | Short notes the agent saves about how a person works, kept in a file on their laptop (section 9.2). |
-| Notice | The text that states what is recorded, who can see it, and for how long (section 11.4). A new-device notice is a separate message, shown when a device is enrolled on a person's account (section 5.6). |
+| Notice | The text that states what is recorded and who can see it (section 11.4). A new-device notice is a separate message, shown when a device is enrolled on a person's account (section 5.6). |
 | One-time code | A single-use code that expires after 10 minutes. Enrolling a new device needs one on an admin account, and on any account where the person has turned the setting on (section 5.3). |
 | Passkey | A sign-in credential kept on a person's device and unlocked by that device's own lock. Passkeys were the earlier sign-in proposal (section 15.4). |
 | Plugin | The IRL add-on inside the client that handles sign-in, the status line, the cards and the screens. |
@@ -1518,6 +1592,8 @@ No building starts until the owner approves this design. Each of phases 0 to 2 h
 | Rejoin | The action a person selects, after a turn of theirs has ended, to join the queue again (S-18). The Rejoin card offers it when an agent pauses (S-27). |
 | Strata | The engine used before Basalt, and the project Basalt forks. The first workstation session ran on it. |
 | Student ID | The number on a person's university ID card. A person enters it to sign in, and the service stores it as a keyed hash (section 5.2). |
-| TUI | Terminal user interface. The client's interface inside a terminal window, including the terminal inside VS Code. It is the only interface (D-37). |
+| TUI | Terminal user interface. The client's interface inside a terminal window, including the terminal inside VS Code. It is the only interface for staff and admins (D-37). |
 | Turn | A holder's period of time on the machine. |
+| Viewer | A manager who can open the read-only web dashboard with a personal link (D-58). |
 | Walk-up | A turn taken without a booking. |
+| Watchdog | The program on the workstation that restarts Basalt, or a control service that hangs (section 13.1). |

@@ -31,6 +31,8 @@ It does not start the next phase.
 6. Report to the owner: the commit, the review rounds, anything outside the
    task, and anything left for the owner. Then start the next task, or stop
    if that was the last task of the phase.
+7. The last task of a phase brings ARCHITECTURE.md up to date with the code. It
+   carries over every entry of the plan's Gaps list, or names it for the owner.
 
 ## Worker
 

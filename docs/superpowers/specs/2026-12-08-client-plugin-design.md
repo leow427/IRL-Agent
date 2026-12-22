@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-08
 - **Status:** Approved by the owner on 2026-12-10
+- **Current source:** [ARCHITECTURE.md](../../../ARCHITECTURE.md). This design is kept as approved, and the built client differs from it in some details.
 - **Changes:** Rewrites D-08 (the client), D-17 (client policy), D-38 (the VS Code extension) and D-45 in place. Removes Q-19 and narrows Q-21.
 - **Facts checked:** OpenCode source at v2.4.6 (master, 2026-12-08). OpenCode ships a release every two to three days, so each mechanism named here is checked again against the version phase 3 pins.
 
