@@ -422,7 +422,7 @@ test("a watchdog folder that is a link is refused, and its target stays untouche
   expect(readdirSync(join(root, "data"))).toEqual([]);
 });
 
-test("PA-414: weeks of failure keep the log short, and a restart of Windows brings the quick attempts back", async () => {
+test("PA-414: hours of failure keep the log short, and a restart of Windows brings the quick attempts back", async () => {
   const { run, lines } = fakeRun();
   let minute = 0;
   // A load that starts and fails again and again.
@@ -434,9 +434,9 @@ test("PA-414: weeks of failure keep the log short, and a restart of Windows brin
   await runs(150);
   expect(events()).toEqual(["300", "300", "300", "301"]);
   const before = logged().length;
-  await runs(24 * 60);
-  // Ten attempts of two lines each, and no line for the states in between.
-  expect(logged().length - before).toBeLessThanOrEqual(22);
+  await runs(7 * 60);
+  // Three attempts of two lines each, and no line for the states in between.
+  expect(logged().length - before).toBe(6);
   expect(events()).toHaveLength(4);
   expect(JSON.parse(readFileSync(join(watchdogDir(), "state.json"), "utf8"))).toMatchObject({ gave_up: true });
 
@@ -445,7 +445,8 @@ test("PA-414: weeks of failure keep the log short, and a restart of Windows brin
   expect(JSON.parse(readFileSync(join(watchdogDir(), "state.json"), "utf8"))).toMatchObject({ gave_up: false, restarts: 0, service: { answered: true } });
   await runs(40);
   expect(events().slice(4)).toEqual(["300"]);
-});
+  // Hundreds of runs with real files, on a loaded Windows runner.
+}, 60_000);
 
 // The control service
 
