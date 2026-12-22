@@ -16,6 +16,8 @@ import { createSseMeter, meterJsonBody, type MeterResult } from "./meter";
 import { buildUpstreamBody } from "./sanitize";
 
 const UNAVAILABLE = "The model is not available right now.";
+/** Ends a reply that was cut off, in the form of an engine's own error. The empty line first ends a half-sent event. */
+const CUT_OFF_EVENT = new TextEncoder().encode(`\n\ndata: ${JSON.stringify({ error: { code: "model_unavailable", message: UNAVAILABLE } })}\n\n`);
 /** PA-407: OpenCode waits this long before each of its 10 retries, in place of 2 to 10 seconds. That outlasts a watchdog restart and the load after it. */
 const LOADING_RETRY_SECONDS = 45;
 /** The client has gone, so nobody reads this; 499 is the "client closed request" convention. */
@@ -23,6 +25,7 @@ const CLIENT_CLOSED = 499;
 
 /** POST /v1/chat/completions. checkClientVersion and requireDevice are mounted on /v1/* by createApp. */
 export function registerChatRoute(app: Hono<AppEnv>, ctx: ServiceContext): void {
+  const logEnd = createFailureLog(ctx);
   app.post(
     "/v1/chat/completions",
     // PA-07: the setting is read per request, so an admin change applies to the next one.
@@ -65,7 +68,7 @@ export function registerChatRoute(app: Hono<AppEnv>, ctx: ServiceContext): void 
         maxOutputTokens: ctx.config.model.max_output_tokens,
         requestStreamUsage: request_stream_usage,
       });
-      return forwardToEngine(ctx, c.req.raw.signal, { ...request, turnId: admission.turn.id }, body);
+      return forwardToEngine(ctx, c.req.raw.signal, { ...request, turnId: admission.turn.id }, body, logEnd);
     },
   );
 }
@@ -81,6 +84,29 @@ function save(ctx: ServiceContext, r: RequestRecord): void {
   }
 }
 
+/** A request that ended: its outcome's code, the engine's HTTP status if it answered, and the time since the request arrived. */
+type LogEnd = (errorCode: RecordErrorCode | null, engineStatus: number | null, durationMs: number) => void;
+
+/**
+ * PA-450: one line for each request that the engine failed, with codes and numbers only (D-07). While the model is down
+ * only the first is written, because the monitor's `model.unavailable` then says it for all of them. A refused key is
+ * always written: it needs a person, and the runbook sends the operator to that line.
+ */
+function createFailureLog(ctx: ServiceContext): LogEnd {
+  let logged: number | null = null;
+  return (errorCode, status, durationMs) => {
+    if (errorCode !== "model_unavailable" && errorCode !== "stalled" && errorCode !== "cut_off") return;
+    // The service's engine key is wrong, not the client's.
+    if (status === 401 || status === 403) return ctx.log.error("engine.auth_rejected", { status });
+    const { sharing } = ctx;
+    // The open outage by its number, so that the next one is logged again even when no request came in between.
+    const outage = sharing && !sharing.model.available() ? sharing.ledger.outages(-Infinity, Infinity).find((o) => o.kind === "model" && o.endedAt === null)?.id : undefined;
+    if (outage !== undefined && outage === logged) return;
+    logged = outage ?? null;
+    ctx.log.warn("engine.request_failed", { error_code: errorCode, status, duration_ms: durationMs });
+  };
+}
+
 /** Why the gateway stopped an upstream request: the client left, abortInflight cut it off, or the engine stalled. */
 type Cause = "client" | "cut" | "stall";
 
@@ -91,10 +117,11 @@ type Pending = Pick<RequestRecord, "userId" | "turnId" | "startedAt" | "stream" 
  * as it arrives, to a plain client assembled into one completion, and a non-stream reply once read in full. The slot, the in-flight registration and the stall timer are held until
  * the reply ends, errors or is cancelled, and `end` then releases them and writes the request record, exactly once.
  */
-async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pending, body: Record<string, unknown>): Promise<Response> {
+async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pending, body: Record<string, unknown>, logEnd: LogEnd): Promise<Response> {
   let turnId = r.turnId;
   let metered: MeterResult = { firstTokenAt: null, promptTokens: null, completionTokens: null };
   let dispatchedAt: number | null = null;
+  let engineStatus: number | null = null;
   const cleanups: Array<() => void> = [];
   let ended = false;
   const end = (outcome: RequestOutcome, errorCode: RecordErrorCode | null, httpStatus: number) => {
@@ -111,10 +138,14 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
       }
     }
     const now = ctx.clock.now();
-    const ttftMs = metered.firstTokenAt === null || dispatchedAt === null ? null : metered.firstTokenAt - dispatchedAt;
+    // Never negative, even when the clock was set back meanwhile.
+    const between = (from: number, to: number) => Math.max(0, to - from);
+    const durationMs = between(r.startedAt, now);
+    const ttftMs = metered.firstTokenAt === null || dispatchedAt === null ? null : between(dispatchedAt, metered.firstTokenAt);
     // busy_ms is machine time: from dispatch to the engine until the reply ends, nothing for a request that never reached it.
-    const busyMs = dispatchedAt === null ? 0 : now - dispatchedAt;
-    save(ctx, { ...r, turnId, durationMs: now - r.startedAt, busyMs, ttftMs, promptTokens: metered.promptTokens, completionTokens: metered.completionTokens, outcome, errorCode, httpStatus });
+    const busyMs = dispatchedAt === null ? 0 : between(dispatchedAt, now);
+    save(ctx, { ...r, turnId, durationMs, busyMs, ttftMs, promptTokens: metered.promptTokens, completionTokens: metered.completionTokens, outcome, errorCode, httpStatus });
+    logEnd(errorCode, engineStatus, durationMs);
     if (failed) throw first;
   };
   const fail = (code: ErrorCode, message: string, outcome: RequestOutcome, errorCode: RecordErrorCode = code): ApiError => {
@@ -167,9 +198,11 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
     const firstByteMs = ctx.settings.get("gateway.first_byte_timeout_seconds") * 1000;
     const stallMs = ctx.settings.get("gateway.stall_timeout_seconds") * 1000;
     let timer: TimerId | null = null;
+    /** Whether the client has yet to take the last chunk. Then nothing is read from the engine, so the silence is the client's. */
+    let clientBehind = () => false;
     const arm = (ms: number) => {
       if (timer !== null) ctx.clock.clearTimeout(timer);
-      timer = ctx.clock.setTimeout(() => stop("stall"), ms);
+      timer = ctx.clock.setTimeout(() => stop(clientBehind() ? "client" : "stall"), ms);
     };
     const armStall = () => arm(stallMs);
     cleanups.push(() => {
@@ -202,19 +235,21 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
     } catch {
       return stopped();
     }
+    engineStatus = res.status;
     if (cause || res.status === 401 || res.status === 403 || res.status === 429 || res.status >= 500) {
       void res.body?.cancel().catch(() => {});
       if (cause) return stopped();
-      // The service's engine key is wrong, not the client's: never relayed. The status only, no body or key.
-      if (res.status === 401 || res.status === 403) ctx.log.error("engine.auth_rejected", { status: res.status });
       throw fail("model_unavailable", UNAVAILABLE, "error");
     }
     const contentType = res.headers.get("content-type") ?? "application/json";
+    const isEventStream = contentType.includes("text/event-stream");
     const reader = res.body?.getReader();
 
     if (r.stream && res.ok && reader) {
       const meter = createSseMeter();
       let client!: ReadableStreamDefaultController<Uint8Array>;
+      let started = false;
+      clientBehind = () => (client.desiredSize ?? 1) <= 0;
       const finish = (outcome: RequestOutcome, errorCode: RecordErrorCode | null) => {
         metered = meter.result();
         end(outcome, errorCode, res.status);
@@ -237,6 +272,8 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
         async pull(c) {
           let chunk: Awaited<ReturnType<typeof reader.read>>;
           try {
+            // The engine's silence counts from here, not from a chunk that the client took its time to read.
+            if (started) armStall();
             chunk = await reader.read();
           } catch {
             if (ended) return;
@@ -247,12 +284,23 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
           if (ended) return;
           try {
             if (chunk.done) {
+              meter.end(ctx.clock.now());
+              // PA-449: neither a finish reason nor [DONE], so the client must not take the part for the whole. It is told
+              // with an event, because OpenCode reads a broken stream as a lost network. A reply of another type has no
+              // such sign to miss.
+              if (isEventStream && !meter.failed() && !meter.complete()) {
+                finish("error", "cut_off");
+                c.enqueue(CUT_OFF_EVENT);
+                c.close();
+                return;
+              }
               // The bytes went through unchanged; an error the engine reported in the stream makes the record an error.
               if (meter.failed()) finish("error", "model_unavailable");
               else finish("ok", null);
               c.close();
               return;
             }
+            started = true;
             meter.push(chunk.value, ctx.clock.now());
             armStall();
             c.enqueue(chunk.value);
@@ -274,7 +322,7 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
 
     // A plain client's reply arrives as a stream and is assembled into one completion in memory (D-07: never logged
     // or stored). A relayed 4xx, or a 2xx that is not an event stream, is read in full and relayed as it is.
-    const assembler = res.ok && contentType.includes("text/event-stream") ? createCompletionAssembler() : null;
+    const assembler = res.ok && isEventStream ? createCompletionAssembler() : null;
     const meter = assembler ? createSseMeter((e) => assembler.push(e)) : null;
     const chunks: Uint8Array[] = [];
     onStop = () => void reader?.cancel().catch(() => {});
@@ -291,8 +339,10 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
     }
     if (cause) return stopped();
     if (assembler && meter) {
+      meter.end(ctx.clock.now());
       metered = meter.result();
       const reply = assembler.result();
+      if (!meter.failed() && !meter.complete()) throw fail("model_unavailable", UNAVAILABLE, "error", "cut_off");
       // An error the engine reported in the stream, or a stream with no choice, is not a reply (the message is not kept).
       if (meter.failed() || reply.choices.length === 0) throw fail("model_unavailable", UNAVAILABLE, "error");
       end("ok", null, 200);

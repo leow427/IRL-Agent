@@ -4340,19 +4340,34 @@ test("Hardware: it opens on 24 hours, and w goes through the windows and around"
   d.cleanup();
 });
 
-test("PA-223: the Hardware timer reads the window shown, only on screen, never over a read, and stops with the plugin", async () => {
+test("PA-454: the Hardware timer reads a short window shown, only on screen, never over a read, and stops with the plugin", async () => {
   const { d, data, tick, timer, window, asked, press } = await withAdminHardware();
-  press("window", "w");
-  await until(() => window() === "7 days");
   data.held = [];
   tick();
   tick();
-  expect(asked()).toEqual(["24h", "7d", "7d"]);
+  expect(asked()).toEqual(["24h", "24h"]);
   data.held[0]!();
+  data.held = null;
   await settle();
+  // The long windows load when they are opened and with r only.
+  for (const next of ["7 days", "30 days", "365 days"]) {
+    press("window", "w");
+    await until(() => window() === next);
+    tick();
+    await settle();
+  }
+  expect(asked()).toEqual(["24h", "24h", "7d", "30d", "365d"]);
+  press("refresh", "r");
+  await until(() => asked().length === 6);
+  await settle();
+  press("window", "w");
+  await until(() => window() === "hour");
+  tick();
+  await settle();
+  expect(asked().slice(5)).toEqual(["365d", "1h", "1h"]);
   press("back", "escape");
   tick();
-  expect(asked()).toHaveLength(3);
+  expect(asked()).toHaveLength(8);
   const cleared = spyOn(globalThis, "clearInterval");
   d.cleanup();
   expect(cleared.mock.calls.map(([t]) => t)).toContain(timer);

@@ -62,12 +62,13 @@ export function heldTime(ctx: ServiceContext, from: number, to: number): Map<num
 function heldByHour(ctx: ServiceContext, from: number, to: number): number[] {
   const hours = new Array<number>(24).fill(0);
   const { ledger } = sharingOf(ctx);
-  // One formatter for the whole call: localMinuteOfDay builds one each time, and a year has tens of thousands of pieces.
+  // One formatter for the whole call: a year has tens of thousands of pieces.
   const hourOf = new Intl.DateTimeFormat("en-US", { timeZone: ctx.config.lab_time_zone, hourCycle: "h23", hour: "numeric" });
   for (const s of heldSpans(ctx, from, to)) {
+    const paused = ledger.overlap(s.start, s.end) > 0;
     for (let at = s.start; at < s.end; ) {
       const end = Math.min(s.end, (Math.floor(at / QUARTER_MS) + 1) * QUARTER_MS);
-      hours[Number(hourOf.format(at))]! += end - at - ledger.overlap(at, end);
+      hours[Number(hourOf.format(at))]! += end - at - (paused ? ledger.overlap(at, end) : 0);
       at = end;
     }
   }
@@ -102,7 +103,7 @@ export function usageBetween(ctx: ServiceContext, from: number, to: number): Omi
     to,
   )) {
     add(person(t.holder_user_id), { turns: 1, ...(t.kind === "booked" ? { booked_turns: 1 } : { walk_up_turns: 1 }) });
-    if (t.queued_at !== null) waits.push(t.started_at - t.queued_at);
+    if (t.queued_at !== null) waits.push(Math.max(0, t.started_at - t.queued_at));
   }
 
   const quiet: TurnEndReason[] = ["walk_up_quiet", "booked_quiet", "booked_quiet_final"];

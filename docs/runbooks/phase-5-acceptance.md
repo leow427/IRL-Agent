@@ -377,6 +377,22 @@ Leave the wrong name in place, wait 2 minutes, and end Basalt as in Step 20. Exp
 
 **Step 22f. A failure that lasts.** Rename the start script that `<engine-task>` runs, and end Basalt as in Step 20. Expected within about 40 minutes: event 300 three times, then event 301 once. Leave it for 5 hours. Expected: two more pairs of `watchdog.restarting` and `watchdog.restarted` in the log, about 2 hours apart, no other new line for them, no new event 300, and one open alert on the System screen whose time has not changed. Restart Windows. Expected: event 300 again 10 to 15 minutes after the start. Then give the script its name back. Expected: the model loads after the next attempt without any other action, and the alert is cleared. Record the lines of the log.
 
+**Step 22g. Capture the raw end of a reply (PA-449, PA-451).** Do this while nobody uses the model, because the requests go to Basalt itself and not through the control service. The prompts are made up. Workstation Window A.
+
+```powershell
+$m = (Get-Content -Raw "<config-dir>\service.config.json" | ConvertFrom-Json).engine.upstream_model; $tool = @{ type = "function"; function = @{ name = "write"; description = "Writes a file"; parameters = @{ type = "object"; properties = @{ path = @{ type = "string" }; content = @{ type = "string" } }; required = @("path", "content") } } }; $ask = @("Say hello.", (("The quick brown fox jumps over the lazy dog. " * 4000) + "Say hello."), "Call the tool write once, for numbers.txt. The content is the numbers from 1 to 1500 in words, one on each line."); [IO.File]::WriteAllText("<secrets-dir>\raw.header", "Authorization: Bearer " + (Get-Content -Raw "<secrets-dir>\engine-api-key").Trim()); 0..2 | ForEach-Object { $b = @{ model = $m; stream = $true; stream_options = @{ include_usage = $true }; messages = @(@{ role = "user"; content = $ask[$_] }) }; if ($_ -eq 2) { $b.tools = @($tool) }; [IO.File]::WriteAllText("<secrets-dir>\raw-$_.json", ($b | ConvertTo-Json -Depth 9)); Get-Date -Format "HH:mm:ss.f" | Set-Content "<secrets-dir>\raw-$_.txt"; curl.exe --raw -isSN -H "@<secrets-dir>\raw.header" -H "Content-Type: application/json" --data-binary "@<secrets-dir>\raw-$_.json" http://127.0.0.1:8080/v1/chat/completions | ForEach-Object { (Get-Date -Format "HH:mm:ss.f") + " " + $_ } | Add-Content "<secrets-dir>\raw-$_.txt" }; Remove-Item "<secrets-dir>\raw.header"
+```
+
+```powershell
+0..2 | ForEach-Object { "=== $_"; Get-Content "<secrets-dir>\raw-$_.txt" -TotalCount 14; "..."; Get-Content "<secrets-dir>\raw-$_.txt" -Tail 14; "comments:"; Select-String -Path "<secrets-dir>\raw-$_.txt" -Pattern '^\S+ :' | ForEach-Object Line | Select-Object -First 20 }
+```
+
+Expected for each of the three: status `200`, `Content-Type: text/event-stream`, and at the end a chunk with a `finish_reason` that is not `null`, or `data: [DONE]`, or both. Record for each: the headers `Transfer-Encoding` and `Connection`, which of the two signs came and in which order, whether an empty line follows the last one, and the line `0` that ends a chunked reply. Record also whether lines that start with `:` appear, with the time between them, and whether they appear before the first chunk, while Basalt reads the long prompt, and while it writes the tool call. The longest time without any line must be well below the stall limit of 60 seconds after the first one.
+
+**If a reply ends with neither sign, stop and report.** The control service would record every such reply as `cut_off` and end it with the error `The model is not available right now.`
+
+Then delete the files: `Remove-Item "<secrets-dir>\raw-*"`.
+
 ## Part 6: Other laptops and VS Code (V-11, V-21)
 
 **Step 23. Install on Linux.** Add Person B first: Window A, `/admin`, `1`, `a`, `Person B`, `0000001`, `Staff`. Window L: the line of Step 13, then step 4 of "Install" in `client-install.md`, and `irl` in a new terminal. Sign in as Person B and send a message. Expected: as in Step 13, without a security warning, and a reply.

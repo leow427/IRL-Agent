@@ -404,3 +404,10 @@ test("a disable rolled back by a later hook leaves the turn, the memory, the eve
   // The engine still matches the database: the holder keeps the turn and the next person is refused.
   expect(engine.admit(bob.id)).toMatchObject({ ok: false, holderUserId: alice.id });
 });
+
+test("PA-452: a turn that ends after the clock was set back does not end before its start", () => {
+  const { turn } = admitted(engine.admit(alice.id));
+  clock.jump(-3_600_000);
+  expect(engine.release(alice.id)!.endedAt).toBe(turn.startedAt);
+  expect(row(turn.id).ended_at).toBe(turn.startedAt);
+});

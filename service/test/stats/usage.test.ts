@@ -241,3 +241,38 @@ test("a span that ends in the past counts only what fell inside it", () => {
   expect(heldTime(t.ctx, from, to).get(b)).toBe(HOUR + 30 * MIN);
   expect(usageBetween(t.ctx, from, from)).toMatchObject({ people: [], projects: [], hours: hours({}) });
 });
+
+test("the hours of random turns and outages add up to the held time, and an outage counts in none", () => {
+  let seed = 11;
+  const below = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const { ledger } = t.sharing;
+  const start = ms("2026-11-20T06:00:00Z");
+  const outages: Array<[number, number]> = [];
+  for (let i = 0; i < 60; i++) {
+    const s = start + below(8 * DAY);
+    outages.push([s, s + below(i % 5 === 0 ? 3 * HOUR : 20 * MIN)]);
+    ledger.open("model", outages[i]![0]);
+    ledger.close("model", outages[i]![1]);
+  }
+  const expected = new Array<number>(24).fill(0);
+  let at = start;
+  for (let i = 0; i < 60; i++) {
+    const from = at + below(2 * HOUR);
+    at = from + below(3 * HOUR);
+    turn(a, new Date(from).toISOString(), new Date(at).toISOString());
+    // The time of each turn between two events lies in one lab hour (UTC-6), and is either paused or not.
+    const cuts = [from, at, ...outages.flat(), ...Array.from({ length: 24 * 14 }, (_, h) => start + h * HOUR)].filter((x) => x >= from && x <= at).sort((x, y) => x - y);
+    for (let c = 1; c < cuts.length; c++) {
+      const [s, e] = [cuts[c - 1]!, cuts[c]!];
+      if (!outages.some(([os, oe]) => os <= s && e <= oe)) expected[new Date(s - 6 * HOUR).getUTCHours()]! += e - s;
+    }
+  }
+  const figures = usageBetween(t.ctx, start, at);
+  expect(figures.hours).toEqual(expected);
+  expect(figures.totals.held_ms).toBe(expected.reduce((x, y) => x + y, 0));
+});
+
+test("PA-452: a queue wait is never negative, even when the clock was set back while the person waited", () => {
+  turn(a, "2026-11-28T15:00:00Z", "2026-11-28T15:10:00Z", { queuedAt: ms("2026-11-28T16:00:00Z") });
+  expect(usageStats(t.ctx, 7).queue).toEqual({ waits: 1, median_ms: 0, longest_ms: 0 });
+});

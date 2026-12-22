@@ -139,7 +139,7 @@ test("records counts, and time to first token from the upstream dispatch, not fr
   up.send('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n');
   await reader.read();
   t.clock.advance(50);
-  up.send('data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":3}}\n\n');
+  up.send('data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":3}}\n\ndata: [DONE]\n\n');
   await reader.read();
   up.end();
   expect((await reader.read()).done).toBe(true);
@@ -176,10 +176,12 @@ test("busy_ms counts machine time from dispatch, never the wait for the slot", a
   leaver.abort();
   expect((await pc).status).toBe(499);
   t.clock.advance(30_000);
+  bodies[0]!.enqueue(enc("data: [DONE]\n\n"));
   bodies[0]!.close();
   await a.text();
   const b = await pb;
   t.clock.advance(5_000);
+  bodies[1]!.enqueue(enc("data: [DONE]\n\n"));
   bodies[1]!.close();
   await b.text();
   expect(rows().map((r) => [r.outcome, r.duration_ms])).toEqual([
@@ -222,7 +224,7 @@ test("a client that cancels the reply stream aborts the upstream request", async
 test("a client that disconnects from the real server aborts the upstream request", async () => {
   const fake = await useFake({ kind: "sse", events: ['data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'], hold: true });
   const { aliceKey } = people();
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: t.app.fetch, idleTimeout: 0 });
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: t.app.fetch, idleTimeout: 0, development: false });
   try {
     const ac = new AbortController();
     const res = await fetch(`http://127.0.0.1:${server.port}/v1/chat/completions`, {
@@ -260,9 +262,9 @@ test("a data: null line passes through and the reply ends normally", async () =>
   const up = controlledEngine();
   const { aliceKey } = people();
   const res = await chat(aliceKey, streamChat);
-  up.send("data: null\n\n");
+  up.send("data: null\n\ndata: [DONE]\n\n");
   up.end();
-  expect(await res.text()).toBe("data: null\n\n");
+  expect(await res.text()).toBe("data: null\n\ndata: [DONE]\n\n");
   expect(rows()).toEqual([expect.objectContaining({ outcome: "ok" })]);
   expect(t.ctx.turns.inflight(t.ctx.turns.current()!.id)).toBe(0);
   await slotFree();
@@ -403,7 +405,7 @@ test("a first byte at 170 s succeeds: headers alone do not end the first-byte wa
     await until(() => up.dispatched() === 1);
     // The engine's headers are in; the model takes 170 s to load before the first event.
     t.clock.advance(170_000);
-    up.send('data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n');
+    up.send('data: {"choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":"stop"}]}\n\n');
     up.end();
     const res = await p;
     expect(res.status).toBe(200);
@@ -423,6 +425,7 @@ test("a long healthy plain reply with a chunk every 50 s is not cut off", async 
     up.send(`data: {"choices":[{"index":0,"delta":{"content":"${i}"}}]}\n\n`);
     await Bun.sleep(2);
   }
+  up.send("data: [DONE]\n\n");
   up.end();
   const res = await p;
   expect(res.status).toBe(200);
@@ -589,7 +592,7 @@ test("the slot and the in-flight registration last until a streamed reply ends",
   // Drained once when the reply ended; the second request then registers under the same turn.
   expect(events.filter((e) => e.type === "inflight_drained")).toEqual([{ type: "inflight_drained", turnId, at: t.clock.now() }]);
   await until(() => up.dispatched() === 2);
-  up.send('data: {"choices":[{"index":0,"delta":{"content":"ok"}}]}\n\n');
+  up.send('data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n');
   up.end();
   expect((await second).status).toBe(200);
 });
@@ -662,5 +665,190 @@ test("requests that never reach the engine are recorded: a client that leaves th
     ["cancelled", "client_disconnected", 499, turnId],
     ["cancelled", "client_disconnected", 499, turnId],
     ["refused", "turn_ended", MACHINE_BUSY_STATUS, null],
+  ]);
+});
+
+const HI = 'data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n';
+const FINISH = 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n';
+
+const CUT_OFF = '\n\ndata: {"error":{"code":"model_unavailable","message":"The model is not available right now."}}\n\n';
+
+test("PA-449: a reply that ends with neither a finish reason nor [DONE] is recorded as cut off, and every client is told so", async () => {
+  const { aliceKey } = people();
+  // Also one that breaks off inside an event.
+  for (const events of [[HI], [HI, ": keep-alive\n\n"], [], [HI, HI.slice(0, 30)]]) {
+    await useFake({ kind: "sse", events });
+    const res = await chat(aliceKey, streamChat);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(events.join("") + CUT_OFF);
+    expect(rows().at(-1)).toMatchObject({ outcome: "error", error_code: "cut_off", http_status: 200, stream: 1 });
+    const plain = await chat(aliceKey);
+    expect(plain.status).toBe(503);
+    expect((await plain.json()).error.code).toBe("model_unavailable");
+    expect(rows().at(-1)).toMatchObject({ outcome: "error", error_code: "cut_off", http_status: 503, stream: 0 });
+    await slotFree();
+  }
+});
+
+test("PA-449: over the network a reply that was cut off ends with the error and not with a broken connection", async () => {
+  await useFake({ kind: "sse", events: [HI], delayMs: 5 });
+  const { aliceKey } = people();
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: t.app.fetch, idleTimeout: 0, development: false });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.port}/v1/chat/completions`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${aliceKey}`, "content-type": "application/json" },
+      body: JSON.stringify(streamChat),
+    });
+    expect(await res.text()).toBe(HI + CUT_OFF);
+  } finally {
+    server.stop(true);
+  }
+});
+
+test("PA-449: an error that the engine reported is not a cut-off, and goes through unchanged without a second one", async () => {
+  await useFake({ kind: "sse", events: [HI, ENGINE_ERROR] });
+  const { aliceKey } = people();
+  expect(await (await chat(aliceKey, streamChat)).text()).toBe(HI + ENGINE_ERROR);
+  expect(rows()).toEqual([expect.objectContaining({ outcome: "error", error_code: "model_unavailable" })]);
+});
+
+test("PA-449: either sign makes a reply complete, and it goes through unchanged", async () => {
+  const { aliceKey } = people();
+  for (const events of [[HI, FINISH], [HI, "data: [DONE]\n\n"], [HI, "data: [DONE]"], [HI, FINISH.trimEnd()], [HI, FINISH, "data: [DONE]\n\n"]]) {
+    await useFake({ kind: "sse", events });
+    expect(await (await chat(aliceKey, streamChat)).text()).toBe(events.join(""));
+    expect((await (await chat(aliceKey)).json()).choices[0].message.content).toBe("hi");
+  }
+  // An engine that answers a streamed request with one JSON object, or without a type, has no such sign to miss.
+  await useFake({ kind: "json", body: { choices: [{ message: { content: "hi" } }] } });
+  expect(await (await chat(aliceKey, streamChat)).json()).toEqual({ choices: [{ message: { content: "hi" } }] });
+  expect(new Set(rows().map((r) => r.outcome))).toEqual(new Set(["ok"]));
+});
+
+test("PA-451: a client that stops reading is recorded as the client's doing, and frees the slot after the same time", async () => {
+  const up = controlledEngine();
+  const { aliceKey } = people();
+  const res = await chat(aliceKey, streamChat);
+  up.send(HI);
+  up.send(HI);
+  await Bun.sleep(5);
+  t.clock.advance(59_999);
+  expect(rows()).toEqual([]);
+  t.clock.advance(1);
+  expect(rows()).toEqual([expect.objectContaining({ outcome: "cancelled", error_code: "client_disconnected", http_status: 200 })]);
+  expect(up.aborted()).toBe(true);
+  await expect(res.text()).rejects.toBeDefined();
+  await slotFree();
+  expect(failureLines()).toEqual([]);
+});
+
+test("PA-451: the time a slow client takes is not counted against the engine", async () => {
+  const up = controlledEngine();
+  const { aliceKey } = people();
+  const reader = (await chat(aliceKey, streamChat)).body!.getReader();
+  up.send(HI);
+  await Bun.sleep(5);
+  t.clock.advance(50_000);
+  await reader.read();
+  await Bun.sleep(5);
+  // The engine has been asked for the next chunk only now.
+  t.clock.advance(59_999);
+  expect(rows()).toEqual([]);
+  const next = reader.read();
+  t.clock.advance(1);
+  await expect(next).rejects.toBeDefined();
+  expect(rows()).toEqual([expect.objectContaining({ outcome: "error", error_code: "stalled" })]);
+});
+
+test("PA-452: a clock that is set back during a reply stores no negative time", async () => {
+  const up = controlledEngine();
+  const { aliceKey } = people();
+  const reader = (await chat(aliceKey, streamChat)).body!.getReader();
+  t.clock.jump(-3_600_000);
+  up.send(HI + FINISH);
+  await reader.read();
+  up.end();
+  await reader.read();
+  expect(rows()).toEqual([expect.objectContaining({ outcome: "ok", duration_ms: 0, busy_ms: 0, ttft_ms: 0 })]);
+  expect(t.ctx.db.get("SELECT busy_ms FROM daily_totals")).toEqual({ busy_ms: 0 });
+});
+
+const failureLines = () => t.logLines.map((l) => JSON.parse(l)).filter((l) => l.event.startsWith("engine."));
+
+test("PA-450: every failure of the engine is one line in the log, with codes and numbers only", async () => {
+  const { alice, aliceKey } = people();
+  const failing: Array<[FakeBehaviour, string, number]> = [
+    [{ kind: "status", status: 500, body: "SECRET-1" }, "model_unavailable", 500],
+    [{ kind: "sse", events: [HI] }, "cut_off", 200],
+    [{ kind: "sse", events: [HI, ENGINE_ERROR, "data: [DONE]\n\n"] }, "model_unavailable", 200],
+  ];
+  for (const [behaviour, error_code, status] of failing) {
+    await useFake(behaviour);
+    t.logLines.length = 0;
+    await (await chat(aliceKey, streamChat)).text().catch(() => {});
+    expect(failureLines()).toEqual([{ ts: expect.any(String), level: "warn", event: "engine.request_failed", error_code, status, duration_ms: expect.any(Number) }]);
+    expect(t.logLines.join()).not.toMatch(/SECRET|ERRMSG|Person|hi/);
+  }
+  // No answer at all has no status, and a stall names itself.
+  t.logLines.length = 0;
+  t.ctx.engine = { chat: () => Promise.reject(new Error("connect ECONNREFUSED")) };
+  await chat(aliceKey);
+  const up = controlledEngine();
+  const reader = (await chat(aliceKey, streamChat)).body!.getReader();
+  up.send(HI);
+  await reader.read();
+  const next = reader.read();
+  t.clock.advance(60_000);
+  await expect(next).rejects.toBeDefined();
+  expect(failureLines().map((l) => [l.error_code, l.status, l.duration_ms])).toEqual([["model_unavailable", null, 0], ["stalled", 200, 60_000]]);
+  // What the client did, a request that the engine refused and a reply that worked are not failures of the engine.
+  t.logLines.length = 0;
+  await useFake({ kind: "status", status: 400 });
+  await chat(aliceKey);
+  await useFake(sseCompletion("hi"));
+  await chat(aliceKey);
+  controlledEngine();
+  await (await chat(aliceKey, streamChat)).body!.cancel();
+  t.ctx.turns.release(alice.id);
+  expect(failureLines()).toEqual([]);
+});
+
+test("PA-450: while the model is down only the first failure is logged, and again in the next outage without a request between", async () => {
+  const { aliceKey } = people();
+  t.ctx.engine = { chat: () => Promise.reject(new Error("connect ECONNREFUSED")) };
+  const model = t.ctx.sharing!.model;
+  for (const outage of [1, 2]) {
+    t.probe.setUp(false);
+    await model.probeOnce();
+    await model.probeOnce();
+    t.logLines.length = 0;
+    for (let i = 0; i < 5; i++) expect((await chat(aliceKey)).status).toBe(503);
+    expect([outage, failureLines().length]).toEqual([outage, 1]);
+    t.probe.setUp(true);
+    await model.probeOnce();
+    t.clock.advance(60_000);
+  }
+  // Up again, every failure is a line.
+  t.logLines.length = 0;
+  for (let i = 0; i < 2; i++) await chat(aliceKey);
+  expect(failureLines()).toHaveLength(2);
+});
+
+test("PA-450: a refused key is logged each time, also after another failure in the same outage", async () => {
+  const { aliceKey } = people();
+  t.probe.setUp(false);
+  await t.ctx.sharing!.model.probeOnce();
+  await t.ctx.sharing!.model.probeOnce();
+  t.logLines.length = 0;
+  for (const status of [500, 401, 403, 500, 401]) {
+    await useFake({ kind: "status", status });
+    await chat(aliceKey);
+  }
+  expect(failureLines().map((l) => [l.event, l.status])).toEqual([
+    ["engine.request_failed", 500],
+    ["engine.auth_rejected", 401],
+    ["engine.auth_rejected", 403],
+    ["engine.auth_rejected", 401],
   ]);
 });

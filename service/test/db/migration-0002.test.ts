@@ -65,7 +65,7 @@ test("migration 0002 creates the sharing tables and turn columns", () => {
     db.all<{ name: string }>(`PRAGMA index_list(${table})`).filter((i) => !i.name.startsWith("sqlite_autoindex")).map((i) =>
       db.all<{ name: string }>(`PRAGMA index_info(${i.name})`).map((c) => c.name),
     );
-  expect(indexes("bookings").sort()).toEqual([["owner_user_id", "start_at"], ["start_at"]]);
+  expect(indexes("bookings").sort()).toEqual([["owner_user_id", "start_at"], ["start_at"], ["start_at"]]); // The last one is migration 0012's.
   // Owners and queue members are real accounts.
   expect(() => db.run("INSERT INTO bookings (owner_user_id, start_at, end_at, state, created_at) VALUES (99, 1, 2, 'scheduled', 0)")).toThrow();
   expect(() => db.run("INSERT INTO queue_entries (user_id, joined_at, last_contact_at) VALUES (99, 0, 0)")).toThrow();

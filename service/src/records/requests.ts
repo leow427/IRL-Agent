@@ -5,7 +5,8 @@ import type { Db } from "../db/sqlite";
 import type { Turn, TurnEndReason, TurnKind } from "../scheduler/types";
 
 export type RequestOutcome = "ok" | "error" | "cancelled" | "refused";
-export type RecordErrorCode = ErrorCode | "stalled" | "client_disconnected" | "upstream_rejected";
+/** `cut_off`: the engine ended a reply without a finish reason and without [DONE]. */
+export type RecordErrorCode = ErrorCode | "stalled" | "cut_off" | "client_disconnected" | "upstream_rejected";
 
 /** Counts and timings only (D-07): no field can hold request or reply content. */
 export interface RequestRecord {

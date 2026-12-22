@@ -8,6 +8,10 @@ import { getUser, requireActiveUser, type UserRow } from "./users";
 export const DEVICE_IDLE_EXPIRY_MS = 180 * 86_400_000;
 /** Section 5.6: first-day limits last 24 hours. */
 export const FIRST_DAY_MS = 86_400_000;
+/** PA-447: how old the stored time of the last use may get. Each write is a commit that waits for the disk. */
+const LAST_USED_STEP_MS = 60_000;
+/** The databases whose last write of last_used_at failed, so that a full disk is logged once and not for every request. */
+const unwritable = new WeakSet<Db>();
 
 export interface DeviceRow {
   id: number;
@@ -60,14 +64,23 @@ export function insertDevice(
   return { device: getDevice(ctx.db, id)!, key };
 }
 
-/** Null for an unknown key, a disabled account, or a key idle for DEVICE_IDLE_EXPIRY_MS. Success renews last_used_at. */
+/** Null for an unknown key, a disabled account, or a key idle for DEVICE_IDLE_EXPIRY_MS. Success renews last_used_at, at most once a minute. */
 export function authenticateDeviceKey(ctx: ServiceContext, key: string): { user: UserRow; device: DeviceRow } | null {
   const now = ctx.clock.now();
   const r = ctx.db.get<Stored<DeviceRow>>(`SELECT ${COLUMNS} FROM devices d WHERE d.key_hash = ?`, hashToken(key));
   if (!r || r.last_used_at + DEVICE_IDLE_EXPIRY_MS <= now) return null;
   const user = getUser(ctx.db, r.user_id);
   if (!user || user.status !== "active") return null;
-  ctx.db.run("UPDATE devices SET last_used_at = ? WHERE id = ?", now, r.id);
+  // Also when the clock was set back, so that the time stored is never far from the last use.
+  if (Math.abs(now - r.last_used_at) >= LAST_USED_STEP_MS) {
+    try {
+      ctx.db.run("UPDATE devices SET last_used_at = ? WHERE id = ?", now, r.id);
+      unwritable.delete(ctx.db);
+    } catch (err) {
+      if (!unwritable.has(ctx.db)) ctx.log.error("devices.last_used_not_recorded", { error_name: err instanceof Error ? err.name : typeof err });
+      unwritable.add(ctx.db);
+    }
+  }
   return { user, device: toDevice({ ...r, last_used_at: now }) };
 }
 

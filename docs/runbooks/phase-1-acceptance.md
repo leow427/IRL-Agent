@@ -215,7 +215,7 @@ $body = @{ model = "irl"; messages = @(@{ role = "user"; content = "Reply with t
 
 Expected: `stop`, then `prompt_tokens` and `completion_tokens` with whole numbers. The gateway sends the key to Basalt as `Authorization: Bearer`, which Basalt accepted at the run of 2026-12-11.
 
-If the request fails with `model_unavailable`, look in Window S for a line with `"event":"engine.auth_rejected"`. If it is there, Basalt refused the key: check Steps 7 to 9, then stop and report. Without that line, Basalt may still be loading the model: wait 2 minutes and run the step again.
+If the request fails with `model_unavailable`, look in Window S for a line with `"event":"engine.auth_rejected"`. If it is there, Basalt refused the key: check Steps 7 to 9, then stop and report. Any other failure of Basalt is a line with `"event":"engine.request_failed"`, its code and its HTTP status. Without the first line, Basalt may still be loading the model: wait 2 minutes and run the step again.
 
 **Step 16. Send a streamed chat request.** Window A. Usually under 30 s.
 

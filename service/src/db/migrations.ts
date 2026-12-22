@@ -292,6 +292,11 @@ DROP TABLE alerts;
 ALTER TABLE alerts_new RENAME TO alerts;
 CREATE UNIQUE INDEX alerts_open_kind ON alerts(kind) WHERE cleared_at IS NULL;
 `,
+  // 0012: a person's last turn and the live bookings, which every status and every pass of the scheduler read (PA-453).
+  `
+CREATE INDEX turns_holder_ended_at ON turns (holder_user_id, ended_at);
+CREATE INDEX bookings_live_start_at ON bookings (start_at) WHERE state IN ('scheduled', 'active');
+`,
 ];
 
 /**

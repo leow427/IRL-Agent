@@ -7,12 +7,13 @@ import type { Scope } from "./booking-scope";
 import type { IrlClient } from "./client";
 
 const FIRST: HardwareWindow = "24h";
-/** PA-223, as often as the service reads the engine. */
+/** PA-454, as often as the service reads the engine. */
 const REFRESH_MS = 15_000;
 
 /**
  * The Hardware screen of `/admin` (section 10.3): the charts of the last 24 hours, `w` for the next window, and a
- * refresh every 15 seconds while it is on screen. As on the Usage screen, the window named is the answer's. Call it from
+ * refresh every 15 seconds while one of the two short windows is on screen: a point of a longer one covers hours, and
+ * the service reads months of records for it. As on the Usage screen, the window named is the answer's. Call it from
  * the top level of setup.
  */
 export function createAdminHardwareScreen(ctx: Plugin.Context, irl: IrlClient, scope: Scope) {
@@ -35,7 +36,7 @@ export function createAdminHardwareScreen(ctx: Plugin.Context, irl: IrlClient, s
       },
     ],
   });
-  const timer = setInterval(() => list.refresh(), REFRESH_MS);
+  const timer = setInterval(() => void ((window === "1h" || window === "24h") && list.refresh()), REFRESH_MS);
   const reset = () => void (window = FIRST);
   return {
     open: () => (reset(), list.open()),

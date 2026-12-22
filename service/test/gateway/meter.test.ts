@@ -100,3 +100,28 @@ test("failed() reports an in-stream error event, an event: error line or an erro
     expect(m.failed()).toBe(true);
   }
 });
+
+test("complete() needs a finish reason or [DONE], also on a last line without a newline", () => {
+  const complete = (...chunks: string[]) => {
+    const m = createSseMeter();
+    for (const c of chunks) m.push(enc(c), 1);
+    m.end(2);
+    return m.complete();
+  };
+  const content = 'data: {"choices":[{"delta":{"content":"[DONE]"},"finish_reason":null}]}\n\n';
+  const finish = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}';
+  for (const end of ["data: [DONE]\n\n", "data: [DONE]\r\n\r\n", "data:[DONE]\n", "data: [DONE]", "data: [DONE] ", `${finish}\n\n`, finish]) expect([end, complete(content, end)]).toEqual([end, true]);
+  expect(complete(content, "data: [DO", "NE]")).toBe(true);
+  for (const end of ["", ": keep-alive\n\n", "data: [DON", 'data: {"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}\n\n', 'data: {"choices":[{"delta":{},"finish_reason":""}]}\n\n', finish.slice(0, -4)])
+    expect([end, complete(content, end)]).toEqual([end, false]);
+});
+
+test("end() reads the counts of a last line without a newline, once", () => {
+  const seen: unknown[] = [];
+  const m = createSseMeter((e) => seen.push(e));
+  m.push(enc('data: {"usage":{"prompt_tokens":7,"completion_tokens":2}}'), 1);
+  m.end(2);
+  m.end(3);
+  expect(m.result()).toMatchObject({ promptTokens: 7, completionTokens: 2 });
+  expect(seen).toHaveLength(1);
+});

@@ -15,8 +15,7 @@ export const localDayOf: (ms: number, tz: string) => string = localDay;
 
 /** Local wall time at ms, read as if it were UTC, minus ms: the zone's offset in ms. */
 function offset(ms: number, tz: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
+  const parts = dateFormat(tz, {
     hourCycle: "h23",
     year: "numeric",
     month: "numeric",
@@ -60,7 +59,7 @@ export function localDaySpans(fromMs: number, toMs: number, tz: string): DaySpan
 }
 
 export function localMinuteOfDay(ms: number, tz: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", hour: "numeric", minute: "numeric" }).formatToParts(ms);
+  const parts = dateFormat(tz, { hourCycle: "h23", hour: "numeric", minute: "numeric" }).formatToParts(ms);
   const p = (type: string) => Number(parts.find((x) => x.type === type)!.value);
   return p("hour") * 60 + p("minute");
 }

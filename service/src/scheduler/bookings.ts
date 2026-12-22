@@ -57,7 +57,8 @@ export function markBookingStarted(db: Db, id: number, at: number): void {
 }
 
 export function finishBooking(db: Db, id: number, state: Exclude<BookingState, "scheduled" | "active">, at: number, reason: string, byUserId: number | null = null): void {
-  db.run("UPDATE bookings SET state = ?, ended_at = ?, end_reason = ?, cancelled_by_user_id = ? WHERE id = ?", state, at, reason, byUserId, id);
+  // Never before the time its turn started, even when the clock was set back meanwhile.
+  db.run("UPDATE bookings SET state = ?1, ended_at = MAX(?2, COALESCE(started_at, ?2)), end_reason = ?3, cancelled_by_user_id = ?4 WHERE id = ?5", state, at, reason, byUserId, id);
 }
 
 /**

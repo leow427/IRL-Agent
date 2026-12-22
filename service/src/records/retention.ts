@@ -72,8 +72,14 @@ export function runRetention(ctx: ServiceContext): RetentionReport {
       ).changes,
       // PA-49. A finished booking's held time never passes end_at; a scheduled or active one is never deleted.
       bookings: db.run("DELETE FROM bookings WHERE state NOT IN ('scheduled', 'active') AND end_at < ?", before("retention.bookings_days")).changes,
-      // The pause ledger keeps its in-memory copy; outages a year old no longer touch any running timer.
-      outages: db.run("DELETE FROM outages WHERE ended_at IS NOT NULL AND ended_at < ?", before("retention.bookings_days")).changes,
+      // PA-448: held time, booking charges and lost bookings (PA-433) are worked out from the outages, and the Hardware screen
+      // lists them. So they stay as long as the longest of these records, and as long as a kept turn or booking that began
+      // before that. After the turns and bookings above. The pause ledger keeps its copy in memory until a restart.
+      outages: db.run(
+        `DELETE FROM outages WHERE ended_at IS NOT NULL
+         AND ended_at < MIN(?1, COALESCE((SELECT MIN(started_at) FROM turns), ?1), COALESCE((SELECT MIN(start_at) FROM bookings), ?1))`,
+        Math.min(before("retention.turns_days"), before("retention.bookings_days"), before("retention.hardware_hourly_days")),
+      ).changes,
       // A block ends at its end or at its removal, whichever comes first.
       maintenanceBlocks: db.run("DELETE FROM maintenance_blocks WHERE MIN(end_at, COALESCE(removed_at, end_at)) < ?", before("retention.bookings_days")).changes,
       hardwareSamples: db.run("DELETE FROM hardware_samples WHERE at < ?", before("retention.hardware_fine_days")).changes,

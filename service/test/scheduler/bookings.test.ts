@@ -161,3 +161,11 @@ test("an extension and a new booking racing for the same slot: exactly one succe
   const live = t.ctx.db.all<{ start_at: number; end_at: number }>("SELECT start_at, end_at FROM bookings ORDER BY start_at");
   for (let i = 1; i < live.length; i++) expect(live[i]!.start_at).toBeGreaterThanOrEqual(live[i - 1]!.end_at);
 });
+
+test("PA-452: a booking that ends after the clock was set back does not end before its turn started", () => {
+  const start = t.clock.now();
+  const b = seedBooking(t, a, start, start + 3_600_000, "active");
+  t.ctx.db.run("UPDATE bookings SET started_at = ? WHERE id = ?", start + 60_000, b.id);
+  finishBooking(t.ctx.db, b.id, "released", start - 3_600_000, "early_end");
+  expect(getBooking(t.ctx.db, b.id)).toMatchObject({ state: "released", ended_at: start + 60_000, end_reason: "early_end", cancelled_by_user_id: null });
+});

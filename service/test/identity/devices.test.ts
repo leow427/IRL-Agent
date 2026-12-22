@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ServiceContext } from "../../src/context";
@@ -24,11 +24,12 @@ import { cleanupTestDbs } from "../support/test-db";
 
 let ctx: ServiceContext;
 let clock: FakeClock;
+let logLines: string[];
 let user: UserRow;
 const setup = { kind: "setup" } as const;
 
 beforeEach(() => {
-  ({ ctx, clock } = createTestContext());
+  ({ ctx, clock, logLines } = createTestContext());
   user = seedUser(ctx);
 });
 afterEach(cleanupTestDbs);
@@ -71,11 +72,47 @@ test("insertDevice returns the stored row and refuses a disabled or missing acco
 
 test("a valid key authenticates and updates last_used_at", () => {
   const { key, device: d } = seedDevice(ctx, user.id);
-  clock.advance(5000);
+  clock.advance(60_000);
   const auth = authenticateDeviceKey(ctx, key)!;
   expect(auth.user).toEqual(user);
   expect(auth.device).toEqual({ ...d, last_used_at: clock.now() });
   expect(device(d.id).last_used_at).toBe(clock.now());
+});
+
+test("PA-447: last_used_at is written at most once a minute per device, and also after the clock was set back", () => {
+  const { key, device: d } = seedDevice(ctx, user.id);
+  const start = clock.now();
+  const run = spyOn(ctx.db, "run");
+  for (let i = 0; i < 180; i++) {
+    clock.advance(1000);
+    // The caller always gets the time of this use.
+    expect(authenticateDeviceKey(ctx, key)!.device.last_used_at).toBe(clock.now());
+    expect(clock.now() - device(d.id).last_used_at).toBeLessThan(60_000);
+  }
+  expect(run).toHaveBeenCalledTimes(3);
+  clock.jump(-3_600_000);
+  authenticateDeviceKey(ctx, key);
+  expect(device(d.id).last_used_at).toBe(start + 180_000 - 3_600_000);
+  expect(run).toHaveBeenCalledTimes(4);
+  // A removed device is refused at once, also within the minute.
+  removeDevice(ctx, d.id, setup);
+  expect(authenticateDeviceKey(ctx, key)).toBeNull();
+});
+
+test("PA-447: a use that cannot be written does not fail the request, and is logged once until a write works again", () => {
+  const { key, device: d } = seedDevice(ctx, user.id);
+  const lines = () => logLines.filter((l) => l.includes("devices.last_used_not_recorded"));
+  clock.advance(60_000);
+  for (const failures of [1, 2]) {
+    ctx.db.exec("PRAGMA query_only = ON");
+    for (let i = 0; i < 5; i++) expect(authenticateDeviceKey(ctx, key)!.device.id).toBe(d.id);
+    ctx.db.exec("PRAGMA query_only = OFF");
+    expect(lines()).toHaveLength(failures);
+    authenticateDeviceKey(ctx, key);
+    expect(device(d.id).last_used_at).toBe(clock.now());
+    clock.advance(60_000);
+  }
+  expect(Object.keys(JSON.parse(lines()[0]!)).sort()).toEqual(["error_name", "event", "level", "ts"]);
 });
 
 test("unknown and malformed keys do not authenticate", () => {

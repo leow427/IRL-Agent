@@ -91,3 +91,29 @@ test("outages load from the database when the ledger is created", () => {
   expect(reloaded.overlap(t0, clock.now() + 10 * MIN)).toBe(3 * MIN);
   expect(reloaded.outages(clock.now() + MIN, clock.now() + 2 * MIN)).toEqual([]);
 });
+
+test("overlap equals a count of every moment, for random outages and spans", () => {
+  let seed = 20261222;
+  const below = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let round = 0; round < 40; round++) {
+    for (const kind of ["service", "model"] as const) ledger.close(kind, clock.now());
+    db.run("DELETE FROM outages");
+    ledger = createPauseLedger(db, clock);
+    const list: Array<[number, number]> = [];
+    // Short and long ones, that touch, overlap, lie in each other or are empty, recorded in any order.
+    for (let i = 0; i < below(12); i++) {
+      const start = below(60);
+      const end = start + below(i % 4 === 0 ? 30 : 6);
+      ledger.open(i % 2 ? "service" : "model", start);
+      ledger.close(i % 2 ? "service" : "model", end);
+      list.push([start, end]);
+    }
+    for (let i = 0; i < 60; i++) {
+      const from = below(70) - 5;
+      const to = below(70) - 5;
+      let moments = 0;
+      for (let at = from; at < to; at++) if (list.some(([s, e]) => s <= at && at < e)) moments++;
+      expect([list, from, to, ledger.overlap(from, to)]).toEqual([list, from, to, moments]);
+    }
+  }
+});

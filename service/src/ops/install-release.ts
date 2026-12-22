@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync 
 import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { checkFiles, limited, parseAllowedSigners, parseManifest, type ReleaseManifest, type Run, spawnRun, TIMED_OUT, verifyManifestSignature } from "@irl/shared";
-import { removeIfFree, rename, writeWhole } from "../../../client/src/home";
+import { removeIfFree, rename, writeNew } from "../../../client/src/home";
 import { isInside, loadConfig, type ServiceConfig } from "../config";
 import { holdsData, missingDatabase } from "../db/existing";
 import { MIGRATIONS, migrate } from "../db/migrations";
@@ -330,7 +330,8 @@ export async function installRelease(o: { configPath: string; releaseDir: string
 
     // Never from an older release, which could bring back a key that was replaced.
     if (record.trusted === null || Bun.semver.order(version, record.trusted) > 0) {
-      writeWhole(trustFile, `${newKeys.join("\n")}\n`);
+      writeNew(trustFile, `${newKeys.join("\n")}\n`);
+      renameFlushed(`${trustFile}.new`, trustFile);
       record.trusted = version;
       save();
     }

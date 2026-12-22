@@ -40,10 +40,14 @@ export function createPauseLedger(db: Db, clock: Clock): PauseLedger {
   const endOf = (o: Outage) => o.endedAt ?? clock.now();
 
   const overlap = (from: number, to: number): number => {
-    const spans = list
-      .map((o) => [Math.max(o.startedAt, from), Math.min(endOf(o), to)] as const)
-      .filter(([s, e]) => e > s)
-      .sort((a, b) => a[0] - b[0]);
+    // A plain loop, because a year's statistics ask this tens of thousands of times and few outages touch any one span.
+    const spans: Array<[start: number, end: number]> = [];
+    for (const o of list) {
+      const start = Math.max(o.startedAt, from);
+      const end = Math.min(endOf(o), to);
+      if (end > start) spans.push([start, end]);
+    }
+    spans.sort((a, b) => a[0] - b[0]);
     let total = 0;
     let reached = -Infinity;
     for (const [s, e] of spans) {

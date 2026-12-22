@@ -1180,7 +1180,7 @@ Each item is a decision where the spec is silent. All are Proposed and await the
 | PA-03 | The stable public model name is `irl`. |
 | PA-04 | `/healthz` reports the service process and its database only. See Gaps, item 1. |
 | PA-05 | Amended by OQ-11: every attempt that reaches the account lookup counts, successful or not. As built, an attempt refused by a limit does not count, which awaits the owner's confirmation. Enrollment rate limits count attempts in a sliding 15-minute window: 5 per submitted student ID (`enroll.id_max_failures`) and 50 across the service. The per-ID count applies whether or not the ID belongs to an account, so the limit itself reveals nothing. It is kept in memory, keyed by the keyed hash of the submitted ID, and resets when the service restarts. The service-wide count is read from `security_events` (failures) and from the `device.enrolled` audit entries (successes), and survives a restart. This is how the plan reads "limited for each account" in section 5.6. |
-| PA-06 | Amended by OQ-18. The first-byte timeout is 180 seconds from the dispatch to Strata, and the stall timeout is 60 seconds without an upstream byte once the first byte has arrived, for streamed and plain replies alike. |
+| PA-06 | Amended by OQ-18. The first-byte timeout is 180 seconds from the dispatch to Strata, and the stall timeout is 60 seconds without an upstream byte once the first byte has arrived, for streamed and plain replies alike. Amended by PA-451. |
 | PA-07 | Chat request bodies are limited to 16 MiB and other API bodies to 64 KiB. |
 | PA-08 | A student ID is 5 to 12 digits, with surrounding whitespace removed before hashing. |
 | PA-09 | Device keys have the form `irld_` plus base64url of 32 random bytes, hashed with unkeyed SHA-256. |
@@ -1189,7 +1189,7 @@ Each item is a decision where the spec is silent. All are Proposed and await the
 | PA-12 | The client sends its version in `X-IRL-Client-Version`. `client.min_version` defaults to unset. |
 | PA-13 | The chat request allowlist is the field list in Task 10. Unknown fields are dropped. Unknown content part types are refused. Phase 3 widens the list if the client tests show a need. |
 | PA-14 | `/v1/models` publishes limits as `limits: { context, output }`. Response chunks keep Strata's own `model` value, because rewriting them would mean re-serializing each chunk. |
-| PA-15 | A stream that stalls after it has started is failed, not ended normally, so the client does not take a truncated reply as complete. |
+| PA-15 | A stream that stalls after it has started is failed, not ended normally, so the client does not take a truncated reply as complete. Amended by PA-449. |
 | PA-16 | Time to first token is measured from the upstream dispatch, so it describes the machine and excludes time waiting for the slot. |
 | PA-17 | The "nightly" retention job runs at startup and then every 24 hours. |
 | PA-18 | `GET /api/client/usage` returns the newest 1000 request rows with all daily totals and turns. |

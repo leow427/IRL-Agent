@@ -61,6 +61,7 @@ test("prompt and reply text never reach the database, its WAL or the logs", asyn
       delta({ content: `plain reply ${MARKER}` }),
       delta({ tool_calls: [{ index: 0, id: "c9", type: "function", function: { name: "write", arguments: `{"x":"${MARKER}"}` } }] }),
       `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 1, completion_tokens: 1 } })}\n\n`,
+      "data: [DONE]\n\n",
     ],
   });
   const plain = await (await chat(key, { body: markedChat })).json();

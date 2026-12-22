@@ -123,7 +123,8 @@ export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionR
     endTurn(turnId, reason, opts) {
       return db.transaction(() => {
         const end = Math.min(opts?.at ?? Infinity, clock.now());
-        if (db.run("UPDATE turns SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL", end, reason, turnId).changes === 0) return null;
+        // Never before its start, even when the clock was set back meanwhile.
+        if (db.run("UPDATE turns SET ended_at = MAX(?, started_at), end_reason = ? WHERE id = ? AND ended_at IS NULL", end, reason, turnId).changes === 0) return null;
         const turn = toTurn(db.get<TurnRow>("SELECT * FROM turns WHERE id = ?", turnId)!);
         db.afterCommit(() => {
           if (current?.id === turnId) current = null;

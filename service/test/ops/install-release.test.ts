@@ -712,7 +712,7 @@ test("a setup program of another release does not install one with another schem
   expect(w.service!.state).toBe("Running");
 });
 
-test("the copy and the record are on the disk before they get their names", async () => {
+test("the copy, the record and the trust file are on the disk before they get their names", async () => {
   const real = fs.fsyncSync;
   const flushed: string[] = [];
   const spy = spyOn(fs, "fsyncSync").mockImplementation((fd) => {
@@ -725,7 +725,7 @@ test("the copy and the record are on the disk before they get their names", asyn
   } finally {
     spy.mockRestore();
   }
-  expect([...new Set(flushed)]).toEqual(["folders.json.new", `${copies()[0]}.partial`]);
+  expect([...new Set(flushed)]).toEqual(["folders.json.new", `${copies()[0]}.partial`, "allowed_signers.new"]);
 });
 
 test("a signature check that never ends is stopped, says to use the desktop, and leaves the service running", async () => {

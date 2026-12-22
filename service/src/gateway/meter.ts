@@ -6,9 +6,13 @@ export interface MeterResult {
 
 export interface SseMeter {
   push(chunk: Uint8Array, at: number): void;
+  /** Call it when the stream has ended: reads a last line that no newline follows. */
+  end(at: number): void;
   result(): MeterResult;
   /** True once the engine reported an error in the stream. Only the flag is kept, never the message (D-07). */
   failed(): boolean;
+  /** True once the stream carried a finish reason or [DONE]. One that ends with neither was cut off (PA-449). */
+  complete(): boolean;
 }
 
 /** A longer line is dropped unread, so a stream without newlines cannot grow the buffer. */
@@ -31,9 +35,9 @@ export function meterJsonBody(body: unknown): { promptTokens: number | null; com
 const nonEmpty = (v: unknown) => (typeof v === "string" ? v.length > 0 : Array.isArray(v) && v.length > 0);
 
 /**
- * Reads usage, the first token time and whether the engine reported an error from an SSE reply as it passes. D-07: it
- * keeps only the current partial line, three numbers and one flag; each parsed event is inspected and dropped, never
- * stored. onEvent, if given, sees each event object (the plain-reply assembler).
+ * Reads usage, the first token time and whether the engine reported an error or the end of the reply, from an SSE
+ * reply as it passes. D-07: it keeps only the current partial line, three numbers and two flags; each parsed event is
+ * inspected and dropped, never stored. onEvent, if given, sees each event object (the plain-reply assembler).
  */
 export function createSseMeter(onEvent?: (event: object) => void): SseMeter {
   const r: MeterResult = { firstTokenAt: null, promptTokens: null, completionTokens: null };
@@ -42,6 +46,7 @@ export function createSseMeter(onEvent?: (event: object) => void): SseMeter {
   let partialBytes = 0;
   let skipping = false;
   let failed = false;
+  let complete = false;
 
   const line = (bytes: Uint8Array, at: number) => {
     let text = decoder.decode(bytes);
@@ -50,7 +55,10 @@ export function createSseMeter(onEvent?: (event: object) => void): SseMeter {
     if (/^event: ?error$/.test(text) || text.startsWith("error:")) failed = true;
     if (!text.startsWith("data:")) return;
     const payload = text.slice(text.startsWith("data: ") ? 6 : 5);
-    if (payload === "[DONE]") return;
+    if (payload.trim() === "[DONE]") {
+      complete = true;
+      return;
+    }
     let event: unknown;
     try {
       event = JSON.parse(payload);
@@ -62,8 +70,9 @@ export function createSseMeter(onEvent?: (event: object) => void): SseMeter {
     onEvent?.(event);
     const usage = usageOf(event);
     if (usage) Object.assign(r, usage);
+    const choices = (event as { choices?: unknown }).choices;
+    if (Array.isArray(choices) && choices.some((c: { finish_reason?: unknown } | null) => nonEmpty(c?.finish_reason))) complete = true;
     if (r.firstTokenAt === null) {
-      const choices = (event as { choices?: unknown }).choices;
       const started =
         Array.isArray(choices) &&
         choices.some((c: { delta?: { content?: unknown; reasoning_content?: unknown; tool_calls?: unknown } } | null) => {
@@ -100,7 +109,13 @@ export function createSseMeter(onEvent?: (event: object) => void): SseMeter {
         partialBytes += rest.length;
       }
     },
+    end(at) {
+      if (partial.length > 0) line(Buffer.concat(partial), at);
+      partial = [];
+      partialBytes = 0;
+    },
     result: () => ({ ...r }),
     failed: () => failed,
+    complete: () => complete,
   };
 }
