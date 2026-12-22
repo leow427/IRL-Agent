@@ -7,6 +7,7 @@
   "scripts": {
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun test",
+    "check:opencode": "bun plugin/test/opencode/check.ts",
     "bench": "bun bench/src/cli.ts",
     "release": "bun release/src/build.ts"
   },

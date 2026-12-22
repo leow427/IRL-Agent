@@ -211,13 +211,20 @@ The version moves monthly, or sooner for a security fix (D-17, Proposed). It is 
    bun test
    ```
 
-5. Install the client from the branch into a test folder, and go through the compatibility checklist in Step 40 of `docs/runbooks/phase-3-acceptance.md`. If the new version breaks the plugin, the plugin is corrected first.
+5. **Required:** install the new version of OpenCode on a machine with macOS or Linux, or unpack its archive into a folder, and check the client on the real program (PA-459). The check refuses a version that `client/pin.json` does not name.
+
+   ```
+   IRL_CHECK_OPENCODE=<path to the new program> bun run check:opencode
+   ```
+
+   The last line must start with `PASSED`. If a scenario fails, follow "When the check on OpenCode fails" in `docs/runbooks/release.md`, and do not merge before the whole check passes.
+6. Install the client from the branch into a test folder, and go through the compatibility checklist in Step 40 of `docs/runbooks/phase-3-acceptance.md`. If the new version breaks the plugin, the plugin is corrected first.
 
    ```
    bun client/src/setup.ts --service <public-url> --home <test folder>
    ```
 
-6. Merge, and make a release. A laptop keeps the version of OpenCode before it, so `irl-update --previous` also goes back to that.
+7. Merge, and make a release. A laptop keeps the version of OpenCode before it, so `irl-update --previous` also goes back to that.
 
 ## Part 7: Upgrade Basalt
 

@@ -9,7 +9,7 @@ The commands are for a terminal on macOS or Linux. On Windows, PowerShell runs t
 ## Once for each machine
 
 1. Install Bun in the version that `packageManager` in `package.json` names. `bun --version` shows the installed one. Its runtime becomes part of every program, so no other version is used.
-2. Check that `git`, `ssh-keygen` (OpenSSH 8.1 or later, `ssh -V`) and, on macOS and Linux, `unzip` are installed.
+2. Check that `git`, `ssh-keygen` (OpenSSH 8.1 or later, `ssh -V`) and, on macOS and Linux, `unzip` are installed. The check on the real OpenCode program ("Build and sign", step 5) also needs `tmux` and `openssl` on a machine with macOS or Linux.
 3. Make a clone of the repository that is used for releases only. This keeps unfinished work and stray files out of them.
 
 ## Create a key
@@ -81,7 +81,16 @@ The commands are for a terminal on macOS or Linux. On Windows, PowerShell runs t
    bun test
    ```
 
-5. Tag the commit and build. The tag is pushed only at the end, so a build that fails does not use up the version.
+5. **Required:** check the client on the real OpenCode program (PA-459). The machine needs OpenCode in the version that `client/pin.json` names.
+
+   ```
+   bun run check:opencode
+   ```
+
+   If `opencode` in `PATH` is another version, name the right program: `IRL_CHECK_OPENCODE=<path to the program> bun run check:opencode`. The last line must start with `PASSED`. Do not build a release before it does. "When the check on OpenCode fails" says what to do otherwise.
+
+   The check runs on macOS and Linux only. A key holder who works on Windows has it run on another machine, from the same commit. The client on Windows is covered by the acceptance run, `docs/runbooks/phase-3-acceptance.md`.
+6. Tag the commit and build. The tag is pushed only at the end, so a build that fails does not use up the version.
 
    ```
    git tag v0.5.0
@@ -89,16 +98,29 @@ The commands are for a terminal on macOS or Linux. On Windows, PowerShell runs t
    ```
 
    The build makes its own fresh copy of the tagged commit in a temporary folder, installs the packages there, and uses nothing else of the clone. It refuses a working tree that is not clean, version files that do not agree, a missing tag, a missing key or pin, another version of Bun, a failed `bun audit`, and a version that was built before. It downloads the pinned tools and Bun's runtime for each platform, and writes `dist/releases/0.5.0/`. A build that fails leaves no release folder, so it can be repeated after the cause is removed. If the cause needs a new commit, delete the tag with `git tag -d v0.5.0` and set it again on the new commit.
-6. Read `dist/releases/0.5.0/release.txt`. The version, the commit and the OpenCode version must be the expected ones. `schema` is the number of database migrations.
-7. Sign it with the first command that the build printed. `<key file>` is `~/.ssh/irl-release`. It asks for the passphrase and writes `release.txt.sig` beside the manifest.
-8. Run the second command that the build printed. It must answer `Good "irl-release" signature for irl-release with ED25519 key` and a fingerprint. Compare the fingerprint with that of the key that was meant to sign, which `ssh-keygen -l -f ~/.ssh/irl-release.pub` prints.
-9. Check the release on another machine, as the next section describes. Then push the tag.
+7. Read `dist/releases/0.5.0/release.txt`. The version, the commit and the OpenCode version must be the expected ones. `schema` is the number of database migrations.
+8. Sign it with the first command that the build printed. `<key file>` is `~/.ssh/irl-release`. It asks for the passphrase and writes `release.txt.sig` beside the manifest.
+9. Run the second command that the build printed. It must answer `Good "irl-release" signature for irl-release with ED25519 key` and a fingerprint. Compare the fingerprint with that of the key that was meant to sign, which `ssh-keygen -l -f ~/.ssh/irl-release.pub` prints.
+10. Check the release on another machine, as the next section describes. Then push the tag.
 
-   ```
-   git push origin v0.5.0
-   ```
+    ```
+    git push origin v0.5.0
+    ```
 
 Never change a file of a signed release, and never build the same version again after a computer has received it. A mistake needs a new version.
+
+### When the check on OpenCode fails
+
+`bun run check:opencode` opens the client in a terminal of its own, against the lab service in memory and with a scripted engine in place of the model. It uses a temporary folder and only this machine's own network, and removes both the folder and its programs at the end, also after Ctrl+C. The person's own OpenCode is not touched.
+
+1. Read the output of the scenario that failed. It names what was not seen, then lists the requests that reached the service and shows the last screen.
+2. Run that scenario alone, for example `bun run check:opencode rejoin`. The comment above each scenario in `plugin/test/opencode/scenarios.ts` says what it expects.
+3. Find the cause. It is one of these:
+   - The client or the service is wrong. Correct it, with an ordinary test where one can show the fault.
+   - A new version of OpenCode behaves differently. Correct the plugin, or stay on the version before it.
+   - OpenCode or the plugin words something differently, and the behavior is right. Correct the scenario.
+4. A scenario that fails once and then passes is also a failure. Find the cause before the release.
+5. After the correction is merged, start again at step 3 of "Build and sign" and run the whole check. Never leave a scenario out to make a release possible.
 
 ### The first run
 

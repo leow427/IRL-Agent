@@ -1,0 +1,337 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { OPEN_QUESTION } from "../../../client/src/install";
+import { chunk, type Lab, reply, startLab } from "./lab";
+import { AGENTS_LINE, killPrograms, type Laptop, NOTE, openWindow, PROFILE, type Releases, startLaptop, until, type Window } from "./window";
+
+interface World {
+  lab: Lab;
+  laptop: Laptop;
+  /** Opens `irl`, in the first folder unless another is given. */
+  open(o?: { folder?: string; cols?: number; rows?: number }): Window;
+}
+/** Runs in a lab, a laptop and a window of its own. Answers why it failed, or null. */
+export type Scenario = (releases: Releases, limitMs: number) => Promise<string | null>;
+
+const CARD = "Your turn has ended";
+const JOIN = "POST /api/client/queue";
+const LEAVE = "DELETE /api/client/queue";
+const MISMATCH = "client and service versions do not match";
+/** All that a model request may carry: the plugin's own headers, and those of the runtime's fetch. */
+const CHAT_HEADERS = new Set(["authorization", "content-type", "x-irl-client-version", "x-irl-project", "accept", "accept-encoding", "connection", "content-length", "host", "user-agent"]);
+
+function expect(ok: boolean, what: string): void {
+  if (!ok) throw new Error(`Expected ${what}.`);
+}
+/** Looks for a while, because what must not happen has no moment to wait for. */
+async function stays(what: string, ok: () => boolean, ms = 2000): Promise<void> {
+  for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(50)) expect(ok(), `that ${what}`);
+}
+
+function scenario(body: (x: World) => Promise<void>, o: { admin?: boolean; tls?: boolean } = {}): Scenario {
+  return async (releases, limitMs) => {
+    const lab = startLab({ admin: o.admin, tls: o.tls ? certificate(releases.root) : undefined });
+    let w: Window | null = null;
+    try {
+      const laptop = await startLaptop(releases, lab, o.tls ? "https" : "http");
+      const open: World["open"] = (at) => (w = openWindow(laptop, at));
+      const late = Bun.sleep(limitMs).then(() => Promise.reject(new Error("The scenario took too long.")));
+      await Promise.race([body({ lab, laptop, open }), late]);
+      const strange = [...lab.chatHeaders].filter((name) => !CHAT_HEADERS.has(name));
+      expect(strange.length === 0, `no other header on a model request than the known ones, not ${strange.join(", ")}`);
+      if (process.env.SHOW) console.log((w as Window | null)?.screen());
+      // A client that outlives its terminal fails the scenario.
+      await (w as Window | null)?.close();
+      return null;
+    } catch (e) {
+      return `${e instanceof Error ? e.message : String(e)}\n--- the lab's requests\n${lab.seen.join("\n")}\n--- the screen\n${(w as Window | null)?.screen() ?? "none"}\n---`;
+    } finally {
+      killPrograms(releases.root);
+      lab.stop();
+    }
+  };
+}
+
+function certificate(folder: string): { key: string; cert: string } {
+  const [key, cert] = [join(folder, "tls-key"), join(folder, "tls-cert")];
+  Bun.spawnSync(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-keyout", key, "-out", cert]);
+  return { key: readFileSync(key, "utf8"), cert: readFileSync(cert, "utf8") };
+}
+
+/** Person B's agent runs a tool and loses the machine to Person A meanwhile, so its next request is paused. */
+async function pause({ lab }: World, w: Window): Promise<void> {
+  lab.beforeChat = { role: "tool", run: lab.take };
+  await w.send("please use a tool");
+  await w.shows(CARD);
+  expect(lab.count(JOIN) === 0, "that a paused agent joins no queue");
+}
+/** Person B's prompt waits in line behind Person A. */
+async function wait({ lab }: World, w: Window): Promise<void> {
+  await lab.take();
+  await w.send("please wait in line");
+  await w.lineShows("1st in line");
+}
+
+export const scenarios: Record<string, Scenario> = {
+  /** A paused agent waits in line again after "Rejoin the queue", and goes on where it stopped. */
+  rejoin: scenario(async (x) => {
+    const w = x.open();
+    await w.lineShows("free");
+    await pause(x, w);
+    w.keys("Enter");
+    await w.lineShows("1st in line");
+    expect(!w.text().includes(CARD) && x.lab.count(JOIN) === 1, "one join, and no card any more");
+    await x.lab.give();
+    await w.shows("ANSWER tool");
+  }),
+
+  /** The accepted profile, the notes and the folder's AGENTS.md reach the model as its instructions. */
+  context: scenario(async (x) => {
+    const w = x.open();
+    await w.lineShows("free");
+    await w.send("who am I");
+    await w.shows("ANSWER prompt");
+    const system = JSON.stringify(x.lab.asked.at(-1)!.messages.filter((m) => m.role === "system"));
+    for (const text of [PROFILE, NOTE, AGENTS_LINE]) expect(system.includes(text), `"${text}" in the instructions of the model`);
+  }),
+
+  cancel: scenario(async (x) => {
+    const w = x.open();
+    await w.lineShows("free");
+    await pause(x, w);
+    w.keys("Tab", "Enter");
+    await w.shows("Cancelled while waiting for the machine.");
+    await stays("the card is gone and nothing waits", () => !w.text().includes(CARD) && x.lab.count(JOIN) === 0);
+  }),
+
+  /** Escape gives up the place in line, and the next prompt works. */
+  escape: scenario(async (x) => {
+    const w = x.open();
+    await w.lineShows("free");
+    await wait(x, w);
+    w.keys("Escape");
+    await w.shows("again to interrupt");
+    w.keys("Escape");
+    await until("no place in the queue", () => x.lab.place() === null);
+    await x.lab.give();
+    await w.lineShows("free");
+    await w.send("another prompt");
+    await w.shows("ANSWER prompt");
+  }),
+
+  /** S-27: nobody presses anything. The agent goes on when the machine has been free for 5 minutes. */
+  resume: scenario(async (x) => {
+    const w = x.open();
+    await w.lineShows("free");
+    await pause(x, w);
+    await x.lab.give();
+    await stays("the agent still waits", () => w.text().includes(CARD));
+    x.lab.later(5 * 60_000);
+    await w.shows("ANSWER tool");
+    expect(x.lab.count(JOIN) === 0, "that it joined no queue");
+  }),
+
+  /** One window with a session in each of two folders. What is held in either folder is shown and answered from both. */
+  folders: scenario(async (x) => {
+    const { lab, laptop } = x;
+    const before = x.open({ folder: laptop.two });
+    await before.lineShows("free");
+    await before.send("prompt in two");
+    await before.shows("ANSWER prompt");
+    await before.close();
+    const w = x.open();
+    await w.lineShows("yours");
+    await w.send("prompt in one");
+    await w.shows("ANSWER prompt");
+    const go = async (folder: "one" | "two") => {
+      w.keys("C-x", "l");
+      await w.shows("Search sessions");
+      // The list starts with this folder's sessions, or with those of every folder when that was chosen before.
+      if (!w.text().includes("current directory ctrl+a")) w.keys("C-a");
+      await w.shows("current directory ctrl+a");
+      w.type(`prompt in ${folder}`);
+      await until(`the session of ${folder} selected`, () => new RegExp(`┃ +\\S? *prompt in ${folder}`).test(w.screen()));
+      w.keys("Enter");
+      await until("the end of the list", () => !w.text().includes("current directory ctrl+a"));
+    };
+    await go("two");
+    await w.shows("/two:");
+    await until("a connection of each folder", () => lab.t.sharing.hub.count() === 2);
+    await pause(x, w);
+    w.keys("Enter");
+    await w.lineShows("1st in line");
+    expect(lab.count(JOIN) === 1, "one join for the request in two");
+    await go("one");
+    await w.shows("/one:");
+    await w.lineShows("1st in line");
+    // The place is lost, so the request in two pauses while one is on screen.
+    lab.t.sharing.scheduler.leaveQueue(lab.user.id);
+    await w.shows(CARD);
+    w.keys("Enter");
+    await until("the second join", () => lab.count(JOIN) === 2);
+    await lab.give();
+    await until("the end of the agent's run in two", () => lab.toolResults === 1);
+  }),
+
+  /** The lab is gone while the agent works. OpenCode repeats the request, and the agent goes on. */
+  connection: scenario(async (x) => {
+    const w = x.open();
+    await w.lineShows("free");
+    x.lab.beforeChat = { role: "tool", run: x.lab.down };
+    await w.send("please use a tool");
+    await w.lineShows("cannot reach the lab service");
+    await w.shows("Retrying");
+    x.lab.up();
+    await w.shows("ANSWER tool");
+    await w.lineShows("yours");
+  }),
+
+  /** The engine breaks off in the middle of a reply, and Person A has the machine when OpenCode asks again. */
+  cut: scenario(async (x) => {
+    const w = x.open();
+    await w.lineShows("free");
+    let breakOff = () => {};
+    x.lab.engineOnce = () =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(new TextEncoder().encode(chunk({ role: "assistant", content: "PARTIAL " })));
+            breakOff = () => c.error(new Error("connection reset"));
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    await w.send("please answer");
+    await w.shows("PARTIAL");
+    x.lab.beforeChat = { run: x.lab.take };
+    breakOff();
+    await w.shows("The model is not available right now.");
+    expect(!/Wi-?Fi/i.test(w.text()), "that nothing blames the network");
+    // Still the person's own prompt, so it waits in line and is not paused.
+    await w.lineShows("1st in line");
+    await x.lab.give();
+    await w.shows("ANSWER prompt");
+  }),
+
+  /** OpenCode's own `/reload` builds the plugin again, and the new instance takes over the request that waits. */
+  reload: scenario(async (x) => {
+    const w = x.open();
+    await w.lineShows("free");
+    await wait(x, w);
+    const streams = x.lab.count("GET /api/client/events");
+    await w.send("/reload");
+    await until("the new instance's connection", () => x.lab.count("GET /api/client/events") > streams);
+    await stays("the request keeps its place", () => x.lab.place() === 1 && x.lab.count(LEAVE) === 0);
+    // The window reaches only the new instance, so a card that it shows and answers proves who holds the request.
+    x.lab.t.sharing.scheduler.leaveQueue(x.lab.user.id);
+    await w.shows(CARD);
+    w.keys("Enter");
+    await until("the second join", () => x.lab.count(JOIN) === 2);
+    await x.lab.give();
+    await w.shows("ANSWER prompt");
+  }),
+
+  /** A service of a later release, whose replies hold what this client does not know. */
+  newer: scenario(async (x) => {
+    const w = x.open();
+    await w.lineShows("free");
+    const sends = (status: Lab["status"]) => ((x.lab.status = status), x.lab.push());
+    const machine = (over: object) => (s: any) => ({ ...s, news: { a: 1 }, machine: { ...s.machine, ...over } });
+    sends(machine({ phase: "cleaning" }));
+    await w.lineShows(MISMATCH);
+    sends(machine({ phase: "shared", state: "held", holder: { display_name: "Person C" } }));
+    await w.lineShows("in use by Person C");
+    sends((s) => ({ ...s, cards: [{ type: "survey", text: "How was it?" }] }));
+    await w.lineShows("free");
+    expect(!w.text().includes("How was it?"), "that the unknown card is not drawn");
+    sends(() => ({ machine: "of another shape" }));
+    await w.lineShows(MISMATCH);
+    await w.send("/queue");
+    await w.shows("Run irl-update");
+    w.keys("Escape");
+    sends(null);
+    await w.lineShows("free");
+    x.lab.refusal = () => Response.json({ error: { code: "lab_closed", message: "The lab is closed for the holidays." } }, { status: 409 });
+    await w.send("is the lab open");
+    await w.shows("closed for the holidays");
+    x.lab.refusal = null;
+    // OpenCode repeats the refused prompt by itself.
+    await w.shows("ANSWER prompt");
+    x.lab.engineOnce = () => reply("ANSWER later");
+    await w.send("and now");
+    await w.shows("ANSWER later");
+  }),
+
+  /** `irl` starts without the lab, says so, and answers the prompt by itself once the lab is there. */
+  away: scenario(async (x) => {
+    x.lab.down();
+    const w = x.open();
+    await w.lineShows("cannot reach the lab service");
+    await w.send("anybody there");
+    await w.shows("Wi-Fi");
+    x.lab.up();
+    await w.shows("ANSWER prompt");
+  }),
+
+  /** The lab accepts the connection and never answers, as behind a captive portal. */
+  silent: scenario(async (x) => {
+    x.lab.silent = true;
+    const w = x.open();
+    await w.lineShows("cannot reach the lab service");
+    x.lab.silent = false;
+    await w.lineShows("free");
+  }),
+
+  certificate: scenario(
+    async (x) => {
+      const w = x.open();
+      await w.lineShows("certificate was not accepted");
+      expect(x.lab.seen.length === 0, "that no request was sent");
+    },
+    { tls: true },
+  ),
+
+  /** The keys of each screen and the status line stay in view in a small terminal. */
+  screens: scenario(
+    async (x) => {
+      const w = x.open({ cols: 80, rows: 24 });
+      await w.lineShows("free");
+      for (const [command, title] of [["/calendar", "Week from"], ["/queue", "The machine and its queue"], ["/admin", "> 1 People"]] as const) {
+        w.resize(80, 24);
+        await w.send(command);
+        await w.shows(title);
+        for (const [cols, rows] of [[80, 24], [60, 15]] as const) {
+          w.resize(cols, rows);
+          await until(`${command} drawn at ${cols}x${rows}, with its keys and the status line`, async () => {
+            const drawn = w.screen();
+            await Bun.sleep(300);
+            // Drawn to the end: right after the change of size, the screen still shows parts of the old one.
+            return w.screen() === drawn && w.text().includes("Escape: back") && w.line().includes("free");
+          });
+          if (process.env.SHOW) console.log(w.screen());
+        }
+        w.keys("Escape");
+        await until("the end of the screen", () => !w.text().includes("Escape: back"));
+      }
+    },
+    { admin: true },
+  ),
+
+  /** The installer put the client there. `irl-update` asks while a request waits in an open window. */
+  update: scenario(async (x) => {
+    const w = x.open();
+    await w.lineShows("free");
+    await wait(x, w);
+    const no = await x.laptop.update("");
+    expect(no.code === 1 && no.said.includes(OPEN_QUESTION), "that the update asks, and stops without a yes");
+    await stays("the request keeps its place", () => x.lab.place() === 1);
+    const yes = await x.laptop.update("y");
+    expect(yes.code === 0 && yes.said.includes("99.0.0 is installed"), `that the update runs, not: ${yes.said}`);
+    await w.shows("Cancelled while waiting for the machine.");
+    await until("no place in the queue", () => x.lab.place() === null);
+    await x.lab.give();
+    await w.lineShows("free");
+    await w.send("another prompt");
+    await w.shows("ANSWER prompt");
+  }),
+};
