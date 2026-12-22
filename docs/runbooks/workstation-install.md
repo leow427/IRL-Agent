@@ -47,13 +47,13 @@ if (Test-Path "<config-dir>") { "<config-dir> exists already: choose a new folde
 
 Expected: the same owner and the same two entries as in Step 1.
 
-**Step 3. Write the trust file.** Window A. Only for the first install. The two lines come from `release/allowed_signers` in a reviewed clone of the repository, **never from the release folder**. Each has three words: `irl-release`, `ssh-ed25519` and the key.
+**Step 3. Write the trust file.** Window A. Only for the first install, and when the only release key was lost or exposed (`release.md`). The line comes from `release/allowed_signers` in a reviewed clone of the repository, **never from the release folder**. It has three words: `irl-release`, `ssh-ed25519` and the key.
 
 ```powershell
-[IO.File]::WriteAllText("<config-dir>\allowed_signers", (@("<first line>", "<second line>") -join "`n") + "`n"); Get-Content "<config-dir>\allowed_signers" | ForEach-Object { $_.Substring(12) | & "$env:SystemRoot\System32\OpenSSH\ssh-keygen.exe" -l -f - }
+[IO.File]::WriteAllText("<config-dir>\allowed_signers", "<line>`n"); Get-Content "<config-dir>\allowed_signers" | ForEach-Object { $_.Substring(12) | & "$env:SystemRoot\System32\OpenSSH\ssh-keygen.exe" -l -f - }
 ```
 
-Expected: two lines that start with `256 SHA256:`. Compare both fingerprints with those the key holders gave. **If one differs, stop.**
+Expected: one line that starts with `256 SHA256:`. Compare the fingerprint with the one that the owner wrote down when the key was created. **If it differs, stop.** While a key is being replaced, the file in the repository holds two lines. Then write both, with `` `n `` between them, and compare both fingerprints.
 
 **Step 4. Check the signature.** Window A. `Start-Process` hands the file to the program as it is. The pipe of PowerShell 5.1 would change it.
 
@@ -61,7 +61,7 @@ Expected: two lines that start with `256 SHA256:`. Compare both fingerprints wit
 (Start-Process "$env:SystemRoot\System32\OpenSSH\ssh-keygen.exe" -ArgumentList '-Y verify -f "<config-dir>\allowed_signers" -I irl-release -n irl-release -s "<release-dir>\release.txt.sig"' -RedirectStandardInput "<release-dir>\release.txt" -NoNewWindow -Wait -PassThru).ExitCode
 ```
 
-Expected: `Good "irl-release" signature for irl-release`, with one of the two fingerprints, and `0`.
+Expected: `Good "irl-release" signature for irl-release`, with the fingerprint of Step 3, and `0`.
 
 **Step 5. Check every file.** Window A.
 

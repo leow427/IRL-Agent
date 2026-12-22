@@ -1,3 +1,3 @@
-# The public keys a release may be signed with, one line per key holder:
+# The public keys a release may be signed with, one line per key:
 #   irl-release ssh-ed25519 <base64>
-# The two keys are added when Q-17 is answered. Until then no release can be built or checked.
+# The owner adds the line of the release key (docs/runbooks/release.md). Until then no release can be built or checked.

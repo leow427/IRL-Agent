@@ -7,7 +7,7 @@
 
 ## How to use this runbook
 
-The run uses **the service in use and its real database**, because the move to a Windows service happens once. It uses two test releases, 0.4.90 and 0.4.91, signed with a test key. The real keys wait for Q-17 and Q-08.
+The run uses **the service in use and its real database**, because the move to a Windows service happens once. It uses two test releases, 0.4.90 and 0.4.91, signed with a test key. The real release key is the owner's (PA-461 in `docs/plans/review-fixes.md`), and the backup keys wait for Q-08.
 
 - **Order.** Each part ends with a working service. A step that can stop it says **Way back**. Do not begin a part that cannot be finished before people need the model.
 - **Windows on the workstation.** Windows PowerShell 5.1, opened with "Run as administrator". A click in a console window pauses it, and Esc continues. Both can be used over a desktop connection such as RustDesk. Not in an SSH session: there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature, `install-release` included, can finish.
@@ -95,7 +95,7 @@ ssh-keygen -q -t ed25519 -N "" -C "" -f ~/irl-acceptance/test-key && ssh-keygen 
 
 Expected: one fingerprint that starts with `256 SHA256:`. Keep it for Steps 7 and 13.
 
-**Step 3. Record the SHA-256 of WinSW.** The repository holds none, because the project publishes none. Window M.
+**Step 3. Record the SHA-256 of WinSW.** Window M. Since release 0.5.0 the repository holds it, so a later run only compares the value and leaves out the second command.
 
 ```sh
 curl -fsSL -o ~/irl-acceptance/winsw.exe https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW.NET461.exe && shasum -a 256 ~/irl-acceptance/winsw.exe
@@ -107,7 +107,7 @@ Compute the value again on another machine and network, as "Record the pin of a 
 sed -i '' "s/\"sha256\": null/\"sha256\": \"$(shasum -a 256 ~/irl-acceptance/winsw.exe | cut -c1-64)\"/" release/pins.json && git diff release/pins.json
 ```
 
-Expected: one changed line. Record the SHA-256. It is public, and the first real release needs it.
+Expected: one changed line. Record the SHA-256. It is public.
 
 **Step 4. Build 0.4.90.** Window M. The first command only defines a helper that writes the version into the three files.
 
@@ -157,7 +157,7 @@ Workstation Window A: Step 1 of `workstation-install.md`, with `<test-releases>\
 cd ~/irl-acceptance/release && scp -r dist/releases/0.4.90 dist/releases/0.4.91 "<ssh-target>:<test-releases>/"
 ```
 
-Then workstation Window A: Steps 2 to 5 of `workstation-install.md`. In Step 3, use the one line of `release/allowed_signers` in the scratch clone, so leave out `, "<second line>"`. Expected: the results named there, with the fingerprint of Step 2. Then go to the release folder in the same window.
+Then workstation Window A: Steps 2 to 5 of `workstation-install.md`. In Step 3, use the line of `release/allowed_signers` in the scratch clone. Expected: the results named there, with the fingerprint of Step 2. Then go to the release folder in the same window.
 
 ```powershell
 Set-Location "<test-releases>\0.4.90"
@@ -670,7 +670,7 @@ Expected: `False` and `Running`. The service does not read this file.
 rm -rf ~/irl-acceptance
 ```
 
-Stop the port forwards. Record in the results that the real signing keys wait for Q-17, and the backup destination and its keys for Q-08.
+Stop the port forwards. Record in the results that the backup destination and its keys wait for Q-08.
 
 **When the real 0.5.0 is ready,** install it with Steps 1 and 3 to 5 of `workstation-install.md` and then Step 9. Step 3 says "only for the first install". It is needed once more here, because the trust file was renamed. When 0.5.0 runs, delete the old file. Workstation Window A:
 

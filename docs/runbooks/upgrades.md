@@ -207,7 +207,7 @@ To go back, put the old address in again and repeat items 3 and 4 with it. Keep 
 The version moves monthly, or sooner for a security fix (D-17, Proposed). It is a change of the repository and reaches the laptops with the next release.
 
 1. Read the release notes of every version in between, at `https://github.com/anomalyco/opencode/releases`.
-2. On a branch, change `opencode.version` in `client/pin.json` and all six SHA-256 values in the same file. They cover macOS, Linux and Windows, each for `arm64` and `x64`. Use the values that the release page shows, or download each archive and compute its value. A second person repeats this on another machine and network.
+2. On a branch, change `opencode.version` in `client/pin.json` and all six SHA-256 values in the same file. They cover macOS, Linux and Windows, each for `arm64` and `x64`. Use the values that the release page shows, or download each archive and compute its value. Repeat this on a second machine and another network, and compare the values.
 3. Compare what the code takes from OpenCode by name with the new version:
    - the subcommands and their aliases in `client/launcher/irl` and `client/launcher/irl.cmd`,
    - the configuration and the file rules, with `docs/runbooks/client-settings.md`,
@@ -259,7 +259,7 @@ Basalt is upgraded by hand and outside lab hours, with the previous version kept
 | Tool | Where | How to change it |
 |---|---|---|
 | WinSW and age | `release/pins.json`: version, address and SHA-256 | "Record the pin of a tool" in `docs/runbooks/release.md`. Both reach the workstation with the next release. |
-| Bun | `packageManager` in `package.json`, and `@types/bun` beside it | Its runtime is part of every program of a release. The build refuses any other version. Install it on the machines of the key holders first. |
+| Bun | `packageManager` in `package.json`, and `@types/bun` beside it | Its runtime is part of every program of a release. The build refuses any other version. Install it on the machine that builds the releases first. |
 | npm packages | `bun.lock` | `bun audit` must pass, because the build refuses a release without it. CI also runs it every Monday, and GitHub sends an e-mail to the person who last changed the schedule when it fails. |
 | OpenCode | `client/pin.json` | Part 6 |
 | Basalt | The start script of `<engine-task>` on the workstation | Part 7 |

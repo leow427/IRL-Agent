@@ -78,19 +78,19 @@ irl-update --service https://<new host>
 
 Do this only when an admin asks for it, in person or in a message that does not come from the workstation. It is needed when `irl-update` refuses a release because this laptop does not know the new release keys. The sign-in, the conversations and the personal settings stay.
 
-1. Get the new keys from the admin, in the same way. Each key is one line that starts with `irl-release ssh-ed25519`. Never take them from the lab's service, because only the admin can vouch for them.
-2. Close `irl`, and replace the old keys on the laptop with the new ones. Put each line from the admin between its own quotes. Do not delete the client's folder.
+1. Get the new key from the admin, in the same way. It is one line that starts with `irl-release ssh-ed25519`. Never take it from the lab's service, because only the admin can vouch for it.
+2. Close `irl`, and replace the old key on the laptop with the new one. Put the line from the admin between the quotes. If the admin gives two lines, put each between its own quotes, with a space between them on macOS and Linux and a comma on Windows. Do not delete the client's folder.
 
    On macOS or Linux:
 
    ```
-   printf '%s\n' '<first line>' '<second line>' > ~/.irl-agent/trust/allowed_signers
+   printf '%s\n' '<line>' > ~/.irl-agent/trust/allowed_signers
    ```
 
    On Windows, in PowerShell:
 
    ```
-   Set-Content -Encoding ascii "$env:LOCALAPPDATA\irl-agent\trust\allowed_signers" -Value '<first line>', '<second line>'
+   Set-Content -Encoding ascii "$env:LOCALAPPDATA\irl-agent\trust\allowed_signers" -Value '<line>'
    ```
 
 3. Run `irl-update`.
