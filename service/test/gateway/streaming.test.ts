@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { MACHINE_BUSY_STATUS } from "@irl/shared";
+import { MAX_SSE_LINE_BYTES } from "../../src/gateway/meter";
 import { createEngineClient } from "../../src/gateway/upstream";
 import { disableUser } from "../../src/identity/users";
 import type { TurnEvent } from "../../src/scheduler/types";
@@ -26,6 +27,14 @@ async function useFake(b: FakeBehaviour) {
 }
 
 const enc = (s: string) => new TextEncoder().encode(s);
+
+/** What a streamed client gets last when the engine failed its reply. */
+const CUT_OFF = '\n\ndata: {"error":{"code":"model_unavailable","message":"The model is not available right now."}}\n\n';
+/** The rest of a reply reads as that event, and then ends as a whole one does. */
+async function expectToldCutOff(next: ReturnType<ReadableStreamDefaultReader<Uint8Array>["read"]>, reader: ReadableStreamDefaultReader<Uint8Array>) {
+  expect(new TextDecoder().decode((await next).value)).toBe(CUT_OFF);
+  expect((await reader.read()).done).toBe(true);
+}
 
 /** An in-memory engine whose reply body the test writes chunk by chunk; aborting the request errors the body. */
 function controlledEngine(opts: { contentType?: string; status?: number } = {}) {
@@ -244,7 +253,7 @@ test("a client that disconnects from the real server aborts the upstream request
   }
 });
 
-test("the engine failing mid-stream errors the client stream", async () => {
+test("PA-457: the engine failing mid-stream ends the client stream with an error event", async () => {
   const up = controlledEngine();
   const { aliceKey } = people();
   const res = await chat(aliceKey, streamChat);
@@ -253,7 +262,7 @@ test("the engine failing mid-stream errors the client stream", async () => {
   await reader.read();
   const next = reader.read();
   up.fail();
-  await expect(next).rejects.toBeDefined();
+  await expectToldCutOff(next, reader);
   expect(rows()).toEqual([expect.objectContaining({ outcome: "error", error_code: "model_unavailable", http_status: 200 })]);
   await slotFree();
 });
@@ -520,7 +529,7 @@ test("60 s of silence mid-reply returns model_unavailable to a plain client", as
   await slotFree();
 });
 
-test("60 s of silence mid-stream errors the client stream instead of ending it normally", async () => {
+test("PA-457: 60 s of silence mid-stream ends the client stream with an error event", async () => {
   const fake = await useFake({ kind: "sse", events: ['data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'], hold: true });
   const { aliceKey } = people();
   const res = await chat(aliceKey, streamChat);
@@ -531,7 +540,7 @@ test("60 s of silence mid-stream errors the client stream instead of ending it n
   await Bun.sleep(5);
   expect(rows()).toEqual([]);
   t.clock.advance(1);
-  await expect(next).rejects.toBeDefined();
+  await expectToldCutOff(next, reader);
   await until(() => fake.aborted() === 1);
   expect(rows()).toEqual([expect.objectContaining({ outcome: "error", error_code: "stalled", http_status: 200, stream: 1 })]);
   expect(t.ctx.turns.inflight(t.ctx.turns.current()!.id)).toBe(0);
@@ -553,7 +562,7 @@ test("every upstream chunk restarts the stall timer, and the timeout is read fro
   expect(rows()).toEqual([]);
   const next = reader.read();
   t.clock.advance(3_600_000);
-  await expect(next).rejects.toBeDefined();
+  await expectToldCutOff(next, reader);
   expect(rows()).toEqual([expect.objectContaining({ outcome: "error", error_code: "stalled" })]);
 });
 
@@ -671,12 +680,9 @@ test("requests that never reach the engine are recorded: a client that leaves th
 const HI = 'data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n';
 const FINISH = 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n';
 
-const CUT_OFF = '\n\ndata: {"error":{"code":"model_unavailable","message":"The model is not available right now."}}\n\n';
-
 test("PA-449: a reply that ends with neither a finish reason nor [DONE] is recorded as cut off, and every client is told so", async () => {
   const { aliceKey } = people();
-  // Also one that breaks off inside an event.
-  for (const events of [[HI], [HI, ": keep-alive\n\n"], [], [HI, HI.slice(0, 30)]]) {
+  for (const events of [[HI], [HI, ": keep-alive\n\n"], []]) {
     await useFake({ kind: "sse", events });
     const res = await chat(aliceKey, streamChat);
     expect(res.status).toBe(200);
@@ -704,6 +710,81 @@ test("PA-449: over the network a reply that was cut off ends with the error and 
   } finally {
     server.stop(true);
   }
+});
+
+test("PA-457: a reply that ends, stalls or breaks inside an event leaves the half event out, and one of another type breaks", async () => {
+  const { aliceKey } = people();
+  for (const contentType of ["text/event-stream", "application/json"]) {
+    for (const how of contentType === "text/event-stream" ? ["stalled", "model_unavailable", "cut_off"] : ["stalled", "model_unavailable"]) {
+      const up = controlledEngine({ contentType });
+      const res = await chat(aliceKey, streamChat);
+      const text = res.text();
+      up.send(HI + HI.slice(0, 30));
+      await Bun.sleep(5);
+      if (how === "stalled") t.clock.advance(60_000);
+      else if (how === "cut_off") up.end();
+      else up.fail();
+      if (contentType === "text/event-stream") expect(await text).toBe(HI + CUT_OFF);
+      else await expect(text).rejects.toBeDefined();
+      expect(rows().at(-1)).toMatchObject({ outcome: "error", error_code: how, http_status: 200, stream: 1 });
+      await slotFree();
+    }
+  }
+});
+
+test("PA-457: a reply that stalls or breaks after its turn has ended is a broken stream, by which the plugin tells that end", async () => {
+  for (const stall of [true, false]) {
+    const up = controlledEngine();
+    const user = seedUser(t.ctx, { studentId: stall ? "0000000" : "0000001" });
+    const res = await chat(seedDevice(t.ctx, user.id).key, streamChat);
+    const text = res.text();
+    up.send(HI);
+    await Bun.sleep(5);
+    t.ctx.turns.endTurn(t.ctx.turns.current()!.id, "released");
+    if (stall) t.clock.advance(60_000);
+    else up.fail();
+    await expect(text).rejects.toBeDefined();
+    expect(rows().at(-1)).toMatchObject({ outcome: "error", error_code: stall ? "stalled" : "model_unavailable" });
+    await slotFree();
+  }
+});
+
+test("PA-457: a reply that stalls or breaks after its turn went on as another of the same person ends with the event", async () => {
+  const { alice, aliceKey } = people();
+  for (const stall of [true, false]) {
+    const up = controlledEngine();
+    const text = (await chat(aliceKey, streamChat)).text();
+    up.send(HI);
+    await Bun.sleep(5);
+    const { id } = t.ctx.turns.current()!;
+    // As at the end of a booking that nothing follows (S-16).
+    t.ctx.turns.endTurn(id, "booking_ended_continued");
+    expect(t.ctx.turns.admit(alice.id).ok).toBe(true);
+    expect(t.ctx.turns.current()!.id).not.toBe(id);
+    if (stall) t.clock.advance(60_000);
+    else up.fail();
+    expect(await text).toBe(HI + CUT_OFF);
+    await slotFree();
+  }
+});
+
+test("PA-457: an event that arrives in pieces reaches the client whole, and a very long line in parts", async () => {
+  const up = controlledEngine();
+  const { aliceKey } = people();
+  const reader = (await chat(aliceKey, streamChat)).body!.getReader();
+  const read = async () => new TextDecoder().decode((await reader.read()).value);
+  up.send(HI + HI.slice(0, 30));
+  expect(await read()).toBe(HI);
+  const next = read();
+  up.send(HI.slice(30, 40));
+  await Bun.sleep(5);
+  up.send(HI.slice(40, 45));
+  await Bun.sleep(5);
+  up.send(HI.slice(45));
+  expect(await next).toBe(HI);
+  const long = "x".repeat(MAX_SSE_LINE_BYTES + 1);
+  up.send(long);
+  expect(await read()).toBe(long);
 });
 
 test("PA-449: an error that the engine reported is not a cut-off, and goes through unchanged without a second one", async () => {
@@ -757,7 +838,7 @@ test("PA-451: the time a slow client takes is not counted against the engine", a
   expect(rows()).toEqual([]);
   const next = reader.read();
   t.clock.advance(1);
-  await expect(next).rejects.toBeDefined();
+  await expectToldCutOff(next, reader);
   expect(rows()).toEqual([expect.objectContaining({ outcome: "error", error_code: "stalled" })]);
 });
 
@@ -800,7 +881,7 @@ test("PA-450: every failure of the engine is one line in the log, with codes and
   await reader.read();
   const next = reader.read();
   t.clock.advance(60_000);
-  await expect(next).rejects.toBeDefined();
+  await expectToldCutOff(next, reader);
   expect(failureLines().map((l) => [l.error_code, l.status, l.duration_ms])).toEqual([["model_unavailable", null, 0], ["stalled", 200, 60_000]]);
   // What the client did, a request that the engine refused and a reply that worked are not failures of the engine.
   t.logLines.length = 0;

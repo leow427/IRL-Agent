@@ -116,6 +116,8 @@ interface Entry {
   body: string;
   signal: AbortSignal;
   joined: boolean;
+  /** A cancelled request left the queue place to this one, which gives it up when it is answered without using it. */
+  owes?: boolean;
   retryAs(kind: RequestClass): void;
   resolve(res: Response): void;
   onAbort(): void;
@@ -127,7 +129,9 @@ interface Entry {
  * behind.
  */
 const OPEN = Symbol.for("irl.open");
-const shared = globalThis as { [OPEN]?: Set<Entry> };
+/** Settles when every queue leave sent by this process has its answer. */
+const LEAVING = Symbol.for("irl.leaving");
+const shared = globalThis as { [OPEN]?: Set<Entry>; [LEAVING]?: Promise<void> };
 const openAnywhere = (shared[OPEN] ??= new Set());
 
 /** What instances of one folder pass to each other. */
@@ -279,8 +283,9 @@ export function createHoldController(deps: HoldDeps): HoldController {
     const refused = res.status === MACHINE_BUSY_STATUS && (found?.code === "machine_busy" || found?.code === "turn_ended");
     if (!refused || e.signal.aborted) {
       answer(e, refused ? cancelled() : res);
-      // PA-406: a request woken by an offer still has its place in the queue until the service admits it.
-      if (e.signal.aborted && e.joined) void leaveIfUnused();
+      // PA-406: a request woken by an offer still has its place in the queue until the service admits it. One
+      // that another left the place to gives it up (PA-456), but OpenCode sends it again after a 5xx and then needs it.
+      if (e.joined && (e.signal.aborted || (e.owes && res.status < 500))) void leaveIfUnused();
       return;
     }
     (living.get(deps.folder)?.at(-1) ?? self).keep(e, first);
@@ -326,7 +331,8 @@ export function createHoldController(deps: HoldDeps): HoldController {
     joining++;
     let wakeNow = false;
     try {
-      const sent = api.joinQueue();
+      // PA-456: a leave still on its way could otherwise take the new place.
+      const sent = Promise.resolve(shared[LEAVING]).then(() => api.joinQueue());
       joins = Promise.allSettled([joins, sent]);
       wakeNow = (await sent).offered;
     } catch (err) {
@@ -394,7 +400,11 @@ export function createHoldController(deps: HoldDeps): HoldController {
   function wake(): void {
     if (held.length === 0) return;
     const batch = [...held];
-    for (const e of batch) take(e);
+    for (const e of batch) {
+      take(e);
+      // The wake uses the place. A request cancelled after it can leave one again.
+      e.owes = false;
+    }
     publish();
     for (const e of batch) void run(e, null);
   }
@@ -408,7 +418,13 @@ export function createHoldController(deps: HoldDeps): HoldController {
     const leaving = async () => {
       await joins;
       const authorization = `Bearer ${await deps.key()}`;
-      if (![...openAnywhere].some((e) => e.joined && e.headers.get("authorization") === authorization)) await api.leaveQueue();
+      const users = [...openAnywhere].filter((e) => e.joined && e.headers.get("authorization") === authorization);
+      for (const e of users) e.owes = true;
+      if (users.length > 0) return;
+      const before = shared[LEAVING];
+      const sent = api.leaveQueue().then(() => {}, () => {});
+      shared[LEAVING] = sent.then(() => before);
+      await sent;
     };
     return (leave = leaving().catch(() => {}));
   }
@@ -455,7 +471,7 @@ export function createHoldController(deps: HoldDeps): HoldController {
       // S-27: an offer wakes only a request waiting in the queue, the person's own turn or booking wakes any.
       else if (e.type === "offer" && waiting()) wake();
       else if (e.type === "turn_started" || e.type === "booking_ready") wake();
-      else if (e.type === "queue_removed") pause();
+      else if (e.type === "queue_removed" && joining === 0) pause();
     },
     async rejoin() {
       if (held.length === 0) return;

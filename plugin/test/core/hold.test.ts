@@ -37,7 +37,7 @@ const refusal = (code: "machine_busy" | "turn_ended") =>
 /**
  * The real service app with Person A and Person B, an engine that answers at once, and Person B's plugin: a live status
  * and a hold controller wired as the server setup wires them. Every request B's plugin makes to the service is logged.
- * `net` cuts the stream, the status polls or both, gates B's join before or after the service handles it, and gates
+ * `net` cuts the stream, the status polls or both, gates B's join before or after the service handles it and B's leave before it, and gates
  * the reply to a status request after the service has built it.
  * `scripted` answers B's next model requests in place of the service.
  */
@@ -54,6 +54,7 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
     statusDown: false,
     joinGate: null as Promise<void> | null,
     joinReplyGate: null as Promise<void> | null,
+    leaveGate: null as Promise<void> | null,
     statusReplyGate: null as Promise<void> | null,
     /** Replaces these fields of the machine in the replies to status requests, as a service of a later release may. */
     machine: null as object | null,
@@ -88,6 +89,7 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
     if ((path === EVENTS && net.eventsDown) || (path === STATUS && net.statusDown)) throw new TypeError("network down");
     const join = path === QUEUE && req.method === "POST";
     if (join && net.joinGate) await net.joinGate;
+    if (path === QUEUE && req.method === "DELETE" && net.leaveGate) await net.leaveGate;
     const res = await t.app.fetch(req);
     if (join && net.joinReplyGate) await net.joinReplyGate;
     if (path === STATUS && net.statusReplyGate) await net.statusReplyGate;
@@ -1234,6 +1236,120 @@ test("PA-406: Escape while a request woken by an offer is on its way gives the o
     await h.run(500);
     expect(h.count("DELETE", QUEUE)).toBe(others ? 0 : 1);
     if (!others) expect((await h.statusOfB()).machine.phase).toBe("free");
+  }
+});
+
+/** B waits in the queue and presses Escape. The leave stays on its way until `open`. */
+async function leaveOnItsWay(h: Harness) {
+  await aHolds(h);
+  const ac = new AbortController();
+  h.send("instruction", ac.signal);
+  await h.run(500);
+  const g = gate();
+  h.net.leaveGate = g.promise;
+  // The tests share a process, where a leave that never ends would hold up the joins of the later ones.
+  cleanups.push(g.open);
+  ac.abort();
+  await h.run(500);
+  expect(h.count("DELETE", QUEUE)).toBe(1);
+  return g.open;
+}
+
+test("PA-456: a join waits for a leave that is still on its way, also one of another folder", async () => {
+  for (const other of [false, true]) {
+    const h = harness();
+    const open = await leaveOnItsWay(h);
+    const next = other ? h.folder() : h;
+    void (other ? (next as ReturnType<Harness["folder"]>).send() : h.send("instruction"));
+    await h.run(500);
+    expect(h.count("POST", QUEUE)).toBe(1);
+    open();
+    await h.run(500);
+    expect(next.store.get().hold).toEqual({ mode: "waiting", count: 1 });
+    expect((await h.statusOfB()).queue.your_position).toBe(1);
+  }
+});
+
+test("PA-456: a leave without an answer holds up the next join for 15 seconds at most", async () => {
+  const h = harness();
+  await leaveOnItsWay(h);
+  h.send("instruction");
+  await h.run(14_000);
+  expect(h.count("POST", QUEUE)).toBe(1);
+  await h.run(1000);
+  expect(h.count("POST", QUEUE)).toBe(2);
+  expect(h.store.get().hold).toEqual({ mode: "waiting", count: 1 });
+});
+
+test("PA-456: a leave that itself waits for a join holds up no other join, and is not sent when that one needs the place", async () => {
+  const h = harness();
+  await aHolds(h);
+  const g = gate();
+  h.net.joinReplyGate = g.promise;
+  const ac = new AbortController();
+  h.send("instruction", ac.signal);
+  await h.run(500);
+  ac.abort();
+  h.send("instruction");
+  await h.run(500);
+  expect(h.count("POST", QUEUE)).toBe(2);
+  g.open();
+  await h.run(500);
+  expect(h.count("DELETE", QUEUE)).toBe(0);
+  expect((await h.statusOfB()).queue.your_position).toBe(1);
+});
+
+test("PA-456: a place that was lost while the next join is on its way does not pause the request", async () => {
+  const h = harness();
+  const open = await leaveOnItsWay(h);
+  h.send("instruction");
+  await h.run(500);
+  h.hold.onEvent({ type: "queue_removed", reason: "offer_lapsed" });
+  open();
+  await h.run(500);
+  expect(h.store.get().hold).toEqual({ mode: "waiting", count: 1 });
+});
+
+test("PA-456: a place that a cancelled request left to a woken one is given up when that one is answered, unless OpenCode sends it again", async () => {
+  for (const status of [200, 503]) {
+    const h = harness();
+    await aHolds(h);
+    h.send("instruction");
+    await h.run(500);
+    // The engine is busy, so the request that the offer wakes has no reply yet when the turn ends.
+    const g = gate();
+    const engine = h.t.ctx.engine!;
+    h.t.ctx.engine = { chat: async (...args) => (await g.promise, status === 200 ? engine.chat(...args) : new Response(null, { status })) };
+    await h.aReleases();
+    await h.run(500);
+    h.t.sharing.scheduler.adminEndTurn(h.t.sharing.scheduler.view().turn!.id, { kind: "setup" });
+    const ac = new AbortController();
+    h.send("instruction", ac.signal);
+    await h.run(500);
+    ac.abort();
+    await h.run(500);
+    expect((await h.statusOfB()).queue.your_position).toBe(1);
+    g.open();
+    await h.run(500);
+    expect((await h.statusOfB()).queue.your_position).toBe(status === 200 ? null : 1);
+  }
+});
+
+test("PA-456: a turn that starts from the queue sends no leave, which could take the place of another window", async () => {
+  // Also when a cancelled prompt left the place to the one that waits.
+  for (const cancelled of [false, true]) {
+    const h = harness();
+    await aHolds(h);
+    const r = h.send("instruction");
+    const ac = new AbortController();
+    if (cancelled) h.send("instruction", ac.signal);
+    await h.run(500);
+    ac.abort();
+    await h.run(500);
+    await h.aReleases();
+    await h.run(500);
+    expect(r.res?.status).toBe(200);
+    expect(h.count("DELETE", QUEUE)).toBe(0);
   }
 });
 

@@ -12,11 +12,11 @@ import { activeProjectId } from "../records/projects";
 import { recordRequest, type RecordErrorCode, type RequestOutcome, type RequestRecord } from "../records/requests";
 import { machineBusyBody } from "../scheduler/refusal";
 import { createCompletionAssembler } from "./assemble";
-import { createSseMeter, meterJsonBody, type MeterResult } from "./meter";
+import { createSseMeter, MAX_SSE_LINE_BYTES, meterJsonBody, type MeterResult } from "./meter";
 import { buildUpstreamBody } from "./sanitize";
 
 const UNAVAILABLE = "The model is not available right now.";
-/** Ends a reply that was cut off, in the form of an engine's own error. The empty line first ends a half-sent event. */
+/** Ends a reply that was cut off, in the form of an engine's own error. The empty line first ends the event before it. */
 const CUT_OFF_EVENT = new TextEncoder().encode(`\n\ndata: ${JSON.stringify({ error: { code: "model_unavailable", message: UNAVAILABLE } })}\n\n`);
 /** PA-407: OpenCode waits this long before each of its 10 retries, in place of 2 to 10 seconds. That outlasts a watchdog restart and the load after it. */
 const LOADING_RETRY_SECONDS = 45;
@@ -249,19 +249,34 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
       const meter = createSseMeter();
       let client!: ReadableStreamDefaultController<Uint8Array>;
       let started = false;
+      /** The start of a line whose end has not come yet. OpenCode gives up on a reply with half an event, so it is not sent. */
+      let rest = Buffer.alloc(0);
       clientBehind = () => (client.desiredSize ?? 1) <= 0;
       const finish = (outcome: RequestOutcome, errorCode: RecordErrorCode | null) => {
         metered = meter.result();
         end(outcome, errorCode, res.status);
       };
-      // PA-15: a reply that stops early fails the client's stream, so a truncated reply never looks complete.
+      /** PA-449: tells the client that the engine failed, because OpenCode reads a broken stream as a lost network. */
+      const tellCutOff = () => {
+        client.enqueue(CUT_OFF_EVENT);
+        client.close();
+      };
+      /**
+       * PA-15 and PA-457: a reply that stalled or broke never looks complete. Once the person's turn has ended without going on, the
+       * stream breaks, by which the plugin knows that end (S-13). A reply of another type has no place for an event.
+       */
+      const failClient = () => {
+        if (isEventStream && ctx.turns.current()?.holderUserId === r.userId) tellCutOff();
+        else client.error(new Error("The model stopped answering."));
+      };
       onStop = () => {
         void reader.cancel().catch(() => {});
         try {
           finish(...stopRecord());
         } finally {
           try {
-            client.error(new Error("The reply was cut off."));
+            if (cause === "stall") failClient();
+            else client.error(new Error("The reply was cut off."));
           } catch {
             // Already closed by the client's cancel.
           }
@@ -269,7 +284,7 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
       };
       const out = new ReadableStream<Uint8Array>({
         start: (c) => void (client = c),
-        async pull(c) {
+        pull: async function pull(c) {
           let chunk: Awaited<ReturnType<typeof reader.read>>;
           try {
             // The engine's silence counts from here, not from a chunk that the client took its time to read.
@@ -278,32 +293,36 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
           } catch {
             if (ended) return;
             finish("error", "model_unavailable");
-            c.error(new Error("The model stopped answering."));
+            failClient();
             return;
           }
           if (ended) return;
           try {
             if (chunk.done) {
               meter.end(ctx.clock.now());
-              // PA-449: neither a finish reason nor [DONE], so the client must not take the part for the whole. It is told
-              // with an event, because OpenCode reads a broken stream as a lost network. A reply of another type has no
-              // such sign to miss.
+              // PA-449: neither a finish reason nor [DONE], so the client must not take the part for the whole. A reply of
+              // another type has no such sign to miss.
               if (isEventStream && !meter.failed() && !meter.complete()) {
                 finish("error", "cut_off");
-                c.enqueue(CUT_OFF_EVENT);
-                c.close();
-                return;
+                return tellCutOff();
               }
               // The bytes went through unchanged; an error the engine reported in the stream makes the record an error.
               if (meter.failed()) finish("error", "model_unavailable");
               else finish("ok", null);
+              if (rest.length > 0) c.enqueue(rest);
               c.close();
               return;
             }
             started = true;
             meter.push(chunk.value, ctx.clock.now());
             armStall();
-            c.enqueue(chunk.value);
+            if (!isEventStream) return c.enqueue(chunk.value);
+            const all = Buffer.concat([rest, chunk.value]);
+            let end = all.lastIndexOf("\n") + 1;
+            if (all.length - end > MAX_SSE_LINE_BYTES) end = all.length;
+            rest = all.subarray(end);
+            if (end === 0) return pull(c);
+            c.enqueue(all.subarray(0, end));
           } catch {
             // Anything that throws here would otherwise hold the slot until the stall timer fired.
             upstream.abort();

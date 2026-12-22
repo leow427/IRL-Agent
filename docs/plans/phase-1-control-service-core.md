@@ -1189,7 +1189,7 @@ Each item is a decision where the spec is silent. All are Proposed and await the
 | PA-12 | The client sends its version in `X-IRL-Client-Version`. `client.min_version` defaults to unset. |
 | PA-13 | The chat request allowlist is the field list in Task 10. Unknown fields are dropped. Unknown content part types are refused. Phase 3 widens the list if the client tests show a need. |
 | PA-14 | `/v1/models` publishes limits as `limits: { context, output }`. Response chunks keep Strata's own `model` value, because rewriting them would mean re-serializing each chunk. |
-| PA-15 | A stream that stalls after it has started is failed, not ended normally, so the client does not take a truncated reply as complete. Amended by PA-449. |
+| PA-15 | A stream that stalls after it has started is failed, not ended normally, so the client does not take a truncated reply as complete. Amended by PA-449 and PA-457. |
 | PA-16 | Time to first token is measured from the upstream dispatch, so it describes the machine and excludes time waiting for the slot. |
 | PA-17 | The "nightly" retention job runs at startup and then every 24 hours. |
 | PA-18 | `GET /api/client/usage` returns the newest 1000 request rows with all daily totals and turns. |
