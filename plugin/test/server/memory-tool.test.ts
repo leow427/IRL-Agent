@@ -321,7 +321,8 @@ test("a read of the notes that fails for a moment is not kept: the next request 
   const spy = spyOn(fsp, "readFile").mockImplementation(((path: Parameters<typeof real>[0], ...rest: unknown[]) => {
     if (path === file) {
       spy.mockImplementation(real as never);
-      return Promise.reject(Object.assign(new Error("busy"), { code: "EBUSY" }));
+      // Not EBUSY, which is tried again on Windows (PA-444).
+      return Promise.reject(Object.assign(new Error("read failed"), { code: "EIO" }));
     }
     return (real as (...a: unknown[]) => Promise<unknown>)(path, ...rest);
   }) as never);

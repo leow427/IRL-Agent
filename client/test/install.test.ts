@@ -77,9 +77,12 @@ async function release(version: string, o: { by?: string; trust?: string; openco
   return { version, pin, trust: signers(trust), served };
 }
 
+/** The real programs. Windows has no `ps` for the computers with macOS or Linux, so there it lists nothing. */
+const check: Run = (cmd, args, o) => (cmd === "ps" && process.platform === "win32" ? Promise.resolve({ status: 0, stdout: "", stderr: "" }) : spawnRun(cmd, args, o));
+
 /** One computer. Starting a downloaded installer runs `install` with that release's own pin and keys. */
 function computer(r: Release, o: { platform?: NodeJS.Platform; answer?: string; which?: string[]; env?: Record<string, string>; terminal?: boolean } = {}) {
-  const state = { check: spawnRun as Run, checkLimitMs: undefined as number | undefined, onQuestion: (_: string) => {}, release: r, answer: o.answer ?? "", fetched: [] as string[], commands: [] as string[][], questions: [] as string[], printed: [] as string[], installerFails: false, stopAt: "" };
+  const state = { check, checkLimitMs: undefined as number | undefined, onQuestion: (_: string) => {}, release: r, answer: o.answer ?? "", fetched: [] as string[], commands: [] as string[][], questions: [] as string[], printed: [] as string[], installerFails: false, stopAt: "" };
   const platform = o.platform ?? "darwin";
   const deps = (of: Release, program: string): InstallerDeps => ({
     home,
