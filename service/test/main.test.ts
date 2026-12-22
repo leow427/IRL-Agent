@@ -1,16 +1,19 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configPathFromArgs, startService } from "../src/main";
 import { HealthDetail } from "../src/ops/health-detail";
 import { createEngineKeyFile, createStudentIdKeyFile, STUDENT_ID_KEY_FILE } from "../src/secrets";
 import * as sqlite from "../src/db/sqlite";
+import { MIGRATIONS } from "../src/db/migrations";
 import { openDb, type Db } from "../src/db/sqlite";
 import { MODEL_PROBE_INTERVAL_MS } from "../src/scheduler/model-monitor";
 import { HARDWARE_SAMPLE_INTERVAL_MS } from "../src/telemetry/index";
 import { FakeClock } from "./support/fake-clock";
 import { createFakeProbe, createFakeEngineStatus } from "./support/harness";
+import { TEST_DB } from "./support/test-db";
 import { flush, until } from "./support/wait";
 
 // A fake model probe, so no test reaches the real engine on the workstation.
@@ -34,6 +37,15 @@ function writeConfig(): string {
   return configPath;
 }
 
+/** What `init` leaves: both keys and an empty database. */
+function setUp(): string {
+  const configPath = writeConfig();
+  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
+  createEngineKeyFile(join(dir, "engine.key"));
+  openDb(join(dir, "irl.db"), TEST_DB).close();
+  return configPath;
+}
+
 test("startService refuses to start without the student ID key file and opens no database", async () => {
   const configPath = writeConfig();
   await expect(start(configPath)).rejects.toThrow(STUDENT_ID_KEY_FILE);
@@ -47,10 +59,51 @@ test("startService refuses to start without the engine key file and opens no dat
   expect(await Bun.file(join(dir, "irl.db")).exists()).toBe(false);
 });
 
+test("startService refuses to start without a database, or with an empty one, and creates nothing", async () => {
+  const configPath = setUp();
+  const file = join(dir, "irl.db");
+  rmSync(file);
+  // A restore that stopped halfway can leave the newest changes behind.
+  writeFileSync(`${file}-wal`, "changes");
+  await expect(start(configPath)).rejects.toThrow(/irl\.db is missing or empty\. Either data_dir names the wrong folder, or a restore stopped halfway\..*irl-setup restore.*new installation.*irl-setup init/);
+  expect(existsSync(file)).toBe(false);
+  writeFileSync(file, "");
+  await expect(start(configPath)).rejects.toThrow("is missing or empty");
+  expect(statSync(file).size).toBe(0);
+  expect(readFileSync(`${file}-wal`, "utf8")).toBe("changes");
+});
+
+test("startService refuses a database without a table, and migrates one of an earlier release", async () => {
+  const configPath = setUp();
+  const file = join(dir, "irl.db");
+  rmSync(file);
+  const raw = new Database(file);
+  raw.run("PRAGMA journal_mode = WAL");
+  raw.close();
+  expect(statSync(file).size).toBeGreaterThan(0);
+  await expect(start(configPath)).rejects.toThrow("is missing or empty");
+  rmSync(file);
+  const old = new Database(file);
+  for (const sql of MIGRATIONS.slice(0, 5)) old.run(sql);
+  old.run("PRAGMA user_version = 5");
+  old.close();
+  stop = (await start(configPath)).stop;
+  const db = sqlite.openReadOnly(file);
+  expect(db.get("PRAGMA user_version")).toEqual({ user_version: MIGRATIONS.length });
+  db.close();
+});
+
+test("the service program writes to its log why it does not start, and ends with an error", async () => {
+  const configPath = setUp();
+  rmSync(join(dir, "irl.db"));
+  const child = Bun.spawn([process.execPath, "--no-install", join(import.meta.dir, "../src/main.ts"), "--config", configPath], { stdout: "pipe", stderr: "ignore" });
+  const [out, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+  expect(code).toBe(1);
+  expect(JSON.parse(out)).toMatchObject({ level: "error", event: "service.start_failed", message: expect.stringContaining("is missing or empty") });
+});
+
 test("startService serves /healthz on loopback from the configured data dir", async () => {
-  const configPath = writeConfig();
-  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
-  createEngineKeyFile(join(dir, "engine.key"));
+  const configPath = setUp();
   const serve = spyOn(Bun, "serve");
   try {
     const svc = await start(configPath);
@@ -70,9 +123,7 @@ test("startService serves /healthz on loopback from the configured data dir", as
 });
 
 test("startService opens its database with synchronous FULL", async () => {
-  const configPath = writeConfig();
-  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
-  createEngineKeyFile(join(dir, "engine.key"));
+  const configPath = setUp();
   const opened = spyOn(sqlite, "openDb");
   try {
     const svc = await start(configPath);
@@ -93,9 +144,7 @@ test("configPathFromArgs reads --config and refuses anything else", () => {
 });
 
 test("startService runs retention at startup and stop() cancels the daily run", async () => {
-  const configPath = writeConfig();
-  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
-  createEngineKeyFile(join(dir, "engine.key"));
+  const configPath = setUp();
   const logged = spyOn(console, "log").mockImplementation(() => {});
   const setTimer = spyOn(globalThis, "setTimeout");
   const clearTimer = spyOn(globalThis, "clearTimeout");
@@ -118,9 +167,7 @@ test("startService runs retention at startup and stop() cancels the daily run", 
 });
 
 test("startService with an injected probe and no status reader never reads the real engine status", async () => {
-  const configPath = writeConfig();
-  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
-  createEngineKeyFile(join(dir, "engine.key"));
+  const configPath = setUp();
   const logged = spyOn(console, "log").mockImplementation(() => {});
   const fetched = spyOn(globalThis, "fetch");
   try {
@@ -140,9 +187,7 @@ test("startService with an injected probe and no status reader never reads the r
 });
 
 test("startService samples the injected status reader in the background until it stops", async () => {
-  const configPath = writeConfig();
-  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
-  createEngineKeyFile(join(dir, "engine.key"));
+  const configPath = setUp();
   const logged = spyOn(console, "log").mockImplementation(() => {});
   try {
     const clock = new FakeClock();
@@ -173,9 +218,7 @@ test("startService samples the injected status reader in the background until it
 });
 
 test("startService starts sharing in the background and its stop writes a final heartbeat", async () => {
-  const configPath = writeConfig();
-  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
-  createEngineKeyFile(join(dir, "engine.key"));
+  const configPath = setUp();
   const logged = spyOn(console, "log").mockImplementation(() => {});
   try {
     const clock = new FakeClock();
@@ -201,9 +244,7 @@ test("startService starts sharing in the background and its stop writes a final 
 });
 
 test("startService serves the detailed health check on a loopback port of its own until it stops", async () => {
-  const configPath = writeConfig();
-  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
-  createEngineKeyFile(join(dir, "engine.key"));
+  const configPath = setUp();
   const logged = spyOn(console, "log").mockImplementation(() => {});
   const serve = spyOn(Bun, "serve");
   try {
@@ -227,9 +268,7 @@ test("startService serves the detailed health check on a loopback port of its ow
 });
 
 test("startService runs the nightly backup with the configured tool, and stop() ends one that is under way", async () => {
-  const configPath = writeConfig();
-  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
-  createEngineKeyFile(join(dir, "engine.key"));
+  const configPath = setUp();
   // The configuration refuses a short name such as RUNNER~1.
   const destination = realpathSync.native(mkdtempSync(join(tmpdir(), "irl-destination-")));
   const config = JSON.parse(readFileSync(configPath, "utf8"));
@@ -260,9 +299,7 @@ test("startService runs the nightly backup with the configured tool, and stop() 
 });
 
 test("startService checks the alerts at the start, and stop() ends the checks", async () => {
-  const configPath = writeConfig();
-  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
-  createEngineKeyFile(join(dir, "engine.key"));
+  const configPath = setUp();
   const logged = spyOn(console, "log").mockImplementation(() => {});
   const run = async () => ({ status: 0, stdout: "", stderr: "" });
   let reads = 0;
@@ -287,9 +324,7 @@ test("startService checks the alerts at the start, and stop() ends the checks", 
 });
 
 test("a health port in use ends the start, and closes the main listener and the database", async () => {
-  const configPath = writeConfig();
-  createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
-  createEngineKeyFile(join(dir, "engine.key"));
+  const configPath = setUp();
   const taken = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("taken") });
   const config = JSON.parse(readFileSync(configPath, "utf8"));
   writeFileSync(configPath, JSON.stringify({ ...config, listen: { host: "localhost", port: 0, health_port: taken.port } }));

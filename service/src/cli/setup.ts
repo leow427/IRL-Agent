@@ -6,12 +6,15 @@ import { parseArgs } from "node:util";
 import { systemClock, type Clock } from "../clock";
 import { loadConfig, type ServiceConfig } from "../config";
 import type { ServiceContext } from "../context";
-import { openDb } from "../db/sqlite";
+import { holdsData, openExistingDb } from "../db/existing";
+import { MIGRATIONS } from "../db/migrations";
+import { openDb, openReadOnly } from "../db/sqlite";
 import { ApiError } from "../errors";
 import { createUpstreamSlot } from "../gateway/upstream";
 import { issueCode } from "../identity/codes";
 import { createEnrollmentLimiter } from "../identity/enrollment";
-import { createUser } from "../identity/users";
+import { normalizeStudentId } from "../identity/student-id";
+import { createUser, findActiveUserByStudentId, requireActiveUser, updateUser } from "../identity/users";
 import { createLogger } from "../log";
 import { DB_FILE } from "../main";
 import { type InstallDeps, installRelease, windowsInstallDeps } from "../ops/install-release";
@@ -38,12 +41,12 @@ const SETUP = { kind: "setup" } as const;
 const USAGE = `usage:
   bun run setup init --config <path>
   bun run setup create-admin --config <path> --name <display name>
-  bun run setup issue-code --config <path> --user <account id>
+  bun run setup issue-code --config <path> [--user <account id>]
   bun run setup import-roster --config <path> [--dry-run] <file>
   irl-setup install-release --config <path> --release-dir <dir> [--allow-older]
   irl-setup restore --config <path> --from <file> [--keys <file>]
   irl-setup verify-backup --from <file>
-create-admin reads the student ID from standard input. It is never accepted as an argument.
+create-admin, and issue-code without --user, read the student ID from standard input. It is never accepted as an argument.
 `;
 
 const OPTIONS = {
@@ -62,12 +65,23 @@ type Flag = keyof typeof OPTIONS;
 const COMMANDS: Record<string, { required: Flag[]; optional: Flag[]; files: number }> = {
   init: { required: ["config"], optional: [], files: 0 },
   "create-admin": { required: ["config", "name"], optional: [], files: 0 },
-  "issue-code": { required: ["config", "user"], optional: [], files: 0 },
+  "issue-code": { required: ["config"], optional: ["user"], files: 0 },
   "import-roster": { required: ["config"], optional: ["dry-run"], files: 1 },
   "install-release": { required: ["config", "release-dir"], optional: ["allow-older"], files: 0 },
   restore: { required: ["config", "from"], optional: ["keys"], files: 0 },
   "verify-backup": { required: ["from"], optional: [], files: 0 },
 };
+
+/** Only the service migrates a database: a setup program of another release would lock the installed service out of it. */
+function requireOwnSchema(schema: number): void {
+  if (schema === MIGRATIONS.length) return;
+  const newer = schema > MIGRATIONS.length;
+  throw new Error(
+    `The database has schema ${schema}, which is ${newer ? "newer" : "older"} than this setup program (${MIGRATIONS.length}). Nothing was changed. ` +
+      "Use the setup program of the release that is installed." +
+      (newer ? "" : " If this is that program, start the service once, which upgrades the database, and run the command again."),
+  );
+}
 
 /** A service context for setup on the configured database. The caller closes ctx.db. */
 export function openContext(config: ServiceConfig, clock: Clock): ServiceContext {
@@ -75,7 +89,7 @@ export function openContext(config: ServiceConfig, clock: Clock): ServiceContext
   // Before the database opens, so running a command before init creates nothing.
   if (!existsSync(keyPath)) throw new Error(`The student ID key file ${keyPath} is missing. Run init first.`);
   const studentIdKey = readStudentIdKey(keyPath);
-  const db = openDb(join(config.data_dir, DB_FILE));
+  const db = openExistingDb(join(config.data_dir, DB_FILE), undefined, requireOwnSchema);
   return installTurns({
     config,
     db,
@@ -132,34 +146,47 @@ export function refuseLinkedDataDir(dataDir: string): void {
 }
 
 function init(config: ServiceConfig, io: SetupIo): number {
-  mkdirSync(config.data_dir, { recursive: true });
-  mkdirSync(config.secrets_dir, { recursive: true, mode: 0o700 });
-  mkdirSync(dirname(config.engine.api_key_file), { recursive: true, mode: 0o700 });
   const studentIdKeyPath = join(config.secrets_dir, STUDENT_ID_KEY_FILE);
   const dbPath = join(config.data_dir, DB_FILE);
-  // A new key beside existing accounts would make every stored hash unmatchable, and a re-import would duplicate them.
-  if (!existsSync(studentIdKeyPath) && existsSync(dbPath)) {
-    const db = openDb(dbPath);
-    let accounts: number;
+  const found = holdsData(dbPath);
+  if (!found && holdsData(`${dbPath}-wal`)) {
+    // SQLite would delete it.
+    throw new Error(`${dbPath} is missing, but ${dbPath}-wal holds changes of an earlier database. Run irl-setup restore, or for a new installation move that file away first.`);
+  }
+  let schema = 0;
+  let accounts = 0;
+  if (found) {
+    // For reading only: a database is created or finished below, after the keys.
+    const db = openReadOnly(dbPath);
     try {
-      accounts = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM users")!.n;
+      schema = db.get<{ user_version: number }>("PRAGMA user_version")!.user_version;
+      // Schema 0: an earlier init was cut short before it made the first table.
+      if (schema > 0) {
+        requireOwnSchema(schema);
+        accounts = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM users")!.n;
+      }
     } finally {
       db.close();
     }
-    if (accounts > 0) {
-      io.write(
-        `Setup failed: the student ID key file ${studentIdKeyPath} is missing, but the database ${dbPath} already has accounts, ` +
-          "and a new key would not match them. To continue, restore the original key file, or start from an empty data directory.\n",
-      );
-      return 1;
-    }
   }
+  // A new key beside existing accounts would make every stored hash unmatchable, and a re-import would duplicate them.
+  if (!existsSync(studentIdKeyPath) && accounts > 0) {
+    io.write(
+      `Setup failed: the student ID key file ${studentIdKeyPath} is missing, but the database ${dbPath} already has accounts, ` +
+        "and a new key would not match them. To continue, restore the original key file, or start from an empty data directory.\n",
+    );
+    return 1;
+  }
+  mkdirSync(config.data_dir, { recursive: true });
+  mkdirSync(config.secrets_dir, { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(config.engine.api_key_file), { recursive: true, mode: 0o700 });
   const state = (s: "created" | "exists") => (s === "created" ? "created" : "already present, left unchanged");
   const studentIdKey = state(createStudentIdKeyFile(studentIdKeyPath));
   const engineKey = createEngineKeyFile(config.engine.api_key_file);
-  openDb(dbPath).close();
+  // Last: each migration is a commit of its own, and the service can finish a database that was cut short only with both keys.
+  if (schema === 0) openDb(dbPath).close();
   io.write(
-    `Database: ${dbPath}\n` +
+    `Database: ${dbPath} (${state(schema > 0 ? "exists" : "created")})\n` +
       `Student ID key file: ${studentIdKeyPath} (${studentIdKey})\n` +
       `Engine API key file: ${config.engine.api_key_file} (${state(engineKey)})\n` +
       (engineKey === "created"
@@ -171,31 +198,63 @@ function init(config: ServiceConfig, io: SetupIo): number {
   return 0;
 }
 
+const sameName = (a: string, b: string) => a.trim().localeCompare(b.trim(), undefined, { sensitivity: "base" }) === 0;
+
+/** Creates the admin account, or makes the admin of a person who is on the roster as staff. */
 async function createAdmin(config: ServiceConfig, name: string, io: SetupIo): Promise<number> {
   const ctx = openContext(config, io.clock);
   try {
     const studentId = await io.readLine("Student ID: ");
-    const { userId, code } = ctx.db.transaction(() => {
-      const user = createUser(ctx, { displayName: name, studentId, role: "admin" }, SETUP);
-      appendAudit(ctx.db, ctx.clock, { actor: SETUP, action: "setup.admin_created", targetKind: "user", targetId: String(user.id) });
-      return { userId: user.id, code: issueCode(ctx, user.id, { kind: "setup", userId: null }, SETUP) };
+    const { text, userId, code } = ctx.db.transaction(() => {
+      const normalized = normalizeStudentId(studentId);
+      let user = normalized === null ? null : findActiveUserByStudentId(ctx, normalized);
+      let text: string;
+      if (!user) {
+        user = createUser(ctx, { displayName: name, studentId, role: "admin" }, SETUP);
+        appendAudit(ctx.db, ctx.clock, { actor: SETUP, action: "setup.admin_created", targetKind: "user", targetId: String(user.id) });
+        text = `Created admin account ${user.id}.\n`;
+      } else {
+        const who = `account ${user.id}, ${user.display_name}`;
+        if (user.role === "admin") throw new Error(`An active admin account already has this student ID: ${who}. For a one-time code, run issue-code with --user ${user.id}.`);
+        // A mistyped student ID can be a colleague's, so the name confirms whom the person meant.
+        if (!sameName(name, user.display_name))
+          throw new Error(`An active staff account already has this student ID: ${who}. Nothing was changed. To make this person an admin, run the command again with --name "${user.display_name}".`);
+        io.write(`This student ID belongs to ${who}. The role changes from staff to admin, and the account's devices and unused one-time codes are removed.\n`);
+        updateUser(ctx, user.id, { role: "admin" }, SETUP);
+        text = `Account ${user.id} is now an admin account.\n`;
+      }
+      return { text, userId: user.id, code: issueCode(ctx, user.id, { kind: "setup", userId: null }, SETUP) };
     });
-    io.write(`Created admin account ${userId}.\n${codeText(userId, code)}Enter it with the student ID when enrolling the first laptop.\n`);
+    io.write(`${text}${codeText(userId, code)}Enter it with the student ID when enrolling the first laptop.\n`);
     return 0;
   } finally {
     ctx.db.close();
   }
 }
 
-function issueCodeCommand(config: ServiceConfig, user: string, io: SetupIo): number {
-  if (!/^[1-9][0-9]{0,15}$/.test(user)) {
+/** For the account with this number, or without one for the person whose student ID is typed in. */
+async function issueCodeCommand(config: ServiceConfig, given: string | undefined, io: SetupIo): Promise<number> {
+  if (given !== undefined && !/^[1-9][0-9]{0,15}$/.test(given)) {
     io.write("Setup failed: --user must be an account id, a positive whole number.\n");
     return 1;
   }
-  const userId = Number(user);
-  const code = withContext(config, io.clock, (ctx) => issueCode(ctx, userId, { kind: "setup", userId: null }, SETUP));
-  io.write(codeText(userId, code));
-  return 0;
+  const ctx = openContext(config, io.clock);
+  try {
+    let userId = Number(given);
+    if (given === undefined) {
+      const normalized = normalizeStudentId(await io.readLine("Student ID: "));
+      if (normalized === null) throw new Error("Student ID must be 5 to 12 digits.");
+      const found = findActiveUserByStudentId(ctx, normalized);
+      if (!found) throw new Error("No active account has this student ID.");
+      userId = found.id;
+    }
+    const user = requireActiveUser(ctx.db, userId);
+    const code = issueCode(ctx, userId, { kind: "setup", userId: null }, SETUP);
+    io.write(`Account ${userId} is ${user.display_name} (${user.role}).\n${codeText(userId, code)}`);
+    return 0;
+  } finally {
+    ctx.db.close();
+  }
 }
 
 function importRosterCommand(config: ServiceConfig, file: string, dryRun: boolean, io: SetupIo): number {
@@ -267,7 +326,7 @@ export async function runSetup(argv: string[], io: SetupIo): Promise<number> {
     if (process.platform === "win32") refuseLinkedDataDir(config.data_dir);
     if (sub === "init") return init(config, io);
     if (sub === "create-admin") return await createAdmin(config, values.name!, io);
-    if (sub === "issue-code") return issueCodeCommand(config, values.user!, io);
+    if (sub === "issue-code") return await issueCodeCommand(config, values.user, io);
     return importRosterCommand(config, resolve(positionals[0]!), values["dry-run"] ?? false, io);
   } catch (e) {
     // ApiError messages never quote a student ID; other errors name a file or a configuration problem.

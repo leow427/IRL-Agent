@@ -115,12 +115,17 @@ function wrap(sqlite: Database): Db {
   return db;
 }
 
-export function openDb(path: string, testOnly?: OpenDbTestOptions): Db {
-  const sqlite = new Database(path, { create: true, strict: true });
+/**
+ * Opens a database and migrates it. `accept` gets the schema of the file before that, and throws to refuse it. With
+ * `accept`, a missing file is an error and is not created.
+ */
+export function openDb(path: string, testOnly?: OpenDbTestOptions, accept?: (schema: number) => void): Db {
+  const sqlite = new Database(path, { readwrite: true, create: !accept, strict: true });
   const db = wrap(sqlite);
   try {
     // busy_timeout first, so a concurrent opener waits instead of failing while the file switches to WAL.
     db.exec("PRAGMA busy_timeout = 5000");
+    accept?.(db.get<{ user_version: number }>("PRAGMA user_version")!.user_version);
     const mode = db.get<{ journal_mode: string }>("PRAGMA journal_mode = WAL")?.journal_mode;
     if (mode !== "wal") throw new Error(`database could not switch to WAL (journal_mode is ${mode})`);
     // FULL on every platform, so a committed row survives a power cut. The macOS system SQLite would default WAL to NORMAL.

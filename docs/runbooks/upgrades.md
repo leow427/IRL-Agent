@@ -50,6 +50,8 @@ The current release and the one before it are kept in `C:\Program Files\IRL Agen
    Keep the name of the copy. Part 2 needs it.
 4. Check the result with Step 10 of `docs/runbooks/workstation-install.md`, and send one message from a laptop.
 
+From now on, use the `irl-setup.exe` of the installed release for `create-admin`, `issue-code` and `import-roster`. That of another release refuses when the schema differs, and says whether the database is newer or older than the program.
+
 **If the command fails,** it prints one sentence that starts with `Installation failed:`.
 
 - Without `Release <new> is in place`, the installed release was not changed. Do what the sentence says. It names the two commands that start the installed release again when the service is stopped.
@@ -57,7 +59,7 @@ The current release and the one before it are kept in `C:\Program Files\IRL Agen
 
 ## Part 2: Go back to the release before
 
-Use this when release `<new>` does not work and the lab needs the service now. An older release cannot open a database that a newer one has changed. Whether it was changed can be read from the two releases.
+Use this when release `<new>` does not work and the lab needs the service now. An older release cannot open a database that a newer one has changed. Only the start of the service changes it: `restore` and `install-release` leave its schema as it is, and the other commands of `irl-setup` refuse a database of another schema. Whether it was changed can be read from the two releases.
 
 1. **Disable and stop the service.** Window A. It must not start before item 4, because the newer release would change the restored database again.
 

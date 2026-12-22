@@ -22,7 +22,7 @@ The service writes an encrypted copy of its database every night. The workstatio
 
 | Placeholder | Meaning |
 |---|---|
-| `<config-dir>`, `<data-dir>`, `<secrets-dir>`, `<admin-dir>` | The folders of `docs/runbooks/workstation-install.md` |
+| `<config-dir>`, `<data-dir>`, `<secrets-dir>`, `<admin-dir>`, `<logs-dir>` | The folders of `docs/runbooks/workstation-install.md` |
 | `<irl-setup>` | `C:\Program Files\IRL Agent\releases\<version>\service\irl-setup.exe` of the installed release |
 | `<destination>` | `backup.destination_dir` |
 | `<key id>` | The last eight characters before `.db.age` in a backup's name |
@@ -156,6 +156,16 @@ Do this only after a restore has printed `Database restored.` If it stopped half
 
    Then go on with item 7. The dashboard links and browser sessions of the old database work again after this. Nothing deletes `<aside>` by itself, so delete it when the lab runs as it should.
 
+### The service does not start because its database is missing
+
+The service never creates a database. When `irl.db` is missing or empty, it writes a line with `service.start_failed` and `The database <data-dir>\irl.db is missing or empty` to `<logs-dir>\irl-agent_<date>.out.log` and ends. Windows starts it again and again, after the third time once a minute, and each try writes the same line and changes nothing. So it comes up by itself once the cause is corrected, unless it is disabled.
+
+1. Look at `data_dir` in the configuration. If it names the wrong folder, correct it, and run `install-release` again with the installed release.
+2. If a restore stopped halfway, run the same restore again. The files that it had already moved are in `<admin-dir>\replaced-<time>`.
+3. Otherwise restore the newest backup with this part.
+
+Run `irl-setup init` only for a new installation. Everyone would have to be added again, and backups of the empty database would in time replace the good ones.
+
 ## Part 4: Check after every restore
 
 The copy brings back everything that was true when it was made. That includes viewers, accounts and devices that were removed since, and earlier roles and settings. The service cannot know about them, so a person compares them. The restore has already ended every dashboard link and every browser session.
@@ -258,18 +268,14 @@ The disk is not encrypted (D-36). Whoever has it can read the names, the usage h
 2. Restore the newest backup from before the loss, with the `irl-keys` file of its key id, as in Part 3 and with `--keys`. The new machine has a student ID key of its own, and without the old one no student ID would match.
 3. Do Part 4. Remove viewers who should no longer have access.
 4. Add the `backup` section again with Part 2 of this runbook, items 1 to 5.
-5. Read the number of your own account, which item 6 needs. On your Mac, with the address that laptops use:
-
-   ```
-   curl -sS "<public-url>/api/client/me" -H @<(printf 'Authorization: Bearer %s' "$(plutil -extract device raw "$HOME/.irl-agent/data/irl/state.json")") -H 'X-IRL-Client-Version: 99.0.0'
-   ```
-
-   Expected: `"user":{"id":` and the number. Then, on the Devices screen, remove **every** device, and your own **last**, because it ends your access to the screens. Each person enrolls again.
-6. One-time codes end ten minutes after they are issued, so those in the copy no longer work. Issue one for yourself in Window A, and enroll your laptop with it. Issue the others from the People screen.
+5. On the Devices screen, remove **every** device, and your own **last**, because it ends your access to the screens. Each person enrolls again.
+6. One-time codes end ten minutes after they are issued, so those in the copy no longer work. Issue one for yourself in Window A, and enroll your laptop with it. Type your student ID into the dialog. Issue the others from the People screen.
 
    ```powershell
-   & "<irl-setup>" issue-code --config "<config-dir>\service.config.json" --user <account id>
+   $a = Get-Credential -UserName "student-id" -Message "Type the student ID into the password field"; $a.GetNetworkCredential().Password | & "<irl-setup>" issue-code --config "<config-dir>\service.config.json"; Remove-Variable a
    ```
+
+   Expected: `Student ID: Account <n> is <your name> (admin).`, then the code. With the number of the account, `--user <n>` does the same without the dialog.
 7. The engine's API key was replaced in item 1. Make sure that no other machine still accepts the old one.
 8. Revoke the DNS token and the TLS key. How this is done waits for Q-04.
 9. Tell the key holders. Their private keys were never on the workstation, so the backups stay safe.

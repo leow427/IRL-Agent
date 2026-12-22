@@ -129,7 +129,7 @@ $bak = "<secrets-dir>\before-phase-4"; if (Get-NetTCPConnection -State Listen -L
 
 Expected: each database file listed twice with the same hash. The files are `irl.db` and, if present, `irl.db-wal` and `irl.db-shm`. They belong together, so all that exist are copied. The backup folder inherits the permissions of `<secrets-dir>`: Administrators and SYSTEM only.
 
-The backup comes before any command of the new copy. The service migrates the database when it starts, and so does every `bun run setup` command that opens it.
+The backup comes before any command of the new copy. Only the start of the service migrates the database. A `bun run setup` command refuses a database of another schema and changes nothing.
 
 **Step 6. Start the Phase 4 service.** Workstation Window S. The output also goes to a file, which Step 26 searches.
 

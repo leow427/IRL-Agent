@@ -6,7 +6,8 @@ import { spawnRun, type Run } from "@irl/shared";
 import { systemClock, type Clock } from "./clock";
 import { loadConfig } from "./config";
 import type { ServiceContext } from "./context";
-import { openDb, type OpenDbTestOptions } from "./db/sqlite";
+import { openExistingDb } from "./db/existing";
+import type { OpenDbTestOptions } from "./db/sqlite";
 import { createEngineClient, createUpstreamSlot } from "./gateway/upstream";
 import { createApp } from "./http/app";
 import { errorResponse } from "./http/errors";
@@ -36,7 +37,7 @@ export async function startService(
   // Before the database opens, so a missing key (setup init not run) leaves nothing open.
   const studentIdKey = readStudentIdKey(join(config.secrets_dir, STUDENT_ID_KEY_FILE));
   const engineApiKey = readEngineApiKey(config.engine.api_key_file);
-  const db = openDb(join(config.data_dir, DB_FILE), opts?.db);
+  const db = openExistingDb(join(config.data_dir, DB_FILE), opts?.db);
   const log = createLogger((line) => console.log(line), clock);
   const settings = createSettings(db, clock);
   const ctx: ServiceContext = installTurns({
@@ -160,6 +161,13 @@ if (import.meta.main) {
     console.error("usage: bun run start -- --config <path>");
     process.exit(2);
   }
-  const { stop } = await startService(configPath);
-  installSignalHandlers(process, stop, process.exit, createLogger((line) => console.log(line), systemClock));
+  const log = createLogger((line) => console.log(line), systemClock);
+  try {
+    const { stop } = await startService(configPath);
+    installSignalHandlers(process, stop, process.exit, log);
+  } catch (e) {
+    // In the log that people read. Rethrown, so that the exit status and the stack trace on stderr stay.
+    log.error("service.start_failed", { message: e instanceof Error ? e.message : String(e) });
+    throw e;
+  }
 }

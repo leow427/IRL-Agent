@@ -104,7 +104,7 @@ Expected: the file is saved. If the command prints `already exists: choose new f
 Set-Location "$repo\service"; bun run setup init --config $cfg
 ```
 
-Expected: exit without an error, printing the database path, then the student ID key file and the engine API key file, each marked `created`, and an instruction to copy the engine key into the key file that Basalt reads with `--api-key-file` and to restart the task that runs Basalt. No key is printed.
+Expected: exit without an error, printing the database, the student ID key file and the engine API key file, each marked `created`, and an instruction to copy the engine key into the key file that Basalt reads with `--api-key-file` and to restart the task that runs Basalt. No key is printed.
 
 If the command prints `This command requires local administrator rights.` although Step 3 passed, the elevation check has failed its first real test. Stop and report, with the output of Step 3.
 
@@ -194,7 +194,7 @@ Expected: the account with `role : admin`, and the device with an empty `limited
 
 1. Stop the service with Ctrl+C in Window S.
 2. In Window A, run `Remove-Item "<data-dir>\irl.db*"`. Both key files stay, so Steps 6 to 9 need not be repeated.
-3. Run Step 5 again. Expected: the database path, and both key files `already present, left unchanged`.
+3. Run Step 5 again. Without it the service does not start, because its database is missing. Expected: the database `created`, and both key files `already present, left unchanged`.
 4. Run Steps 10, 12 and 13 again. Restarting the service also clears the in-memory limit per student ID.
 
 If a stray admin account is found only later, once a third admin account exists, disable it from Window A with `(Invoke-RestMethod -Method Post -Uri "$base/api/admin/users/<stray id>/disable" -Headers $h).user | Format-List id, status`. Expected: `status : disabled`. The account list is `(Invoke-RestMethod -Uri "$base/api/admin/users" -Headers $h).users | Format-Table id, display_name, role, status, created_at`.
@@ -413,9 +413,11 @@ Expected: `created: <n> staff, <n> admin` and `already present: <n>`. For each a
 Set-Location "$repo\service"; bun run setup issue-code --config $cfg --user <id>
 ```
 
-Expected: `One-time code for account <id>: XXXX-XXXX` and its expiry. An admin always enrolls with a code (D-40), and admin routes accept only a device enrolled with one (Phase 1 plan, OQ-7).
+Expected: `Account <id> is <display name> (admin).`, then `One-time code for account <id>: XXXX-XXXX` and its expiry. An admin always enrolls with a code (D-40), and admin routes accept only a device enrolled with one (Phase 1 plan, OQ-7).
 
-**Promotion.** When an admin promotes a staff account to admin, its devices and unused codes are removed in the same step (Phase 1 plan, OQ-8). The person enrolls again with a code from `issue-code` or from another admin.
+**Without the number.** Leave out `--user <id>`, and the command asks for the student ID instead. Type it into the dialog of Step 12 and pass it to the command in the same way, so that it is not shown. In both cases the first line names the account: `Account <id> is <display name> (<role>).`
+
+**Promotion.** When no admin can promote a person who is on the roster as staff, `create-admin` does it, with the person's student ID and with `--name` as the roster has it. If the name differs, the command changes nothing and prints the name of the account. When a staff account is promoted to admin, its devices and unused codes are removed in the same step (Phase 1 plan, OQ-8). The person enrolls again with a code from `issue-code` or from another admin.
 
 ## Part 7: V-14, part 1 (the service killed during a reply)
 

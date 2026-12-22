@@ -278,15 +278,28 @@ CREATE UNIQUE INDEX alerts_open_kind ON alerts(kind) WHERE cleared_at IS NULL;
 `,
 ];
 
-export function migrate(db: Db): void {
+/**
+ * Applies the missing migrations, each in a transaction of its own. Foreign keys are off meanwhile, so a migration can
+ * rebuild a table that others reference: with them on, dropping the old table deletes the rows that refer to it, or fails.
+ * SQLite ignores the switch inside a transaction, so this must not be called in one. `migrations` is for tests.
+ */
+export function migrate(db: Db, migrations: readonly string[] = MIGRATIONS): void {
   const version = db.get<{ user_version: number }>("PRAGMA user_version")!.user_version;
-  if (version > MIGRATIONS.length) throw new Error(`database schema version ${version} is newer than this service (${MIGRATIONS.length})`);
-  for (let v = version; v < MIGRATIONS.length; v++) {
-    db.transaction(() => {
-      // Another process may have applied this step while we waited for the write lock.
-      if (db.get<{ user_version: number }>("PRAGMA user_version")!.user_version > v) return;
-      db.exec(MIGRATIONS[v]!);
-      db.exec(`PRAGMA user_version = ${v + 1}`);
-    });
+  if (version > migrations.length) throw new Error(`database schema version ${version} is newer than this service (${migrations.length})`);
+  if (version === migrations.length) return;
+  db.exec("PRAGMA foreign_keys = OFF");
+  try {
+    for (let v = version; v < migrations.length; v++) {
+      db.transaction(() => {
+        // Another process may have applied this step while we waited for the write lock.
+        if (db.get<{ user_version: number }>("PRAGMA user_version")!.user_version > v) return;
+        db.exec(migrations[v]!);
+        const broken = db.all<{ table: string; parent: string }>("PRAGMA foreign_key_check");
+        if (broken.length > 0) throw new Error(`database migration ${v + 1} leaves ${broken.length} rows without the row they refer to, the first in ${broken[0]!.table} (to ${broken[0]!.parent})`);
+        db.exec(`PRAGMA user_version = ${v + 1}`);
+      });
+    }
+  } finally {
+    db.exec("PRAGMA foreign_keys = ON");
   }
 }

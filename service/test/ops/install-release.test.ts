@@ -1,5 +1,6 @@
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
-import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, parse } from "node:path";
 import { parseAllowedSigners } from "@irl/shared";
@@ -542,6 +543,25 @@ test("an installed service without the record is refused", async () => {
   // Also when only the files of WinSW are left.
   w.service = null;
   expect(await refused("0.5.0", "folders.json does not exist")).toEqual([]);
+});
+
+test("a missing or empty database is refused before the installed release changes, and none is created", async () => {
+  await install("0.5.0");
+  const file = at("data", "irl.db");
+  const withoutTables = () => {
+    rmSync(file);
+    const db = new Database(file);
+    db.run("PRAGMA journal_mode = WAL");
+    db.close();
+  };
+  for (const make of [() => rmSync(file), () => writeFileSync(file, ""), withoutTables]) {
+    make();
+    const size = existsSync(file) ? statSync(file).size : null;
+    await refused("0.5.1", "is missing or empty");
+    expect(existsSync(file) ? statSync(file).size : null).toBe(size);
+    expect(readInstalled(at("program"))?.version).toBe("0.5.0");
+    expect(copies().length).toBe(1);
+  }
 });
 
 test("an older release needs --allow-older, and a database that is not newer than it", async () => {

@@ -232,7 +232,7 @@ The later parts need an admin's client, so the Mac comes first. The other laptop
    & "C:\Program Files\IRL Agent\releases\0.4.90\service\irl-setup.exe" issue-code --config "<config-dir>\service.config.json" --user <account-id>
    ```
 
-   Expected: `One-time code for account <account-id>:` and the code, which works once and for 10 minutes. If it expires, run the command again.
+   Expected: a line with your name, then `One-time code for account <account-id>:` and the code, which works once and for 10 minutes. If it expires, run the command again.
 5. Window A: `cd ~/irl-acceptance/project && ~/.irl-agent/bin/irl`. Type the student ID and the code into the dialog, and send `What is the code word of this project?` Expected: an answer with `TEAL`. Quit.
 
 **Step 13. Install 0.4.90 on the Mac.** Window A.

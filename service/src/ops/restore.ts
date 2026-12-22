@@ -158,7 +158,7 @@ export async function restoreDatabase(o: { configPath: string; from: string; key
     const keyFile = join(secrets_dir, STUDENT_ID_KEY_FILE);
     if (installed) {
       if (!(await stopped())) throw new Error(`The service ${SERVICE_NAME} is not stopped. Run Stop-Service ${SERVICE_NAME}, then run the restore again.`);
-      // After a restore that stopped halfway, the service would start with an empty database.
+      // After a restore that stopped halfway, the service refuses to start.
       advice = [dbFile, keyFile].every((file) => existsSync(file))
         ? ` Nothing was moved. To start the service ${SERVICE_NAME} again with the old database, run sc.exe config ${SERVICE_NAME} start= auto, then Start-Service ${SERVICE_NAME}.`
         : ` Do not start the service ${SERVICE_NAME} before a restore has succeeded, because its database or its key is missing.`;

@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { checkFiles, parseAllowedSigners, parseManifest, type ReleaseManifest, type Run, spawnRun, verifyManifestSignature } from "@irl/shared";
 import { removeIfFree, rename, writeWhole } from "../../../client/src/home";
 import { isInside, loadConfig, type ServiceConfig } from "../config";
+import { holdsData, missingDatabase } from "../db/existing";
 import { openReadOnly } from "../db/sqlite";
 import { DB_FILE } from "../main";
 import { preUpgradeName } from "./admin-files";
@@ -150,8 +151,9 @@ export const DB_SUFFIXES = ["", "-wal", "-shm", "-journal"];
 /** Refuses a link at data_dir, above it, or in place of a file of the database. */
 function checkDbFiles(dataDir: string): void {
   requireRealFolder("data_dir", dataDir);
-  for (const suffix of DB_SUFFIXES)
-    if (!isOrdinaryFile(join(dataDir, DB_FILE + suffix)) && suffix === "") throw new Error(`${join(dataDir, DB_FILE)} does not exist. Run irl-setup init first.`);
+  const file = join(dataDir, DB_FILE);
+  for (const suffix of DB_SUFFIXES) isOrdinaryFile(file + suffix);
+  if (!holdsData(file)) throw missingDatabase(file);
 }
 
 /** The database in data_dir, for reading. Even then SQLite writes beside it, at the first query. */
@@ -267,6 +269,8 @@ export async function installRelease(o: { configPath: string; releaseDir: string
     const db = openServiceDb(config.data_dir);
     try {
       const current = schemaOf(db);
+      // The service would refuse to start with it.
+      if (current < 1) throw missingDatabase(join(config.data_dir, DB_FILE));
       if (current > schema) throw new Error(`The database is newer than this release. Restore the pre-upgrade copy first: ${copyFor(copies, version)}`);
       // The same release migrates a database too, when an earlier run stopped before its first start.
       if (installed !== version || current < schema) {
