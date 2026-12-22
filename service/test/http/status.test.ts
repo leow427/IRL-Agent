@@ -15,7 +15,7 @@ function people() {
 }
 
 /** The fields Phase 2 adds, as they read with no queue, booking, offer or maintenance (Task 9). */
-const PHASE2_MACHINE = { free_at: null, free_at_may_move: false, handover_until: null, offer: null, reserved: null };
+const PHASE2_MACHINE = { agents_may_resume: false, free_at: null, free_at_may_move: false, handover_until: null, offer: null, reserved: null };
 const phase2 = () => ({
   timers_paused: false,
   maintenance: { mode: false, block: null },

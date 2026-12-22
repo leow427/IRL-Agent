@@ -3,11 +3,12 @@ import type { TimerId } from "../clock";
 import type { ServiceContext } from "../context";
 import { ApiError } from "../errors";
 import { appendAudit, type AuditActor } from "../records/audit";
-import { bookedTurnBookingId, cancelUnstartedForMaintenance, finishBooking, finishBookingForTurnEnd, getBooking, markBookingStarted, type BookingCanceller, type BookingRow } from "./bookings";
+import { BOOKING_LOOKBACK_MS, bookedTurnBookingId, cancelUnstartedForMaintenance, closeUnstarted, finishBooking, finishBookingForTurnEnd, getBooking, markBookingStarted, type BookingCanceller, type BookingRow } from "./bookings";
 import { getMaintenanceMode, insertBlock, listBlocks, removeBlock as removeBlockRow, setMaintenanceModeRow, type BlockRow } from "./maintenance";
-import { deadlines, nextAction, nextWake, phaseOf, reservedBooking, stillHere as isStillHere, type Deadlines, type MachineAction, type MachineView, type Phase, type ViewHandover } from "./machine";
+import { deadlines, idle, nextAction, nextWake, phaseOf, reservedBooking, rowsDisagree, stillHere as isStillHere, type Deadlines, type MachineAction, type MachineView, type Phase, type ViewHandover } from "./machine";
 import type { PauseLedger } from "./pause";
 import { deleteQueueEntry, insertQueueEntry, listQueue, setOffer, touchQueueEntry } from "./queue";
+import { repairTurnRows } from "./recovery";
 import { createSharingRules } from "./rules";
 import { readDurations } from "./setting-constraints";
 import { NO_HANDOVER_REASONS, type AdmissionRule, type Turn, type TurnEndReason } from "./types";
@@ -16,6 +17,8 @@ import type { TurnEngine } from "./turns";
 /** Bun and Node.js fire a longer setTimeout almost at once (Review Focus 1). */
 export const MAX_TIMER_MS = 2_147_483_647;
 export const RECONCILE_STEP_LIMIT = 50;
+/** PA-431: how long the machine is idle before paused agents may take it. */
+export const RESUME_AFTER_MS = 5 * 60_000;
 
 export type SchedulerEvent = { type: "changed" } | { type: "notify"; userId: number; event: NotifyEvent };
 
@@ -45,6 +48,8 @@ export interface Scheduler {
   streamingUsers(): number[];
   /** S-10: whether the current booked turn's still-there card shows, which an outage does not hide (S-22). */
   cardShowing(): boolean;
+  /** S-27, PA-431: whether the machine has been idle for RESUME_AFTER_MS without a break, so that paused agents may take it. */
+  agentsMayResume(): boolean;
   /** S-14, PA-35: starts the caller's reserved booking or claims their offer. Throws invalid_state `not_reserved` or `handover`. */
   imHere(userId: number): Turn;
   /** S-09: holds the booked turn to the longer quiet release while the card shows; idempotent once set. Throws `no_card`. */
@@ -64,8 +69,6 @@ export interface Scheduler {
   adminEndTurn(turnId: number, actor: AuditActor): Turn;
 }
 
-/** How long after its end the view still reads an unstarted booking; startup repair closes older ones (PA-47). */
-export const BOOKING_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const MIN_MS = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -97,6 +100,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
   let pending = false;
   // Whether the still-there card showed at the last pass, so that an admitted request knows if it clears one (PA-401).
   let cardUp = false;
+  // PA-431: when the machine last became idle, or null. In memory, so a restart, which is an outage, starts it again.
+  let idleSince: number | null = null;
   // Ended turns whose replies still run, by holder: S-16 continuation and PA-32 conversion and chaining end a turn with
   // no handover, and the holder's next turn counts those replies and their drain as its own.
   const carried = new Map<number, number>();
@@ -231,10 +236,9 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         if (ended) e.admit(ended.holderUserId);
         return;
       }
-      // S-04, PA-47.
+      // S-04, PA-47, PA-433.
       case "close_unstarted_booking": {
-        const b = getBooking(db, action.bookingId)!;
-        finishBooking(db, b.id, "no_show", Math.min(clock.now(), b.end_at), "no_show");
+        closeUnstarted(db, ledger, readDurations(ctx.settings).noShowMs, getBooking(db, action.bookingId)!, clock.now());
         return;
       }
       // OQ-2: cancelled at its start, or when the switch went on during its reserved window (PA-25).
@@ -270,16 +274,17 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     if (turn && dl.cardAt !== null && dl.cardAt <= v.now) {
       notifyOnce(turnScope!, `card:${turn.quietFrom}`, turn.holderUserId, { type: "card", card: { type: "still_there", release_at: isoOrNull(dl.quietReleaseAt) } });
     }
-    // S-12: each warning at or after its time, including one already due when the turn starts (owner decision).
-    if (turn && dl.nextStartAt !== null) {
-      dl.warningsAt.forEach((at, i) => {
-        if (at > v.now) return;
-        const minutes = v.d.bookingWarningsMs[i]! / MIN_MS;
-        notifyOnce(turnScope!, `warn:${dl.nextStartAt}:${minutes}`, turn.holderUserId, {
-          type: "card",
-          card: { type: "booking_warning", starts_at: iso(dl.nextStartAt!), minutes_before: minutes, kind: dl.nextStartKind! },
-        });
+    // S-12, PA-432: each warning at or after its time, including one already due when the turn starts (owner decision). Of
+    // several due at once only the shortest lead, the last of the list, is sent, and the others count as sent.
+    const leads = v.d.bookingWarningsMs.filter((_, i) => dl.warningsAt[i]! <= v.now).map((ms) => ms / MIN_MS);
+    if (turn && leads.length > 0) {
+      const key = (minutes: number) => `warn:${dl.turnHardEnd}:${minutes}`;
+      const minutes = leads.at(-1)!;
+      notifyOnce(turnScope!, key(minutes), turn.holderUserId, {
+        type: "card",
+        card: { type: "booking_warning", starts_at: iso(dl.turnHardEnd!), minutes_before: minutes, kind: dl.endKind! },
       });
+      for (const m of leads) sent.set(`${turnScope}/${key(m)}`, turnScope!);
     }
     const live = new Set([offerScope, turnScope, ...v.bookings.map((b) => `booking:${b.id}`)]);
     for (const [k, scope] of sent) if (!live.has(scope)) sent.delete(k);
@@ -316,15 +321,18 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       do {
         again = false;
         for (;;) {
-          const action = nextAction(view());
-          if (!action) break;
+          const current = view();
+          const torn = rowsDisagree(current);
+          const action = torn ? null : nextAction(current);
+          if (!torn && !action) break;
           if (steps >= RECONCILE_STEP_LIMIT) {
             log.error("scheduler.step_limit");
             again = false;
             break;
           }
           steps++;
-          apply(action);
+          if (action) apply(action);
+          else repairTurnRows(db, attached().current());
           pending = true;
         }
         const v = view();
@@ -332,7 +340,11 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         if (armedAt !== null && v.now >= armedAt) pending = true;
         emitDueNotifications(v);
         cardUp = cardShowing(v);
-        scheduleWake(nextWake(v));
+        idleSince = idle(v) ? Math.min(idleSince ?? v.now, v.now) : null;
+        const resumeAt = idleSince === null ? 0 : idleSince + RESUME_AFTER_MS;
+        const wake = nextWake(v);
+        // The pass at that time tells the open clients.
+        scheduleWake(resumeAt > v.now ? Math.min(resumeAt, wake ?? Infinity) : wake);
       } while (again);
     } finally {
       running = false;
@@ -450,6 +462,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     },
     streamingUsers: () => [...streaming],
     cardShowing: () => cardShowing(view()),
+    agentsMayResume: () => idleSince !== null && clock.now() - idleSince >= RESUME_AFTER_MS,
     imHere(userId) {
       reconcile();
       const v = view();
@@ -494,7 +507,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         db.transaction(() => {
           // Before its start nothing is charged (PA-25): ended_at precedes start_at.
           // Never after its end (owner decision).
-          finishBooking(db, b.id, "cancelled", Math.min(clock.now(), b.end_at), by.kind, by.kind === "owner" || by.kind === "admin" ? by.userId : null);
+          finishBooking(db, b.id, "cancelled", Math.min(clock.now(), b.end_at), by.kind, by.userId);
           // PA-42: with the S-13 grace, from the turn_ended listener.
           if (running) e.endTurn(running.id, "booking_cancelled");
           if (actor) {
@@ -507,7 +520,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
             });
           }
         });
-        if (by.kind === "admin" || by.kind === "maintenance") notify(b.owner_user_id, { type: "booking_cancelled", booking_id: b.id, by: by.kind });
+        if (by.kind === "admin") notify(b.owner_user_id, { type: "booking_cancelled", booking_id: b.id, by: by.kind });
       }
       reconcile({ changed: true });
       return getBooking(db, bookingId)!;

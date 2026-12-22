@@ -38,7 +38,7 @@ const toBlock = (b: BlockRow): MaintenanceBlock => ({
 /** S-20 and section 4.3. requireDevice and requireAdmin run group-wide (app.ts). */
 export function registerAdminSharingRoutes(app: Hono<AppEnv>, ctx: ServiceContext): void {
   const toAdminBooking = (b: BookingRow, ownerName: string, viewerId: number): AdminBooking => {
-    const charged = chargedByDay(b, sharingOf(ctx).ledger, ctx.clock.now(), ctx.config.lab_time_zone);
+    const charged = chargedByDay(b, sharingOf(ctx).ledger, ctx.config.lab_time_zone);
     return { ...toBookingInfo(ctx.db, b, ownerName, viewerId, true), owner_user_id: b.owner_user_id, charged_ms: [...charged.values()].reduce((x, y) => x + y, 0) };
   };
   const maintenance = (): MaintenanceResponse => ({

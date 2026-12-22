@@ -180,6 +180,19 @@ async function machine(): Promise<void> {
   l.t.cleanup();
 }
 
+/** The end of a booking with a person waiting (PA-432). */
+async function bookingEnd(): Promise<void> {
+  const l = lab();
+  const [a, b] = [l.person("Person A"), l.person("Person B")];
+  for (const p of [a, b]) await l.listen(p.api);
+  seedBooking(l.t, a.user.id, l.t.clock.now(), l.t.clock.now() + 15 * MIN);
+  await l.chat(a.key);
+  await b.api.joinQueue();
+  await l.wait(10 * MIN);
+  await a.api.status();
+  l.t.cleanup();
+}
+
 /** A maintenance block, maintenance mode, and what they do to a turn and to bookings. */
 async function maintenance(): Promise<void> {
   const l = lab({ "booking.lead_minutes": 0 });
@@ -334,6 +347,7 @@ async function records(): Promise<void> {
 
 try {
   await machine();
+  await bookingEnd();
   await maintenance();
   await records();
 } finally {

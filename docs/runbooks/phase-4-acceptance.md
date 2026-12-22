@@ -249,7 +249,7 @@ Expected on the screen:
 | Bookings | On the block: `x`, `Remove the block` | The block is listed as `removed` |
 | Bookings | `m`, `Turn it on` | `Maintenance mode: on.` Window B's status line reads `IRL · maintenance` |
 | Bookings | `m`, `Turn it off` | `Maintenance mode: off.` |
-| Bookings | In Window B: send `Reply with the single word ready.` After the answer, the question about the folder's project opens: choose `Greenhouse`. If the question about the changed profile opens, choose `Use the new profile`. Send the message again, then wait 7 minutes. In Window A: `r`, then `e`, `End the turn` | The question names Person B and `walk-up turn`. Within about a minute, Window B no longer holds the machine |
+| Bookings | In Window B: send `Reply with the single word ready.` After the answer, the question about the folder's project opens: choose `Greenhouse`. If the question about the changed profile opens, choose `Use the new profile`. Send the message again, then wait 7 minutes. In Window A: `r`, then `e`, `End the turn` | The question names Person B and `walk-up turn`, and says that an unattended agent is not stopped. Within about a minute, Window B no longer holds the machine |
 | Settings | On `Daily booking cap`: Enter. The field holds the current value: clear it with Ctrl+U, then type `240` | `240 minutes` |
 | Settings | On `Daily booking cap`: `d` | `300 minutes (default)` |
 

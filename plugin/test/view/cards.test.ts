@@ -194,3 +194,23 @@ test("PA-423: a value of a later release names no reason, and an unknown phase o
     expect(activeCard(state({ status: status({ machine: { ...machine, offer, reserved } }) }))).toBeNull();
   expect(activeCard(state({ status: status({ machine: { phase: "unknown" }, cards: [{ type: "still_there", release_at: null }] }) }))?.type).toBe("still_there");
 });
+
+test("PA-431: the Rejoin card says that the agent goes on by itself, unless the service is from before that rule", () => {
+  const hold = { mode: "paused" as const, count: 1 };
+  const card = activeCard(state({ status: status({ machine: { agents_may_resume: false } }), hold }))!;
+  expect(cardText(card, ctx).lines.at(-1)).toBe("It resumes once the machine is free for 5 minutes.");
+  expect(activeCard(state({ hold }))).toEqual({ type: "rejoin" });
+});
+
+test("PA-432: the warning that people waiting end a booked turn says how to keep the machine", () => {
+  const lines = cardText({ type: "booking_warning", starts_at: at(5 * MIN), minutes_before: 5, kind: "queue" }, ctx).lines;
+  expect(lines[0]).toMatch(/^Your booking ends at \S+ [AP]M and someone is waiting\. Your turn ends in 5 minutes\.$/);
+  expect(lines[1]).toBe("Use /extend to keep the machine.");
+});
+
+test("a warning never names more minutes than its lead, though the service's clock reads a little behind", () => {
+  for (const [lead, left] of [[1, "1 minute"], [5, "5 minutes"]] as const) {
+    const card = { type: "booking_warning" as const, starts_at: at(lead * MIN), minutes_before: lead, kind: "booking" as const };
+    for (const behind of [0, 7]) expect(cardText(card, { ...ctx, now: NOW - behind }).lines[0]).toEndWith(`Your turn ends in ${left}.`);
+  }
+});

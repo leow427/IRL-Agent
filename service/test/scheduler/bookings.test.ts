@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { cancelScheduledBooking, createBooking, extendBooking, finishBooking, getBooking } from "../../src/scheduler/bookings";
+import { createBooking, extendBooking, finishBooking, getBooking } from "../../src/scheduler/bookings";
 import { call } from "../support/harness";
 import { createSharingTestContext, seedBooking, type SharingTestContext } from "../support/sharing-harness";
 
@@ -129,21 +129,6 @@ test("a request that fails two checks is refused for the first in the plan's ord
   // conflict before cap: A's own booking fills 4 h 45 min, and the request both overlaps it and passes the cap.
   book(a, at(16, 0), at(20, 45));
   expect(() => book(a, at(20, 30), at(21, 15))).toThrow(refused("conflict"));
-});
-
-test("a scheduled booking can be cancelled only before its start and only while scheduled", () => {
-  const notCancellable = expect.objectContaining({ code: "invalid_state", details: { reason: "not_cancellable" } });
-  for (const state of ["completed", "released", "no_show", "cancelled"] as const) {
-    const y = seedBooking(t, a, at(20), at(21), state);
-    const before = getBooking(t.ctx.db, y.id);
-    expect(() => cancelScheduledBooking(t.ctx, y.id, { kind: "owner", userId: a })).toThrow(notCancellable);
-    expect(getBooking(t.ctx.db, y.id)).toEqual(before);
-  }
-  const x = seedBooking(t, a, at(16), at(17));
-  t.clock.advance(at(16) - t.clock.now());
-  const before = getBooking(t.ctx.db, x.id);
-  expect(() => cancelScheduledBooking(t.ctx, x.id, { kind: "owner", userId: a })).toThrow(notCancellable);
-  expect(getBooking(t.ctx.db, x.id)).toEqual(before);
 });
 
 test("creating and extending a booking announces a change", () => {

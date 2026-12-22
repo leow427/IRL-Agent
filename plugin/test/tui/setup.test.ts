@@ -3501,6 +3501,7 @@ test("Bookings: e asks about the holder it has just read, and ends that turn onl
   await until(() => titles(d).length === 1);
   expect(question()).toMatchObject({ title: "End this turn?", buttons: ["End the turn", "Keep it"] });
   expect(asked(question())).toStartWith("End Person C's walk-up turn, held since 12:45 PM?");
+  expect(asked(question())).toEndWith("An unattended agent is not stopped: if nobody waits, it takes the machine again.");
   // It changes hands while the question is open.
   data.turn = { ...TURN_OF_C, id: 5, holder_user_id: 2, holder_display_name: "Person B" };
   const reads = count(d, "admin_bookings");

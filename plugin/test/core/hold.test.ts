@@ -24,6 +24,7 @@ const STATUS = "/api/client/status";
 const QUEUE = "/api/client/queue";
 const BODY = { model: "irl", messages: [{ role: "user", content: "hello" }] };
 
+const MIN = 60_000;
 const cleanups: Array<() => void> = [];
 afterEach(() => {
   for (const c of cleanups.splice(0).reverse()) c();
@@ -123,7 +124,7 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
     const store = createStore();
     const api = createIrlApi({ baseUrl: new URL(BASE), clientVersion: TEST_CLIENT_VERSION, clock: t.clock, key: async () => key, fetch });
     const hold = second.createHoldController({ ...holdDeps, api, store, key: async () => key });
-    return { store, hold, send: (signal = new AbortController().signal) => hold.send(request(key), "instruction", signal, () => {}) };
+    return { store, hold, send: (signal = new AbortController().signal, kind: RequestClass = "instruction") => hold.send(request(key), kind, signal, () => {}) };
   };
   const live = createLiveStatus({
     api,
@@ -237,6 +238,128 @@ test("S-27: a refused automatic request pauses without joining and resumes only 
   expect(r.res?.status).toBe(200);
   expect(h.sends.length).toBe(2);
   expect(h.store.get().hold).toBeNull();
+});
+
+/** B's agent and one of A's are paused behind a third person, who then lets the machine go. */
+async function twoPaused(h: Harness) {
+  const c = h.t.user("Person C");
+  h.live.start();
+  expect((await h.chatAs(c.key)).status).toBe(200);
+  await h.run(500);
+  const other = h.folder(h.a.key);
+  const live = createLiveStatus({
+    api: createIrlApi({ baseUrl: new URL(BASE), clientVersion: TEST_CLIENT_VERSION, clock: h.t.clock, key: async () => h.a.key, fetch: async (req) => h.t.app.fetch(req) }),
+    clock: h.t.clock,
+    onEvent: (e) => other.hold.onEvent(e),
+    onStatus: (status) => void (status && other.hold.onEvent({ type: "status", status })),
+    onRefused: () => {},
+  });
+  cleanups.push(() => live.stop());
+  live.start();
+  const [mine, theirs] = [h.send("automatic"), other.send(undefined, "automatic")];
+  await h.run(500);
+  expect([h.store.get().hold?.mode, other.store.get().hold?.mode]).toEqual(["paused", "paused"]);
+  await call(h.t.app, "POST", "/api/client/release", { key: c.key });
+  return { other, mine, theirs };
+}
+
+test("PA-431: a paused agent goes on by itself once the machine has been free for 5 minutes", async () => {
+  const h = harness();
+  await aHolds(h);
+  const [r, again] = [h.send("automatic"), h.send("automatic")];
+  await h.run(500);
+  await h.aReleases();
+  await h.run(5 * MIN - 1000);
+  expect([r.res, h.sends.length]).toEqual([null, 2]);
+  await h.run(1500);
+  // Every request held in the window, and nobody joined a queue.
+  expect([r.res?.status, again.res?.status, h.sends.length]).toEqual([200, 200, 4]);
+  expect([h.store.get().hold, h.count("POST", QUEUE)]).toEqual([null, 0]);
+  expect((await h.statusOfB()).your_turn?.kind).toBe("walk_up");
+});
+
+test("PA-431: of two paused agents one goes on and the other stays paused, without trying in a loop", async () => {
+  const h = harness();
+  const { other, mine } = await twoPaused(h);
+  await h.run(5 * MIN + 1000);
+  const answered = mine.res !== null;
+  expect([h.store.get().hold, other.store.get().hold].filter((x) => x === null)).toHaveLength(1);
+  expect((answered ? other : h).store.get().hold).toEqual({ mode: "paused", count: 1 });
+  // Two refused first requests, then one attempt each.
+  expect(h.sends.length).toBe(4);
+  // The turn that began goes quiet after 10 minutes, and 5 free minutes later the second agent has the machine.
+  await h.run(9 * MIN, 1000);
+  expect(h.sends.length).toBe(4);
+  await h.run(7 * MIN, 1000);
+  expect([h.sends.length, h.store.get().hold, other.store.get().hold]).toEqual([5, null, null]);
+});
+
+test("PA-431: a request the person let go is not sent when the machine has been free", async () => {
+  const h = harness();
+  await aHolds(h);
+  const ac = new AbortController();
+  const [stopped, letGo] = [h.send("automatic", ac.signal), h.send("automatic")];
+  await h.run(500);
+  ac.abort();
+  await h.hold.cancel();
+  await h.aReleases();
+  await h.run(6 * MIN, 1000);
+  expect([stopped.res?.status, letGo.res?.status, h.sends.length]).toEqual([400, 400, 2]);
+});
+
+test("PA-431: a client asleep through the 5 minutes, or whose status fetch failed at their end, resumes when it can read again", async () => {
+  for (const asleep of [true, false]) {
+    const h = harness();
+    await aHolds(h);
+    const r = h.send("automatic");
+    await h.run(500);
+    await h.aReleases();
+    await h.run(MIN);
+    h.net.statusDown = true;
+    if (asleep) {
+      h.net.eventsDown = true;
+      h.cut();
+    }
+    await h.run(5 * MIN, 1000);
+    expect([r.res, h.store.get().hold?.mode]).toEqual([null, "paused"]);
+    h.net.statusDown = h.net.eventsDown = false;
+    await h.run(MIN, 1000);
+    expect([r.res?.status, h.sends.length]).toEqual([200, 2]);
+  }
+});
+
+test("PA-431: one check every 10 seconds while the status fails, and none after a good one", async () => {
+  const h = harness();
+  await aHolds(h);
+  h.send("automatic");
+  await h.run(500);
+  h.net.statusDown = true;
+  // Checks that events ask for meanwhile do not add timers of their own.
+  for (let i = 0; i < 5; i++) {
+    h.hold.check();
+    await h.run(1000);
+  }
+  let n = h.count("GET", STATUS);
+  await h.run(MIN, 500);
+  expect(h.count("GET", STATUS) - n).toBe(6);
+  h.net.statusDown = false;
+  await h.run(10_000, 500);
+  n = h.count("GET", STATUS);
+  await h.run(MIN, 500);
+  expect(h.count("GET", STATUS) - n).toBe(0);
+});
+
+test("PA-431: with a service from before the rule, or in a phase of a later release, a paused agent stays paused", async () => {
+  for (const machine of [{ agents_may_resume: undefined }, { agents_may_resume: true, phase: "cleaning" }]) {
+    const h = harness();
+    await aHolds(h);
+    const r = h.send("automatic");
+    await h.run(500);
+    h.net.machine = machine;
+    await h.aReleases();
+    await h.run(6 * MIN, 1000);
+    expect([r.res, h.sends.length, h.store.get().hold?.mode]).toEqual([null, 1, "paused"]);
+  }
 });
 
 test("S-27: an offer from a join in another window does not wake a paused automatic request", async () => {

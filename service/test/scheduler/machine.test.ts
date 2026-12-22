@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   currentBooking,
   deadlines,
+  expectedFreeAt,
   limitAnchor,
   nextAction,
   nextWake,
@@ -419,10 +420,39 @@ test("S-12: warnings fall 5 and 1 minutes before the next start of another owner
   });
   // A block and a booking at the same instant count as maintenance.
   expect(at([booking(20, B, NOW + 20 * MIN, NOW + HOUR)], [{ id: 1, startAt: NOW + 20 * MIN, endAt: NOW + HOUR }]).nextStartKind).toBe("maintenance");
-  // A booked turn gets no S-12 warnings.
-  expect(deadlines(view({ turn: bookedTurn(), bookings: [runningB(NOW + HOUR), booking(20, B, NOW + HOUR, NOW + 2 * HOUR)] }))).toMatchObject({
-    turnHardEnd: NOW + HOUR, warningsAt: [],
-  });
+});
+
+test("PA-432: a booked turn has warnings only when it really ends with its booking", () => {
+  const end = NOW + HOUR;
+  const at = (o: Partial<MachineView>) => {
+    const { bookings = [], ...rest } = o;
+    const { endKind, warningsAt, turnHardEnd } = deadlines(view({ turn: bookedTurn(), ...rest, bookings: [runningB(end), ...bookings] }));
+    expect(turnHardEnd).toBe(end);
+    expect(warningsAt).toEqual(endKind === null ? [] : [end - 5 * MIN, end - MIN]);
+    return endKind;
+  };
+  const block = { id: 1, startAt: end, endAt: end + HOUR };
+  expect(at({})).toBeNull();
+  expect(at({ bookings: [booking(20, B, end + MIN, end + HOUR)] })).toBeNull();
+  expect(at({ bookings: [booking(20, B, end, end + HOUR)], queue: [entry(1)] })).toBe("booking");
+  expect(at({ queue: [entry(1)] })).toBe("queue");
+  expect(at({ blocks: [block], queue: [entry(1)] })).toBe("maintenance");
+  expect(at({ bookings: [booking(20, A, end, end + HOUR)], queue: [entry(1)] })).toBeNull();
+});
+
+test("PA-434: the machine is in use until the last of the holder's bookings that follow without a gap", () => {
+  const until = (o: Parameters<typeof view>[0]) => expectedFreeAt(view(o));
+  const own = [booking(20, A, NOW + 5 * MIN, NOW + HOUR), booking(21, A, NOW + HOUR, NOW + 2 * HOUR), booking(22, A, NOW + 3 * HOUR, NOW + 4 * HOUR)];
+  // A walk-up turn with 10 of its 15 minutes left, whose holder's booking starts in 5.
+  const turn = walkUp({ startedAt: NOW - 5 * MIN });
+  const queue = [entry(1, { joinedAt: NOW - 10 * MIN })];
+  expect(until({ turn, queue, bookings: own })).toEqual({ at: NOW + 2 * HOUR, mayMove: true });
+  expect(until({ turn, queue, bookings: own.slice(1) })).toEqual({ at: NOW + 10 * MIN, mayMove: true });
+  expect(until({ turn, bookings: [own[0]!, booking(30, B, NOW + 90 * MIN, NOW + 2 * HOUR)] })).toEqual({ at: NOW + HOUR, mayMove: true });
+  expect(until({ turn, bookings: [booking(30, B, NOW + MIN, NOW + 5 * MIN), own[0]!] })).toEqual({ at: NOW + MIN, mayMove: false });
+  // Back-to-back bookings of the holder, and one of someone else in between.
+  expect(until({ turn: bookedTurn(), bookings: [runningB(NOW + 5 * MIN), ...own] })).toEqual({ at: NOW + 2 * HOUR, mayMove: true });
+  expect(until({ turn: bookedTurn(), bookings: [runningB(NOW + 5 * MIN), booking(30, B, NOW + 5 * MIN, NOW + HOUR), own[1]!] })).toEqual({ at: NOW + 5 * MIN, mayMove: true });
 });
 
 test("S-12: a walk-up turn that starts 3 minutes before another person's booking lists both warnings", () => {

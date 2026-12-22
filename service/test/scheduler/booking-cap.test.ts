@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { cancelScheduledBooking, chargedForOwner, createBooking, extendBooking, finishBooking, heldWindow } from "../../src/scheduler/bookings";
+import { chargedForOwner, createBooking, extendBooking, finishBooking, heldWindow } from "../../src/scheduler/bookings";
 import { createSharingTestContext, seedBooking, type SharingTestContext } from "../support/sharing-harness";
 
 const MIN = 60_000;
@@ -90,7 +90,7 @@ test("S-15: early end, quiet release and no-show return the unused time to the c
   expect(charged("2026-12-01")).toBe(75 * MIN);
   const cancelled = book(at(22), at(23));
   expect(charged("2026-12-01")).toBe(135 * MIN);
-  expect(cancelScheduledBooking(t.ctx, cancelled.id, { kind: "owner", userId: a })).toMatchObject({ state: "cancelled", end_reason: "owner", cancelled_by_user_id: a });
+  expect(t.sharing.scheduler.cancelBooking(cancelled.id, { kind: "owner", userId: a })).toMatchObject({ state: "cancelled", end_reason: "owner", cancelled_by_user_id: a });
   expect(charged("2026-12-01")).toBe(75 * MIN);
   // The returned time can be booked again.
   expect(book(at(22), at(23, 45)).id).toBeGreaterThan(0);
@@ -110,7 +110,7 @@ test("S-15: outage time inside a booking is credited", () => {
 
 test("heldWindow follows PA-25 and PA-55", () => {
   const row = seedBooking(t, a, at(16), at(18));
-  const w = (state: string, ended_at: number | null) => heldWindow({ ...row, state: state as never, ended_at }, t.clock.now());
+  const w = (state: string, ended_at: number | null) => heldWindow({ ...row, state: state as never, ended_at });
   expect(w("scheduled", null)).toEqual({ start: at(16), end: at(18) });
   expect(w("active", null)).toEqual({ start: at(16), end: at(18) });
   expect(w("completed", at(18))).toEqual({ start: at(16), end: at(18) });

@@ -1,10 +1,11 @@
-import type { ServiceContext } from "../context";
-import { bookedTurnBookingId, cancelUnstartedForMaintenance, finishBooking, finishBookingForTurnEnd, markBookingStarted, type BookingRow } from "./bookings";
+import { sharingOf, type ServiceContext } from "../context";
+import type { Db } from "../db/sqlite";
+import { BOOKING_LOOKBACK_MS, bookedTurnBookingId, cancelUnstartedForMaintenance, closeUnstarted, finishBooking, finishBookingForTurnEnd, markBookingStarted, type BookingRow } from "./bookings";
 import { getMaintenanceMode } from "./maintenance";
 import { deleteQueueEntry } from "./queue";
-import { BOOKING_LOOKBACK_MS } from "./scheduler";
+import { readDurations } from "./setting-constraints";
 import type { TurnEngine } from "./turns";
-import type { TurnEndReason } from "./types";
+import type { Turn, TurnEndReason } from "./types";
 
 export interface RecoveryReport {
   queueEntriesRemoved: number;
@@ -14,14 +15,12 @@ export interface RecoveryReport {
 }
 
 /**
- * Startup repair, before the first reconcile. Several writes follow a turn engine commit in a second transaction (the
- * scheduler's turn listeners), so a crash between the two leaves rows that disagree. Idempotent.
+ * Several writes follow a turn engine commit in a second transaction (the scheduler's turn listeners), so a crash or a
+ * failed write between the two leaves rows that disagree with `turn`, the open one. This puts them right, at startup and
+ * on the next pass (PA-435). Idempotent, and it never closes the booking of the open turn.
  */
-export function recoverAfterRestart(ctx: ServiceContext, engine: TurnEngine): RecoveryReport {
-  const { db, clock } = ctx;
-  const now = clock.now();
-  const report = db.transaction((): RecoveryReport => {
-    const turn = engine.current();
+export function repairTurnRows(db: Db, turn: Turn | null): RecoveryReport {
+  return db.transaction(() => {
     // (1) PA-38: starting a turn leaves the queue, and the wait is kept on the turn.
     const entry = turn && deleteQueueEntry(db, turn.holderUserId);
     if (entry) db.run("UPDATE turns SET queued_at = ? WHERE id = ?", entry.joined_at, turn!.id);
@@ -50,9 +49,19 @@ export function recoverAfterRestart(ctx: ServiceContext, engine: TurnEngine): Re
       if (!last || !finishBookingForTurnEnd(db, b, last.end_reason, last.ended_at)) finishBooking(db, b.id, "completed", b.end_at, "booking_ended");
       bookingsClosed++;
     }
+    return { queueEntriesRemoved, offersCleared, bookingsActivated, bookingsClosed };
+  });
+}
+
+/** Startup repair, before the first reconcile. Idempotent. */
+export function recoverAfterRestart(ctx: ServiceContext, engine: TurnEngine): RecoveryReport {
+  const { db, clock } = ctx;
+  const now = clock.now();
+  const report = db.transaction((): RecoveryReport => {
+    const repaired = repairTurnRows(db, engine.current());
     // (5) Owner decisions, PA-47 and OQ-2: the view reads only bookings that ended within BOOKING_LOOKBACK_MS, so an
     // unstarted booking that ended before that, during a long downtime, is closed here: cancelled for maintenance while
-    // the switch is on, else a no-show at its end.
+    // the switch is on, else as `closeUnstarted` does.
     // shortcut: this and the first pass's view read the clock separately, so a booking ending exactly a day before, in
     // the few milliseconds between, stays scheduled until the next restart; harmless (its charge is the same), fix by
     // passing one start time to both if it ever matters.
@@ -60,10 +69,9 @@ export function recoverAfterRestart(ctx: ServiceContext, engine: TurnEngine): Re
     const stale = db.all<BookingRow>("SELECT * FROM bookings WHERE state = 'scheduled' AND end_at <= ?", now - BOOKING_LOOKBACK_MS);
     for (const b of stale) {
       if (maintenance) cancelUnstartedForMaintenance(db, b, now);
-      else finishBooking(db, b.id, "no_show", b.end_at, "no_show");
+      else closeUnstarted(db, sharingOf(ctx).ledger, readDurations(ctx.settings).noShowMs, b, now);
     }
-    bookingsClosed += stale.length;
-    return { queueEntriesRemoved, offersCleared, bookingsActivated, bookingsClosed };
+    return { ...repaired, bookingsClosed: repaired.bookingsClosed + stale.length };
   });
   ctx.log.info("scheduler.recovered", { ...report });
   return report;

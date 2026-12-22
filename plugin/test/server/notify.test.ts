@@ -55,7 +55,7 @@ test("booking warnings, removals from the queue and cancelled bookings become to
 
   send({ type: "status", status: current });
   // PA-109: the minutes are counted from now, not from the warning's lead.
-  send({ type: "card", card: { type: "booking_warning", starts_at: current.next_booking!.start_at, minutes_before: 10, kind: "booking" } });
+  send({ type: "card", card: { type: "booking_warning", starts_at: current.next_booking!.start_at, minutes_before: 60, kind: "booking" } });
   send({ type: "card", card: { type: "still_there", release_at: null } });
   send({ type: "queue_removed", reason: "contact_timeout" });
   send({ type: "booking_cancelled", booking_id: later.id, by: "admin" });

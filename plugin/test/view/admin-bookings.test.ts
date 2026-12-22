@@ -60,6 +60,7 @@ test("bookings show day, time, owner, project and state in words, in lab time", 
     word("cancelled", "owner"),
     word("cancelled", "admin"),
     word("cancelled", "maintenance"),
+    word("cancelled", "outage"),
     word("cancelled", "account_disabled"),
     word("cancelled", "new_reason"),
     word("released", null),
@@ -74,6 +75,7 @@ test("bookings show day, time, owner, project and state in words, in lab time", 
     "cancelled by the owner",
     "cancelled by an admin",
     "cancelled for maintenance",
+    "lost to an outage",
     "cancelled when the account was disabled",
     "cancelled",
     "released",
@@ -211,9 +213,10 @@ test("every confirmation states its consequence", () => {
   const told = "They are told in the client, and the unused time is credited back.";
   expect(cancelConfirm(B, TZ)).toBe(`Cancel Person B's booking on Mon 14, 3:15 PM to 4:15 PM? ${told}`);
   expect(cancelConfirm({ ...B, state: "active" }, TZ)).toBe(`Cancel Person B's booking on Mon 14, 3:15 PM to 4:15 PM? ${told} Their turn ends after the handover grace.`);
-  expect(endTurnConfirm(TURN, TZ, NOW)).toBe("End Person C's walk-up turn, held since 12:45 PM? They are told in the client, and the machine passes on after the handover grace.");
+  const agent = "An unattended agent is not stopped: if nobody waits, it takes the machine again.";
+  expect(endTurnConfirm(TURN, TZ, NOW)).toBe(`End Person C's walk-up turn, held since 12:45 PM? They are told in the client, and the machine passes on after the handover grace. ${agent}`);
   expect(endTurnConfirm({ ...TURN, kind: "booked" }, TZ, NOW + 24 * HOUR)).toBe(
-    "End Person C's booked turn, held since Mon 14, 12:45 PM? They are told in the client, and the machine passes on after the handover grace. The rest of their booking is freed.",
+    `End Person C's booked turn, held since Mon 14, 12:45 PM? They are told in the client, and the machine passes on after the handover grace. The rest of their booking is freed. ${agent}`,
   );
   expect(maintenanceConfirm(true)).toBe(
     "Turn maintenance mode on? The current turn ends after the handover grace. A booking under way, or one that starts while the mode is on, is cancelled and its unused time is credited back. Turning it off later restores nothing.",

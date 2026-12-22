@@ -11,6 +11,8 @@ export const ATTEMPT_TIMEOUT_MS = 900_000;
 export const HEADERS_CHECK_MS = 10_000;
 /** PA-405: how long the check before a request may take while the service is known to be away. */
 export const AWAY_CHECK_MS = 1000;
+/** PA-431: a check of held requests whose status fetch failed runs again after this time. */
+export const CHECK_RETRY_MS = 10_000;
 
 /** A reply the plugin makes itself, with the service's error envelope (section 7.2). */
 export const errorReply = (status: number, code: string, message: string): Response => Response.json({ error: { code, message } }, { status });
@@ -156,6 +158,7 @@ export function createHoldController(deps: HoldDeps): HoldController {
   let tried: string | null = null;
   let joining = 0;
   let checking = false;
+  let retry: number | null = null;
   let again = false;
   let leave: Promise<void> = Promise.resolve();
   /** Settles when every join sent so far has its answer. */
@@ -300,6 +303,8 @@ export function createHoldController(deps: HoldDeps): HoldController {
     }
     checking = true;
     again = false;
+    if (retry !== null) clock.clearTimeout(retry);
+    retry = null;
     const issued = seq;
     let status: StatusResponse | null = null;
     try {
@@ -310,17 +315,20 @@ export function createHoldController(deps: HoldDeps): HoldController {
     checking = false;
     if (status !== null && issued === seq) decide(status);
     else if (status !== null) again = true;
+    // No later event may come: a machine free for the night changes once, when paused agents may resume.
+    else if (held.length > 0) retry = clock.setTimeout(() => void check(), CHECK_RETRY_MS);
     if (again) void check();
   }
 
   function decide(s: StatusResponse): void {
     const offered = s.machine.offer?.to_you === true;
-    // Held or reserved for the person: their turn, or their own booking (an automatic hold wakes for it too, S-27).
+    // Held or reserved for the person: their turn, or their own booking (an automatic hold wakes for it too, S-27). Or free
+    // for so long that any agent may go on: the service counts that, once for every window and person (PA-431).
     // PA-423: a phase or state of a later release may give a booking or an offer another meaning, so then only the
     // person's turn or the service's event sends the request. It is sent once in a turn: that phase may refuse its own
     // holder, and each refusal reads the status again.
     if (isKnown(s)) {
-      if (s.your_turn !== null || s.machine.reserved?.yours === true || (offered && waiting())) return wake();
+      if (s.your_turn !== null || s.machine.reserved?.yours === true || (offered && waiting()) || s.machine.agents_may_resume) return wake();
     } else if (s.your_turn !== null) {
       const turn = s.machine.turn?.started_at ?? "";
       if (turn !== tried) return void ((tried = turn), wake());

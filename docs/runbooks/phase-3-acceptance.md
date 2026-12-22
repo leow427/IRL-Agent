@@ -226,7 +226,7 @@ Type `0000001` and press Enter twice. Expected: `Hello, Person B`, the welcome d
 1. Window A: send `Run the shell command sleep 90, then tell me that it is done.` and choose `Allow once`.
 2. Window B: send `Reply with the single word ready.` Expected: the message waits with no question over it, and the status line reads `IRL · in use until <time> or later · you're 1st in line`. Window A reads `IRL · yours · 1 person waiting, <m:ss> left`.
 3. Expected when the minute ends: Window B's message is answered without a key press, and Window B reads `IRL · yours · nobody waiting`. The project question then opens in Window B. Press Escape.
-4. Expected when the shell command ends: Window A shows the card `Your turn has ended`, `Your agent paused. Its next request is waiting.`, and the status line `IRL · paused · your turn ended · press Enter to rejoin`.
+4. Expected when the shell command ends: Window A shows the card `Your turn has ended`, `Your agent paused. Its next request is waiting.` and `It resumes once the machine is free for 5 minutes.`, and the status line `IRL · paused · your turn ended · press Enter to rejoin`.
 5. Window A: press Enter for `Rejoin the queue`. Expected: `you're 1st in line`. Window B: `/release`, then `End my turn`. Expected: Window A's agent finishes its answer by itself.
 6. Window M, as Person B without the full client:
 

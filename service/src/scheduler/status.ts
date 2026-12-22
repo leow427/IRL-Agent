@@ -49,10 +49,12 @@ export function buildStatus(ctx: ServiceContext, userId: number): StatusResponse
 
   const cards: Card[] = [];
   if (mine && scheduler.cardShowing()) cards.push({ type: "still_there", release_at: isoOrNull(dl.quietReleaseAt) });
-  // S-12: the warnings already due, as the stream sent them.
-  if (mine && dl.nextStartAt !== null) {
+  // S-12: the warnings already due, as the stream sent them. A client from before PA-423 cannot read a status with a kind it
+  // does not know, whereas it drops such an event alone, so people waiting are told by the event only (PA-432).
+  const kind = dl.endKind;
+  if (mine && kind !== null && kind !== "queue") {
     dl.warningsAt.forEach((at, i) => {
-      if (at <= v.now) cards.push({ type: "booking_warning", starts_at: iso(dl.nextStartAt!), minutes_before: v.d.bookingWarningsMs[i]! / 60_000, kind: dl.nextStartKind! });
+      if (at <= v.now) cards.push({ type: "booking_warning", starts_at: iso(dl.turnHardEnd!), minutes_before: v.d.bookingWarningsMs[i]! / 60_000, kind });
     });
   }
 
@@ -63,6 +65,7 @@ export function buildStatus(ctx: ServiceContext, userId: number): StatusResponse
       holder: turn ? { display_name: nameOf(turn.holderUserId) } : null,
       turn: turn ? { kind: turn.kind, started_at: iso(turn.startedAt) } : null,
       phase: dl.phase,
+      agents_may_resume: dl.phase === "free" && scheduler.agentsMayResume(),
       free_at: isoOrNull(free.at),
       free_at_may_move: free.mayMove,
       handover_until: isoOrNull(dl.handoverUntil),

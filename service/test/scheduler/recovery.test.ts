@@ -43,6 +43,13 @@ const insertTurn = (userId: number, kind: "walk_up" | "booked", startedAt: numbe
     end?.reason ?? null,
   );
 
+/** A booking whose turn started and whose close was lost. Written after the seed's pass, which would repair it (PA-435). */
+function seedLeftActive(userId: number, startAt: number, endAt: number) {
+  const b = seedBooking(t, userId, startAt, endAt);
+  t.ctx.db.run("UPDATE bookings SET state = 'active', started_at = start_at, ended_at = NULL, end_reason = NULL WHERE id = ?", b.id);
+  return b;
+}
+
 test("a holder still listed in the queue is removed", () => {
   t.engine.admit(a.user.id);
   insertEntry(a.user.id);
@@ -89,29 +96,27 @@ test.each([
   ["booking_ended", at(17, 30), { state: "completed", end_reason: "booking_ended", ended_at: at(17) }],
   ["booking_chained", at(17), { state: "completed", end_reason: "booking_chained", ended_at: at(17) }],
 ] as const)("an active booking whose turn ended %s is closed with the turn's end reason", (reason, endedAt, expected) => {
-  const booking = seedBooking(t, a.user.id, at(15), at(17), "active");
+  const booking = seedLeftActive(a.user.id, at(15), at(17));
   insertTurn(a.user.id, "booked", at(15), { at: endedAt, reason });
-  t.clock.advance(3 * HOUR);
-  const t2 = t.restart();
+  const t2 = t.restart({ downMs: 3 * HOUR });
   expect(getBooking(t2.ctx.db, booking.id)).toMatchObject(expected);
   expect(report(t2)).toEqual({ ...zero, bookingsClosed: 1 });
 });
 
 test("the last of the owner's booked turns inside the window gives the end reason", () => {
-  const booking = seedBooking(t, a.user.id, at(15), at(17), "active");
+  const booking = seedLeftActive(a.user.id, at(15), at(17));
   // A booked turn before the window, and two inside it.
   insertTurn(a.user.id, "booked", at(13), { at: at(14), reason: "booking_ended" });
   insertTurn(a.user.id, "booked", at(15), { at: at(15, 20), reason: "booked_quiet" });
   insertTurn(a.user.id, "booked", at(15, 30), { at: at(15, 50), reason: "released" });
   // A later booked turn, of a booking that starts at this one's end: outside the window.
   insertTurn(a.user.id, "booked", at(17), { at: at(17, 30), reason: "booked_quiet" });
-  t.clock.advance(3 * HOUR);
-  const t2 = t.restart();
+  const t2 = t.restart({ downMs: 3 * HOUR });
   expect(getBooking(t2.ctx.db, booking.id)).toMatchObject({ state: "released", end_reason: "early_end", ended_at: at(15, 50) });
 });
 
 test("an active booking with no booked turn in its window is completed at its end", () => {
-  const booking = seedBooking(t, a.user.id, at(13), at(14), "active");
+  const booking = seedLeftActive(a.user.id, at(13), at(14));
   // A's booked turn of an earlier booking, before this window.
   insertTurn(a.user.id, "booked", at(12), { at: at(12, 30), reason: "released" });
   const t2 = t.restart();
@@ -119,7 +124,7 @@ test("an active booking with no booked turn in its window is completed at its en
   expect(report(t2)).toEqual({ ...zero, bookingsClosed: 1 });
 });
 
-test("PA-47: a scheduled booking that ended more than a day before startup is closed as a no-show at its end", () => {
+test("PA-47: a scheduled booking that ended more than a day before startup is closed as lost to the outage (PA-433)", () => {
   const old = seedBooking(t, a.user.id, at(15), at(16));
   const recent = seedBooking(t, b.user.id, at(16, 30), at(17));
   // Ends exactly one day before startup: the view no longer reads it.
@@ -127,10 +132,10 @@ test("PA-47: a scheduled booking that ended more than a day before startup is cl
   // Down from 15:00 to 16:30 the next day: the view reads bookings that ended in the last day only.
   t.sharing.heartbeat.beat();
   const t2 = t.restart({ downMs: DAY + 90 * MIN });
-  expect(getBooking(t2.ctx.db, old.id)).toMatchObject({ state: "no_show", end_reason: "no_show", ended_at: at(16) });
+  expect(getBooking(t2.ctx.db, old.id)).toMatchObject({ state: "cancelled", end_reason: "outage", ended_at: at(15) });
   // Ended less than a day before: the first pass closes it, as it would without a restart.
-  expect(getBooking(t2.ctx.db, recent.id)).toMatchObject({ state: "no_show", end_reason: "no_show", ended_at: at(17) });
-  expect(getBooking(t2.ctx.db, edge.id)).toMatchObject({ state: "no_show", end_reason: "no_show", ended_at: at(16, 30) });
+  expect(getBooking(t2.ctx.db, recent.id)).toMatchObject({ state: "cancelled", end_reason: "outage", ended_at: at(16, 30) });
+  expect(getBooking(t2.ctx.db, edge.id)).toMatchObject({ state: "cancelled", end_reason: "outage", ended_at: at(16) });
   expect(report(t2)).toEqual({ ...zero, bookingsClosed: 2 });
 });
 
@@ -147,7 +152,7 @@ test("OQ-2 at startup: with the maintenance switch on, a booking that ended more
 test("repair is idempotent", () => {
   const booking = seedBooking(t, a.user.id, at(15), at(17));
   const old = seedBooking(t, b.user.id, at(10) - 2 * DAY, at(11) - 2 * DAY);
-  const ended = seedBooking(t, b.user.id, at(13), at(14), "active");
+  const ended = seedLeftActive(b.user.id, at(13), at(14));
   insertTurn(a.user.id, "booked", at(15));
   insertEntry(a.user.id);
   insertEntry(b.user.id, at(15));

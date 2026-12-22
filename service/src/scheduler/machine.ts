@@ -80,6 +80,9 @@ export type MachineAction =
   | { type: "offer_lapsed"; entryId: number }
   | { type: "make_offer"; entryId: number };
 
+/** Someone else's booking, maintenance, or people waiting when a booking ends. */
+export type EndKind = "booking" | "maintenance" | "queue";
+
 export interface Deadlines {
   phase: Phase;
   turnHardEnd: number | null;
@@ -92,6 +95,9 @@ export interface Deadlines {
   nextStartAt: number | null;
   /** What starts at `nextStartAt`. A block at the same instant as a booking counts as maintenance. */
   nextStartKind: "booking" | "maintenance" | null;
+  /** S-12: what ends the turn at `turnHardEnd`, or null when the holder keeps the machine then. */
+  endKind: EndKind | null;
+  /** The warnings before `turnHardEnd`, only when the turn really ends then (PA-432). */
   warningsAt: number[];
 }
 
@@ -136,6 +142,29 @@ export function currentBooking(v: MachineView): ViewBooking | null {
   return t?.kind === "booked" ? (v.bookings.find((b) => b.id === t.bookingId) ?? null) : null;
 }
 
+/**
+ * What a booked turn meets at its booking's end, or now if the end has passed (S-16, PA-33): a booking of the holder's own
+ * that follows directly, what ends the turn, or null when the holder goes on as a walk-up.
+ */
+function afterBooking(v: MachineView, b: ViewBooking): { own: ViewBooking } | { kind: EndKind } | null {
+  const at = Math.max(v.now, b.endAt);
+  // Booked next is a booking that starts at this one's end, or another owner's already running after downtime. The owner's
+  // own one whose whole window passed during an outage is not chained, and closes by itself (PA-47).
+  const next = v.bookings.find(
+    (n) =>
+      n.state === "scheduled" &&
+      (n.ownerUserId === b.ownerUserId ? n.startAt === b.endAt && n.endAt > at : n.startAt === b.endAt || covers(n, at)),
+  );
+  if (next?.ownerUserId === b.ownerUserId) return { own: next };
+  if (v.blocks.some((x) => covers(x, at))) return { kind: "maintenance" };
+  if (next) return { kind: "booking" };
+  return v.queue.length > 0 ? { kind: "queue" } : null;
+}
+
+/** When `b` and the bookings of its owner that follow it without a gap end (PA-32). */
+const chainEnd = (v: MachineView, b: ViewBooking) =>
+  v.bookings.reduce((end, n) => (n.state === "scheduled" && n.ownerUserId === b.ownerUserId && n.startAt === end ? n.endAt : end), b.endAt);
+
 /** The earliest unstarted booking whose window covers now, while no turn is open (S-04). */
 export function reservedBooking(v: MachineView): ViewBooking | null {
   if (v.turn) return null;
@@ -168,20 +197,34 @@ export function phaseOf(v: MachineView): Phase {
   return "free";
 }
 
+/** Nobody holds, waits for, is offered or has reserved the machine, and no outage pauses the timers (PA-431). */
+export const idle = (v: MachineView) => phaseOf(v) === "free" && v.queue.length === 0 && !v.paused;
+
+/** Whether a failed second write left rows that disagree with the open turn, or with there being none (PA-435). */
+export const rowsDisagree = (v: MachineView): boolean =>
+  v.bookings.some((b) => b.state === "active" && b.id !== v.turn?.bookingId) ||
+  (v.turn !== null && (currentBooking(v)?.state === "scheduled" || v.queue.some((q) => q.userId === v.turn!.holderUserId || q.offeredAt !== null)));
+
 /**
  * PA-45: when the current hold is expected to end, and whether that time can move. A booking can be extended (S-06) and
  * the S-08 limit pauses with outages (S-22); a booking or block start, the grace and a block's end do not move.
+ * The holder's own bookings that follow without a gap belong to the hold (PA-434).
  */
 export function expectedFreeAt(v: MachineView): { at: number | null; mayMove: boolean } {
   switch (phaseOf(v)) {
-    case "booked":
-      return { at: currentBooking(v)?.endAt ?? null, mayMove: true };
+    case "booked": {
+      const b = currentBooking(v);
+      return { at: b && chainEnd(v, b), mayMove: true };
+    }
     case "reserved":
       return { at: reservedBooking(v)!.endAt, mayMove: true };
     case "walk_up": {
       const { limitAt, turnHardEnd } = deadlines(v);
       const limitFirst = limitAt !== null && (turnHardEnd === null || limitAt < turnHardEnd);
-      return { at: limitFirst ? limitAt : turnHardEnd, mayMove: limitFirst };
+      const at = limitFirst ? limitAt : turnHardEnd;
+      const own = v.bookings.find((b) => b.state === "scheduled" && b.ownerUserId === v.turn!.holderUserId && b.endAt > v.now);
+      if (own && at !== null && own.startAt <= at) return { at: chainEnd(v, own), mayMove: true };
+      return { at, mayMove: limitFirst };
     }
     case "handover":
       return { at: v.handover!.graceUntil, mayMove: false };
@@ -239,20 +282,13 @@ export function nextAction(v: MachineView): MachineAction | null {
     const quiet = quietEnd(v, turn, hold ? "booked_quiet_final" : "booked_quiet", hold ? d.quietHoldMs : d.quietReleaseMs);
     if (b && now >= b.endAt) {
       const at = Math.max(turn.startedAt, b.endAt);
-      // PA-33: booked next is a booking that starts at this one's end, or another owner's already running after downtime.
-      // The owner's own one whose whole window passed during an outage is not chained, and closes as a no-show (PA-47).
-      const next = v.bookings.find(
-        (n) =>
-          n.state === "scheduled" &&
-          (n.ownerUserId === turn.holderUserId ? n.startAt === b.endAt && n.endAt > now : n.startAt === b.endAt || covers(n, now)),
-      );
-      const ended: Dated = next
-        ? next.ownerUserId === turn.holderUserId
-          ? { type: "start_own_booking", turnId: turn.id, bookingId: next.id, at }
-          : endTurnAt(turn.id, "booking_ended", at)
-        : v.queue.length > 0 || blockNow(v)
-          ? endTurnAt(turn.id, "booking_ended", at)
-          : { type: "continue_as_walk_up", turnId: turn.id, bookingId: b.id, at };
+      const after = afterBooking(v, b);
+      const ended: Dated =
+        after === null
+          ? { type: "continue_as_walk_up", turnId: turn.id, bookingId: b.id, at }
+          : "own" in after
+            ? { type: "start_own_booking", turnId: turn.id, bookingId: after.own.id, at }
+            : endTurnAt(turn.id, "booking_ended", at);
       return earliest([ended, quiet]);
     }
     return quiet ?? closePassed(v);
@@ -284,6 +320,11 @@ export function deadlines(v: MachineView): Deadlines {
   const nextStartAt = blockStarts.length + bookingStarts.length > 0 ? Math.min(...blockStarts, ...bookingStarts) : null;
   const nextStartKind = nextStartAt === null ? null : blockStarts.includes(nextStartAt) ? "maintenance" : "booking";
 
+  const b = currentBooking(v);
+  const after = b && afterBooking(v, b);
+  const endKind = walkUp ? nextStartKind : after && "kind" in after ? after.kind : null;
+  const turnHardEnd = walkUp ? nextStartAt : (b?.endAt ?? null);
+
   const quietMs = !turn || turn.inflight > 0 ? null
     : turn.kind === "walk_up" ? d.walkUpQuietMs
     : stillHere(turn) ? d.quietHoldMs : d.quietReleaseMs;
@@ -295,7 +336,7 @@ export function deadlines(v: MachineView): Deadlines {
 
   return {
     phase: phaseOf(v),
-    turnHardEnd: walkUp ? nextStartAt : (currentBooking(v)?.endAt ?? null),
+    turnHardEnd,
     limitAt: anchor === null ? null : v.dueAt(anchor, d.queueTurnMs),
     quietReleaseAt: turn && quietMs !== null ? v.dueAt(turn.quietFrom, quietMs) : null,
     cardAt: card ? v.dueAt(turn.quietFrom, d.quietReleaseMs - d.stillThereLeadMs) : null,
@@ -304,8 +345,9 @@ export function deadlines(v: MachineView): Deadlines {
     handoverUntil: v.handover?.graceUntil ?? null,
     nextStartAt,
     nextStartKind,
+    endKind,
     // Past warnings stay listed (owner decision), so a turn that starts inside a warning window still gets them.
-    warningsAt: walkUp && nextStartAt !== null ? d.bookingWarningsMs.map((w) => nextStartAt - w) : [],
+    warningsAt: endKind !== null && turnHardEnd !== null ? d.bookingWarningsMs.map((w) => turnHardEnd - w) : [],
   };
 }
 

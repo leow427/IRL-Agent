@@ -47,6 +47,7 @@ const REASONS: Record<string, string> = {
   "cancelled owner": "cancelled by the owner",
   "cancelled admin": "cancelled by an admin",
   "cancelled maintenance": "cancelled for maintenance",
+  "cancelled outage": "lost to an outage",
   "cancelled account_disabled": "cancelled when the account was disabled",
 };
 const STATES: Record<AdminBooking["state"], string> = {
@@ -191,7 +192,7 @@ export const cancelConfirm = (b: AdminBooking, tz: string): string =>
 
 /** `now` is the service's time. */
 export const endTurnConfirm = (t: CurrentTurn, tz: string, now: number): string =>
-  `End ${cut(t.holder_display_name)}'s ${TURN_KIND[t.kind]}, held since ${clockOn(Date.parse(t.started_at), tz, now)}? They are told in the client, and the machine passes on after the handover grace.${t.kind === "booked" ? " The rest of their booking is freed." : ""}`;
+  `End ${cut(t.holder_display_name)}'s ${TURN_KIND[t.kind]}, held since ${clockOn(Date.parse(t.started_at), tz, now)}? They are told in the client, and the machine passes on after the handover grace.${t.kind === "booked" ? " The rest of their booking is freed." : ""} An unattended agent is not stopped: if nobody waits, it takes the machine again.`;
 
 export const maintenanceConfirm = (on: boolean): string =>
   on

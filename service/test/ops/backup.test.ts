@@ -248,6 +248,8 @@ test("an encryption that hangs is ended after the deadline, and stop() ends one 
 
   // During the encryption, and before the database is copied.
   for (const [reached, error] of [[2, "encrypt_failed"], [0, "destination_unavailable"]] as const) {
+    // The scheduler has a timer of its own (PA-431).
+    const timers = clock.pendingTimers();
     const stopped = backups.request({ kind: "setup" });
     if (reached) await until(() => runs.length === reached);
     backups.stop();
@@ -258,7 +260,7 @@ test("an encryption that hangs is ended after the deadline, and stop() ends one 
     };
     expect(await stopped).toEqual({ ok: false, error });
     Object.assign(db, { transaction, run: write });
-    expect([files(), clock.pendingTimers(), existsSync(work())]).toEqual([[], 0, false]);
+    expect([files(), clock.pendingTimers(), existsSync(work())]).toEqual([[], timers, false]);
     setUp();
   }
 });

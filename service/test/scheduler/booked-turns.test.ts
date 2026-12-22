@@ -510,9 +510,9 @@ test("an admin cancellation of an active booking ends the turn with the grace an
   expect(chargedForOwner(t.ctx, a.user.id, ["2026-12-01"]).get("2026-12-01")).toBe(20 * MIN);
 });
 
-test("a maintenance cancellation of a scheduled booking notifies the owner and ended bookings are not cancellable", () => {
-  expect(t.sharing.scheduler.cancelBooking(b1.id, { kind: "maintenance", blockId: null })).toMatchObject({ state: "cancelled", end_reason: "maintenance" });
-  expect(t.events(a.user.id)).toContainEqual({ type: "booking_cancelled", booking_id: b1.id, by: "maintenance" });
+test("an admin's cancellation of a scheduled booking notifies the owner and ended bookings are not cancellable", () => {
+  expect(t.sharing.scheduler.cancelBooking(b1.id, { kind: "admin", userId: c.user.id })).toMatchObject({ state: "cancelled", end_reason: "admin" });
+  expect(t.events(a.user.id)).toContainEqual({ type: "booking_cancelled", booking_id: b1.id, by: "admin" });
   expect(() => t.sharing.scheduler.cancelBooking(b1.id, { kind: "admin", userId: c.user.id })).toThrow(
     expect.objectContaining({ code: "invalid_state", details: { reason: "not_cancellable" } }),
   );

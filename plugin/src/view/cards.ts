@@ -10,7 +10,8 @@ import { cutName } from "./width";
  */
 export type DialogCard =
   | { type: "still_there"; release_at: string | null }
-  | { type: "rejoin" }
+  /** `resumes`: the service lets a paused agent go on by itself (PA-431), which one before that rule does not. */
+  | { type: "rejoin"; resumes?: boolean }
   | { type: "here"; no_show_at: string | null }
   | { type: "offer"; expires_at: string | null }
   | { type: "device_notice"; device: DeviceInfo };
@@ -18,7 +19,7 @@ export type DialogCard =
 /** Every card, including those shown as toasts: the S-12 warning, a cancelled booking and a removal from the queue. */
 export type CardInput =
   | DialogCard
-  | { type: "booking_warning"; starts_at: string; minutes_before: number; kind: "booking" | "maintenance" | "unknown" }
+  | { type: "booking_warning"; starts_at: string; minutes_before: number; kind: "booking" | "maintenance" | "queue" | "unknown" }
   | { type: "booking_cancelled"; start_at: string | null; by: "admin" | "maintenance" | "unknown" }
   | { type: "queue_removed"; reason: "contact_timeout" | "offer_lapsed" | "unknown" };
 
@@ -59,7 +60,11 @@ export function cardText(card: CardInput, ctx: CardContext): CardText {
     case "rejoin":
       return {
         title: "Your turn has ended",
-        lines: ["Your agent paused. Its next request is waiting.", "Rejoin to wait for the machine again."],
+        lines: [
+          "Your agent paused. Its next request is waiting.",
+          "Rejoin to wait for the machine again.",
+          ...(card.resumes ? ["It resumes once the machine is free for 5 minutes."] : []),
+        ],
         buttons: ["Rejoin the queue", "Cancel the request"],
       };
     case "here": {
@@ -79,9 +84,12 @@ export function cardText(card: CardInput, ctx: CardContext): CardText {
     }
     case "booking_warning": {
       // S-12 warnings also precede maintenance (PA-41), and the service says which. A warning sent already due keeps
-      // its lead, so the minutes are counted from now (PA-109).
+      // its lead, so the minutes are counted from now (PA-109), but never above the lead: the client's reading of the
+      // service's clock is a little behind.
+      const left = `Your turn ends in ${minutes(Math.min(card.minutes_before, minutesUntil(card.starts_at, ctx.now)))}.`;
+      if (card.kind === "queue") return { title: "", lines: [`Your booking ends at ${at(card.starts_at)} and someone is waiting. ${left}`, "Use /extend to keep the machine."], buttons: [] };
       const what = { booking: "A booking", maintenance: "Maintenance", unknown: "Other use of the machine" }[card.kind];
-      return { title: "", lines: [`${what} starts at ${at(card.starts_at)}. Your turn ends in ${minutes(minutesUntil(card.starts_at, ctx.now))}.`], buttons: [] };
+      return { title: "", lines: [`${what} starts at ${at(card.starts_at)}. ${left}`], buttons: [] };
     }
     case "booking_cancelled": {
       const which = card.start_at ? `Your booking at ${at(card.start_at)}` : "One of your bookings";
@@ -103,7 +111,7 @@ export function cardText(card: CardInput, ctx: CardContext): CardText {
  * state of a later release the machine is not offered (PA-423).
  */
 export function activeCard(s: ClientState): DialogCard | null {
-  if (s.hold?.mode === "paused") return { type: "rejoin" };
+  if (s.hold?.mode === "paused") return { type: "rejoin", ...(s.status?.machine.agents_may_resume !== undefined && { resumes: true }) };
   const st = s.status;
   if (!st) return null;
   const still = st.cards.find((c) => c.type === "still_there");

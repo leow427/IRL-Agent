@@ -52,6 +52,8 @@ export const StatusResponse = z.object({
     holder: Person.nullable(),
     turn: z.object({ kind: TurnKind, started_at: time }).nullable(),
     phase: Phase,
+    /** S-27, PA-431: the machine has been free with nobody waiting for 5 minutes, so a paused agent may take it. */
+    agents_may_resume: z.boolean().optional(),
     /** PA-45: when the current hold is expected to end, not when the caller gets the machine. */
     free_at: time.nullable(),
     free_at_may_move: z.boolean(),

@@ -153,12 +153,14 @@ test("wake timer delays are clamped below 2^31 milliseconds", () => {
     t.clock.now(),
   );
   t.sharing.scheduler.reconcile();
+  // The first wake is the one that lets paused agents resume (PA-431).
+  t.clock.advance(5 * MIN);
   expect(t.clock.timerDelays()).toEqual([MAX_TIMER_MS]);
   // Firing early only recomputes: no transition, and the next wake is the remainder.
   t.clock.advance(MAX_TIMER_MS);
   expect(t.sharing.scheduler.phase()).toBe("free");
   expect(t.ctx.db.get<{ state: string }>("SELECT state FROM bookings WHERE id = ?", id)!.state).toBe("scheduled");
-  expect(t.clock.timerDelays()).toEqual([40 * DAY - MAX_TIMER_MS]);
+  expect(t.clock.timerDelays()).toEqual([40 * DAY - 5 * MIN - MAX_TIMER_MS]);
   expect(Math.max(...t.clock.timerDelays())).toBeLessThanOrEqual(MAX_TIMER_MS);
 });
 

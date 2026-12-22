@@ -141,11 +141,11 @@ test("after a long downtime an open booked turn ends at its booking's end, which
   expect(chargedForOwner(t2.ctx, a.user.id, ["2026-12-01"]).get("2026-12-01")).toBe(10 * MIN);
 });
 
-test("after a downtime past a reserved booking's end it is a no-show at its end", () => {
+test("after a downtime past a reserved booking's end it is lost to the outage (PA-433)", () => {
   const booking = seedBooking(t, a.user.id, at(15), at(17));
   t.clock.advance(2 * MIN);
   const t2 = crashAndRestart(t, 3 * HOUR);
-  expect(getBooking(t2.ctx.db, booking.id)).toMatchObject({ state: "no_show", end_reason: "no_show", ended_at: at(17) });
+  expect(getBooking(t2.ctx.db, booking.id)).toMatchObject({ state: "cancelled", end_reason: "outage", ended_at: at(15) });
   expect(t2.sharing.scheduler.phase()).toBe("free");
 });
 
@@ -169,7 +169,7 @@ test("recorded end clamped: a booked turn the switch ends after a long downtime 
   expect(getBooking(t2.ctx.db, booking.id)).toMatchObject({ state: "cancelled", end_reason: "maintenance", ended_at: at(17) });
 });
 
-test("after a downtime past both of an owner's back-to-back bookings the open turn ends with the first, and the second is a no-show", () => {
+test("after a downtime past both of an owner's back-to-back bookings the open turn ends with the first, and the second is lost to the outage", () => {
   const first = seedBooking(t, a.user.id, at(15), at(16));
   const second = seedBooking(t, a.user.id, at(16), at(17));
   t.engine.admit(a.user.id);
@@ -178,7 +178,7 @@ test("after a downtime past both of an owner's back-to-back bookings the open tu
   const t2 = crashAndRestart(t, 3 * HOUR);
   // B waits, so the machine passes to B: the expired second booking is not chained into a turn for A.
   expect(getBooking(t2.ctx.db, first.id)).toMatchObject({ state: "completed", end_reason: "booking_ended", ended_at: at(16) });
-  expect(getBooking(t2.ctx.db, second.id)).toMatchObject({ state: "no_show", ended_at: at(17) });
+  expect(getBooking(t2.ctx.db, second.id)).toMatchObject({ state: "cancelled", end_reason: "outage", ended_at: at(16) });
   expect(t2.engine.current()).toBeNull();
   expect(t2.sharing.scheduler.phase()).toBe("offered");
   expect(listQueue(t2.ctx.db)).toMatchObject([{ user_id: b.user.id, offered_at: t2.clock.now() }]);
@@ -252,16 +252,16 @@ test("F-3: a walk-up turn found after another person's booking started during th
   expect(heldTime(t2.ctx, at(15), t2.clock.now())).toEqual(new Map([[a.user.id, 5 * MIN]]));
 });
 
-test("PA-47: after a downtime past another person's booking a walk-up holder keeps the turn, and the booking is a no-show at once", () => {
+test("PA-47: after a downtime past another person's booking a walk-up holder keeps the turn, and the booking is lost to the outage at once", () => {
   const booking = seedBooking(t, b.user.id, at(15, 30), at(16));
   t.engine.admit(a.user.id);
   t.clock.advance(5 * MIN);
   const t2 = crashAndRestart(t, 2 * HOUR);
   expect(t2.engine.current()).toMatchObject({ holderUserId: a.user.id, kind: "walk_up" });
-  expect(getBooking(t2.ctx.db, booking.id)).toMatchObject({ state: "no_show", end_reason: "no_show", ended_at: at(16) });
+  expect(getBooking(t2.ctx.db, booking.id)).toMatchObject({ state: "cancelled", end_reason: "outage", ended_at: at(15, 30) });
 });
 
-test("PA-47: the owner's own back-to-back booking that passed during downtime is a no-show at once while the owner keeps the machine", () => {
+test("PA-47: the owner's own back-to-back booking that passed during downtime is lost to the outage at once while the owner keeps the machine", () => {
   const first = seedBooking(t, a.user.id, at(15), at(16));
   const second = seedBooking(t, a.user.id, at(16), at(17));
   t.engine.admit(a.user.id);
@@ -270,11 +270,11 @@ test("PA-47: the owner's own back-to-back booking that passed during downtime is
   // S-16: nobody waits, so A keeps the machine as a walk-up turn.
   expect(t2.engine.current()).toMatchObject({ holderUserId: a.user.id, kind: "walk_up" });
   expect(getBooking(t2.ctx.db, first.id)).toMatchObject({ state: "completed", ended_at: at(16) });
-  expect(getBooking(t2.ctx.db, second.id)).toMatchObject({ state: "no_show", end_reason: "no_show", ended_at: at(17) });
+  expect(getBooking(t2.ctx.db, second.id)).toMatchObject({ state: "cancelled", end_reason: "outage", ended_at: at(16) });
   expect(() => extendBooking(t2.ctx, a.user.id, second.id, at(17, 30))).toThrow(expect.objectContaining({ code: "booking_refused", details: { reason: "not_extendable" } }));
 });
 
-test("PA-47: a passed booking of the owner is a no-show at once while the owner's later booking runs as the booked turn", () => {
+test("PA-47: a passed booking of the owner is lost to the outage at once while the owner's later booking runs as the booked turn", () => {
   seedBooking(t, a.user.id, at(15), at(16));
   const skipped = seedBooking(t, a.user.id, at(16), at(17));
   const later = seedBooking(t, a.user.id, at(17), at(19));
@@ -283,7 +283,7 @@ test("PA-47: a passed booking of the owner is a no-show at once while the owner'
   const t2 = crashAndRestart(t, 2 * HOUR + 20 * MIN);
   expect(t2.engine.current()).toMatchObject({ holderUserId: a.user.id, kind: "booked" });
   expect(getBooking(t2.ctx.db, later.id)?.state).toBe("active");
-  expect(getBooking(t2.ctx.db, skipped.id)).toMatchObject({ state: "no_show", ended_at: at(17) });
+  expect(getBooking(t2.ctx.db, skipped.id)).toMatchObject({ state: "cancelled", end_reason: "outage", ended_at: at(16) });
 });
 
 test("PA-33: the owner's own back-to-back booking still running after downtime chains, although someone waits", () => {
@@ -308,7 +308,7 @@ test("PA-33: another owner's booking that started after the booking's end and pa
   expect(t2.ctx.db.get<{ end_reason: string }>("SELECT end_reason FROM turns ORDER BY id LIMIT 1")?.end_reason).toBe("booking_ended_continued");
   expect(t2.engine.current()).toMatchObject({ holderUserId: a.user.id, kind: "walk_up" });
   expect(getBooking(t2.ctx.db, own.id)).toMatchObject({ state: "completed", ended_at: at(16) });
-  expect(getBooking(t2.ctx.db, other.id)).toMatchObject({ state: "no_show", ended_at: at(17) });
+  expect(getBooking(t2.ctx.db, other.id)).toMatchObject({ state: "cancelled", end_reason: "outage", ended_at: at(16, 30) });
 });
 
 test("a restart exactly at the end of the owner's skipped back-to-back booking does not chain it and closes it at once", () => {
@@ -319,7 +319,7 @@ test("a restart exactly at the end of the owner's skipped back-to-back booking d
   const t2 = crashAndRestart(t, at(17) - at(15, 10));
   expect(t2.clock.now()).toBe(at(17));
   expect(t2.ctx.db.get<{ end_reason: string }>("SELECT end_reason FROM turns ORDER BY id LIMIT 1")?.end_reason).toBe("booking_ended_continued");
-  expect(getBooking(t2.ctx.db, second.id)).toMatchObject({ state: "no_show", ended_at: at(17) });
+  expect(getBooking(t2.ctx.db, second.id)).toMatchObject({ state: "cancelled", end_reason: "outage", ended_at: at(16) });
 });
 
 test("PA-33: another owner's booking already running when a booked turn's end is reached after downtime ends the turn as booking_ended", () => {
@@ -331,12 +331,12 @@ test("PA-33: another owner's booking already running when a booked turn's end is
   const t2 = crashAndRestart(t, 2 * HOUR + 20 * MIN);
   expect(t2.ctx.db.all<{ end_reason: string }>("SELECT end_reason FROM turns ORDER BY id")).toEqual([{ end_reason: "booking_ended" }]);
   expect(getBooking(t2.ctx.db, first.id)).toMatchObject({ state: "completed", end_reason: "booking_ended", ended_at: at(16) });
-  expect(getBooking(t2.ctx.db, skipped.id)).toMatchObject({ state: "no_show", ended_at: at(17) });
+  expect(getBooking(t2.ctx.db, skipped.id)).toMatchObject({ state: "cancelled", end_reason: "outage", ended_at: at(16) });
   expect(getBooking(t2.ctx.db, other.id)?.state).toBe("scheduled");
   expect(t2.sharing.scheduler.phase()).toBe("reserved");
 });
 
-test("PA-33: another owner's back-to-back booking that passed entirely during downtime ends the turn and is a no-show", () => {
+test("PA-33: another owner's back-to-back booking that passed entirely during downtime ends the turn and is lost to the outage", () => {
   const own = seedBooking(t, a.user.id, at(15), at(16));
   const other = seedBooking(t, b.user.id, at(16), at(17));
   t.engine.admit(a.user.id);
@@ -344,7 +344,7 @@ test("PA-33: another owner's back-to-back booking that passed entirely during do
   const t2 = crashAndRestart(t, 3 * HOUR);
   expect(lastTurn(t2)).toMatchObject({ holder_user_id: a.user.id, end_reason: "booking_ended" });
   expect(getBooking(t2.ctx.db, own.id)).toMatchObject({ state: "completed", ended_at: at(16) });
-  expect(getBooking(t2.ctx.db, other.id)).toMatchObject({ state: "no_show", end_reason: "no_show", ended_at: at(17) });
+  expect(getBooking(t2.ctx.db, other.id)).toMatchObject({ state: "cancelled", end_reason: "outage", ended_at: at(16) });
   expect(t2.engine.current()).toBeNull();
   expect(t2.sharing.scheduler.phase()).toBe("free");
 });

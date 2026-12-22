@@ -32,7 +32,7 @@ export const SETTING_INFO: Record<SettingKey, ReturnType<ReturnType<typeof info>
   "booking.lead_minutes": booking("Shortest notice for a booking", "minutes"),
   "walk_up.queue_turn_minutes": queue("Turn length while someone waits", "minutes"),
   "walk_up.quiet_minutes": queue("Quiet time that ends a walk-up turn", "minutes"),
-  "walk_up.booking_warning_minutes": queue("Warnings before the next booking", "minutes"),
+  "walk_up.booking_warning_minutes": queue("Warnings before the turn must end", "minutes"),
   "turn.handover_grace_seconds": queue("Handover grace", "seconds"),
   "queue.claim_minutes": queue("Time to claim an offered turn", "minutes"),
   "queue.contact_timeout_minutes": queue("Contact timeout in the queue", "minutes"),

@@ -1,4 +1,4 @@
-import type { BookingState, InvalidStateReason } from "@irl/shared";
+import type { BookingState } from "@irl/shared";
 import { sharingOf, type ServiceContext } from "../context";
 import type { Db } from "../db/sqlite";
 import { ApiError } from "../errors";
@@ -25,16 +25,14 @@ export interface BookingRow {
   project_id: number | null;
 }
 
-/** `blockId` is null for the maintenance switch. */
-export type BookingCanceller =
-  | { kind: "owner"; userId: number }
-  | { kind: "admin"; userId: number }
-  | { kind: "maintenance"; blockId: number | null }
-  | { kind: "account_disabled" };
+/** Maintenance and a disabled account cancel bookings by themselves. */
+export type BookingCanceller = { kind: "owner" | "admin"; userId: number };
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
+/** How long after its end the view still reads an unstarted booking; startup repair closes older ones (PA-47). */
+export const BOOKING_LOOKBACK_MS = DAY;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 const refuse = (reason: string, message: string, extra: Record<string, unknown> = {}) => new ApiError("booking_refused", message, { reason, ...extra });
@@ -107,15 +105,25 @@ export function cancelUnstartedForMaintenance(db: Db, b: BookingRow, now: number
   finishBooking(db, b.id, "cancelled", Math.min(now, b.end_at, Math.max(b.start_at, switchedAt)), "maintenance");
 }
 
+/**
+ * S-04, PA-47, PA-433: closes a booking that nobody started. Lost to an outage, when it left the owner less than the no-show
+ * time before the booking's end, it is cancelled as at its start, so nothing is charged or counted. Else it is a no-show.
+ */
+export function closeUnstarted(db: Db, ledger: PauseLedger, noShowMs: number, b: BookingRow, now: number): void {
+  const end = Math.min(now, b.end_at);
+  if (ledger.activeElapsed(b.start_at, end) < Math.min(noShowMs, b.end_at - b.start_at)) finishBooking(db, b.id, "cancelled", b.start_at, "outage");
+  else finishBooking(db, b.id, "no_show", end, "no_show");
+}
+
 /** The time the booking held or holds the machine (PA-25, PA-55); null when it never held it. */
-export function heldWindow(b: BookingRow, _now: number): { start: number; end: number } | null {
+export function heldWindow(b: BookingRow): { start: number; end: number } | null {
   if (b.state === "scheduled" || b.state === "active" || b.state === "completed") return { start: b.start_at, end: b.end_at };
   return b.ended_at !== null && b.ended_at > b.start_at ? { start: b.start_at, end: Math.min(b.ended_at, b.end_at) } : null;
 }
 
 /** The held time on each local day, less outages inside it (S-15, S-23). */
-export function chargedByDay(b: BookingRow, ledger: PauseLedger, now: number, tz: string): Map<string, number> {
-  const w = heldWindow(b, now);
+export function chargedByDay(b: BookingRow, ledger: PauseLedger, tz: string): Map<string, number> {
+  const w = heldWindow(b);
   return new Map(w ? localDaySpans(w.start, w.end, tz).map((s) => [s.day, s.end - s.start - ledger.overlap(s.start, s.end)]) : []);
 }
 
@@ -128,7 +136,6 @@ export function chargedForOwner(ctx: ServiceContext, ownerId: number, days: stri
   const from = localMidnight(sorted[0]!, tz);
   const to = localMidnight(nextDay(sorted.at(-1)!), tz);
   const { ledger } = sharingOf(ctx);
-  const now = ctx.clock.now();
   const rows = ctx.db.all<BookingRow>(
     "SELECT * FROM bookings WHERE owner_user_id = ? AND start_at < ? AND end_at > ? AND id IS NOT ?",
     ownerId,
@@ -137,7 +144,7 @@ export function chargedForOwner(ctx: ServiceContext, ownerId: number, days: stri
     excludeBookingId ?? null,
   );
   for (const b of rows) {
-    for (const [day, ms] of chargedByDay(b, ledger, now, tz)) if (result.has(day)) result.set(day, result.get(day)! + ms);
+    for (const [day, ms] of chargedByDay(b, ledger, tz)) if (result.has(day)) result.set(day, result.get(day)! + ms);
   }
   return result;
 }
@@ -241,23 +248,4 @@ export function extendBooking(ctx: ServiceContext, ownerId: number, bookingId: n
   });
   scheduler.reconcile({ changed: true });
   return row;
-}
-
-/**
- * Before its start only, with nothing charged. Another person's booking reads as missing to an owner. The scheduler's
- * cancelBooking handles reserved and started bookings.
- */
-export function cancelScheduledBooking(ctx: ServiceContext, bookingId: number, by: BookingCanceller): BookingRow {
-  const { scheduler } = sharingOf(ctx);
-  scheduler.reconcile();
-  const b = getBooking(ctx.db, bookingId);
-  if (!b || (by.kind === "owner" && b.owner_user_id !== by.userId)) throw new ApiError("not_found", "Booking not found.");
-  const now = ctx.clock.now();
-  if (b.state !== "scheduled" || now >= b.start_at) {
-    throw new ApiError("invalid_state", "This booking can no longer be cancelled.", { reason: "not_cancellable" satisfies InvalidStateReason });
-  }
-  const byUserId = by.kind === "owner" || by.kind === "admin" ? by.userId : null;
-  finishBooking(ctx.db, bookingId, "cancelled", now, by.kind, byUserId);
-  scheduler.reconcile({ changed: true });
-  return getBooking(ctx.db, bookingId)!;
 }
