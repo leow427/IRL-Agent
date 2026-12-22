@@ -26,5 +26,6 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun test
+      # Windows runners stall for several seconds. A test that really hangs still fails.
+      - run: bun test --timeout 30000
       - run: bun audit
