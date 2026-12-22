@@ -100,12 +100,19 @@ export const afterAddPrompt = (user: AdminUser): string | null =>
 /** PA-82: an admin's edit waits for the person. */
 export const adminProfileNote = (name: string): string => `${cut(name)} is asked to accept your change before their agent uses it.`;
 
+/** Who changed a person's profile last and when, or null when nobody has. */
+export function lastChange(p: ProfileResponse, tz: string | null): string | null {
+  if (p.updated_at === null) return null;
+  const by = p.updated_by === "unknown" ? "" : ` by ${p.updated_by === "admin" ? "an admin" : "the person"}`;
+  return `Last changed${by} on ${formatStamp(Date.parse(p.updated_at), tz ?? "UTC")}${tz === null ? " UTC" : ""}.`;
+}
+
 /** A person's profile as an admin reads it, in lines of a screen. A control character in it becomes a space. */
 export function profileLines(name: string, p: ProfileResponse, tz: string | null): string[] {
-  const when = p.updated_at === null ? null : `${formatStamp(Date.parse(p.updated_at), tz ?? "UTC")}${tz === null ? " UTC" : ""}`;
+  const change = lastChange(p, tz);
   return [
     `The profile of ${cut(name)}.`,
-    ...(when === null ? [] : [`Last changed${p.updated_by === "unknown" ? "" : ` by ${p.updated_by === "admin" ? "an admin" : "the person"}`} on ${when}.`]),
+    ...(change === null ? [] : [change]),
     "",
     ...(p.body === "" ? ["The profile is empty."] : p.body.split(/\r?\n/).flatMap((l) => wrapText(l.replace(/[^\P{Cc}\t]/gu, " "), screenTextWidth()))),
   ];

@@ -9,6 +9,11 @@ import { cutName, textWidth, wrapText } from "./width";
  */
 export const dialogTextWidth = (): number => textWidth(74, 6);
 /**
+ * The text width of a medium dialog: OpenCode draws it 60 columns wide but at most the terminal's width less 2, and the
+ * card pads 2 columns on each side.
+ */
+export const choiceTextWidth = (): number => textWidth(56, 6);
+/**
  * The columns of text on a screen: inside its padding of two on each side, less the column of the scrollbox's vertical
  * bar. OpenTUI 0.9.13 shows that bar as soon as the text overflows, one column wide and not drawn over the text, and it
  * is kept as the only sign that a long profile scrolls. At most 75, the width at 80 columns.
@@ -22,7 +27,10 @@ const REMOVED_DEVICE = "a removed device";
 /** The project picker (section 11.4, PA-84). */
 export const PROJECT_PICKER = { title: "Which IRL project is this folder for?", none: "Not an IRL project" } as const;
 /** A save refused with `profile_changed`: another device or an admin changed the profile since it was shown. */
-export const PROFILE_CHANGED = "Your profile changed elsewhere. Reload it before editing.";
+export const PROFILE_CHANGED = "Your profile changed elsewhere, so it was not saved.";
+/** What the editor says then (PA-426). `change` names who changed the profile and when. */
+export const changedElsewhere = (change: string | null): string =>
+  ["Not saved: the profile was changed elsewhere.", ...(change === null ? [] : [change]), "Your text is still here. Save again to replace that change with it."].join(" ");
 /**
  * PA-81: the most characters a profile holds, counted as the service counts them. A copy of the service's
  * `PROFILE_MAX_CHARS`: the TUI part imports nothing from `@irl/shared` at runtime, and a test keeps the two equal.
@@ -152,7 +160,7 @@ export function profileScreen(o: { accepted: AcceptedProfile | null; current: Pr
     "",
     ...(accepted ? accepted.split("\n") : ["Your agent receives no profile."]),
     "",
-    [...(waiting ? ["a: review and accept"] : []), ...(current === null ? [] : ["e: edit"]), "Escape: back"].join(" · "),
+    [...(waiting ? ["a: review and accept"] : []), ...(current === null ? [] : ["e: edit"]), "r: refresh", "Escape: back"].join(" · "),
   ];
   return wrapAll(lines, screenTextWidth());
 }

@@ -1,6 +1,7 @@
 import type { TextareaRenderable } from "@opentui/core";
 import type { Plugin } from "@opencode/plugin/tui";
-import { createSignal, For } from "solid-js";
+import type { JSX } from "@opentui/solid";
+import { createSignal, For, Show } from "solid-js";
 import { DISCARD_TEXT, PROFILE_EDITOR, screenTextWidth } from "../view/profile";
 import { wrapText } from "../view/width";
 import type { ChoiceSpec } from "./choice";
@@ -14,10 +15,12 @@ export interface TextEdit {
   onClose(): void;
 }
 
+/** A save this soon after a refusal is the habit of pressing twice, not an answer to it (PA-426). */
+const REFUSED_MS = 1000;
+
 /**
  * The full-screen text area of a screen (PA-97, PA-217, PA-221): Ctrl+S saves, and Escape asks before discarding changes. The
- * screen draws `render` while `editing` is not null, gives its keys `save` and `escape`, and lets its own keys pass on.
- * `ask` shows the question. The edit outlives the screen's route, which may be left and drawn again.
+ * screen draws itself with `over`, and takes its keys from `keys` and `escape`. `ask` shows the question. The edit outlives the screen's route, which may be left and drawn again.
  */
 export function createTextEditor(ctx: Plugin.Context, ask: (spec: ChoiceSpec) => void) {
   const [editing, setEditing] = createSignal<TextEdit | null>(null);
@@ -26,6 +29,8 @@ export function createTextEditor(ctx: Plugin.Context, ask: (spec: ChoiceSpec) =>
   let draft = "";
   /** The edit whose save has not answered. */
   let saving: TextEdit | null = null;
+  /** The edit refused last, and when. */
+  let refused: { e: TextEdit; at: number } | null = null;
 
   const text = () => (textarea && !textarea.isDestroyed ? textarea.plainText : draft);
   const drop = () => {
@@ -39,7 +44,7 @@ export function createTextEditor(ctx: Plugin.Context, ask: (spec: ChoiceSpec) =>
     e.onClose();
   }
 
-  return {
+  const editor = {
     editing,
     open(e: TextEdit) {
       draft = e.body;
@@ -50,14 +55,15 @@ export function createTextEditor(ctx: Plugin.Context, ask: (spec: ChoiceSpec) =>
     drop,
     async save(): Promise<void> {
       const e = editing();
-      if (e === null || saving === e) return;
+      if (e === null || saving === e || (refused?.e === e && performance.now() - refused.at < REFUSED_MS)) return;
       const body = text();
       saving = e;
       const refusal = await e.onSave(body).finally(() => void (saving === e && (saving = null)));
       // Left or dropped while its save was open: another edit may be in its place.
       if (editing() !== e) return;
-      if (refusal === null) drop();
-      else ctx.ui.toast.show({ message: refusal, variant: "error" });
+      if (refusal === null) return drop();
+      refused = { e, at: performance.now() };
+      ctx.ui.toast.show({ message: refusal, variant: "error" });
     },
     /** Escape while editing closes the editor, after asking when there are unsaved changes. */
     escape(): boolean {
@@ -92,7 +98,19 @@ export function createTextEditor(ctx: Plugin.Context, ask: (spec: ChoiceSpec) =>
         />
       </box>
     ),
+    /** Draws the text area in place of `screen` while it edits. */
+    over: (screen: () => JSX.Element) => (): JSX.Element => (
+      <Show when={editing()} fallback={screen()}>
+        {(e) => editor.render(e)}
+      </Show>
+    ),
+    /** The keys of the screen `name`, which pass on to the text area while it edits, and Ctrl+S, which saves. */
+    keys: (name: string, keys: Plugin.KeymapCommand[]): Plugin.KeymapCommand[] => [
+      ...keys.map((k) => ({ ...k, run: () => (editing() === null ? k.run() : false) })),
+      { id: `irl.${name}.save`, title: "save", bind: "ctrl+s", run: () => (editing() === null ? false : void editor.save()) },
+    ],
   };
+  return editor;
 }
 
 export type TextEditor = ReturnType<typeof createTextEditor>;

@@ -39,8 +39,8 @@ test("the memory screen matches the memory design's layout at 80 columns", () =>
   // Each count ends at the design's column 60.
   for (const row of [lines[2]!, lines[9]!, lines[11]!]) expect(widthOf(row)).toBe(60);
   // The design's keys line is 87 columns, so it is split in two (Gaps, item 6).
-  expect(lines.slice(-2)).toEqual(["e edit   d delete a note   p clear a project", "f forget everything   o turn memory off"]);
-  expect(MEMORY_KEYS.on).toEqual(["e edit   d delete a note   p clear a project", "f forget everything   o turn memory off"]);
+  expect(lines.slice(-2)).toEqual(["e edit   d delete a note   p clear a project", "f forget everything   o turn memory off   r refresh"]);
+  expect(MEMORY_KEYS.on).toEqual(["e edit   d delete a note   p clear a project", "f forget everything   o turn memory off   r refresh"]);
 });
 
 test("the selection is marked with a sign, and the items follow the screen's order", () => {
@@ -66,7 +66,7 @@ test("the selection is marked with a sign, and the items follow the screen's ord
 test("memory off, no notes, and a file that does not parse each say so in words", () => {
   const off = memoryScreen(shown(DESIGN, { enabled: false }), HERE, -1).lines;
   expect(off).toContain("Memory is off. Your agent does not save notes or receive them.");
-  expect(off.at(-1)).toBe("f forget everything   o turn memory on");
+  expect(off.at(-1)).toBe("f forget everything   o turn memory on   r refresh");
   const none = memoryScreen(shown({ coding: [], conversation: [], projects: {} }), HERE, -1).lines;
   expect(none).toEqual([
     "Memory · private to this laptop · admins can't see it",

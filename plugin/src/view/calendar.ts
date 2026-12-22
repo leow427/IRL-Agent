@@ -29,7 +29,7 @@ export function moveView(v: View, days: number, hours: number): View {
   return { fromHour, cursor: { day: clamp(v.cursor.day + days, 0, 6), slot: clamp(slot, 0, SLOTS - 1) } };
 }
 
-export const CALENDAR_KEYS = ["Arrows: move · [ and ]: week · b: book · c: cancel your booking", "Enter: details · Escape: back"] as const;
+export const CALENDAR_KEYS = ["Arrows: move · [ and ]: week · b: book · c: cancel your booking", "Enter: details · r: refresh · Escape: back"] as const;
 const LEGEND = ["· free", "you: your booking", "maint.: maintenance", "[ ]: the selected hour"];
 const CELL = 9;
 /** The columns of the whole week grid: the hour label, 7 gaps and cells, and the last closing bracket. */

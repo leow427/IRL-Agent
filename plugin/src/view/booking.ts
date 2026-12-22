@@ -2,10 +2,10 @@ import type { BookingRules } from "@irl/shared";
 import type { BookingInfo, CalendarResponse, OwnBookingsResponse, StatusResponse } from "../core/replies";
 import type { CardText } from "./cards";
 import { MISMATCH } from "./greeting";
-import { screenTextWidth } from "./profile";
+import { choiceTextWidth, screenTextWidth } from "./profile";
 import { keyLines } from "./table";
 import { addDays, formatDay, formatHours, formatLabTime, formatLocalTime, labDay, labInstant, labMinuteOfDay } from "./time";
-import { fitLine, textWidth, wrapText } from "./width";
+import { fitLine, wrapText } from "./width";
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -13,11 +13,6 @@ const span = (x: { start_at: string; end_at: string }): [number, number] => [Dat
 
 /** A calendar read spans at most 14 days (PA-48), so no choice is offered beyond what was read. */
 export const CALENDAR_SPAN_DAYS = 14;
-/**
- * The text width of a medium dialog: OpenCode draws it 60 columns wide but at most the terminal's width less 2, and the
- * card pads 2 columns on each side.
- */
-export const choiceTextWidth = (): number => textWidth(56, 6);
 
 /** A booking in a state of a later release counts as one that takes its time, and nothing is done with it (PA-423). */
 const mayHold = (b: BookingInfo) => b.state === "scheduled" || b.state === "active" || b.state === "unknown";
@@ -117,7 +112,7 @@ export function runningBooking(own: OwnBookingsResponse, now: number): BookingIn
   return covering.find((b) => b.state !== "unknown") ?? covering[0] ?? null;
 }
 
-export const BOOK_KEYS = ["Up and Down: select", "b: book", "c: cancel it", "Escape: back"] as const;
+export const BOOK_KEYS = ["Up and Down: select", "b: book", "c: cancel it", "r: refresh", "Escape: back"] as const;
 
 /** `/book`: the person's upcoming bookings, the `selected` one marked with `>`. */
 export function bookScreen(list: BookingInfo[], tz: string, selected: number): string[] {
@@ -170,5 +165,9 @@ export const BOOKING_COPY = {
   cancelled: "Your booking is cancelled.",
   booked: (start: number, end: number, tz: string) => `Booked: ${when(start, end, tz)}.`,
   extended: (end: number, tz: string, now: number) => `Your booking now ends at ${formatLabTime(end, tz, now)}.`,
+  reading: "Reading the calendar…",
+  busy: "Your last booking request is still under way. Try again in a moment.",
+  notReady: "Your account is not known yet, so nothing was asked. Try again in a moment.",
+  interrupted: "Another dialog opened, so your bookings are unchanged. Close it, then try again.",
   dayLeft: (ms: number) => `${formatHours(ms)} of your cap left`,
 } as const;

@@ -11,6 +11,8 @@ export type ClientState = {
   service: "ok" | "unreachable" | "certificate" | "mismatch" | "client_too_old" | "signed_out" | "not_started" | "connecting";
   updateAvailable: string | null;
   status: StatusResponse | null;
+  /** The service's clock less this laptop's, in milliseconds, at the newest status (PA-430). */
+  clockOffset: number;
   hold: { mode: "waiting" | "paused"; count: number } | null;
   greeting: { text: string; typing: boolean } | null;
   limits: { context: number; output: number } | null;
@@ -40,6 +42,7 @@ export function createStore(): Store {
     service: "not_started",
     updateAvailable: null,
     status: null,
+    clockOffset: 0,
     hold: null,
     greeting: null,
     limits: null,

@@ -10,7 +10,7 @@ import { ask } from "./book";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
-import { modal } from "./read-screen";
+import { modal } from "./screen";
 
 type Ctx = ListCtx<AdminViewersResponse, number>;
 /** A browser that signs in or a link that is used shows without `r` (Phase 5 run, O-4). */

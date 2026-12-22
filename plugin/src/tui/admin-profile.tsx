@@ -1,14 +1,15 @@
 import type { Plugin } from "@opencode/plugin/tui";
 import type { ProfileResponse } from "../core/replies";
 import type { ClientState } from "../core/store";
-import { adminProfileNote, PEOPLE_COPY, profileLines } from "../view/people";
+import { adminProfileNote, lastChange, PEOPLE_COPY, profileLines } from "../view/people";
 import { PROFILE_LIMIT, tooLong } from "../view/profile";
 import { adminListScreen, read } from "./admin-list";
 import { ask } from "./book";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
-import { modal } from "./read-screen";
+import { saveProfile } from "./profile";
+import { modal } from "./screen";
 import { createTextEditor } from "./text-editor";
 
 /** A person as the People screen names them. */
@@ -16,7 +17,7 @@ export type Person = { id: number; name: string };
 
 /**
  * The screen of one person's profile, opened from the People screen (PA-221): read-only until `e`, which opens the text
- * area. A save carries the digest of the copy shown. Call it from the top level of setup.
+ * area. A save carries the digest of the copy shown, as `saveProfile` says. Call it from the top level of setup.
  */
 export function createAdminProfileScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope, state: () => ClientState | null) {
   let person: Person | null = null;
@@ -41,21 +42,23 @@ export function createAdminProfileScreen(ctx: Plugin.Context, irl: IrlClient, ch
         run: (c) => {
           if (modal(ctx)) return false;
           const { person: p, profile } = c.data;
+          const base = { digest: profile.digest };
+          const reread = async () => {
+            const r = scope.account() === c.at ? await c.reload() : null;
+            return r?.ok ? r.value.profile : null;
+          };
           editor.open({
             title: PEOPLE_COPY.editTitle(p.name),
             note: adminProfileNote(p.name),
             body: profile.body,
             async onSave(body) {
               if (body.length > PROFILE_LIMIT) return tooLong(body.length);
-              // An unchanged profile asks the person nothing.
-              if (body === profile.body) return null;
-              const r = await irl.call("admin_put_profile", { user_id: c.at, id: p.id, body, base_digest: profile.digest });
-              if (scope.account() !== c.at) return null;
-              // Saved or refused, the screen behind the text area shows the service's copy again, so `e` starts from it.
-              void c.reload();
-              if (!r.ok) return r.message;
-              ctx.ui.toast.show({ message: PEOPLE_COPY.saved(p.name), variant: "success" });
-              return null;
+              // An unchanged profile asks the person nothing. After a refusal the same text replaces the change elsewhere.
+              if (body === profile.body && base.digest === profile.digest) return null;
+              const save = (base_digest: string) => irl.call("admin_put_profile", { user_id: c.at, id: p.id, body, base_digest });
+              const refusal = await saveProfile(base, save, reread, (now) => lastChange(now, state()?.status?.time_zone ?? null));
+              if (refusal === null && scope.account() === c.at) ctx.ui.toast.show({ message: PEOPLE_COPY.saved(p.name), variant: "success" });
+              return refusal;
             },
             onClose: () => void c.reload(),
           });

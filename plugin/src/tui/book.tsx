@@ -1,7 +1,5 @@
 import type { ProjectListResponse } from "@irl/shared";
-import type { ScrollBoxRenderable } from "@opentui/core";
 import type { Plugin } from "@opencode/plugin/tui";
-import { createMemo, createSignal, For } from "solid-js";
 import type { BookingInfo, BookingResponse, CalendarResponse, OwnBookingsResponse } from "../core/replies";
 import { BOOKING_COPY, CALENDAR_SPAN_DAYS, bookConfirm, bookingChoices, bookScreen, cancelText, extendOptions, runningBooking, upcoming } from "../view/booking";
 import type { CardText } from "../view/cards";
@@ -10,16 +8,15 @@ import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
 import { showChoice } from "./profile";
-import { registerScreen } from "./screen";
+import { type Read, readOp, readScreen } from "./read-screen";
+import { modal } from "./screen";
 
-const SELECTED = "irl-book-selected";
+/** A read that takes longer than this is said, since no dialog shows meanwhile. */
+const SLOW_MS = 500;
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/**
- * Whether a dialog is on screen. A booking question opens only when none is, so it never replaces a card, a question
- * or a prompt that opened while its data was read (PA-115).
- */
-const modal = (ctx: Plugin.Context) => ctx.keymap.mode.current() === "modal";
+/** What `/book` reads: the calendar from `now` over the span the choices use, and the person's bookings. */
+type Data = { now: number; cal: CalendarResponse; own: OwnBookingsResponse; list: BookingInfo[] };
 
 /** Asks one question with buttons: the button pressed, or undefined when the dialog closed without one or a dialog was already open. */
 export async function ask(ctx: Plugin.Context, choice: Choice, scope: Scope, text: CardText, initial: number, size: "medium" | "large" = "medium"): Promise<number | undefined> {
@@ -36,93 +33,99 @@ export async function ask(ctx: Plugin.Context, choice: Choice, scope: Scope, tex
 /**
  * `/book` and `/extend` (section 10.1, PA-98): the person's upcoming bookings, `b` to book (the day, the start, the end
  * and the project, then a confirmation) and `c` to cancel the selected one. Everything is read and changed for the
- * account `scope` shows. `changed` runs after a booking changes. Call it from the top level of setup.
+ * account `scope` shows. `changed` runs after a booking changes, and `now` is the service's clock. Call it from the top
+ * level of setup.
  */
-export function createBookScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope, changed: () => void) {
-  const [shown, setShown] = createSignal<{ list: BookingInfo[]; tz: string } | null>(null);
-  const [failure, setFailure] = createSignal<string | null>(null);
-  const [selected, setSelected] = createSignal(0);
-  let scroll: ScrollBoxRenderable | undefined;
-  const isOpen = () => {
-    const route = ctx.ui.router.current();
-    return route.type === "plugin" && route.name === "book";
-  };
+export function createBookScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope, changed: () => void, now: () => number) {
   const toast = (message: string, variant: "info" | "success" | "error" = "info") => ctx.ui.toast.show({ message, variant });
-  /** A select, or undefined, which ends the flow, when another dialog is on screen. */
-  const select = async <V,>(title: string, options: Array<{ title: string; value: V; description?: string }>, current?: V) =>
-    modal(ctx) ? undefined : scope.dialog(() => ctx.ui.dialog.select<V>({ title, options, ...(current === undefined ? {} : { current }) }));
+  /** The answer to a question. When another dialog took its place, a toast says why nothing follows. */
+  async function answered<V>(at: number | null, question: Promise<V | undefined>): Promise<V | undefined> {
+    const v = await question;
+    if (scope.account() !== at) return undefined;
+    // The host shows the dialog that closed this one a moment later.
+    if (v === undefined) setTimeout(() => modal(ctx) && toast(BOOKING_COPY.interrupted), 0);
+    return v;
+  }
+  const select = <V,>(at: number, title: string, options: Array<{ title: string; value: V; description?: string }>, current?: V) =>
+    answered(at, modal(ctx) ? Promise.resolve(undefined) : scope.dialog(() => ctx.ui.dialog.select<V>({ title, options, ...(current === undefined ? {} : { current }) })));
 
+  /** Waits for a read, and says so when it is slow. */
+  async function waited<T>(reading: Promise<T>): Promise<T> {
+    const slow = setTimeout(() => toast(BOOKING_COPY.reading), SLOW_MS);
+    return reading.finally(() => clearTimeout(slow));
+  }
   /**
-   * The calendar from `now` over the span the choices use, and the person's bookings, both read for the account shown,
-   * or null after a toast. A refusal, such as the one for a signed-out window, is the toast.
+   * What the choices are made from, or null after a toast. A refusal, such as the one for a signed-out window, is the
+   * toast. Nothing is said to an account that signed in meanwhile, and nothing is asked once the person left the screen,
+   * so `reading` covers every read before the first question.
    */
-  async function read(): Promise<{ at: number; now: number; cal: CalendarResponse; own: OwnBookingsResponse } | null> {
+  async function read(reading: Promise<Read<Data> | null>): Promise<(Data & { at: number }) | null> {
     const at = scope.account();
-    const now = Date.now();
-    const to = now + CALENDAR_SPAN_DAYS * 24 * 3_600_000;
-    const [cal, own] = await Promise.all([irl.call("calendar", { from: iso(now), to: iso(to) }), irl.call("own_bookings", {})]);
+    const place = () => JSON.stringify(ctx.ui.router.current());
+    const from = place();
+    const r = await waited(reading);
+    if (place() !== from) return null;
+    if (r?.ok === false) return (toast(r.message, "error"), null);
+    if (at === null) return (toast(BOOKING_COPY.notReady), null);
     if (scope.account() !== at) return null;
-    if (!cal.ok) return (toast(cal.message, "error"), null);
-    if (!own.ok) return (toast(own.message, "error"), null);
-    if (at === null) return null;
-    return { at, now, cal: cal.output as CalendarResponse, own: own.output as OwnBookingsResponse };
+    return r && { at, ...r.value };
   }
 
-  async function load(): Promise<void> {
-    const at = scope.account();
-    const [cal, own] = await Promise.all([irl.call("calendar", {}), irl.call("own_bookings", {})]);
-    if (scope.account() !== at) return;
-    const failed = !cal.ok ? cal : !own.ok ? own : null;
-    setFailure(failed && !failed.ok ? failed.message : null);
-    if (!cal.ok || !own.ok) return;
-    const list = upcoming(own.output as OwnBookingsResponse, Date.now());
-    setShown({ list, tz: (cal.output as CalendarResponse).time_zone });
-    setSelected((i) => Math.max(0, Math.min(i, list.length - 1)));
+  /** The booking or extension under way: one at a time, until its last request answers. */
+  let running: object | null = null;
+  async function once(flow: () => Promise<void>): Promise<void> {
+    if (running !== null) return toast(BOOKING_COPY.busy);
+    const mine = (running = {});
+    await flow().finally(() => void (running === mine && (running = null)));
   }
 
   /** S-02, S-17, S-26: offers only what the service would accept, from `preset` when the calendar gave a day and hour. */
-  async function book(preset?: { day: string; from: number }): Promise<void> {
-    const r = await read();
+  async function choose(reading: Promise<Read<Data> | null>, preset?: { day: string; from: number }): Promise<void> {
+    // Read with the calendar, so that no question waits for it.
+    const listing = irl.call("projects", {});
+    const r = await read(Promise.all([reading, listing]).then(([data]) => data));
     if (r === null) return;
-    const { at, now, cal, own } = r;
+    const { at, cal, own } = r;
+    const list = await listing;
     const tz = cal.time_zone;
-    const c = bookingChoices(now, tz, cal.rules, own, cal);
-    const still = () => scope.account() === at;
+    const c = bookingChoices(r.now, tz, cal.rules, own, cal);
     if (c.days.length === 0) return toast(BOOKING_COPY.nothingToBook);
     const day =
       preset?.day ??
       (await select(
+        at,
         BOOKING_COPY.day,
         c.days.map((d) => ({ title: formatDay(labInstant(d, 12 * 60, tz), tz), value: d, description: BOOKING_COPY.dayLeft(c.left(d)) })),
       ));
-    if (day === undefined || !still()) return;
+    if (day === undefined) return;
     const starts = c.starts(day);
     if (starts.length === 0) return toast(BOOKING_COPY.nothingOnDay);
     const start = await select(
+      at,
       BOOKING_COPY.start,
       starts.map((t) => ({ title: formatLocalTime(t, tz), value: t })),
       preset && starts.find((t) => t >= preset.from),
     );
-    if (start === undefined || !still()) return;
+    if (start === undefined) return;
     const end = await select(
+      at,
       BOOKING_COPY.end,
       c.ends(start).map((e) => ({ title: formatLabTime(e, tz, start), value: e, description: formatHours(e - start) })),
     );
-    if (end === undefined || !still()) return;
+    if (end === undefined) return;
     // The project is optional, and a list that cannot be read only skips the question.
-    const list = await irl.call("projects", {});
     const projects = list.ok ? (list.output as ProjectListResponse).projects : [];
     let project: { id: number; name: string } | null = null;
     if (projects.length > 0) {
-      const picked = await select<{ id: number; name: string } | null>(BOOKING_COPY.project, [
+      const picked = await select<{ id: number; name: string } | null>(at, BOOKING_COPY.project, [
         { title: BOOKING_COPY.noProject, value: null },
         ...projects.map((p) => ({ title: p.name, value: p })),
       ]);
-      if (picked === undefined || !still()) return;
+      if (picked === undefined) return;
       project = picked;
     }
-    const pressed = await ask(ctx, choice, scope, bookConfirm(start, end, tz, project?.name ?? null, c.left), 0);
-    if (pressed !== 0 || !still()) return;
+    const pressed = await answered(at, ask(ctx, choice, scope, bookConfirm(start, end, tz, project?.name ?? null, c.left), 0));
+    if (pressed !== 0) return;
     const done = await irl.call("book", { user_id: at, start_at: iso(start), end_at: iso(end), ...(project ? { project_id: project.id } : {}) });
     // A refusal is read again too: it usually means the calendar changed.
     changed();
@@ -130,12 +133,14 @@ export function createBookScreen(ctx: Plugin.Context, irl: IrlClient, choice: Ch
     toast(BOOKING_COPY.booked(start, end, tz), "success");
   }
 
+  const book = (preset?: { day: string; from: number }) => once(() => choose(screen.load(), preset));
+
   /** Asks first, with "Keep it" selected (PA-108). */
   async function cancel(b: BookingInfo, tz: string): Promise<void> {
     if (b.state === "unknown") return toast(BOOKING_COPY.stateUnknown, "error");
     const at = scope.account();
-    const pressed = await ask(ctx, choice, scope, cancelText(b, tz), 1);
-    if (pressed !== 0 || at === null || scope.account() !== at) return;
+    const pressed = await answered(at, ask(ctx, choice, scope, cancelText(b, tz), 1));
+    if (pressed !== 0 || at === null) return;
     const r = await irl.call("cancel_booking", { user_id: at, id: b.id });
     changed();
     if (!r.ok) return toast(r.message, "error");
@@ -144,88 +149,67 @@ export function createBookScreen(ctx: Plugin.Context, irl: IrlClient, choice: Ch
 
   /** S-06 and PA-98: end times in steps, up to the next booking, maintenance, the horizon or the day's cap. */
   async function extend(): Promise<void> {
-    const r = await read();
+    const r = await read(screen.load());
     if (r === null) return;
-    const { at, now, cal, own } = r;
-    const b = runningBooking(own, now);
+    const { at, cal, own } = r;
+    const b = runningBooking(own, r.now);
     if (b === null) return toast(BOOKING_COPY.noRunning);
     if (b.state === "unknown") return toast(BOOKING_COPY.stateUnknown, "error");
     const currentEnd = Date.parse(b.end_at);
-    const ends = bookingChoices(now, cal.time_zone, cal.rules, own, cal).ends(currentEnd);
+    const ends = bookingChoices(r.now, cal.time_zone, cal.rules, own, cal).ends(currentEnd);
     if (ends.length === 0) return toast(BOOKING_COPY.cannotExtend);
-    const end = await select(BOOKING_COPY.extend, extendOptions(ends, cal.time_zone, currentEnd));
-    if (end === undefined || scope.account() !== at) return;
+    const end = await select(at, BOOKING_COPY.extend, extendOptions(ends, cal.time_zone, currentEnd));
+    if (end === undefined) return;
     const done = await irl.call("extend", { user_id: at, id: b.id, end_at: iso(end) });
     changed();
     if (!done.ok) return toast(done.message, "error");
-    toast(BOOKING_COPY.extended(Date.parse((done.output as BookingResponse).booking.end_at), cal.time_zone, now), "success");
+    toast(BOOKING_COPY.extended(Date.parse((done.output as BookingResponse).booking.end_at), cal.time_zone, r.now), "success");
   }
 
-  function move(step: number): void {
-    const n = shown()?.list.length ?? 0;
-    if (n === 0) return;
-    setSelected((i) => Math.max(0, Math.min(n - 1, i + step)));
-    scroll?.scrollChildIntoView(SELECTED);
-  }
-
-  const keys: Plugin.KeymapCommand[] = [
-    { id: "irl.book.down", bind: "down", run: () => move(1) },
-    { id: "irl.book.up", bind: "up", run: () => move(-1) },
-    { id: "irl.book.new", title: "Book the machine", bind: "b", run: () => void book() },
-    {
-      id: "irl.book.cancel",
-      title: "Cancel the booking",
-      bind: "c",
-      run: () => {
-        const s = shown();
-        const b = s?.list[selected()];
-        if (s == null || b === undefined) return false;
-        void cancel(b, s.tz);
-      },
+  const screen = readScreen<Data>(ctx, scope, {
+    name: "book",
+    async load() {
+      const from = now();
+      const [cal, own] = await Promise.all([
+        readOp(irl, "calendar", { from: iso(from), to: iso(from + CALENDAR_SPAN_DAYS * 24 * 3_600_000) }),
+        readOp(irl, "own_bookings", {}),
+      ]);
+      if (!cal.ok) return cal;
+      if (!own.ok) return own;
+      return { ok: true, value: { now: from, cal: cal.value, own: own.value, list: upcoming(own.value, from) } };
     },
-  ];
-
-  const view = () => {
-    const f = failure();
-    if (f !== null) return [f, "", "Escape: back"];
-    const s = shown();
-    return s === null ? [] : bookScreen(s.list, s.tz, selected());
-  };
-  // The selected row is the third line: the title and a blank line come first.
-  const render = () => {
-    const lines = createMemo(view);
-    return (
-      <scrollbox flexGrow={1} ref={(r: ScrollBoxRenderable) => (scroll = r)}>
-        <box flexDirection="column" paddingLeft={2} paddingRight={2} paddingTop={1}>
-          <For each={lines()}>{(line, i) => <text id={shown() !== null && i() === selected() + 2 ? SELECTED : undefined}>{line}</text>}</For>
-        </box>
-      </scrollbox>
-    );
-  };
-  const screen = registerScreen(ctx, "book", render, keys);
-
-  const reset = () => {
-    setShown(null);
-    setFailure(null);
-    setSelected(0);
-  };
+    view: (d, selected) => bookScreen(d.list, d.cal.time_zone, selected),
+    rows: (d) => d.list.length,
+    keys: ({ shown, selected }) => [
+      { id: "irl.book.new", title: "Book the machine", bind: "b", run: () => void book() },
+      {
+        id: "irl.book.cancel",
+        title: "Cancel the booking",
+        bind: "c",
+        run: () => {
+          const d = shown()?.value;
+          const b = d?.list[selected()];
+          if (d === undefined || b === undefined) return false;
+          void cancel(b, d.cal.time_zone);
+        },
+      },
+    ],
+  });
   return {
-    /** `/book` opens the list and asks at once for a new booking. */
+    /** `/book` opens the list and asks at once for a new booking, from the same read. */
     open() {
-      reset();
-      screen.open();
-      void load();
-      void book();
+      const reading = screen.open();
+      void once(() => choose(reading));
     },
     book,
     cancel,
-    extend,
+    extend: () => once(extend),
     /** Reads the list again, if it is on screen. */
-    refresh: () => void (isOpen() && load()),
-    /** A change of account drops what was read and reads again. */
+    refresh: screen.refresh,
+    /** A change of account drops what was read and reads again. It does not wait for what the account before was doing. */
     account() {
-      reset();
-      if (isOpen()) void load();
+      running = null;
+      screen.account();
     },
     unregister: screen.unregister,
   };

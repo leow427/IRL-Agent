@@ -7,7 +7,9 @@ import { testRender } from "@opentui/solid";
 import { createSignal, Show } from "solid-js";
 import { adminListScreen } from "../../src/tui/admin-list";
 import { CardView } from "../../src/tui/card";
+import { createCalendarScreen } from "../../src/tui/calendar";
 import { createReadScreen } from "../../src/tui/read-screen";
+import { createScreenText } from "../../src/tui/screen";
 import { createTextEditor } from "../../src/tui/text-editor";
 import { screenTextWidth } from "../../src/view/profile";
 import { followColumns } from "../../src/view/width";
@@ -261,6 +263,133 @@ projects.open();
 await Bun.sleep(5);
 out.projects = await bannered(j);
 j.renderer.destroy();
+
+// PA-424: at any height every row of a screen's text is reached, also under a cursor, with its days and its keys in place.
+out.heightsOfText = [];
+for (const [width, height] of [[80, 24], [60, 15], [60, 8]] as const) {
+  const [cursor, setCursor] = createSignal(0);
+  const rowsOfText = Array.from({ length: 30 }, (_, i) => `Hour ${i + 1}.`);
+  const text = createScreenText("text");
+  const m = await testRender(
+    () => text.render({ lines: () => ["Title", "", "Days", ...rowsOfText, "Legend.", "", "First keys", "Last keys"], top: () => 3, selected: () => 3 + cursor() }),
+    { width, height },
+  );
+  const missed: string[] = [];
+  let kept = true;
+  for (let i = 0; i <= rowsOfText.length; i++) {
+    if (i < rowsOfText.length) setCursor(i);
+    else for (let n = 0; n < 3; n++) text.scrollBy(1);
+    for (let n = 0; n < 3; n++) await m.renderOnce();
+    const shown = m.captureCharFrame().split("\n").map((line) => line.replace(/[█▀▄]/g, "").trim());
+    if (!shown.includes(rowsOfText[i] ?? "Legend.")) missed.push(rowsOfText[i] ?? "Legend.");
+    kept &&= ["Days", "First keys", "Last keys"].every((line) => shown.includes(line));
+  }
+  (out.heightsOfText as unknown[]).push({ size: `${width}x${height}`, missed, kept });
+  m.renderer.destroy();
+}
+
+/** Draws the screen `name` at each size in turn, and returns what is on screen after a step. */
+const drawAt = async (name: string, width: number, height: number) => {
+  followColumns(() => width);
+  const m = await testRender(() => <Show when={route().name === name}>{render({})}</Show>, { width, height });
+  const on = async () => {
+    await Bun.sleep(5);
+    for (let i = 0; i < 3; i++) await m.renderOnce();
+    return m.captureCharFrame().split("\n").map((line) => line.replace(/[█▀▄]/g, "").trim());
+  };
+  return { on, m };
+};
+
+// The same for an admin list: each row with its detail is reached, then the header, and the keys stay, whole.
+out.lowLists = [];
+// Also under a tall header and after a failed read, and with rows wider than the screen.
+for (const [width, height, headers, wide, message] of [
+  [80, 24, 3, "", ""],
+  [80, 16, 3, "", ""],
+  [60, 15, 3, "", ""],
+  [60, 12, 3, "", ""],
+  [60, 20, 9, "", "It could not be read. ".repeat(5)],
+  [70, 12, 3, " wide".repeat(44), "It could not be read. ".repeat(5)],
+] as const) {
+  let refused = false;
+  const people = adminListScreen<number, number>(ctx as never, { account: () => 2, banner } as never, {
+    name: "admin_low",
+    title: "Low",
+    load: async () => (refused ? { ok: false, message } : { ok: true, value: 8 }),
+    view: (n, selected) => ({
+      header: Array.from({ length: headers }, (_, i) => `Header ${i + 1}.`),
+      rows: Array.from({ length: n }, (_, i) => ({ key: i, lines: [`Row ${i}.${wide}`, `more ${i}.`] })),
+      detail: [`Detail ${selected}.`],
+    }),
+    actions: ["a", "b", "c", "d", "g", "h"].map((key) => ({ id: key, key, label: "a longer action", run() {} })),
+  });
+  const { on, m } = await drawAt("admin_low", width, height);
+  people.open();
+  await on();
+  if (message !== "") (refused = true), press("r");
+  const missed: string[] = [];
+  const check = async (...wanted: string[]) => {
+    const frame = await on();
+    const keys = frame.filter((line) => /a longer action|refresh|Escape/.test(line)).join(" ");
+    if ((keys.match(/a longer action/g) ?? []).length !== 6 || !keys.includes("Escape: back")) missed.push("keys");
+    for (const line of wanted) if (!frame.some((l) => l.startsWith(line))) missed.push(line);
+  };
+  for (let i = 0; i < 8; i++) {
+    await check(`> Row ${i}.`, `more ${i}.`, `Detail ${i}.`);
+    press("down");
+  }
+  for (let i = 7; i >= 0; i--) {
+    await check(`> Row ${i}.`, `more ${i}.`, `Detail ${i}.`);
+    press("up");
+  }
+  for (let i = 0; i < 20; i++) (press("up"), await m.renderOnce());
+  await check("Low", "Header 1.");
+  (out.lowLists as unknown[]).push({ size: `${width}x${height}`, missed });
+  m.renderer.destroy();
+}
+
+// Up and Down go on past the first and the last row, and a smaller terminal brings the selected row back.
+const edges = createReadScreen(ctx as never, { call: async () => ({ ok: true, output: { projects: [] } }) } as never, { account: () => 2 } as never, {
+  name: "edges",
+  op: "admin_projects",
+  rows: () => 20,
+  view: (_, at) => [...["Above 1.", "Above 2."], ...Array.from({ length: 20 }, (_, i) => `${i === at ? ">" : " "} Row ${i}.`), "Below 1.", "Below 2.", "", "Keys"],
+});
+{
+  const { on, m } = await drawAt("edges", 60, 12);
+  edges.open();
+  await on();
+  for (let i = 0; i < 25; i++) (press("down"), await m.renderOnce());
+  const below = (await on()).includes("Below 2.");
+  for (let i = 0; i < 25; i++) (press("up"), await m.renderOnce());
+  const above = (await on()).includes("Above 1.");
+  m.resize(60, 40);
+  await on();
+  for (let i = 0; i < 15; i++) press("down");
+  await on();
+  m.resize(60, 12);
+  out.edges = { below, above, resized: (await on()).includes("> Row 15.") };
+  m.renderer.destroy();
+}
+
+// The calendar's days stay above every hour, and its legend is reached past the last one.
+const week = { bookings: [], blocks: [], time_zone: "America/Chicago", rules: { horizon_days: 14 } };
+const calendar = createCalendarScreen(ctx as never, { call: async () => ({ ok: true, output: week }) } as never, { account: () => 2 } as never, {} as never, () => Date.parse("2026-12-14T19:45:00Z"));
+{
+  const { on, m } = await drawAt("calendar", 60, 15);
+  calendar.open();
+  let days = 0;
+  let legend = false;
+  for (let i = 0; i < 24; i++) {
+    const frame = await on();
+    if (frame.some((line) => line.startsWith("Mon 14"))) days++;
+    legend ||= frame.some((line) => line.includes("the selected hour"));
+    press("down");
+  }
+  out.calendar = { days, legend };
+  m.renderer.destroy();
+}
+followColumns();
 
 /** A viewer's link longer than its dialog is wide, as a drag of the mouse over its rows copies it. */
 const link = `https://${"laboratory.".repeat(5)}example.edu/dashboard/open/AbC-dEf_GhIjKlMnOpQrSt`;

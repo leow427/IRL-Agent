@@ -47,7 +47,7 @@ function line(s: ClientState, ui: { modelIsIrl: boolean; modelLabel: string }, n
     case "connecting":
       return CONNECTING;
     case "signed_out":
-      return "IRL · not signed in · select the IRL model to sign in";
+      return "IRL · not signed in · send a message to sign in";
     case "client_too_old":
       return "IRL · update needed · run irl-update";
     case "unreachable":

@@ -50,6 +50,7 @@ export function state(over: Partial<ClientState> = {}): ClientState {
     service: "ok",
     updateAvailable: null,
     status: status(),
+    clockOffset: 0,
     hold: null,
     greeting: null,
     limits: null,

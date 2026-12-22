@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
-import { choiceTextWidth } from "../../src/view/booking";
-import { dialogTextWidth, screenTextWidth } from "../../src/view/profile";
+import { choiceTextWidth, dialogTextWidth, screenTextWidth } from "../../src/view/profile";
 import { type Column, keyLines, rowTextWidth, table } from "../../src/view/table";
 import { followColumns, widthOf, wrapText } from "../../src/view/width";
 

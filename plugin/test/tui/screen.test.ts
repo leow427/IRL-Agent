@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import type { Plugin } from "@opencode/plugin/tui";
-import { registerScreen } from "../../src/tui/screen";
+import "../support/jsx";
+
+const { registerScreen } = await import("../../src/tui/screen");
 
 type Screen = ReturnType<typeof registerScreen>;
 

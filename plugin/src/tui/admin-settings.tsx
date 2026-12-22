@@ -8,7 +8,7 @@ import { ask } from "./book";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
-import { modal } from "./read-screen";
+import { modal } from "./screen";
 import { createTextEditor } from "./text-editor";
 
 type Data = RpcOps["admin_settings"]["output"];

@@ -1,23 +1,21 @@
 import type { ScrollBoxRenderable } from "@opentui/core";
 import type { Plugin } from "@opencode/plugin/tui";
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
+import { useTerminalDimensions } from "@opentui/solid";
+import { createEffect, createMemo, createSignal, For, on } from "solid-js";
 import type { RpcOps } from "../rpc-ops";
 import { screenTextWidth } from "../view/profile";
-import { type AdminListRow, keyLines } from "../view/table";
+import { type AdminListRow, keyLines, rowTextWidth } from "../view/table";
 import { wrapText } from "../view/width";
 import type { Scope } from "./booking-scope";
 import type { IrlClient } from "./client";
-import { modal, type Shown } from "./read-screen";
-import { registerScreen } from "./screen";
+import { createReader, type Read, readOp } from "./read-screen";
+import { modal, registerScreen } from "./screen";
 import type { TextEditor } from "./text-editor";
-
-type Read<T> = { ok: true; value: T } | { ok: false; message: string };
 
 /** Reads one operation for an admin list's `load`. A service that cannot be reached is named with the key that tries again. */
 export async function read<K extends keyof RpcOps>(irl: IrlClient, op: K, input: RpcOps[K]["input"]): Promise<Read<RpcOps[K]["output"]>> {
-  const r = await irl.call(op, input);
-  if (r.ok) return { ok: true, value: r.output as RpcOps[K]["output"] };
-  return { ok: false, message: r.code === "network" ? "Could not reach the lab service. Press r to try again." : r.message };
+  const r = await readOp(irl, op, input);
+  return !r.ok && r.code === "network" ? { ok: false, message: "Could not reach the lab service. Press r to try again." } : r;
 }
 
 /**
@@ -25,7 +23,7 @@ export async function read<K extends keyof RpcOps>(irl: IrlClient, op: K, input:
  * again, and with `top` starts the next read that succeeds at its first row, or its first line without rows. `say` shows a
  * refusal as an error toast.
  */
-export type ListCtx<T, K> = { data: T; at: number; selected: K | null; reload(o?: { top?: boolean }): Promise<void>; say(message: string): void };
+export type ListCtx<T, K> = { data: T; at: number; selected: K | null; reload(o?: { top?: boolean }): Promise<Read<T> | null>; say(message: string): void };
 
 /**
  * A key of the list, the command `irl.{name}.{id}`. `run` returns false when the action does not apply, so the key
@@ -43,13 +41,15 @@ export interface ListAction<T, K> {
 
 /** The rows Page Up and Page Down move the selection by. */
 const PAGE = 10;
+/** Below this many rows the lines above and below the rows scroll with them, so that rows and keys fit (PA-424). */
+const LOW_ROWS = 24;
 
 /**
- * The list screen of `/admin` (PA-217, PA-223), tied to the account of `scope` as `createReadScreen` is: a reply that
- * arrives after the account changed is dropped, and a change of account drops what was read and reads again. It keeps
- * the last data when a read fails, with the reason below the rows, and its selection follows the row's key. The rows
- * scroll between the header and the keys, and a view without rows scrolls whole. Enter runs `enter`, or opens the
- * selected row's actions. Call it from the top level of setup, as `registerScreen` needs.
+ * The list screen of `/admin` (PA-217, PA-223), which reads with `createReader`, tied to the account of `scope`: a
+ * change of account drops what was read and reads again. It keeps the last data when a read fails, with the reason
+ * below the rows, and its selection follows the row's key. The rows scroll between the header and the keys, and a view
+ * without rows scrolls whole. Enter runs `enter`, or opens the selected row's actions. Call it from the top level of
+ * setup, as `registerScreen` needs.
  */
 export function adminListScreen<T, K extends number | string | object>(
   ctx: Plugin.Context,
@@ -66,23 +66,25 @@ export function adminListScreen<T, K extends number | string | object>(
     editor?: TextEditor;
   },
 ) {
-  const [shown, setShown] = createSignal<Shown<T> | null>(null);
-  const [message, setMessage] = createSignal<string | null>(null);
   /** The selected row's key, and its place among the rows, which is kept when the row is gone. */
   const [picked, setPicked] = createSignal<{ key: K; index: number } | null>(null);
-  /** The box of the selected row with the headings directly above it, and the row alone. */
+  /** The box of the selected row with the headings directly above it, and its detail in a low terminal, and the row alone. */
   const SELECTED = `irl-${spec.name}-selected`;
   const ROW = `irl-${spec.name}-row`;
   let scroll: ScrollBoxRenderable | undefined;
-  /** The newest read, so an older one that answers later is dropped, and how many have not answered. */
-  let newest = 0;
-  let reading = 0;
+  /** Whether the terminal is low. The screen reads its height once it is drawn. */
+  let low = () => false;
   /** Whether the next read that succeeds selects its first row. */
   let toTop = false;
-  const isOpen = () => {
-    const route = ctx.ui.router.current();
-    return route.type === "plugin" && route.name === spec.name;
-  };
+  const reader = createReader(scope, spec.load, () => {
+    const c = current();
+    if (toTop) {
+      setPicked(null);
+      if (c?.selected === null) scroll?.scrollTo(0);
+    } else if (c !== null && c.selected !== null) setPicked({ key: c.selected, index: c.index });
+    toTop = false;
+  });
+  const { shown } = reader;
 
   /** The view, the rows the selection moves over and the one selected now, or null when nothing is read. */
   function current() {
@@ -100,23 +102,9 @@ export function adminListScreen<T, K extends number | string | object>(
     return { ...view, at: s.at, data: s.value, choices: choices(view), index, row, selected: row?.key ?? null };
   }
 
-  async function load(o: { top?: boolean } = {}): Promise<void> {
-    const at = scope.account();
-    const mine = ++newest;
+  function load(o: { top?: boolean } = {}): Promise<Read<T> | null> {
     if (o.top) toTop = true;
-    reading++;
-    const r = await spec.load().finally(() => reading--);
-    if (mine !== newest || scope.account() !== at) return;
-    setMessage(r.ok ? null : r.message);
-    // With no account known yet, the state that names it reads again.
-    if (!r.ok || at === null) return;
-    const c = current();
-    if (toTop) {
-      setPicked(null);
-      if (c?.selected === null) scroll?.scrollTo(0);
-    } else if (c !== null && c.selected !== null) setPicked({ key: c.selected, index: c.index });
-    toTop = false;
-    setShown({ at, value: r.value });
+    return reader.load();
   }
 
   /**
@@ -124,9 +112,9 @@ export function adminListScreen<T, K extends number | string | object>(
    * one such request until the next layout, and its default alignment does nothing for a box as tall as the area.
    */
   function reveal(): void {
-    const { headings, selected } = draw();
+    const { headings, selected, detail } = draw();
     if (scroll === undefined || selected.length === 0) return;
-    const spare = scroll.viewport.height - headings.length - selected.length;
+    const spare = scroll.viewport.height - headings.length - selected.length - detail.length;
     scroll.scrollChildIntoView(spare < 0 ? ROW : SELECTED, spare > 0 ? undefined : { align: "start" });
   }
 
@@ -134,6 +122,8 @@ export function adminListScreen<T, K extends number | string | object>(
     const c = current();
     if (c === null || c.selected === null) return lines();
     const index = Math.max(0, Math.min(c.choices.length - 1, c.index + rows));
+    // Past the first or the last row the list scrolls, so the lines around the rows are reached too.
+    if (index === c.index) return lines();
     setPicked({ key: c.choices[index]!.key!, index });
     reveal();
   }
@@ -172,28 +162,26 @@ export function adminListScreen<T, K extends number | string | object>(
     { id: id("refresh"), title: "refresh", bind: "r", run: () => void load() },
     ...spec.actions.map((a) => ({ id: id(a.id), title: a.label, bind: a.key, run: () => run(a) })),
   ];
-  const keys: Plugin.KeymapCommand[] =
-    editor === undefined
-      ? listKeys
-      : [
-          ...listKeys.map((k) => ({ ...k, run: () => (editor.editing() === null ? k.run() : false) })),
-          { id: id("save"), title: "save", bind: "ctrl+s", run: () => (editor.editing() === null ? false : void editor.save()) },
-        ];
 
   /** The lines above the scrolling area, those in it before, of and after the selected row's box, and those below it. */
   const draw = () => {
     const c = current();
-    const m = message();
+    const m = reader.failure();
     const hasRow = c !== null && c.selected !== null;
-    const header = [spec.title, "", ...(c?.header ?? [])];
-    const rows = c?.rows ?? [];
-    const i = rows.findIndex((r) => r === c!.row);
+    const header = [spec.title, "", ...(c?.header ?? (m === null || reader.reading() ? ["Loading…"] : []))];
+    // Wrapped here and not by the terminal, so that `reveal` counts every line of a row wider than the screen.
+    const rows = (c?.rows ?? []).map((r) => ({ ...r, lines: r.lines.flatMap((l) => wrapText(l, rowTextWidth())) }));
+    const i = c?.rows.indexOf(c.row!) ?? -1;
     const plain = (list: typeof rows) => list.flatMap((r) => r.lines.map((l) => `  ${l}`));
     const selected = hasRow ? rows[i]!.lines.map((l, n) => (n === 0 ? `> ${l}` : `  ${l}`)) : [];
     // The selection cannot reach a heading, so the headings directly above the selected row are shown with it.
     const h = rows.slice(0, Math.max(0, i)).findLastIndex((r) => r.key !== null) + 1;
     const headings = hasRow ? plain(rows.slice(h, i)) : [];
     const [before, after] = hasRow ? [plain(rows.slice(0, h)), plain(rows.slice(i + 1))] : [[...header, ...plain(rows)], []];
+    const top = hasRow ? header : [];
+    if (low()) before.unshift(...top.splice(0));
+    const detail = c?.detail ?? [];
+    const gap = low() ? [] : [""];
     const hints = [
       ...(c === null ? [] : [hasRow ? "Up and Down: select" : "Up and Down: scroll"]),
       ...(hasRow && (spec.enter || rowActions.length > 0) ? [`Enter: ${enter.label}`] : []),
@@ -201,16 +189,18 @@ export function adminListScreen<T, K extends number | string | object>(
       "r: refresh",
       "Escape: back",
     ];
-    const foot = [...(c?.detail?.length ? ["", ...c.detail] : []), ...(m === null ? [] : ["", ...wrapText(m, screenTextWidth())]), "", ...keyLines(hints)];
-    return { top: hasRow ? header : [], before, headings, selected, after, foot, key: c?.selected };
+    const foot = [...(low() || detail.length === 0 ? [] : ["", ...detail]), ...(m === null ? [] : [...gap, ...wrapText(m, screenTextWidth())]), ...gap, ...keyLines(hints)];
+    return { top, before, headings, selected, detail: low() ? detail : [], after, foot, key: c?.selected };
   };
   const renderList = () => {
+    const terminal = useTerminalDimensions();
+    low = () => terminal().height < LOW_ROWS;
     // Built once per change and read by every row.
     const drawn = createMemo(draw);
     // A filter or a refresh can move the selected row, change its lines or select another. Only that scrolls, so a status
     // that arrives does not undo the mouse wheel. A new size, as of the keys below, or a new visit scrolls too.
     const place = createMemo(
-      () => [drawn().before.length, drawn().headings.length, drawn().selected.length, drawn().key],
+      () => [drawn().before.length, drawn().headings.length, drawn().selected.length, drawn().detail.length, drawn().key],
       undefined,
       { equals: (a, b) => Bun.deepEquals(a, b) },
     );
@@ -231,6 +221,7 @@ export function adminListScreen<T, K extends number | string | object>(
               <box id={ROW} flexDirection="column">
                 <For each={drawn().selected}>{(line) => <text>{line}</text>}</For>
               </box>
+              <For each={drawn().detail}>{(line) => <text>{line}</text>}</For>
             </box>
             <For each={drawn().after}>{(line) => <text>{line}</text>}</For>
           </box>
@@ -241,16 +232,8 @@ export function adminListScreen<T, K extends number | string | object>(
       </box>
     );
   };
-  const render = () =>
-    editor === undefined ? (
-      renderList()
-    ) : (
-      <Show when={editor.editing()} fallback={renderList()}>
-        {(e) => editor.render(e)}
-      </Show>
-    );
-  const screen = registerScreen(ctx, spec.name, render, keys, editor?.escape);
-  const reset = () => (setShown(null), setMessage(null), setPicked(null));
+  const screen = registerScreen(ctx, spec.name, editor?.over(renderList) ?? renderList, editor?.keys(spec.name, listKeys) ?? listKeys, editor?.escape);
+  const reset = () => (reader.reset(), setPicked(null));
   return {
     open() {
       reset();
@@ -261,12 +244,12 @@ export function adminListScreen<T, K extends number | string | object>(
     account() {
       editor?.drop();
       reset();
-      if (isOpen()) void load();
+      if (screen.isOpen()) void load();
     },
     /** Whether the screen is on screen. */
-    isOpen,
+    isOpen: screen.isOpen,
     /** Reads again for a timer: only on screen, and never over a read that has not answered, so its failure is shown. Returns whether it reads. */
-    refresh: (): boolean => isOpen() && reading === 0 && (void load(), true),
+    refresh: (): boolean => screen.isOpen() && !reader.reading() && (void load(), true),
     unregister: screen.unregister,
   };
 }

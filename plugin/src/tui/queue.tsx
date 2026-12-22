@@ -1,6 +1,5 @@
 import type { ReleaseResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
-import { createMemo, For } from "solid-js";
 import { isKnown } from "../core/replies";
 import type { ClientState } from "../core/store";
 import { BOOKING_COPY, releaseText } from "../view/booking";
@@ -10,7 +9,7 @@ import { ask } from "./book";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
-import { registerScreen } from "./screen";
+import { createScreenText, registerScreen } from "./screen";
 
 /**
  * `/queue` (S-18, S-19) from the live status, with `j` to join and `l` to leave, and `/release` (S-05, PA-98), which
@@ -25,18 +24,15 @@ export function createQueueScreen(ctx: Plugin.Context, irl: IrlClient, choice: C
     if (!s?.status || userId === undefined || !applies(s.status)) return false;
     void irl.call(op, { user_id: userId }).then((r) => void (r.ok || error(r.message)));
   };
+  const text = createScreenText("queue");
   const keys: Plugin.KeymapCommand[] = [
+    { id: "irl.queue.down", bind: "down", run: () => text.scrollBy(1) },
+    { id: "irl.queue.up", bind: "up", run: () => text.scrollBy(-1) },
+    ...text.pageKeys,
     { id: "irl.queue.join", title: "Join the queue", bind: "j", run: queue("join_queue", (s) => s.queue.your_position === null && !s.machine.held_by_you && isKnown(s)) },
     { id: "irl.queue.leave", title: "Leave the queue", bind: "l", run: queue("leave_queue", (s) => s.queue.your_position !== null) },
   ];
-  const render = () => {
-    const lines = createMemo(() => queueScreen(state()?.status ?? null, now(), state()?.service === "mismatch"));
-    return (
-      <box flexDirection="column" paddingLeft={2} paddingTop={1}>
-        <For each={lines()}>{(line) => <text>{line}</text>}</For>
-      </box>
-    );
-  };
+  const render = () => text.render({ lines: () => queueScreen(state()?.status ?? null, now(), state()?.service === "mismatch") });
   const screen = registerScreen(ctx, "queue", render, keys);
 
   return {

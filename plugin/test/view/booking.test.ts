@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { CalendarResponse, OwnBookingsResponse } from "../../src/core/replies";
-import { BOOK_KEYS, choiceTextWidth, bookConfirm, bookingChoices, bookScreen, cancelText, extendOptions, releaseText, runningBooking, upcoming } from "../../src/view/booking";
+import { choiceTextWidth } from "../../src/view/profile";
+import { BOOK_KEYS, bookConfirm, bookingChoices, bookScreen, cancelText, extendOptions, releaseText, runningBooking, upcoming } from "../../src/view/booking";
 import { isOnStep, localMidnight, nextDay } from "../../../service/src/scheduler/lab-time";
 import { formatLocalTime } from "../../src/view/time";
 import { widthOf } from "../../src/view/width";

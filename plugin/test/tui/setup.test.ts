@@ -6,28 +6,19 @@ import { noticeText, RECORDS_TITLE, UPDATE_DIALOG, updateToast } from "../../src
 import type { ClientState } from "../../src/core/store";
 import { SETTINGS, type SettingKey } from "../../../service/src/settings";
 import { settingsCatalog } from "../../../service/src/settings-info";
-import { DISCARD_TEXT, dialogTextRows, PROFILE_EDITOR, SCROLL_HINT, tooLong } from "../../src/view/profile";
+import { BOOKING_COPY } from "../../src/view/booking";
+import { changedElsewhere, DISCARD_TEXT, dialogTextRows, PROFILE_CHANGED, PROFILE_EDITOR, SCROLL_HINT, tooLong } from "../../src/view/profile";
 import type { Alert } from "@irl/shared";
 import type { BookingInfo } from "../../src/core/replies";
 import { labDay, labInstant } from "../../src/view/time";
 import { widthOf } from "../../src/view/width";
+import { terminal } from "../support/jsx";
 import { at, booking, MIN, NOW, state, status } from "../support/status-fixtures";
 import { usage as usageFixture } from "../support/usage-fixture";
 
-// OpenCode's runtime modules are not installed (PA-101): the TUI part's `define` calls return their argument, and JSX
-// builds plain objects, since nothing is drawn here.
+// OpenCode's runtime modules are not installed (PA-101): the TUI part's `define` calls return their argument.
 mock.module("@opencode/plugin/tui", () => ({ Plugin: { define: (p: unknown) => p } }));
 mock.module("@opencode/plugin/rpc", () => ({ Rpc: { define: (d: unknown) => d } }));
-const jsx = (type: unknown, props: unknown) => ({ type, props });
-const runtime = () => ({ jsx, jsxs: jsx, jsxDEV: jsx, Fragment: (p: unknown) => p });
-// Bun names the runtime from the nearest configuration, which differs between the root and the plugin folder.
-/** The terminal's size, which OpenTUI's hook reports to a dialog. */
-const terminal = { width: 80, height: 24 };
-mock.module("@opentui/solid", () => ({ useTerminalDimensions: () => () => terminal }));
-for (const source of ["@opentui/solid", "react"]) {
-  mock.module(`${source}/jsx-runtime`, runtime);
-  mock.module(`${source}/jsx-dev-runtime`, runtime);
-}
 
 test("every key layer is created with no Solid owner, as OpenCode runs setup, so it falls back to the host's", async () => {
   const { default: plugin } = (await import("../../src/tui/index")) as unknown as { default: { setup(ctx: unknown): Promise<() => void> } };
@@ -367,7 +358,7 @@ test("a notice due again after OK is not shown again in the same run", async () 
   const d = await drive();
   d.send(state({ noticeDue: true }));
   await settle();
-  d.key("irl.notice.ok", "return");
+  d.key("irl.choice.press", "return");
   d.send(state());
   await settle();
   d.send(state({ noticeDue: true }));
@@ -423,7 +414,7 @@ test("a sign-out while the notice is read shows nothing, and the next account co
   d.send(state({ account: OTHER, noticeDue: true }));
   await settle();
   expect(titles(d)).toEqual([RECORDS_TITLE]);
-  d.key("irl.notice.ok", "return");
+  d.key("irl.choice.press", "return");
   expect(d.shown.inputs.filter((i) => i.op === "notice_seen")).toEqual([{ op: "notice_seen", input: { user_id: 99, notice: "Recorded." } }]);
   d.cleanup();
 });
@@ -450,7 +441,7 @@ test("the notice shows once after a first sign-in, with the welcome title", asyn
   d.send(greeted);
   await settle();
   expect(d.shown.renders.at(-1)!().props.text().title).toBe("Welcome to IRL Agent");
-  d.key("irl.notice.ok", "return");
+  d.key("irl.choice.press", "return");
   expect(d.open()).toBe(false);
   d.send(greeted);
   await settle();
@@ -633,6 +624,14 @@ function find(node: any, pred: (e: El) => boolean): El | undefined {
   if (!node || typeof node !== "object" || !("props" in node)) return undefined;
   return pred(node) ? node : (find(node.props.children, pred) ?? find(node.props.fallback, pred));
 }
+/** Every line a screen draws, from its top to its keys. */
+function drawnLines(node: any): string[] {
+  if (Array.isArray(node)) return node.flatMap(drawnLines);
+  if (!node || typeof node !== "object" || !("props" in node)) return [];
+  if (Array.isArray(node.props.each)) return node.props.each;
+  // A screen with a text editor draws its text while nothing is edited.
+  return drawnLines(typeof node.props.children === "function" ? node.props.fallback : node.props.children);
+}
 type Driven = Awaited<ReturnType<typeof drive>>;
 const REVIEW = "Your profile has changed";
 /** The words of the button that Enter presses in the question on screen. */
@@ -646,7 +645,7 @@ const titles = (d: Driven) => d.shown.renders.map((r) => r().props.text?.()?.tit
 function screenLines(d: Driven): string[] | null {
   const view = d.screen("profile");
   if (view.props.when) return null;
-  return find(view.props.fallback, (e) => Array.isArray(e.props.each))!.props.each;
+  return drawnLines(view.props.fallback);
 }
 /** Draws the editor and gives it a text area holding its initial text, as the host does. */
 function editor(d: Driven, name = "profile") {
@@ -1230,7 +1229,7 @@ async function withMemory() {
   return { d, memory };
 }
 /** The lines of `/memory`. */
-const memoryLines = (d: Driven): string[] => find(d.screen("memory"), (e) => Array.isArray(e.props.each))!.props.each;
+const memoryLines = (d: Driven): string[] => drawnLines(d.screen("memory"));
 
 test("/memory: the selection moves, e edits in a prompt, and d, p and f ask first with Keep selected", async () => {
   const { d } = await withMemory();
@@ -1280,7 +1279,7 @@ test("/memory: o turns memory off for the account shown, and another account sig
   memory.value = { ...memory.value, enabled: false };
   await settle();
   expect(d.shown.inputs).toContainEqual({ op: "memory_toggle", input: { user_id: 2, enabled: false } });
-  expect(memoryLines(d).at(-1)).toBe("f forget everything   o turn memory on");
+  expect(memoryLines(d).at(-1)).toBe("f forget everything   o turn memory on   r refresh");
   d.key("irl.memory.toggle", "o");
   await settle();
   expect(d.shown.inputs).toContainEqual({ op: "memory_toggle", input: { user_id: 2, enabled: true } });
@@ -1314,6 +1313,11 @@ async function until(cond: () => boolean): Promise<void> {
 const LAB = "America/Chicago";
 const RULES = { step_minutes: 15, lead_minutes: 30, horizon_days: 7, daily_cap_minutes: 300, quiet_release_minutes: 30, still_there_lead_minutes: 5 };
 afterEach(() => void setSystemTime());
+/** A second passes for the text editor, which ignores a save right after a refusal. */
+let passed = 0;
+const elapsed = performance.now.bind(performance);
+spyOn(performance, "now").mockImplementation(() => elapsed() + passed);
+const readRefusal = () => void (passed += 1000);
 /**
  * A driven TUI part whose calendar and own bookings answer `data`, signed in as Person B (account 2), on Monday 14 at
  * 1:45 PM lab time. `hold.calendar`, when set, is awaited before the calendar answers, and `answer` answers first.
@@ -1336,7 +1340,9 @@ async function withBookings(own: BookingInfo[] = [], answer: (op: string, input:
   d.send(state());
   return { d, data, hold };
 }
-const lines = (d: Driven, name: string): string[] => find(d.screen(name), (e) => Array.isArray(e.props.each))!.props.each;
+const lines = (d: Driven, name: string): string[] => drawnLines(d.screen(name));
+/** Whether a screen shows what it read, or why it could not. */
+const loaded = (d: Driven, name: string) => lines(d, name)[0] !== "Loading…";
 const inputs = (d: Driven, op: string) => d.shown.inputs.filter((i) => i.op === op).map((i) => i.input);
 /** Monday 14, 11 PM to midnight on the lab's clock: Person B's own booking, upcoming at the fixed time. */
 const ownToday = () => {
@@ -1406,7 +1412,7 @@ test("/book: another account signing in closes the open question, books nothing 
 test("/calendar: the cursor moves, ] and [ change the week, Enter shows the hour, b books from it and c cancels one's own", async () => {
   const { d } = await withBookings([ownToday()]);
   d.command("irl.calendar");
-  await until(() => lines(d, "calendar").length > 0);
+  await until(() => loaded(d, "calendar"));
   expect(lines(d, "calendar")[0]).toContain(`times in the lab's zone, ${LAB}`);
   const first = inputs(d, "calendar").at(-1);
   d.key("irl.calendar.next", "]");
@@ -1489,7 +1495,7 @@ test("/book and /release open no question over a dialog that opened while they r
   expect(d.open()).toBe(true);
   const dialogs = d.shown.dialogs;
   release();
-  await until(() => lines(d, "book").length > 0);
+  await until(() => loaded(d, "book"));
   await settle();
   expect(d.shown.selects).toEqual([]);
   expect(d.shown.dialogs).toBe(dialogs);
@@ -1543,7 +1549,7 @@ test("/calendar in a 50-column terminal draws no line wider than the screen's 46
   terminal.width = 50;
   try {
     d.command("irl.calendar");
-    await until(() => lines(d, "calendar").length > 0);
+    await until(() => loaded(d, "calendar"));
     for (const l of lines(d, "calendar")) expect(widthOf(l)).toBeLessThanOrEqual(46);
   } finally {
     terminal.width = 80;
@@ -1654,12 +1660,13 @@ test("the booking flow reads 14 days of the calendar, and an account change whil
   const read = inputs(d, "calendar").find((i) => i.from !== undefined)!;
   expect(Date.parse(read.to) - Date.parse(read.from)).toBe(14 * 24 * 60 * MIN);
   d.escape();
+  await settle();
   let release!: () => void;
   hold.calendar = new Promise((r) => (release = r));
   d.key("irl.book.new", "b");
   d.send(state({ account: OTHER }));
   release();
-  await until(() => inputs(d, "own_bookings").length >= 4);
+  await until(() => inputs(d, "own_bookings").length === 3);
   await settle();
   expect(d.shown.selects.length).toBe(1);
   d.cleanup();
@@ -1721,7 +1728,7 @@ async function withRecords(role: "staff" | "admin" = "staff", answer: (op: strin
 test("/records: s asks for the folder, the TUI's by default, then asks to save to the file, and saves for the account shown", async () => {
   const { d } = await withRecords();
   d.command("irl.records");
-  await until(() => lines(d, "records").length > 0);
+  await until(() => loaded(d, "records"));
   expect(lines(d, "records")).toContain("  A keyed hash of your student ID is stored. No one can see it.");
   d.key("irl.records.save", "s");
   await until(() => d.shown.prompts.length === 1);
@@ -1754,7 +1761,7 @@ test("/records: s asks for the folder, the TUI's by default, then asks to save t
 test("/devices: d asks with Keep it selected and removes for the account shown, c turns the code on, g shows the code once", async () => {
   const { d } = await withRecords();
   d.command("irl.devices");
-  await until(() => lines(d, "devices").length > 0);
+  await until(() => loaded(d, "devices"));
   expect(lines(d, "devices")[4]).toBe("> Test laptop · macOS · this device");
   d.key("irl.devices.down", "down");
   expect(lines(d, "devices")[6]).toBe("> Second laptop · Linux");
@@ -1790,7 +1797,7 @@ test("/devices: d asks with Keep it selected and removes for the account shown, 
 test("/devices: a refusal is shown in the service's words and the list read again, and another account closes the question and reads again", async () => {
   const { d } = await withRecords("staff", (op) => (op === "set_require_code" ? { ok: false, code: "restricted_device", message: "This device has limited rights for its first 24 hours." } : undefined));
   d.command("irl.devices");
-  await until(() => lines(d, "devices").length > 0);
+  await until(() => loaded(d, "devices"));
   d.key("irl.devices.code", "c");
   await until(() => d.shown.calls.filter((c) => c === "devices").length === 2);
   expect(d.shown.toasts).toEqual([{ message: "This device has limited rights for its first 24 hours.", variant: "error" }]);
@@ -1806,8 +1813,8 @@ test("/devices: a refusal is shown in the service's words and the list read agai
 test("/notice shows the notice and the usage rules, and /admin for a staff account explains and calls nothing", async () => {
   const { d } = await withRecords();
   d.command("irl.notice");
-  await until(() => lines(d, "notice").length > 0);
-  expect(lines(d, "notice")).toEqual(["The notice and the usage rules", "", "Recorded.", "", "Rules.", "", "Memory notes stay on this laptop. See /memory.", "", "Escape: back"]);
+  await until(() => loaded(d, "notice"));
+  expect(lines(d, "notice")).toEqual(["The notice and the usage rules", "", "Recorded.", "", "Rules.", "", "Memory notes stay on this laptop. See /memory.", "", "r: refresh · Escape: back"]);
   d.command("irl.admin");
   expect(lines(d, "admin")[0]).toBe("Only admins can open the admin screens.");
   expect(d.key("irl.admin.open", "return")).toBe(false);
@@ -1825,7 +1832,7 @@ test("/admin for an admin opens Projects, where a adds, n renames and x archives
   d.command("irl.admin");
   expect(lines(d, "admin")).toContain("  4  Projects");
   d.key("irl.admin.open", "4");
-  await until(() => lines(d, "admin_projects").length > 0);
+  await until(() => loaded(d, "admin_projects"));
   expect(lines(d, "admin_projects")[2]).toBe("> Robot arm · active");
   d.key("irl.admin_projects.add", "a");
   await until(() => d.shown.prompts.length === 1);
@@ -1867,7 +1874,7 @@ test("PA-117: a records screen drops a reply that arrives after another account 
   const { d } = await withRecords("staff", (op) => (op === "devices" ? (++reads === 1 ? late.then(() => own("Person B's laptop")) : own("Person C's laptop")) : undefined));
   d.command("irl.devices");
   d.send(state({ account: OTHER }));
-  await until(() => lines(d, "devices").length > 0);
+  await until(() => loaded(d, "devices"));
   release();
   await settle();
   expect(lines(d, "devices")[4]).toBe("> Person C's laptop · macOS · this device");
@@ -1878,14 +1885,14 @@ test("records dialogs: an account change closes the save prompt and the code ale
   let release!: () => void;
   const { d } = await withRecords("staff", (op) => (op === "issue_code" ? new Promise((r) => (release = () => r({ ok: true, output: { code: "654321", expires_at: at(10 * MIN) } }))) : undefined));
   d.command("irl.records");
-  await until(() => lines(d, "records").length > 0);
+  await until(() => loaded(d, "records"));
   d.key("irl.records.save", "s");
   await until(() => d.open());
   d.send(state({ account: OTHER }));
   expect(d.open()).toBe(false);
   d.send(state());
   d.command("irl.devices");
-  await until(() => lines(d, "devices").length > 0);
+  await until(() => loaded(d, "devices"));
   d.key("irl.devices.generate", "g");
   await until(() => release !== undefined);
   d.send(state({ account: OTHER }));
@@ -1894,7 +1901,7 @@ test("records dialogs: an account change closes the save prompt and the code ale
   expect(d.shown.alerts).toEqual([]);
   // The alert itself closes when the account changes.
   d.send(state());
-  await until(() => lines(d, "devices").length > 0);
+  await until(() => loaded(d, "devices"));
   d.key("irl.devices.generate", "g");
   release();
   await until(() => d.shown.alerts.length === 1);
@@ -1909,7 +1916,7 @@ test("records dialogs: an answer given just before another account signs in chan
   d.send(state({ account: ADMIN_B }));
   // The save prompt answered, then the account changes: no question follows.
   d.command("irl.records");
-  await until(() => lines(d, "records").length > 0);
+  await until(() => loaded(d, "records"));
   d.key("irl.records.save", "s");
   await until(() => d.shown.prompts.length === 1);
   d.pick("/work/records");
@@ -1918,7 +1925,7 @@ test("records dialogs: an answer given just before another account signs in chan
   expect(titles(d)).toEqual([]);
   // The save question answered, then the account changes: nothing is saved.
   d.send(state({ account: ADMIN_B }));
-  await until(() => lines(d, "records").length > 0);
+  await until(() => loaded(d, "records"));
   d.key("irl.records.save", "s");
   await until(() => d.shown.prompts.length === 2);
   d.pick("/work/records");
@@ -1930,7 +1937,7 @@ test("records dialogs: an answer given just before another account signs in chan
   // Remove pressed, then the account changes: nothing is removed.
   d.send(state({ account: ADMIN_B }));
   d.command("irl.devices");
-  await until(() => lines(d, "devices").length > 0);
+  await until(() => loaded(d, "devices"));
   d.key("irl.devices.remove", "d");
   await until(() => titles(d).length === 2);
   d.key("irl.choice.left", "left");
@@ -1942,7 +1949,7 @@ test("records dialogs: an answer given just before another account signs in chan
   d.send(state({ account: ADMIN_B }));
   d.command("irl.admin");
   d.key("irl.admin.open", "4");
-  await until(() => lines(d, "admin_projects").length > 0);
+  await until(() => loaded(d, "admin_projects"));
   d.key("irl.admin_projects.add", "a");
   await until(() => d.shown.prompts.length === 3);
   d.pick("Drone");
@@ -1956,10 +1963,10 @@ test("PA-146: s, a and n open no prompt over another dialog, and closing the plu
   const { d } = await withRecords("admin");
   d.send(state({ account: ADMIN_B }));
   d.command("irl.records");
-  await until(() => lines(d, "records").length > 0);
+  await until(() => loaded(d, "records"));
   d.command("irl.admin");
   d.key("irl.admin.open", "4");
-  await until(() => lines(d, "admin_projects").length > 0);
+  await until(() => loaded(d, "admin_projects"));
   d.send(state({ account: ADMIN_B, status: CARD() }));
   expect(d.open()).toBe(true);
   const dialogs = d.shown.dialogs;
@@ -1983,13 +1990,13 @@ test("c turns the code off, x restores an archived project, and another account 
   data.devices.require_code.enabled = true;
   data.projects = [{ id: 1, name: "Robot arm", active: false }];
   d.command("irl.devices");
-  await until(() => lines(d, "devices").length > 0);
+  await until(() => loaded(d, "devices"));
   d.key("irl.devices.code", "c");
   await until(() => inputs(d, "set_require_code").length === 1);
   expect(inputs(d, "set_require_code")).toEqual([{ user_id: 2, enabled: false }]);
   d.command("irl.admin");
   d.key("irl.admin.open", "4");
-  await until(() => lines(d, "admin_projects").length > 0);
+  await until(() => loaded(d, "admin_projects"));
   d.key("irl.admin_projects.archive", "x");
   await until(() => inputs(d, "admin_update_project").length === 1);
   expect(inputs(d, "admin_update_project")).toEqual([{ user_id: 2, id: 1, active: true }]);
@@ -2005,11 +2012,11 @@ test("/records shows nothing of Person B once Person C signs in, and reads Perso
     op === "usage" ? { ok: true, output: ++reads === 1 ? usageFixture() : usageFixture({ account: { ...usageFixture().account, id: 99, display_name: "Person C" } }) } : undefined,
   );
   d.command("irl.records");
-  await until(() => lines(d, "records").length > 0);
+  await until(() => loaded(d, "records"));
   expect(lines(d, "records")).toContain("  Person B · staff · since 2026-12-01");
   d.send(state({ account: OTHER }));
   await until(() => reads === 2);
-  await until(() => lines(d, "records").length > 0);
+  await until(() => loaded(d, "records"));
   expect(lines(d, "records")).toContain("  Person C · staff · since 2026-12-01");
   expect(lines(d, "records").join("\n")).not.toContain("Person B");
   d.cleanup();
@@ -2024,13 +2031,13 @@ test("a refused read shows the service's words on each records screen", async ()
     ["irl.notice", "notice", "notice"],
   ] as const) {
     d.command(command);
-    await until(() => lines(d, screen).length > 0);
-    expect(lines(d, screen)).toEqual([`Refused: ${op}.`, "", "Escape: back"]);
+    await until(() => loaded(d, screen));
+    expect(lines(d, screen)).toEqual([`Refused: ${op}.`, "", "r: refresh · Escape: back"]);
   }
   d.command("irl.admin");
   d.key("irl.admin.open", "4");
-  await until(() => lines(d, "admin_projects").length > 0);
-  expect(lines(d, "admin_projects")).toEqual(["Refused: admin_projects.", "", "Escape: back"]);
+  await until(() => loaded(d, "admin_projects"));
+  expect(lines(d, "admin_projects")).toEqual(["Refused: admin_projects.", "", "r: refresh · Escape: back"]);
   d.cleanup();
 });
 
@@ -2038,7 +2045,7 @@ test("PA-146: a code that arrives while a card is on screen is not shown over it
   let release!: () => void;
   const { d } = await withRecords("staff", (op) => (op === "issue_code" ? new Promise((r) => (release = () => r({ ok: true, output: { code: "654321", expires_at: at(10 * MIN) } }))) : undefined));
   d.command("irl.devices");
-  await until(() => lines(d, "devices").length > 0);
+  await until(() => loaded(d, "devices"));
   d.key("irl.devices.generate", "g");
   await until(() => release !== undefined);
   d.send(state({ status: CARD() }));
@@ -2130,7 +2137,7 @@ test("PA-217: r reads Projects again", async () => {
   const { d } = await withRecords("admin");
   d.command("irl.admin");
   d.key("irl.admin.open", "4");
-  await until(() => lines(d, "admin_projects").length > 0);
+  await until(() => loaded(d, "admin_projects"));
   d.key("irl.admin_projects.refresh", "r");
   await until(() => count(d, "admin_projects") === 2);
   d.cleanup();
@@ -3108,9 +3115,8 @@ test("a person's profile is read-only until e, and a save carries the digest sho
   d.cleanup();
 });
 
-test("Review Focus 3: a refused save shows the service's message and keeps the admin's text until they leave it", async () => {
-  const message = "The profile changed since it was read.";
-  const { d, on, lines, editing } = await withPersonProfile((op) => (op === "admin_put_profile" ? { ok: false, code: "invalid_state", message, details: { reason: "profile_changed" } } : undefined));
+test("PA-426: a refused save says who changed the profile and keeps the admin's text until they leave it", async () => {
+  const { d, on, lines, editing } = await withPersonProfile((op) => (op === "admin_put_profile" ? { ok: false, code: "invalid_state", message: "The profile changed since it was read.", details: { reason: "profile_changed" } } : undefined));
   on("edit", "e");
   const area = editor(d, "admin_profile");
   area.type("x".repeat(8001));
@@ -3119,9 +3125,10 @@ test("Review Focus 3: a refused save shows the service's message and keeps the a
   expect(d.shown.toasts).toEqual([{ message: tooLong(8001), variant: "error" }]);
   expect(d.shown.calls).not.toContain("admin_put_profile");
   area.type("Changed.");
+  readRefusal();
   on("save", "ctrl+s");
   await until(() => d.shown.toasts.length === 2);
-  expect(d.shown.toasts[1]).toEqual({ message, variant: "error" });
+  expect(d.shown.toasts[1]).toEqual({ message: changedElsewhere("Last changed by the person on 2026-12-14 12:45 PM."), variant: "error" });
   // The screen behind reads the newer profile.
   expect(count(d, "admin_profile")).toBe(2);
   expect(editing()).not.toBeNull();
@@ -3998,6 +4005,7 @@ test("Review Focus 3: a text that another admin changed since it was opened is r
   press("enter", "return");
   const area = editor(d, "admin_settings");
   const save = async (toasts: number) => {
+    readRefusal();
     press("save", "ctrl+s");
     await settle();
     expect(d.shown.toasts).toEqual(Array(toasts).fill({ message: "Another admin changed this text since you opened it. Save again to replace it with yours, or press Escape to leave yours and see it.", variant: "error" }));
@@ -4035,12 +4043,14 @@ test("Settings: a text opens in the text area, which keeps it until it is saved"
   press("save", "ctrl+s");
   await until(() => d.shown.toasts.length === 1);
   area.type("x".repeat(8001));
+  readRefusal();
   press("save", "ctrl+s");
   await until(() => d.shown.toasts.length === 2);
   expect(d.shown.toasts.map((t: any) => t.message)).toEqual(["Write a text. It cannot be empty.", "Invalid setting value. Up to 4,000 characters."]);
   expect(editing()).not.toBeNull();
   refuse = false;
   area.type("Two\nlines, 1,000 words.");
+  readRefusal();
   press("save", "ctrl+s");
   await until(() => editing() === null);
   expect(sent().at(-1)).toEqual({ user_id: 2, key: "notice.usage_rules_text", value: "Two\nlines, 1,000 words." });
@@ -5066,4 +5076,242 @@ test("PA-423: with values of a later release no key joins the queue, cancels a b
   expect(s.d.shown.prompts).toEqual([]);
   expect(s.sent()).toEqual([]);
   s.d.cleanup();
+});
+
+/** Answers each call of one operation when the test releases it, in any order. */
+function heldReads() {
+  const calls: Array<(output: unknown) => void> = [];
+  return { calls, answer: () => new Promise((r) => void calls.push((output) => r({ ok: true, output }))) };
+}
+
+test("PA-425: on every screen that reads, r reads again, and an older reply that answers later is dropped", async () => {
+  const device = (name: string) => ({ devices: [{ id: 1, name, platform: "macOS", enrolled_at: at(0), last_used_at: at(0), limited_until: null, current: true }], require_code: { enabled: false, enforced_by_role: false } });
+  const week = (name: string) => ({ bookings: [booking(5, name, at(0), at(60 * MIN))], blocks: [], time_zone: LAB, rules: RULES });
+  const mine = (id: number) => ({ bookings: [booking(id, "Person B", at(id * 24 * 60 * MIN), at(id * 24 * 60 * MIN + 60 * MIN), { yours: true })], cap: [] });
+  const cases: Array<[name: string, command: string, op: string, older: unknown, newer: unknown, old: string, fresh: string]> = [
+    ["devices", "irl.devices", "devices", device("Old laptop"), device("New laptop"), "Old laptop", "New laptop"],
+    ["records", "irl.records", "usage", usageFixture({ account: { ...usageFixture().account, display_name: "Person Old" } }), usageFixture(), "Person Old", "Person B"],
+    ["profile", "irl.profile", "profile", { accepted: null, current: null }, { accepted: ACCEPTED, current: CURRENT }, "Nothing here.", CURRENT.body],
+    ["memory", "irl.memory", "memory", { user_id: 2, enabled: false, notes: null, problem: null, budgets: { style: 1, project: 1 } }, { user_id: 2, enabled: true, notes: NOTES, problem: null, budgets: { style: 2000, project: 2000 } }, "turn memory on", "Uses tabs."],
+    ["calendar", "irl.calendar", "calendar", week("Old"), week("New"), "Old", "New"],
+    ["book", "irl.book", "own_bookings", mine(1), mine(2), "Tue 15", "Wed 16"],
+  ];
+  for (const [name, command, op, older, newer, old, fresh] of cases) {
+    const reads = heldReads();
+    let hold = false;
+    const { d } = await withBookings([], (o) => (hold && o === op ? reads.answer() : o === op ? { ok: true, output: newer } : undefined));
+    d.command(command);
+    expect([name, lines(d, name)]).toEqual([name, ["Loading…", "", "r: refresh · Escape: back"]]);
+    await until(() => loaded(d, name));
+    d.escape();
+    await settle();
+    hold = true;
+    d.key(`irl.${name}.refresh`, "r");
+    d.key(`irl.${name}.refresh`, "r");
+    await until(() => reads.calls.length === 2);
+    reads.calls[1]!(newer);
+    await settle();
+    reads.calls[0]!(older);
+    await settle();
+    const text = lines(d, name).join("\n");
+    expect([name, text.includes(fresh), text.includes(old)]).toEqual([name, true, false]);
+    expect([name, lines(d, name).slice(-2).join(" ")]).toEqual([name, expect.stringMatching(/r:? refresh/)]);
+    d.cleanup();
+  }
+});
+
+const TOO_MANY = { ok: false, code: "rate_limited", message: "Too many requests. Try again in a minute." };
+/** Runs the refusals of decision 12 in an open editor: `theirs` changes the profile elsewhere. */
+async function savesOverTwoChanges(d: Driven, save: () => unknown, area: { type(text: string): void }, theirs: (digest: string) => void, op: string, busy: { on: boolean }) {
+  area.type("Mine.");
+  for (const digest of ["d2", "d3"]) {
+    const n = d.shown.toasts.length;
+    theirs(digest);
+    save();
+    await until(() => d.shown.toasts.length > n);
+    expect((d.shown.toasts.at(-1) as { message: string }).message).toContain("Save again to replace that change with it.");
+    // The second press of a habitual double save is not the person's answer.
+    const sent = inputs(d, op).length;
+    save();
+    await settle();
+    expect(inputs(d, op).length).toBe(sent);
+    readRefusal();
+  }
+  // Another refusal, as of too many requests, says nothing of a change, so it takes no newer copy as the one replaced.
+  theirs("d4");
+  busy.on = true;
+  save();
+  await until(() => (d.shown.toasts.at(-1) as { message: string }).message === TOO_MANY.message);
+  busy.on = false;
+  readRefusal();
+  save();
+  await until(() => inputs(d, op).length === 4);
+  await settle();
+  expect((d.shown.toasts.at(-1) as { message: string }).message).toContain("Save again to replace that change with it.");
+  readRefusal();
+  save();
+  await until(() => inputs(d, op).length === 5);
+  await settle();
+  expect(inputs(d, op).map((i) => [i.body, i.base_digest])).toEqual(["d", "d2", "d3", "d3", "d4"].map((digest) => ["Mine.", digest]));
+  expect(d.shown.toasts.at(-1)).toMatchObject({ variant: "success" });
+}
+
+test("PA-426: a save over a profile changed elsewhere is refused, a second replaces it, and one more change is refused again", async () => {
+  let current = CURRENT;
+  const busy = { on: false };
+  const refused = { ok: false, code: "invalid_state", message: PROFILE_CHANGED, details: { reason: "profile_changed" } };
+  const { d } = await withBookings([], (op, input) => {
+    if (op === "profile") return { ok: true, output: { accepted: { ...ACCEPTED, body: current.body }, current } };
+    if (op === "save_profile") return busy.on ? TOO_MANY : input.base_digest === current.digest ? { ok: true, output: {} } : refused;
+    return undefined;
+  });
+  d.command("irl.profile");
+  await until(() => loaded(d, "profile"));
+  d.key("irl.profile.edit", "e");
+  await savesOverTwoChanges(d, () => d.key("irl.profile.save", "ctrl+s"), editor(d, "profile"), (digest) => (current = { ...CURRENT, digest }), "save_profile", busy);
+  d.cleanup();
+});
+
+test("PA-426: an admin's save over a person's profile follows the same rule", async () => {
+  let current = PROFILE_C;
+  const busy = { on: false };
+  const refused = { ok: false, code: "invalid_state", message: "The profile changed since it was read.", details: { reason: "profile_changed" } };
+  const { d, on } = await withPersonProfile((op, input) => {
+    if (op === "admin_profile") return { ok: true, output: current };
+    if (op === "admin_put_profile") return busy.on ? TOO_MANY : input.base_digest === current.digest ? { ok: true, output: current } : refused;
+    return undefined;
+  });
+  on("edit", "e");
+  await savesOverTwoChanges(d, () => on("save", "ctrl+s"), editor(d, "admin_profile"), (digest) => (current = { ...PROFILE_C, digest }), "admin_put_profile", busy);
+  d.cleanup();
+});
+
+test("PA-427: /book reads once when it opens, and the projects with it", async () => {
+  const { d } = await withBookings();
+  d.command("irl.book");
+  await until(() => d.shown.selects.length === 1);
+  expect(["calendar", "own_bookings", "projects"].map((op) => count(d, op))).toEqual([1, 1, 1]);
+  d.cleanup();
+});
+
+test("PA-427: a booking that ends without one says why: a slow read, another dialog, a request under way or no account", async () => {
+  const { d, hold } = await withBookings();
+  let release!: () => void;
+  hold.calendar = new Promise((r) => (release = r));
+  d.command("irl.book");
+  await until(() => d.shown.toasts.length === 1);
+  expect(d.shown.toasts[0]).toEqual({ message: BOOKING_COPY.reading, variant: "info" });
+  d.key("irl.book.new", "b");
+  await until(() => d.shown.toasts.length === 2);
+  expect(d.shown.toasts[1]).toEqual({ message: BOOKING_COPY.busy, variant: "info" });
+  // A card opens while the calendar is read, and one takes a question's place.
+  d.send(state({ status: CARD() }));
+  release();
+  await until(() => d.shown.toasts.length === 3);
+  d.send(state());
+  await settle();
+  d.key("irl.book.new", "b");
+  await until(() => d.shown.selects.length === 1);
+  d.send(state({ status: CARD() }));
+  await until(() => d.shown.toasts.length === 4);
+  expect(d.shown.toasts.slice(2)).toEqual([1, 2].map(() => ({ message: BOOKING_COPY.interrupted, variant: "info" })));
+  // Escape is the person's own choice, so nothing is said.
+  d.send(state());
+  await settle();
+  d.key("irl.book.new", "b");
+  await until(() => d.shown.selects.length === 2);
+  d.escape();
+  await Bun.sleep(5);
+  expect(d.shown.toasts.length).toBe(4);
+  d.send(state({ account: null }));
+  await settle();
+  d.key("irl.book.new", "b");
+  await until(() => d.shown.toasts.length === 5);
+  expect(d.shown.toasts[4]).toEqual({ message: BOOKING_COPY.notReady, variant: "info" });
+  expect(inputs(d, "book")).toEqual([]);
+  d.cleanup();
+});
+
+test("PA-428: a device notice waits for the dialog on screen, and then shows", async () => {
+  const { d } = await withMemory();
+  d.key("irl.memory.edit", "e");
+  const device = { id: 2, name: "Second laptop", platform: "macOS", enrolled_at: at(0), last_used_at: at(0), limited_until: null };
+  const noticed = state({ deviceNotices: [device] });
+  d.send(noticed);
+  expect([d.shown.dialogs, d.open()]).toEqual([0, true]);
+  d.escape();
+  d.send(noticed);
+  expect(d.shown.dialogs).toBe(1);
+  expect(d.shown.renders[0]!().props.text().title).toBe("A new device was added to your account");
+  d.cleanup();
+});
+
+test("PA-429: a sign-in that answers after Escape leaves the dialog that has opened since", async () => {
+  let reply!: () => void;
+  const d = await drive({ answer: (op) => (op === "sign_in" ? new Promise((r) => (reply = () => r({ ok: true, output: { display_name: "Person A", first_device: false } }))) : undefined) });
+  void signIn(d);
+  await until(() => reply !== undefined);
+  d.escape();
+  d.send(state({ status: CARD() }));
+  expect(d.open()).toBe(true);
+  const cleared = d.shown.cleared;
+  reply();
+  await settle();
+  expect([d.open(), d.shown.cleared]).toEqual([true, cleared]);
+  d.cleanup();
+});
+
+test("PA-430: countdowns follow the service's clock when the laptop's is wrong", async () => {
+  setSystemTime(new Date(NOW - 3 * MIN));
+  const d = await drive();
+  d.send(state({ clockOffset: 3 * MIN, status: status({ machine: { ...status().machine, phase: "offered", offer: { to_you: true, display_name: "Person B", expires_at: at(2 * MIN) } } }) }));
+  expect(d.appended("app").props.children.props.children).toContain("2:00 left");
+  d.cleanup();
+});
+
+test("PA-427: leaving /book while the calendar or the projects are read asks nothing", async () => {
+  for (const op of ["calendar", "projects"]) {
+    const reads = heldReads();
+    const { d, data } = await withBookings([], (o) => (o === op ? reads.answer() : undefined));
+    d.command("irl.book");
+    await until(() => reads.calls.length === 1);
+    await settle();
+    d.key("irl.book.back", "escape");
+    reads.calls[0]!(op === "calendar" ? data.cal : { projects: [] });
+    await settle();
+    expect([op, d.route(), d.shown.selects, d.shown.toasts]).toEqual([op, { type: "home" }, [], []]);
+    d.cleanup();
+  }
+});
+
+test("PA-425: r after a failed read says Loading until it answers", async () => {
+  const reads = heldReads();
+  let failed = false;
+  const { d } = await withRecords("staff", (op) => (op !== "devices" ? undefined : failed ? reads.answer() : ((failed = true), { ok: false, code: "network", message: "Refused." })));
+  d.command("irl.devices");
+  await until(() => lines(d, "devices")[0] === "Refused.");
+  d.key("irl.devices.refresh", "r");
+  expect(lines(d, "devices")[0]).toBe("Loading…");
+  d.cleanup();
+});
+
+test("PA-424: a long first sign-in notice scrolls on screen, so OK stays in a low terminal", async () => {
+  const d = await drive({ answer: (op) => (op === "notice" ? { ok: true, output: { notice: "word ".repeat(300), usage_rules: "Rules." } } : undefined) });
+  d.send(state({ noticeDue: true }));
+  await until(() => titles(d).length === 1);
+  const text = d.shown.renders.at(-1)!().props.text();
+  expect(text.lines.length + text.scroll.rows).toBeLessThanOrEqual(dialogTextRows(terminal.height));
+  expect(text.buttons).toEqual(["OK"]);
+  d.cleanup();
+});
+
+test("PA-430: /book reads and offers from the service's clock when the laptop's is wrong", async () => {
+  const { d } = await withBookings();
+  const ahead = 2 * 24 * 60 * MIN;
+  d.send(state({ clockOffset: ahead }));
+  d.command("irl.book");
+  await until(() => d.shown.selects.length === 1);
+  expect(Math.abs(Date.parse(inputs(d, "calendar")[0].from) - (NOW + ahead))).toBeLessThan(MIN);
+  expect(d.shown.selects[0]!.options[0]!.value).toBe(labDay(NOW + ahead, LAB));
+  d.cleanup();
 });

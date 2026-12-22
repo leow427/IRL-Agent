@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { choiceTextWidth } from "../../src/view/booking";
+import { choiceTextWidth } from "../../src/view/profile";
 import { DEVICES_COPY, devicesView, type DevicesShown } from "../../src/view/devices";
 import { widthOf, wrapText } from "../../src/view/width";
 import { at, MIN, NOW, TZ } from "../support/status-fixtures";
@@ -26,7 +26,7 @@ test("devices show this device, last use and first-day limits in words", () => {
     "    First-day limits: limited until Tue 15, 12:45 PM",
     "",
     "Up and Down: select · d: remove it · g: generate a one-time code",
-    "c: turn the one-time code on or off · Escape: back",
+    "c: turn the one-time code on or off · r: refresh · Escape: back",
   ]);
   // A limit that has passed is not shown.
   expect(devicesView(list(), TZ, Date.parse("2026-12-15T19:00:00Z"), 0).join("\n")).not.toContain("limited");

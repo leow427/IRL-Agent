@@ -43,7 +43,7 @@ test("usage shows hours, sessions and tokens by project, bookings, devices and t
     "The service also keeps 0 request records and 1 daily total. Save your",
     "records to see each one.",
     "",
-    "s: save your records to a file · Escape: back",
+    "s: save your records to a file · r: refresh · Escape: back",
   ]);
 });
 

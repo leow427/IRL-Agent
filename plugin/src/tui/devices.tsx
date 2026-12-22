@@ -2,24 +2,25 @@ import type { CodeResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
-import { choiceTextWidth } from "../view/booking";
+import { choiceTextWidth } from "../view/profile";
 import { DEVICES_COPY, devicesView } from "../view/devices";
 import { wrapText } from "../view/width";
 import { ask } from "./book";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
-import { createReadScreen, modal } from "./read-screen";
+import { createReadScreen } from "./read-screen";
+import { modal } from "./screen";
 
 /**
  * `/devices` (sections 5.3 and 5.5): the account's devices. `d` removes the selected one after asking, with "Keep it"
  * selected first, `c` turns the one-time code on or off, and `g` generates a code and shows it once. The service
  * decides each change, and the list is read again after it. Call it from the top level of setup.
  */
-export function createDevicesScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope, state: () => ClientState | null) {
+export function createDevicesScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope, state: () => ClientState | null, now: () => number) {
   const tz = () => state()?.status?.time_zone ?? null;
   const error = (message: string) => ctx.ui.toast.show({ message, variant: "error" });
-  let load: () => Promise<void> = async () => {};
+  let load: () => Promise<unknown>;
 
   /** Runs one change for the account shown, then reads the list again, accepted or refused. */
   async function change<K extends "remove_device" | "set_require_code">(op: K, input: RpcOps[K]["input"]): Promise<void> {
@@ -41,13 +42,13 @@ export function createDevicesScreen(ctx: Plugin.Context, irl: IrlClient, choice:
     if (!r.ok) return error(r.message);
     if (scope.account() !== at || modal(ctx)) return;
     const { code, expires_at } = r.output as CodeResponse;
-    await scope.dialog(() => ctx.ui.dialog.alert({ title: DEVICES_COPY.codeTitle, message: DEVICES_COPY.code(code, Date.parse(expires_at), tz(), Date.now()) }));
+    await scope.dialog(() => ctx.ui.dialog.alert({ title: DEVICES_COPY.codeTitle, message: DEVICES_COPY.code(code, Date.parse(expires_at), tz(), now()) }));
   }
 
   const screen = createReadScreen(ctx, irl, scope, {
     name: "devices",
     op: "devices",
-    view: (list, selected) => devicesView(list, tz(), Date.now(), selected),
+    view: (list, selected) => devicesView(list, tz(), now(), selected),
     rows: (list) => list.devices.length,
     keys: (s) => {
       load = s.load;

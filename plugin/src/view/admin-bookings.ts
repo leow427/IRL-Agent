@@ -1,8 +1,7 @@
 import type { MaintenanceBlock, MaintenanceResponse } from "@irl/shared";
 import type { AdminBooking, AdminCurrentTurnResponse, StatusResponse } from "../core/replies";
-import { choiceTextWidth } from "./booking";
 import { MISMATCH } from "./greeting";
-import { screenTextWidth } from "./profile";
+import { choiceTextWidth, screenTextWidth } from "./profile";
 import { type AdminListRow, type Column, rowTextWidth, table } from "./table";
 import { addDays, formatDay, formatLocalTime, labDay, labInstant, labMinuteOfDay } from "./time";
 import { cutName, fitLine, wrapText } from "./width";

@@ -24,7 +24,7 @@ import { adminListScreen, type ListAction, type ListCtx, read } from "./admin-li
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
-import { modal } from "./read-screen";
+import { modal } from "./screen";
 
 type Turn = AdminCurrentTurnResponse["turn"];
 type Data = { week: number; from: number; to: number; tz: string; now: number; turn: Turn; bookings: AdminBooking[]; maintenance: MaintenanceResponse; names: Map<number, string> };

@@ -274,7 +274,7 @@ H=~/irl-acceptance/b; cd ~/irl-acceptance/project && OPENCODE_CONFIG_DIR=$H/conf
 
 Expected: `IRL · not started by the irl command`. Quit with Ctrl+C.
 
-The steps above and the list below cover the status line table (PA-76). `IRL · connecting to the lab service` shows only for a moment at a start: record it if seen. `IRL · not signed in · select the IRL model to sign in` is behind the sign-in dialog in Step 33. `IRL · update needed · run irl-update` is in Step 35.
+The steps above and the list below cover the status line table (PA-76). `IRL · connecting to the lab service` shows only for a moment at a start: record it if seen. `IRL · not signed in · send a message to sign in` is behind the sign-in dialog in Step 33. `IRL · update needed · run irl-update` is in Step 35.
 
 ## Part 7: A new device, the network and updates
 
@@ -291,7 +291,7 @@ Window C:
 cd ~/irl-acceptance/project && HTTPS_PROXY=http://127.0.0.1:8899 HTTP_PROXY=http://127.0.0.1:8899 ~/irl-acceptance/c/bin/irl
 ```
 
-Expected: the status line under the sign-in dialog reads `IRL · not signed in · select the IRL model to sign in`. Type `0000001` and press Enter twice. Expected: `Hello again, Person B` and no welcome dialog, because this is Person B's second device.
+Expected: the status line under the sign-in dialog reads `IRL · not signed in · send a message to sign in`. Type `0000001` and press Enter twice. Expected: `Hello again, Person B` and no welcome dialog, because this is Person B's second device.
 
 Send `Show a short Python function and the same function in Rust.` While it runs, list the client's connections in another terminal window:
 
@@ -301,7 +301,7 @@ lsof -nP -a -p "$(pgrep -f irl-acceptance/c/opencode | paste -sd, -)" -iTCP | gr
 
 Expected: the proxy prints no host but `github.com`, `release-assets.githubusercontent.com` and `raw.githubusercontent.com`, which serve the syntax-highlighting parsers, and `lsof` prints nothing. Record every host. Stop the proxy with Ctrl+C.
 
-**Step 34. See the new-device card.** Window B. Expected: the card `A new device was added to your account`, with the Mac's name, `If it was not you, remove it with /devices.`, and `Open /devices` selected. Press Enter. Select the newer device, press `d` and choose `Remove`. Expected: the list holds one device, and Window C reads `IRL · not signed in · select the IRL model to sign in`.
+**Step 34. See the new-device card.** Window B. Expected: the card `A new device was added to your account`, with the Mac's name, `If it was not you, remove it with /devices.`, and `Open /devices` selected. Press Enter. Select the newer device, press `d` and choose `Remove`. Expected: the list holds one device, and Window C reads `IRL · not signed in · send a message to sign in`.
 
 Press `c` in `/devices`. Expected: `One-time code for new devices: on`. Press `g`. Expected: `Code <code>, valid until <time>. Enter it on the new laptop.` Sign in again in Window C with `0000001` and no code. Expected: `Enrollment failed. Check the student ID, and enter a one-time code if your account requires one.` Sign in with the code. Expected: `Hello again, Person B`.
 

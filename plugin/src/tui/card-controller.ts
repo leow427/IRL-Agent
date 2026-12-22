@@ -5,6 +5,8 @@ export interface CardHost {
   /** Shows the card as a dialog. `onClose` runs when the dialog closes for any reason. */
   show(kind: CardId, onClose: () => void): void;
   clear(): void;
+  /** Whether the card may open now. One that may not opens at a later `update`. */
+  mayOpen(kind: CardId): boolean;
   later(fn: () => void): void;
 }
 
@@ -24,7 +26,7 @@ export function createCardController(host: CardHost, wanted: () => CardId | null
     host.clear();
   };
   const open = (k: CardId) => {
-    if (disposed) return;
+    if (disposed || !host.mayOpen(k)) return;
     shown = k;
     host.show(k, () => {
       // Closed by the controller itself, which already set `shown`.

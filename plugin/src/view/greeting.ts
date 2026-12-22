@@ -1,7 +1,7 @@
 import type { NoticeResponse } from "@irl/shared";
 import type { ToastEvent } from "../core/notify";
 import type { CardText } from "./cards";
-import { screenTextWidth } from "./profile";
+import { choiceTextWidth, dialogTextRows, screenTextWidth } from "./profile";
 import { cutName, wrapText } from "./width";
 
 /** D-51 and section 5.6 of the client plugin design: the sign-in dialog's two lines, each over its input. */
@@ -30,16 +30,31 @@ export const NOTICE_TITLE = "Welcome to IRL Agent";
 /** Its title otherwise: on another laptop, or when the text changed (PA-238). */
 export const RECORDS_TITLE = "What IRL Agent records";
 
-/** D-16: the notice and the usage rules in one dialog with one button. */
-export const noticeText = (n: NoticeResponse, title = NOTICE_TITLE): CardText => ({ title, lines: [n.notice, "", n.usage_rules], buttons: ["OK"] });
+const paragraphs = (n: NoticeResponse, width: number) => [n.notice, "", n.usage_rules].flatMap((t) => t.split("\n")).flatMap((l) => wrapText(l, width));
+
+/** Said when the notice does not fit its dialog. */
+export const NOTICE_SCROLL = "Up and Down scroll the text.";
+
+/**
+ * D-16: the notice and the usage rules in one dialog with one button. On a terminal of `rows` rows, a text that does not
+ * fit scrolls, so OK stays on screen.
+ */
+export function noticeText(n: NoticeResponse, title = NOTICE_TITLE, rows = Number.POSITIVE_INFINITY): CardText {
+  const lines = paragraphs(n, choiceTextWidth());
+  // No height given, everything fits.
+  const room = Number.isFinite(rows) ? dialogTextRows(rows) : lines.length;
+  if (lines.length <= room) return { title, lines, buttons: ["OK"] };
+  const head = room > 2 ? [NOTICE_SCROLL, ""] : [NOTICE_SCROLL];
+  return { title, lines: head, scroll: { lines, rows: Math.max(1, room - head.length) }, buttons: ["OK"] };
+}
 
 /** `/notice` (section 11.4): the notice and the usage rules again, and where the memory notes are kept. */
 export const noticeScreen = (n: NoticeResponse): string[] => [
   "The notice and the usage rules",
   "",
-  ...[n.notice, "", n.usage_rules].flatMap((t) => t.split("\n")).flatMap((l) => wrapText(l, screenTextWidth())),
+  ...paragraphs(n, screenTextWidth()),
   "",
   "Memory notes stay on this laptop. See /memory.",
   "",
-  "Escape: back",
+  "r: refresh · Escape: back",
 ];

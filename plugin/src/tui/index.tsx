@@ -20,13 +20,13 @@ import { createDevicesScreen } from "./devices";
 import { claimGreeting } from "./greeting";
 import { createGreetingPlayer } from "./greeting-player";
 import { createMemoryScreen } from "./memory";
-import { createNoticeDialog } from "./notice";
 import { createNoticeScreen } from "./notice-screen";
-import { createProfileScreen } from "./profile";
+import { createProfileScreen, showChoice } from "./profile";
 import { pickProject } from "./project-picker";
 import { createQuestions } from "./questions";
 import { createQueueScreen } from "./queue";
 import { createReactions } from "./reactions";
+import { modal } from "./screen";
 import { showSignIn } from "./sign-in";
 import { createSignInForm, signInKeyLayer } from "./sign-in-form";
 import { createUsageScreen } from "./usage";
@@ -44,16 +44,18 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   const irl = createIrlClient(ctx);
   const events = new AbortController();
   const [state, setState] = createSignal<ClientState | null>(null);
+  /** The service's time (PA-430): this laptop's clock may be wrong. */
+  const clock = () => Date.now() + (state()?.clockOffset ?? 0);
   // Countdowns move every second.
-  const [now, setNow] = createSignal(Date.now());
-  const tick = setInterval(() => (setNow(Date.now()), reactNow()), 1000);
+  const [now, setNow] = createSignal(clock());
+  const tick = setInterval(() => (setNow(clock()), reactNow()), 1000);
   // F-1: the views wrap their text to the terminal's width, and a screen draws again when it changes.
   const [columns, setColumns] = createSignal(ctx.renderer.width);
   const resized = (width: number) => setColumns(width);
   ctx.renderer.on("resize", resized);
   followColumns(columns);
 
-  irl.onState((s) => (setState(s), reactNow()), events.signal);
+  irl.onState((s) => (setState(s), setNow(clock()), reactNow()), events.signal);
   // O-5: a toast may tell of a booking an admin cancelled, which the status names only when it was the next one.
   irl.onToast((t) => (ctx.ui.toast.show(t), book.refresh(), calendar.refresh()), events.signal);
   irl.onAsk((a) => asks[a.kind]?.(a.data), events.signal);
@@ -75,15 +77,15 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   ctx.renderer.keyInput.prependListener("keypress", finishGreeting);
   const greetingVisible = () => state()?.greeting != null && modelIsIrl();
 
-  const notice = createNoticeDialog(ctx);
   /** Who signed in here for the first time ever, whose notice welcomes them. The sign-in's answer names no account ID. */
   let welcome: string | null = null;
   const form = createSignInForm({
     createSignal,
     submit: (input) => irl.call("sign_in", input),
-    done: (output) => {
+    done: (output, open) => {
       welcome = output.first_device ? output.display_name : null;
-      ctx.ui.dialog.clear();
+      // Closed by Escape meanwhile, another dialog may be on screen.
+      if (open) ctx.ui.dialog.clear();
     },
   });
   asks.sign_in = () => showSignIn(ctx, form);
@@ -98,13 +100,11 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   // Run on each state and each second, which also sees a change of the selected model.
   const reactNow = () => {
     react(state(), ctx.ui.model.current());
-    profile.account(userId());
-    memory.account(userId());
     const moved = labMoved();
     if (bookings.set(userId())) (book.account(), calendar.account());
     // O-5: an admin's change to the bookings shows in the status, and the booking screens on screen read again.
     else if (moved) (book.refresh(), calendar.refresh());
-    if (records.set(userId())) (usage.account(), devices.account(), noticeScreen.account(), admin.account());
+    if (records.set(userId())) (profile.account(), memory.account(), usage.account(), devices.account(), noticeScreen.account(), admin.account());
     admin.alerts();
     cards.update();
     noticeNow();
@@ -129,35 +129,34 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   // Key layers are created here, with no Solid owner, so OpenCode attaches them to its own.
   ctx.keymap.layer(() => cardKeyLayer(cards.keys));
   ctx.keymap.layer(() => signInKeyLayer(form));
-  ctx.keymap.layer(notice.layer);
   const choice = createChoice({ createSignal, clear: () => ctx.ui.dialog.clear() });
   ctx.keymap.layer(() => choiceKeyLayer(choice));
-  const profile = createProfileScreen(ctx, irl, choice, state);
-  run.profile = () => profile.open();
-  const memory = createMemoryScreen(ctx, irl, choice, () => ctx.location?.directory ?? "");
-  run.memory = () => memory.open();
   // Section 10.1's booking screens share one account scope, so a change of account closes any dialog of theirs.
   const bookings = createScope(() => ctx.ui.dialog.clear());
-  const book = createBookScreen(ctx, irl, choice, bookings, () => (book.refresh(), calendar.refresh()));
-  const calendar = createCalendarScreen(ctx, irl, bookings, book);
+  const book = createBookScreen(ctx, irl, choice, bookings, () => (book.refresh(), calendar.refresh()), clock);
+  const calendar = createCalendarScreen(ctx, irl, bookings, book, clock);
   const queue = createQueueScreen(ctx, irl, choice, bookings, state, now);
   run.book = () => book.open();
   run.calendar = () => calendar.open();
   run.queue = () => queue.open();
   run.release = () => void queue.release();
   run.extend = () => void book.extend();
-  // Section 10.1's records and account screens share one account scope too.
+  // The other screens, which show the account's own things or an admin's, share one account scope too.
   const records = createScope(() => ctx.ui.dialog.clear(), () => alertBanner(state()));
-  const usage = createUsageScreen(ctx, irl, choice, records, state);
-  const devices = createDevicesScreen(ctx, irl, choice, records, state);
+  const profile = createProfileScreen(ctx, irl, choice, records, state);
+  const memory = createMemoryScreen(ctx, irl, choice, records, () => ctx.location?.directory ?? "");
+  const usage = createUsageScreen(ctx, irl, choice, records, state, clock);
+  const devices = createDevicesScreen(ctx, irl, choice, records, state, clock);
   const noticeScreen = createNoticeScreen(ctx, irl, records);
   const admin = createAdminScreens(ctx, irl, choice, records, state);
+  run.profile = () => profile.open();
+  run.memory = () => memory.open();
   run.records = () => usage.open();
   run.devices = () => devices.open();
   run.notice = () => noticeScreen.open();
   run.admin = () => admin.open();
   // One question at a time, and none over another dialog: a dialog the host opens closes the one on screen.
-  const dialogOpen = () => ctx.keymap.mode.current() === "modal";
+  const dialogOpen = () => modal(ctx);
   const questions = createQuestions(
     (fn) => void setTimeout(fn, 0),
     () => !dialogOpen(),
@@ -203,13 +202,16 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   asks.profile = () => askProfile(calm);
   // PA-238: the notice is asked about when it becomes due, and shown once per account in a run.
   const noticed = new Set<number>();
+  let noticeOpen = false;
+  /** Closes the notice if it is on screen, which confirms nothing. */
+  const closeNotice = () => noticeOpen && ctx.ui.dialog.clear();
   let noticeFor: number | null = null;
   const noticeNow = () => {
     const at = state()?.noticeDue ? userId() : null;
     if (at === noticeFor) return;
     noticeFor = at;
     // Another account signed in, or another window confirmed it.
-    notice.close();
+    closeNotice();
     if (at !== null && !noticed.has(at)) askNotice(at);
   };
   let latestNotice: object;
@@ -229,7 +231,9 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
       if (!ready()) return askNotice(at), done();
       noticed.add(at);
       const title = welcome !== null && welcome === state()?.account?.displayName ? NOTICE_TITLE : RECORDS_TITLE;
-      notice.show(noticeText(n, title), () => void irl.call("notice_seen", { user_id: at, notice: n.notice }), done);
+      const spec = { text: noticeText(n, title), choose: () => void irl.call("notice_seen", { user_id: at, notice: n.notice }) };
+      noticeOpen = true;
+      showChoice(ctx, choice, spec, "medium", () => ((noticeOpen = false), done()), (rows) => noticeText(n, title, rows));
     }, ready);
   };
   // PA-84: the server part asks about the folder of a request, the palette command about the TUI's own folder. The
@@ -278,9 +282,8 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     ctx.renderer.off("resize", resized);
     followColumns();
     greeting.dispose();
-    notice.close();
     questions.dispose();
-    if (form.isOpen() || choice.spec() !== null || questions.isOpen() || memory.isDialogOpen() || bookings.isDialogOpen() || records.isDialogOpen())
+    if (form.isOpen() || choice.spec() !== null || questions.isOpen() || bookings.isDialogOpen() || records.isDialogOpen())
       ctx.ui.dialog.clear();
     profile.unregister();
     memory.unregister();

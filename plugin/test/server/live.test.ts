@@ -10,6 +10,7 @@ import { openStream } from "../../../service/test/support/sharing-harness";
 import { flush, until } from "../../../service/test/support/wait";
 import { z } from "zod";
 import { IrlApiError } from "../../src/core/api";
+import { STREAM_SILENCE_MS } from "../../src/core/live-status";
 import { createFileStorage } from "../../src/core/file-storage";
 import type { ClientState } from "../../src/core/store";
 import { IRL_RPC_CONTRACT } from "../../src/rpc";
@@ -308,4 +309,22 @@ test("PA-423: a status that cannot be read, from the stream or a poll, says that
   // With a status of 500 and above the service itself failed.
   polls = Response.json({ error: { code: "of_a_later_release", message: "Not now." } }, { status: 503 });
   await advanceUntil(s.t.clock, async () => (await snapshot()).service === "unreachable");
+});
+
+test("PA-430: the state says how far the service's clock is ahead of this laptop's", async () => {
+  const s = await signedIn();
+  const laptop = new FakeClock(s.t.clock.now() - 3 * 60_000);
+  let down = false;
+  const fetch = (req: Request) => (down ? Promise.reject(new TypeError("down")) : s.fetch(req));
+  const { snapshot } = await runSetup({ clock: laptop, fetch, dataDir: s.dataDir });
+  await advanceUntil(laptop, async () => (await snapshot()).status !== null);
+  // The laptop's clock moved on by up to a second while the test waited.
+  const { clockOffset } = await snapshot();
+  expect(clockOffset).toBeGreaterThan(3 * 60_000 - 1000);
+  expect(clockOffset).toBeLessThanOrEqual(3 * 60_000);
+  // A lost status takes nothing of it back.
+  down = true;
+  laptop.advance(STREAM_SILENCE_MS);
+  await advanceUntil(laptop, async () => (await snapshot()).status === null);
+  expect((await snapshot()).clockOffset).toBe(clockOffset);
 });

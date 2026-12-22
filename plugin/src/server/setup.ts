@@ -189,7 +189,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         const lost = waited;
         waited = s.hold?.mode === "waiting";
         if (s.hold?.mode === "paused") return void hold.cancel(`${lost ? "You lost your place in line" : "Your turn ended"}. Run the command again to wait for the machine.`);
-        const text = waitLine(s, deps.clock.now());
+        const text = waitLine(s, deps.clock.now() + s.clockOffset);
         // The mismatch line has no place, so it is told by its text.
         const place = s.status?.queue.your_position ?? text;
         if (!terminal || text === null || place === shown) return;
@@ -469,7 +469,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     const toast = async (e: Parameters<typeof notifyToToast>[0]) => {
       // Only a cancelled booking needs the person's bookings, for its start time. Without them it is named without it.
       const bookings = e.type === "booking_cancelled" ? await api.ownBookings().then((r) => r.bookings, () => []) : [];
-      const t = notifyToToast(e, store.get(), (id) => bookings.find((b) => b.id === id)?.start_at ?? null, deps.clock.now());
+      const t = notifyToToast(e, store.get(), (id) => bookings.find((b) => b.id === id)?.start_at ?? null, deps.clock.now() + store.get().clockOffset);
       if (t) await rpc.events.emit("toast", { ...t, event: { id: JSON.stringify(e), instance } }).catch(() => {});
     };
 
@@ -483,7 +483,9 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         else if (e.type !== "status") void toast(e);
       },
       onStatus: (status, reachable, error) => {
-        store.update({ status, service: reachable ? "ok" : awayState(error) });
+        // Only a status just received tells the time: the TUI part gets old ones again.
+        const clockOffset = status ? Date.parse(status.now) - deps.clock.now() : store.get().clockOffset;
+        store.update({ status, clockOffset, service: reachable ? "ok" : awayState(error) });
         // A snapshot or a poll only has the hold fetch a fresh status of its own.
         if (status) hold.onEvent({ type: "status", status });
       },

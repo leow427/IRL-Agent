@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import type { DeviceInfo } from "@irl/shared";
 import { cardText } from "../../src/view/cards";
-import { greetingText, NOTICE_TITLE, RECORDS_TITLE, SIGN_IN, noticeScreen, noticeText, typingFrames, UPDATE_DIALOG, updateToast } from "../../src/view/greeting";
+import { greetingText, NOTICE_TITLE, RECORDS_TITLE, SIGN_IN, noticeScreen, NOTICE_SCROLL, noticeText, typingFrames, UPDATE_DIALOG, updateToast } from "../../src/view/greeting";
+import { dialogTextRows } from "../../src/view/profile";
 import { widthOf } from "../../src/view/width";
 import { at, NOW, TZ } from "../support/status-fixtures";
 
@@ -64,6 +65,18 @@ test("/notice shows the notice, the usage rules and where the memory notes are, 
   const lines = noticeScreen({ notice: `Recorded: when you use the machine.\n${"long ".repeat(30)}`, usage_rules: "IRL projects only." });
   expect(lines.slice(0, 3)).toEqual(["The notice and the usage rules", "", "Recorded: when you use the machine."]);
   expect(lines).toContain("IRL projects only.");
-  expect(lines.slice(-3)).toEqual(["Memory notes stay on this laptop. See /memory.", "", "Escape: back"]);
+  expect(lines.slice(-3)).toEqual(["Memory notes stay on this laptop. See /memory.", "", "r: refresh · Escape: back"]);
   for (const line of lines) expect(Bun.stringWidth(line)).toBeLessThanOrEqual(80);
+});
+
+test("PA-424: a notice longer than its dialog scrolls, with its button on screen at any height", () => {
+  const n = { notice: "word ".repeat(200), usage_rules: `${"rule ".repeat(200)}end.` };
+  const whole = noticeText(n).lines;
+  for (let rows = 8; rows <= 60; rows++) {
+    const text = noticeText(n, "Notice", rows);
+    expect(text.scroll?.lines ?? text.lines).toEqual(whole);
+    if (text.scroll) expect(text.lines[0]).toBe(NOTICE_SCROLL);
+    expect(text.scroll?.rows ?? 1).toBeGreaterThan(0);
+    if (rows >= 15) expect(text.lines.length + (text.scroll?.rows ?? 0)).toBeLessThanOrEqual(dialogTextRows(rows));
+  }
 });

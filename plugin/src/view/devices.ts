@@ -1,6 +1,7 @@
 import type { DeviceInfo, DeviceListResponse } from "@irl/shared";
 import type { AccountInfo } from "../core/replies";
 import { screenTextWidth } from "./profile";
+import { keyLines } from "./table";
 import { formatLabTime, formatLocalTime, labDay } from "./time";
 import { cutName, fitLine } from "./width";
 
@@ -56,7 +57,6 @@ export function devicesView(list: DevicesShown, zone: string | null, now: number
     "",
     ...(rows.length > 0 ? rows : ["No devices are signed in."]),
     "",
-    "Up and Down: select · d: remove it · g: generate a one-time code",
-    "c: turn the one-time code on or off · Escape: back",
+    ...keyLines(["Up and Down: select", "d: remove it", "g: generate a one-time code", "c: turn the one-time code on or off", "r: refresh", "Escape: back"]),
   ].map((l) => fitLine(l, screenTextWidth()));
 }

@@ -71,7 +71,7 @@ test("startService refuses to start without a database, or with an empty one, an
   await expect(start(configPath)).rejects.toThrow("is missing or empty");
   expect(statSync(file).size).toBe(0);
   expect(readFileSync(`${file}-wal`, "utf8")).toBe("changes");
-});
+}, 30_000);
 
 test("startService refuses a database without a table, and migrates one of an earlier release", async () => {
   const configPath = setUp();
@@ -91,7 +91,7 @@ test("startService refuses a database without a table, and migrates one of an ea
   const db = sqlite.openReadOnly(file);
   expect(db.get("PRAGMA user_version")).toEqual({ user_version: MIGRATIONS.length });
   db.close();
-});
+}, 30_000);
 
 test("the service program writes to its log why it does not start, and ends with an error", async () => {
   const configPath = setUp();

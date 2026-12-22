@@ -80,7 +80,7 @@ export function usageView(u: UsageResponse, zone: string | null, now: number): s
       screenTextWidth(),
     ),
     "",
-    "s: save your records to a file · Escape: back",
+    "s: save your records to a file · r: refresh · Escape: back",
   ];
   return lines.map((l) => fitLine(l, screenTextWidth()));
 }

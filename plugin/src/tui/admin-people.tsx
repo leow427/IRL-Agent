@@ -11,7 +11,7 @@ import { createAdminProfileScreen, type Person } from "./admin-profile";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
-import { modal } from "./read-screen";
+import { modal } from "./screen";
 
 type Data = { users: AdminUser[]; devices: AdminDevice[] };
 type Ctx = ListCtx<Data, number>;

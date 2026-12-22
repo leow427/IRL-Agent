@@ -8,7 +8,7 @@ import { adminListScreen, type ListCtx, read } from "./admin-list";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
-import { modal } from "./read-screen";
+import { modal } from "./screen";
 
 type Data = { system: AdminSystemResponse; events: SecurityEventListResponse["events"] | string; names: Map<number, string> | null; alerts: Alert[] | string };
 

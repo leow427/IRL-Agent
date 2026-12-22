@@ -6,6 +6,7 @@ import { createSignInForm, signInKeyLayer } from "../../src/tui/sign-in-form";
 function form(answer: (input: unknown) => CallResult = () => ({ ok: true, output: { display_name: "Person A", first_device: true } })) {
   const sent: unknown[] = [];
   const done: unknown[] = [];
+  const opens: boolean[] = [];
   let release: () => void = () => {};
   let gate: Promise<void> | null = null;
   const f = createSignInForm({
@@ -15,10 +16,10 @@ function form(answer: (input: unknown) => CallResult = () => ({ ok: true, output
       if (gate) await gate;
       return answer(input);
     },
-    done: (output) => void done.push(output),
+    done: (output, open) => void (done.push(output), opens.push(open)),
   });
   const hold = () => (gate = new Promise((r) => (release = r)));
-  return { f, sent, done, hold, release: () => release() };
+  return { f, sent, done, opens, hold, release: () => release() };
 }
 
 test("D-51: Tab moves between the two inputs and Enter submits both, with the code only when one was typed", async () => {
@@ -99,4 +100,20 @@ test("PA-112: Enter in the empty student ID line does nothing, and the input's o
   f.input(1, "ABC123");
   await Promise.all([f.enter(f.field()), f.enter(1)]);
   expect(sent).toEqual([{ student_id: "0000000", code: "ABC123" }]);
+});
+
+test("PA-429: a sign-in that answers after its dialog closed says so, also once the dialog is open again", async () => {
+  for (const again of [false, true]) {
+    const { f, opens, hold, release } = form();
+    f.open();
+    f.input(0, "0000000");
+    hold();
+    const sending = f.submit();
+    f.closed();
+    if (again) f.open();
+    release();
+    await sending;
+    expect(opens).toEqual([false]);
+    expect(f.isOpen()).toBe(again);
+  }
 });

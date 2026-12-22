@@ -5,7 +5,7 @@ import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
 import { accountNames } from "../view/admin";
 import { devicesAdminView, removeDeviceConfirm } from "../view/admin-devices";
-import { choiceTextWidth } from "../view/booking";
+import { choiceTextWidth } from "../view/profile";
 import { DEVICES_COPY } from "../view/devices";
 import { wrapText } from "../view/width";
 import { adminListScreen, type ListCtx, read } from "./admin-list";
@@ -13,7 +13,7 @@ import { ask } from "./book";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
-import { modal } from "./read-screen";
+import { modal } from "./screen";
 
 type Data = RpcOps["admin_devices"]["output"];
 

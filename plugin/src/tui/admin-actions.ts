@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin/tui";
 import type { RpcOps } from "../rpc-ops";
-import { choiceTextWidth } from "../view/booking";
+import { choiceTextWidth } from "../view/profile";
 import { DISPLAY_NAME_MAX, PEOPLE_COPY } from "../view/people";
 import { wrapText } from "../view/width";
 import type { ListCtx } from "./admin-list";
@@ -8,7 +8,7 @@ import { ask } from "./book";
 import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
-import { modal } from "./read-screen";
+import { modal } from "./screen";
 
 type Ctx = ListCtx<any, any>;
 

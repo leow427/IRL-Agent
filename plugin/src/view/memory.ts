@@ -1,6 +1,6 @@
 import type { Budgets, Notes, Section } from "../core/memory/notes";
 import type { CardText } from "./cards";
-import { screenTextWidth } from "./profile";
+import { choiceTextWidth, screenTextWidth } from "./profile";
 import { fitLine, widthOf, wrapText } from "./width";
 
 /** What `/memory` shows: the signed-in account's notes and switch. `notes` is null when the file does not parse. */
@@ -10,8 +10,8 @@ export type MemoryItem = { kind: "note"; section: Section; folder?: string; text
 
 /** The memory design's keys line is 87 columns, so it is split in two to fit 80 columns (Gaps, item 6). */
 export const MEMORY_KEYS = {
-  on: ["e edit   d delete a note   p clear a project", "f forget everything   o turn memory off"],
-  off: ["e edit   d delete a note   p clear a project", "f forget everything   o turn memory on"],
+  on: ["e edit   d delete a note   p clear a project", "f forget everything   o turn memory off   r refresh"],
+  off: ["e edit   d delete a note   p clear a project", "f forget everything   o turn memory on   r refresh"],
 } as const;
 const TITLE = "Memory · private to this laptop · admins can't see it";
 /** The column the design's counts end at. A longer heading pushes its count right, within the screen's width. */
@@ -26,9 +26,9 @@ export function folderLabel(folder: string): string {
 
 const used = (notes: readonly string[]) => notes.reduce((sum, n) => sum + n.length, 0);
 const count = (n: number, budget: number) => `${n.toLocaleString("en-US")} / ${budget.toLocaleString("en-US")}`;
-/** A heading with its count set to end at the design's column. */
+/** A heading with its count set to end at the design's column, or at the edge of a narrower screen. */
 function heading(label: string, counted: string): string {
-  const gap = Math.max(1, COUNT_END - widthOf(label) - widthOf(counted));
+  const gap = Math.max(1, Math.min(COUNT_END, screenTextWidth()) - widthOf(label) - widthOf(counted));
   return fitLine(`${label}${" ".repeat(gap)}${counted}`, screenTextWidth());
 }
 
@@ -98,11 +98,15 @@ export function memoryScreen(m: MemoryShown, here: string, selected: number): { 
 /** The questions `/memory` asks before it deletes. The harmless button is selected first (PA-108). */
 export const MEMORY_DIALOGS = {
   edit: { title: "Edit the note", description: "One line of at most 200 characters." },
-  remove: (text: string): CardText => ({ title: "Delete this note?", lines: wrapText(text, 74), buttons: ["Delete", "Keep"] }),
+  remove: (text: string): CardText => ({ title: "Delete this note?", lines: wrapText(text, choiceTextWidth()), buttons: ["Delete", "Keep"] }),
   clear: (folder: string): CardText => ({
     title: "Clear this project's notes?",
-    lines: wrapText(`Every note for ${folderLabel(folder)} is deleted.`, 74),
+    lines: wrapText(`Every note for ${folderLabel(folder)} is deleted.`, choiceTextWidth()),
     buttons: ["Clear", "Keep"],
   }),
-  forget: { title: "Forget everything?", lines: ["Every note IRL Agent keeps about you on this laptop is deleted."], buttons: ["Forget everything", "Keep"] } as CardText,
+  forget: (): CardText => ({
+    title: "Forget everything?",
+    lines: wrapText("Every note IRL Agent keeps about you on this laptop is deleted.", choiceTextWidth()),
+    buttons: ["Forget everything", "Keep"],
+  }),
 } as const;

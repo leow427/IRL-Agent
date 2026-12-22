@@ -6,11 +6,11 @@ import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
 import { accountNames } from "../view/admin";
 import { AUDIT_GROUPS, auditView, chainLine } from "../view/audit";
-import { choiceTextWidth } from "../view/booking";
+import { choiceTextWidth } from "../view/profile";
 import { adminListScreen, type ListCtx, read } from "./admin-list";
 import type { Scope } from "./booking-scope";
 import type { IrlClient } from "./client";
-import { modal } from "./read-screen";
+import { modal } from "./screen";
 
 /** The page asked for: its filters, and the `before_id` of every page after the newest up to it. */
 type Query = { group: string | null; person: number | null; pages: number[] };

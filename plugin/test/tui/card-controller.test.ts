@@ -6,6 +6,7 @@ import type { CardId as CardKind } from "../../src/tui/card-keys";
 function setup() {
   let wanted: CardKind | null = null;
   let dialog: { kind: CardKind; onClose: () => void } | null = null;
+  let mayOpen = true;
   const timers: Array<() => void> = [];
   const shows: CardKind[] = [];
   const c = createCardController(
@@ -19,6 +20,7 @@ function setup() {
         dialog = null;
         d?.onClose();
       },
+      mayOpen: () => mayOpen,
       later: (fn) => void timers.push(fn),
     },
     () => wanted,
@@ -35,7 +37,7 @@ function setup() {
   const runLater = () => {
     for (const fn of timers.splice(0)) fn();
   };
-  return { c, want, hostClose, runLater, shows, dialog: () => dialog?.kind ?? null };
+  return { c, want, hostClose, runLater, allow: (v: boolean) => void (mayOpen = v), shows, dialog: () => dialog?.kind ?? null };
 }
 
 test("a card the host closes that needs an answer comes back, and a dismissable one does not", () => {
@@ -108,4 +110,14 @@ test("PA-111: a dismissed device notice stays closed, and a new notice for anoth
   expect(s.dialog()).toBeNull();
   s.want("device_notice:3");
   expect(s.dialog()).toBe("device_notice:3");
+});
+
+test("PA-428: a card that may not open yet opens at a later update", () => {
+  const s = setup();
+  s.allow(false);
+  s.want("device_notice:7");
+  expect(s.dialog()).toBeNull();
+  s.allow(true);
+  s.want("device_notice:7");
+  expect(s.dialog()).toBe("device_notice:7");
 });

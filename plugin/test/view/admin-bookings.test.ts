@@ -14,7 +14,7 @@ import {
   overlapping,
   removeBlockConfirm,
 } from "../../src/view/admin-bookings";
-import { choiceTextWidth } from "../../src/view/booking";
+import { choiceTextWidth } from "../../src/view/profile";
 import { rowTextWidth } from "../../src/view/table";
 import { formatDay, formatLocalTime } from "../../src/view/time";
 import { widthOf } from "../../src/view/width";

@@ -6,6 +6,7 @@ import { activeCard, cardText, type CardText } from "../view/cards";
 import { createCardController } from "./card-controller";
 import { CARD_BUTTONS, type CardKeyDeps, cardId, kindOf } from "./card-keys";
 import type { IrlClient } from "./client";
+import { modal } from "./screen";
 
 /** A card's text and buttons. A text with a scrolling area draws it after its lines and gives it to `scrollRef`. */
 export function CardView(props: { text: () => CardText | null; selected: () => number; scrollRef?: (r: ScrollBoxRenderable) => void }) {
@@ -71,6 +72,8 @@ export function showCards(
         ctx.ui.dialog.set({ size: c.size ?? "medium" });
       },
       clear: () => ctx.ui.dialog.clear(),
+      // PA-428: a device notice is not urgent, so it takes no dialog's place, nor what is typed there.
+      mayOpen: (k) => kindOf(k) !== "device_notice" || !modal(ctx),
       later: (fn) => void setTimeout(fn, 0),
     },
     id,
