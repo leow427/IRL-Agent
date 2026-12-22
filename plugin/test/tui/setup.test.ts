@@ -46,6 +46,7 @@ test("every key layer is created with no Solid owner, as OpenCode runs setup, so
         events: { on: () => () => {} },
       }),
     },
+    data: { location: { default: () => ({ directory: "/work/project" }) } },
     keymap: { layer: () => void owners.push(getOwner()) },
     ui: {
       slot: () => () => {},
@@ -66,9 +67,9 @@ test("every key layer is created with no Solid owner, as OpenCode runs setup, so
 });
 
 /** The TUI part on a fake context whose RPC events the test sends, and what it showed. */
-async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input: any) => unknown } = {}) {
+async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input: any) => unknown; snapshot?: Promise<ClientState>; gone?: boolean } = {}) {
   const { default: plugin } = (await import("../../src/tui/index")) as unknown as { default: { setup(ctx: unknown): Promise<() => void> } };
-  const handlers = new Map<string, (e: { data: unknown }) => void>();
+  const handlers = new Map<string, (e: { data: unknown; location?: { directory: string } }) => void>();
   const shown = {
     dialogs: 0,
     alerts: [] as unknown[],
@@ -80,6 +81,8 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
     selects: [] as Array<{ title: string; options: Array<{ value: any }> }>,
     prompts: [] as Array<{ title: string; value?: string }>,
     inputs: [] as Array<{ op: string; input: any }>,
+    /** The folder whose instance each call went to. */
+    folders: [] as Array<string | undefined>,
   };
   const screens = new Map<string, (o: { data?: unknown }) => any>();
   const layers: Array<() => { mode?: string; enabled?: boolean | (() => boolean); commands?: Array<{ id?: string; bind?: string | false; run: () => unknown }> }> = [];
@@ -107,12 +110,13 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
         return { plainText: composer };
       },
     },
-    data: { session: { status: () => (running ? "running" : "idle"), get: () => ({ time }) } },
+    data: { location: { default: () => ({ directory: "/work/project" }) }, session: { status: () => (running ? "running" : "idle"), get: () => ({ time }) } },
     client: {
       rpc: () => ({
-        snapshot: () => new Promise(() => {}),
-        call: async ({ op, input }: { op: string; input: any }) => {
+        snapshot: async () => ({ ...(await (opts.snapshot ?? new Promise<ClientState>(() => {}))), instance: 1 }),
+        call: async ({ op, input }: { op: string; input: any }, o?: { location?: { directory?: string } }) => {
           shown.calls.push(op);
+          shown.folders.push(o?.location?.directory);
           shown.inputs.push({ op, input });
           const answer = opts.answer?.(op, input);
           if (answer !== undefined) return answer;
@@ -122,7 +126,7 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
           if (op === "profile") return { ok: true, output: profile };
           return { ok: true, output: {} };
         },
-        events: { on: (name: string, fn: (e: { data: unknown }) => void) => (handlers.set(name, fn), () => {}) },
+        events: { on: (name: string, fn: (e: { data: unknown; location?: { directory: string } }) => void) => (handlers.set(name, fn), () => {}) },
       }),
     },
     keymap: {
@@ -176,12 +180,14 @@ async function drive(opts: { firstDevice?: boolean; answer?: (op: string, input:
         current: () => route,
       },
     },
-    location: { directory: "/work/project" },
+    // OpenCode has none while the session on screen has a folder that is gone.
+    location: opts.gone ? undefined : { directory: "/work/project" },
   };
   const cleanup = await plugin.setup(ctx);
   return {
     shown,
-    send: (s: ClientState) => handlers.get("state")!({ data: s }),
+    /** A state from the instance of `directory`, or an event that names none. A later `instance` was built later. */
+    send: (s: ClientState, directory?: string, instance = 1) => handlers.get("state")!({ data: { ...s, instance }, ...(directory && { location: { directory } }) }),
     /** A toast from the server part, as for a booking an admin cancelled. */
     toast: (t: unknown) => handlers.get("toast")!({ data: t }),
     ask(kind: string, data: any) {
@@ -583,7 +589,7 @@ test("the profile question and the project picker wait for each other, in either
   await Bun.sleep(5);
   expect(d.shown.selects.map((s) => s.title)).toEqual(["Which IRL project is this folder for?"]);
 
-  d.ask("profile", { accepted: null, profile: PROFILE });
+  d.ask("profile", { accepted: null, profile: { ...PROFILE, digest: "d2" } });
   await Bun.sleep(5);
   expect(d.shown.dialogs).toBe(1);
   d.escape();
@@ -695,6 +701,12 @@ test("a profile question for an account that has signed out since is not shown, 
   expect(d.open()).toBe(true);
   d.send(state());
   expect(d.open()).toBe(false);
+  // That close was no answer: the question comes again once that person is back.
+  await settle();
+  d.send(state({ account: OTHER }));
+  d.ask("profile", { accepted: null, profile: PROFILE });
+  await settle();
+  expect(titles(d).filter((t) => t === REVIEW)).toHaveLength(2);
   d.cleanup();
 });
 
@@ -945,7 +957,8 @@ test("the project question waits while a request waits, the agent works or the c
 
 test("the profile question waits while a request waits, the agent works or the composer holds text", async () => {
   const d = await drive();
-  const ask = () => d.ask("profile", { accepted: null, profile: PROFILE });
+  let change = 0;
+  const ask = () => d.ask("profile", { accepted: null, profile: { ...PROFILE, digest: `d${change++}` } });
   for (const busy of [() => d.send(state({ hold: { mode: "waiting", count: 1 } })), () => (d.session("running"), d.send(state())), () => (d.session("idle", "the next message"), d.send(state()))]) {
     d.session("idle");
     const before = titles(d).length;
@@ -1017,6 +1030,39 @@ test("two changes that both wait open one dialog, with the newest text", async (
     if (i === 0) expect(added(d)).toEqual(["+ Newest."]);
   }
   expect(titles(d)).toEqual([REVIEW]);
+  d.cleanup();
+});
+
+test("PA-402: a profile change put off in one folder is not asked about again by another folder's instance", async () => {
+  const d = await drive();
+  d.send(state());
+  const ask = async (profile: typeof PROFILE) => {
+    d.ask("profile", { accepted: null, profile });
+    await settle();
+    const opened = d.open();
+    d.escape();
+    await settle();
+    return opened;
+  };
+  expect(await ask(PROFILE)).toBe(true);
+  expect(await ask(PROFILE)).toBe(false);
+  expect(await ask({ ...PROFILE, digest: "d2" })).toBe(true);
+  // A card that closes the question answers nothing, so the other folder's question about the same change still opens.
+  d.ask("profile", { accepted: null, profile: { ...PROFILE, digest: "d3" } });
+  await settle();
+  d.send(state({ status: status({ cards: [{ type: "still_there", release_at: at(5 * MIN) }] }) }));
+  await settle();
+  const before = titles(d).filter((t) => t === REVIEW).length;
+  d.ask("profile", { accepted: null, profile: { ...PROFILE, digest: "d3" } });
+  d.send(state());
+  await settle();
+  expect(titles(d).filter((t) => t === REVIEW)).toHaveLength(before + 1);
+  // One answer is enough for both.
+  d.escape();
+  await settle();
+  d.send(state());
+  await settle();
+  expect(titles(d).filter((t) => t === REVIEW)).toHaveLength(before + 1);
   d.cleanup();
 });
 
@@ -4759,5 +4805,177 @@ test("Viewers: another account closes the link's dialog, and sees no link that a
   replies[1]!(LINKED(3, "Person C"));
   await settle();
   expect([linkDialogs(d), d.open(), d.shown.toasts]).toEqual([1, false, []]);
+  d.cleanup();
+});
+
+/** The folder `drive` starts in, and a second one with a session open in the same window. */
+const ONE = "/work/project";
+const TWO = "/work/other";
+const BUSY = status({ machine: { state: "held", phase: "walk_up", holder: { display_name: "Person A" }, turn: { kind: "walk_up", started_at: at(0) } } });
+const holding = (mode: "waiting" | "paused") => state({ status: BUSY, hold: { mode, count: 1 } });
+const cardTitle = (d: Awaited<ReturnType<typeof drive>>) => (d.open() ? (d.shown.renders.at(-1)!().props.text()?.title as string) : null);
+const lineOf = (d: Awaited<ReturnType<typeof drive>>) => d.appended("app").props.children.props.children as string;
+
+test.each([
+  [ONE, TWO],
+  [TWO, ONE],
+])("PA-402: a request held in %s keeps its card through the statuses of %s, and its buttons reach it", async (held, other) => {
+  for (const [presses, op] of [[0, "rejoin"], [1, "cancel_hold"]] as const) {
+    const d = await drive();
+    d.send(state({ status: BUSY }), ONE);
+    d.send(state({ status: BUSY }), TWO);
+    d.send(holding("paused"), held);
+    for (let i = 0; i < 3; i++) {
+      d.send(state({ status: BUSY }), other);
+      expect(cardTitle(d)).toBe("Your turn has ended");
+    }
+    // One card, never closed and opened again.
+    expect(d.shown.dialogs).toBe(1);
+    for (let i = 0; i < presses; i++) d.key("irl.card.press", "tab");
+    d.key("irl.card.press", "return");
+    expect([d.shown.calls, d.shown.folders]).toEqual([[op], [held]]);
+    d.send(op === "rejoin" ? holding("waiting") : state({ status: BUSY }), held);
+    d.send(state({ status: BUSY }), other);
+    expect(cardTitle(d)).toBeNull();
+    d.cleanup();
+  }
+});
+
+test("PA-402: requests held in two folders each get their card, and a paused one comes before a waiting one", async () => {
+  const d = await drive();
+  d.send(holding("waiting"), ONE);
+  expect(cardTitle(d)).toBeNull();
+  d.send(holding("paused"), TWO);
+  expect(cardTitle(d)).toBe("Your turn has ended");
+  // The card on screen stays when the other folder's request pauses too.
+  d.send(holding("paused"), ONE);
+  expect(d.shown.dialogs).toBe(1);
+  d.key("irl.card.press", "return");
+  d.send(holding("waiting"), TWO);
+  expect(cardTitle(d)).toBe("Your turn has ended");
+  d.key("irl.card.press", "return");
+  expect([d.shown.calls, d.shown.folders]).toEqual([["rejoin", "rejoin"], [TWO, ONE]]);
+  d.send(holding("waiting"), ONE);
+  expect(cardTitle(d)).toBeNull();
+  d.cleanup();
+});
+
+test("PA-402: with nothing held the launch folder's state shows, and commands go to it", async () => {
+  const snapshot = Promise.withResolvers<ClientState>();
+  const d = await drive({ snapshot: snapshot.promise });
+  // Another folder's instance spoke before the launch folder's snapshot came.
+  d.send(state(), TWO);
+  expect(lineOf(d)).toContain("free");
+  snapshot.resolve(state({ status: BUSY }));
+  await Bun.sleep(0);
+  expect(lineOf(d)).toContain("Person A");
+  d.send(state(), TWO);
+  expect(lineOf(d)).toContain("Person A");
+  d.command("irl.records");
+  expect([d.shown.calls, d.shown.folders]).toEqual([["usage"], [ONE]]);
+  // A request that waits in the other folder is shown, and the commands follow it.
+  d.send(state({ status: status(), hold: { mode: "waiting", count: 1 } }), TWO);
+  d.send(state({ status: BUSY }), ONE);
+  expect(lineOf(d)).not.toContain("Person A");
+  d.command("irl.records");
+  expect(d.shown.folders).toEqual([ONE, TWO]);
+  // Once it is over, the launch folder's state shows again.
+  d.send(state(), TWO);
+  expect(lineOf(d)).toContain("Person A");
+  d.cleanup();
+});
+
+test("a snapshot that comes after a newer state of the launch folder is not used", async () => {
+  const snapshot = Promise.withResolvers<ClientState>();
+  const d = await drive({ snapshot: snapshot.promise });
+  d.send(state({ status: BUSY }), ONE);
+  snapshot.resolve(state());
+  await Bun.sleep(0);
+  expect(lineOf(d)).toContain("Person A");
+  d.cleanup();
+});
+
+test("PA-402: the launch folder is known while the session on screen has a folder that is gone", async () => {
+  const d = await drive({ gone: true, snapshot: Promise.resolve(state()) });
+  await Bun.sleep(0);
+  expect(lineOf(d)).toContain("free");
+  d.send(state({ status: BUSY }), ONE);
+  expect(lineOf(d)).toContain("Person A");
+  d.cleanup();
+});
+
+test("PA-402: once a folder's instance is built again, the states of the old one are ignored", async () => {
+  const d = await drive();
+  d.send(state({ status: BUSY }), ONE);
+  d.send(holding("paused"), TWO, 1);
+  expect(cardTitle(d)).toBe("Your turn has ended");
+  d.send(state({ status: BUSY }), TWO, 2);
+  // OpenCode keeps the old instance until its step ends, and it still reports its hold.
+  d.send(holding("paused"), TWO, 1);
+  expect([cardTitle(d), d.shown.dialogs]).toEqual([null, 1]);
+  d.send(holding("paused"), TWO, 2);
+  expect(cardTitle(d)).toBe("Your turn has ended");
+  d.cleanup();
+});
+
+test("PA-90: the greeting ends with the window's first request, in whichever folder it is made", async () => {
+  const greeting = { text: "Hello again, Person B", typing: false };
+  const d = await drive();
+  const shown = () => d.appended("session.composer.top").props.when as boolean;
+  d.send(state({ greeting }), ONE);
+  d.send(state({ greeting }), TWO);
+  expect(shown()).toBe(true);
+  // An instance that does not know its account yet has no greeting, which ends nothing.
+  d.send(state({ greeting: null, account: null }), TWO);
+  expect(shown()).toBe(true);
+  // Nor does one that still shows another account.
+  d.send(state({ greeting: null, account: { ...state().account!, userId: 99 } }), TWO);
+  expect(shown()).toBe(true);
+  d.send(state({ greeting: null }), TWO);
+  expect(shown()).toBe(false);
+  d.send(state({ greeting }), ONE);
+  expect(shown()).toBe(false);
+  d.cleanup();
+});
+
+test("PA-402: a toast for one event shows once per window, and an event that happens again shows again", async () => {
+  const d = await drive();
+  const left = (instance: number, id = "removed") => ({ message: `You left the queue. ${instance}`, variant: "warning", event: { id, instance } });
+  const shows = (t: { message: string }, times: number) => {
+    const before = d.shown.toasts.length;
+    d.toast(t);
+    expect(d.shown.toasts.length - before).toBe(times);
+  };
+  try {
+    setSystemTime(NOW);
+    shows(left(1), 1);
+    shows(left(2), 0);
+    // An instance reports an event once, so its second report is a new event.
+    shows(left(1), 1);
+    shows(left(2), 0);
+    shows(left(2, "other"), 1);
+    // Later the same event is a new one, whichever instance reports it first.
+    setSystemTime(NOW + MIN);
+    shows(left(2), 1);
+    shows(left(1), 0);
+    expect(d.shown.toasts.at(-1)).toEqual({ message: "You left the queue. 2", variant: "warning" });
+    // A toast that is no event of the service comes from one instance only.
+    shows({ message: "Saved." }, 1);
+    shows({ message: "Saved." }, 1);
+  } finally {
+    setSystemTime();
+  }
+  d.cleanup();
+});
+
+test("PA-402: the answer about a folder's project goes to that folder's instance", async () => {
+  const d = await drive();
+  d.send(state(), ONE);
+  d.ask("project", { directory: TWO });
+  await Bun.sleep(5);
+  d.pick(1);
+  await Bun.sleep(5);
+  expect(d.shown.inputs.at(-1)).toEqual({ op: "set_project", input: { directory: TWO, project_id: 1 } });
+  expect(d.shown.folders).toEqual([ONE, TWO]);
   d.cleanup();
 });

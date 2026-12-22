@@ -6,11 +6,14 @@ import { call } from "../../../service/test/support/harness";
 import { seedBooking } from "../../../service/test/support/sharing-harness";
 import { flush } from "../../../service/test/support/wait";
 import { createIrlApi } from "../../src/core/api";
-import { ATTEMPT_TIMEOUT_MS, createHoldController } from "../../src/core/hold";
+import { ATTEMPT_TIMEOUT_MS, createHoldController, type HoldDeps } from "../../src/core/hold";
 import { createLiveStatus } from "../../src/core/live-status";
 import { parseSse } from "../../src/core/sse";
 import { createStore } from "../../src/core/store";
 import { startTestService, TEST_CLIENT_VERSION } from "../support/service";
+
+// OpenCode gives each folder its own copy of the plugin's modules, so another folder's hold comes from a second copy.
+const second = (await import("../../src/core/hold.ts?second" as string)) as typeof import("../../src/core/hold");
 
 const BASE = "http://127.0.0.1:8787";
 const CHAT = "/v1/chat/completions";
@@ -87,10 +90,11 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
   const store = createStore();
   const sends: number[] = [];
   const scripted: Array<(req: Request) => Promise<Response> | Response> = [];
-  const hold = createHoldController({
+  const holdDeps: HoldDeps = {
     api,
     clock: t.clock,
     store,
+    key: async () => b.key,
     send: async (req) => {
       sends.push(t.clock.now());
       log.push({ method: req.method, path: CHAT, at: t.clock.now() });
@@ -98,7 +102,15 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
       return next ? next(req) : t.app.fetch(req);
     },
     attemptTimeoutMs: ATTEMPT_TIMEOUT_MS,
-  });
+  };
+  const hold = createHoldController(holdDeps);
+  /** The hold of another folder in the same process, with its own state and, if given, another account's key. */
+  const folder = (key = b.key) => {
+    const store = createStore();
+    const api = createIrlApi({ baseUrl: new URL(BASE), clientVersion: TEST_CLIENT_VERSION, clock: t.clock, key: async () => key, fetch });
+    const hold = second.createHoldController({ ...holdDeps, api, store, key: async () => key });
+    return { store, hold, send: (signal = new AbortController().signal) => hold.send(request(key), "instruction", signal) };
+  };
   const live = createLiveStatus({
     api,
     clock: t.clock,
@@ -112,10 +124,10 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
   });
   cleanups.push(() => t.cleanup(), () => live.stop());
 
-  const request = () =>
+  const request = (key = b.key) =>
     new Request(`${BASE}${CHAT}`, {
       method: "POST",
-      headers: { authorization: `Bearer ${b.key}`, "content-type": "application/json", "x-irl-client-version": TEST_CLIENT_VERSION },
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "x-irl-client-version": TEST_CLIENT_VERSION },
       body: JSON.stringify(BODY),
     });
   /** Sends one request of B's through the hold. `result.res` is set once it is answered. */
@@ -143,7 +155,7 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
   }
   const count = (method: string, path: string) => log.filter((r) => r.method === method && r.path === path).length;
   const cut = () => cuts.splice(0).forEach((c) => c());
-  return { t, a, b, net, log, store, sends, scripted, hold, live, send, chatAs, aTakes, aReleases, statusOfB, run, count, cut };
+  return { t, a, b, net, log, store, sends, scripted, hold, folder, live, send, chatAs, aTakes, aReleases, statusOfB, run, count, cut };
 }
 
 type Harness = ReturnType<typeof harness>;
@@ -602,6 +614,44 @@ test("aborting one of two waiting requests, or cancelling paused ones, does not 
   await flush();
   expect(paused.res?.status).toBe(400);
   expect(other.count("DELETE", QUEUE)).toBe(0);
+});
+
+test("PA-402: a cancel in one folder keeps the queue place while a request in another folder waits, and the last one leaves", async () => {
+  const h = harness();
+  await aHolds(h);
+  h.send("instruction");
+  const two = h.folder();
+  const ac = new AbortController();
+  void two.send(ac.signal);
+  await h.run(500);
+  expect(two.store.get().hold).toEqual({ mode: "waiting", count: 1 });
+  ac.abort();
+  await h.run(500);
+  expect(two.store.get().hold).toBeNull();
+  expect(h.count("DELETE", QUEUE)).toBe(0);
+  expect((await h.statusOfB()).queue.your_position).toBe(1);
+  expect(h.store.get().hold).toEqual({ mode: "waiting", count: 1 });
+  await h.hold.cancel();
+  await h.run(500);
+  expect(h.count("DELETE", QUEUE)).toBe(1);
+  expect((await h.statusOfB()).queue.your_position).toBeNull();
+});
+
+test("PA-402: a paused request in another folder, or one of another account, keeps no queue place", async () => {
+  const h = harness();
+  await aHolds(h);
+  const c = h.t.user("Person C");
+  void h.folder(c.key).send();
+  h.send("automatic");
+  const two = h.folder();
+  void two.send();
+  await h.run(500);
+  expect(h.store.get().hold).toEqual({ mode: "paused", count: 1 });
+  await two.hold.cancel();
+  await h.run(500);
+  expect(h.count("DELETE", QUEUE)).toBe(1);
+  const s = await h.statusOfB();
+  expect([s.queue.your_position, s.queue.entries.map((e) => e.display_name)]).toEqual([null, ["Person C"]]);
 });
 
 test("client_too_old to a model request, or account_disabled to the join, ends every held request", async () => {

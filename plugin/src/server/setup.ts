@@ -130,9 +130,11 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     const hasKey = (await account?.load()) ?? false;
     store.update({ service: !dataDir ? "not_started" : hasKey ? "connecting" : "signed_out" });
 
+    // Later than that of every earlier instance in this process, even when the laptop's clock is set back.
+    const instance = performance.timeOrigin + performance.now();
     const ops: Ops = {};
     const rpc = await ctx.rpc.register(deps.rpc, {
-      snapshot: async () => store.get(),
+      snapshot: async () => ({ ...store.get(), instance }),
       // The contract's JSON Schema types the input as unknown, so its shape is checked here.
       call: async (request) => {
         const { op, input } = (request ?? {}) as { op?: unknown; input?: unknown };
@@ -142,7 +144,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       },
     });
     // An event the TUI part cannot receive is dropped: the next state replaces it.
-    store.onChange((state) => void rpc.events.emit("state", state).catch(() => {}));
+    store.onChange((state) => void rpc.events.emit("state", { ...state, instance }).catch(() => {}));
     if (!account || !storage) return () => rpc.dispose();
 
     let limits: Limits | null = null;
@@ -155,7 +157,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     };
     const loadLimits = () => api.models().then(({ context, output }) => applyLimits({ context, output }));
 
-    const hold = createHoldController({ api, clock: deps.clock, store, send: (req) => deps.fetch(req, { timeout: false }), attemptTimeoutMs: ATTEMPT_TIMEOUT_MS });
+    const hold = createHoldController({ api, clock: deps.clock, store, send: (req) => deps.fetch(req, { timeout: false }), attemptTimeoutMs: ATTEMPT_TIMEOUT_MS, key });
     // `irl run` draws no status line, and OpenCode drops this process's output, so the launcher names the terminal. The
     // name is empty for a run without one. On Windows it is always the console, and the write fails without one.
     const terminal = deps.env.IRL_RUN_TTY;
@@ -447,7 +449,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       // Only a cancelled booking needs the person's bookings, for its start time. Without them it is named without it.
       const bookings = e.type === "booking_cancelled" ? await api.ownBookings().then((r) => r.bookings, () => []) : [];
       const t = notifyToToast(e, store.get(), (id) => bookings.find((b) => b.id === id)?.start_at ?? null, deps.clock.now());
-      if (t) await rpc.events.emit("toast", t).catch(() => {});
+      if (t) await rpc.events.emit("toast", { ...t, event: { id: JSON.stringify(e), instance } }).catch(() => {});
     };
 
     let opened = false;
@@ -575,6 +577,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
               event.response = errorReply(401, "account_disabled", "Sign in to IRL Agent to use the lab's model.");
               return;
             }
+            account.adopt(k);
             const headers = new Headers(event.request.headers);
             const folder = await folderOf(event.sessionID);
             const projectId = folder === null ? null : await project.forDirectory(folder).catch(() => null);

@@ -202,9 +202,9 @@ test("a disabled account's streams are closed within one tick", async () => {
   expect(s().streamingUsers()).toEqual([]);
 });
 
-test("pings every 15 seconds and at most 8 streams per device (PA-67)", async () => {
+test("pings every 15 seconds and at most 32 streams per device (PA-403)", async () => {
   expect(STREAM_PING_MS).toBe(15_000);
-  expect(MAX_STREAMS_PER_DEVICE).toBe(8);
+  expect(MAX_STREAMS_PER_DEVICE).toBe(32);
   const timersBefore = t.clock.pendingTimers();
   const first = await openStream(t, a.key);
   t.clock.advance(STREAM_PING_MS);
@@ -213,15 +213,15 @@ test("pings every 15 seconds and at most 8 streams per device (PA-67)", async ()
   await first.ping();
 
   const others: Stream[] = [];
-  for (let i = 0; i < 7; i++) others.push(await openStream(t, a.key));
-  expect(hub().count()).toBe(8);
+  for (let i = 0; i < 31; i++) others.push(await openStream(t, a.key));
+  expect(hub().count()).toBe(32);
   // Another device of the same person does not count against this device.
   const other = await openStream(t, t.secondDevice(a.user.id).key);
-  expect(hub().count()).toBe(9);
-  // The ninth stream of this device closes its oldest.
+  expect(hub().count()).toBe(33);
+  // The 33rd stream of this device closes its oldest.
   others.push(await openStream(t, a.key));
   expect(await closed(first)).toBe("stream closed");
-  expect(hub().count()).toBe(9);
+  expect(hub().count()).toBe(33);
   for (const x of [...others, other]) x.close();
   await flush();
   expect(hub().count()).toBe(0);

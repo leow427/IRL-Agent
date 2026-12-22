@@ -430,7 +430,8 @@ declare module "@opencode/plugin/tui" {
       readonly bindings?: readonly string[];
     }
     type RpcEventPayload<D extends Rpc.PortableDefinition, Name extends keyof D["events"] & string = keyof D["events"] & string> = {
-      [K in Name]: { type: `rpc.${D["id"]}.${K}`; data: Rpc.EventData<D["events"][K]["schema"]> };
+      /** `location` is the instance that emitted the event, seen in a run of 2.5.1. */
+      [K in Name]: { type: `rpc.${D["id"]}.${K}`; location?: { directory: string; workspaceID?: string }; data: Rpc.EventData<D["events"][K]["schema"]> };
     }[Name];
     type RpcArguments<Input, Options> = unknown extends Input
       ? [input: Input, options?: Options]
@@ -468,6 +469,8 @@ declare module "@opencode/plugin/tui" {
       readonly app: { readonly version: string; readonly channel: string };
       readonly renderer: CliRenderer;
       readonly data: {
+        /** The folder the client started in, whatever session is on screen. */
+        readonly location: { default(): { readonly directory: string } };
         readonly session: {
           status(sessionID: string): "idle" | "running";
           get(sessionID: string): { readonly time: { readonly busy?: number; readonly idle?: number } } | undefined;

@@ -6,7 +6,7 @@ import type { StreamEvent } from "@irl/shared";
 import { seedBooking } from "../../../service/test/support/sharing-harness";
 import { until } from "../../../service/test/support/wait";
 import { createFileStorage } from "../../src/core/file-storage";
-import { notifyToToast } from "../../src/core/notify";
+import { notifyToToast, type ToastEvent } from "../../src/core/notify";
 import { IRL_RPC_CONTRACT } from "../../src/rpc";
 import { createServerSetup } from "../../src/server/setup";
 import { createFakeHost } from "../support/fake-host";
@@ -50,7 +50,8 @@ test("booking warnings, removals from the queue and cancelled bookings become to
     await createServerSetup({ clock: t.clock, fetch, env: { IRL_DATA_DIR: dataDir }, hostname: "laptop", platform: "darwin", rpc: IRL_RPC_CONTRACT })(host.ctx),
   );
   await until(() => stream !== null);
-  const toasts = () => host.rpcEvents().filter((e) => e.name === "toast").map((e) => e.data);
+  const sent = () => host.rpcEvents().filter((e) => e.name === "toast").map((e) => e.data as ToastEvent);
+  const toasts = () => sent().map(({ event: _, ...toast }) => toast);
 
   send({ type: "status", status: current });
   // PA-109: the minutes are counted from now, not from the warning's lead.
@@ -65,6 +66,13 @@ test("booking warnings, removals from the queue and cancelled bookings become to
     { message: "A booking starts at 9:30 AM. Your turn ends in 30 minutes.", variant: "warning" },
     { message: "You left the queue: no contact for 2 minutes.", variant: "warning" },
   ]);
+  // PA-402: each names its event as the service sent it, the same in every folder's instance.
+  const { instance } = (await host.rpcCall("irl", "snapshot", {})) as { instance: number };
+  expect(sent()[1]!.event).toEqual({ id: JSON.stringify({ type: "queue_removed", reason: "contact_timeout" }), instance });
+  expect(new Set(sent().map((t) => t.event!.id)).size).toBe(5);
+  // OpenCode applies the contract's schema, which the fake host does not.
+  const allowed = Object.keys(IRL_RPC_CONTRACT.events.toast.schema.properties);
+  for (const t of sent()) expect(allowed).toEqual(expect.arrayContaining(Object.keys(t)));
   // The cancelled bookings' toasts wait for the person's bookings, so they may arrive in either order. A booking the
   // list does not hold is named without its time.
   expect(toasts().slice(2)).toContainEqual({ message: "Your booking at 11:00 AM was cancelled by an admin. The time is credited back.", variant: "warning" });

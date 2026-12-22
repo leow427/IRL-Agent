@@ -2,9 +2,11 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MACHINE_BUSY_STATUS } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { removeDevice } from "../../../service/src/identity/devices";
 import { NOTICE_DEFAULT, USAGE_RULES_DEFAULT } from "../../../service/src/settings";
+import { MAX_STREAMS_PER_DEVICE } from "../../../service/src/scheduler/stream-hub";
 import { sseCompletion } from "../../../service/test/support/fake-engine";
 import { seedUser } from "../../../service/test/support/harness";
 import { openStream } from "../../../service/test/support/sharing-harness";
@@ -437,6 +439,10 @@ test("PA-78: a laptop that has greeted this account once says Hello again, even 
   const w = await window(s, dir);
   expect((await w.call("sign_in", { student_id: STUDENT_ID })).output).toEqual({ display_name: "Person C", first_device: false });
   expect((await w.snapshot()).greeting?.text).toBe("Hello again, Person C");
+  // The window takes an account without a greeting as greeted, so no state before the first request may show one.
+  const named = w.host.rpcEvents().filter((e) => e.name === "state").map((e) => e.data as ClientState).filter((s) => s.account !== null);
+  expect(named.length).toBeGreaterThan(0);
+  for (const s of named) expect(s.greeting).not.toBeNull();
 });
 
 /** A refusal of the key from one reply, as a request sent with an older key gets it. */
@@ -501,9 +507,9 @@ test("the greeting stays ended when the stream reconnects after the first IRL re
   expect((await w.request()).status).toBe(200);
   expect((await w.snapshot()).greeting).toBeNull();
   const reads = s.sent.filter((r) => r.path === "/api/client/me").length;
-  // Eight newer streams of the same device close this window's, which reconnects and reads the account again.
+  // As many newer streams of the same device as the service allows close this window's, which reconnects and reads the account again.
   const others: Array<{ close(): void }> = [];
-  for (let i = 0; i < 8; i++) others.push(await openStream(s.t, a.key));
+  for (let i = 0; i < MAX_STREAMS_PER_DEVICE; i++) others.push(await openStream(s.t, a.key));
   cleanups.push(() => others.forEach((o) => o.close()));
   await advanceUntil(s, async () => s.sent.filter((r) => r.path === "/api/client/me").length > reads);
   await settle(s);
@@ -577,6 +583,67 @@ test("a sign-in finds a key another window stored after its own check, and adopt
   expect(stored).toBe(true);
   expect(s.sent.filter((r) => r.path === "/api/device/enroll")).toEqual([]);
   expect(await storage(s, dir).get("device")).toBe(a.key);
+});
+
+test("PA-402: a request made right after another folder's instance signed in adopts the key, even when it is held", async () => {
+  const s = service();
+  const dir = tempDir();
+  const one = await window(s, dir);
+  const two = await window(s, dir);
+  expect((await one.call("sign_in", { student_id: STUDENT_ID })).ok).toBe(true);
+  expect((await two.snapshot()).service).toBe("signed_out");
+  const before = states(two).length;
+  s.net.reply = (req) =>
+    new URL(req.url).pathname === "/v1/chat/completions" ? Response.json({ error: { code: "machine_busy", message: "In use." } }, { status: MACHINE_BUSY_STATUS }) : undefined;
+  void two.request();
+  // No time passes on the clock, so the 5-second check of the state file does not help.
+  while ((await two.snapshot()).hold === null) await Bun.sleep(1);
+  expect(states(two).slice(before)).not.toContain("signed_out");
+  while ((await two.snapshot()).account?.userId !== s.c.id) await Bun.sleep(1);
+  // PA-90: that request ended the greeting.
+  expect((await two.snapshot()).greeting).toBeNull();
+});
+
+test("PA-402: a request cancelled in one folder leaves the queue only once none waits in the other", async () => {
+  const s = service();
+  const dir = tempDir();
+  await storage(s, dir).set("device", s.t.user("Person A").key);
+  let leaves = 0;
+  s.net.reply = (req) => {
+    const path = new URL(req.url).pathname;
+    if (path === "/v1/chat/completions") return Response.json({ error: { code: "machine_busy", message: "In use." } }, { status: MACHINE_BUSY_STATUS });
+    // Without a status, nothing but the test ends the wait.
+    if (path === "/api/client/status") return new Response(null, { status: 503 });
+    if (path !== "/api/client/queue") return undefined;
+    if (req.method === "POST") return Response.json({ position: 1, offered: false });
+    leaves++;
+    return Response.json({ left: true });
+  };
+  const one = await window(s, dir);
+  const two = await window(s, dir);
+  for (const w of [one, two]) {
+    await w.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "queue" });
+    void w.request();
+    while ((await w.snapshot()).hold?.mode !== "waiting") await Bun.sleep(1);
+  }
+  await one.call("cancel_hold", {});
+  expect([leaves, (await two.snapshot()).hold?.mode]).toEqual([0, "waiting"]);
+  await two.call("cancel_hold", {});
+  expect(leaves).toBe(1);
+});
+
+test("PA-402: an instance built again for a folder has a later number, in its states and its snapshot", async () => {
+  const s = service();
+  const dir = tempDir();
+  const numbers: number[] = [];
+  for (let i = 0; i < 2; i++) {
+    const w = await window(s, dir);
+    const { instance } = (await w.snapshot()) as ClientState & { instance: number };
+    await w.call("sign_in", { student_id: STUDENT_ID });
+    for (const e of w.host.rpcEvents().filter((e) => e.name === "state")) expect((e.data as { instance: number }).instance).toBe(instance);
+    numbers.push(instance);
+  }
+  expect(numbers[1]!).toBeGreaterThan(numbers[0]!);
 });
 
 test("a disposed window does not start its live status again when a key check settles", async () => {

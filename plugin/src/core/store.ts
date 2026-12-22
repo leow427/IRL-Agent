@@ -20,6 +20,12 @@ export type ClientState = {
   noticeDue: boolean;
 };
 
+/**
+ * A state as the RPC carries it. `instance` tells the server part's instances apart (PA-402): one that OpenCode built
+ * later has a larger number.
+ */
+export type InstanceState = ClientState & { instance: number };
+
 export interface Store {
   get(): ClientState;
   update(patch: Partial<ClientState>): void;

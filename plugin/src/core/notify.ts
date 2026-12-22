@@ -2,8 +2,11 @@ import type { NotifyEvent } from "@irl/shared";
 import { cardText, type CardInput } from "../view/cards";
 import type { ClientState } from "./store";
 
-/** The data of the RPC event `toast` (PA-88). */
-export type ToastEvent = { title?: string; message: string; variant: "info" | "warning" | "success" | "error" };
+/**
+ * The data of the RPC event `toast` (PA-88). `event` names the service's event it tells of, with an ID that is the same
+ * in every instance, and the instance that reports it, so a window shows it once (PA-402).
+ */
+export type ToastEvent = { title?: string; message: string; variant: "info" | "warning" | "success" | "error"; event?: { id: string; instance: number } };
 
 /**
  * The toast for a stream event, if it has one: an S-12 warning (a `card` event of type `booking_warning`), a removal

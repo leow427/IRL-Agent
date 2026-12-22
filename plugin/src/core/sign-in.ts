@@ -64,12 +64,10 @@ export function createAccount(d: AccountDeps) {
     const v = await storage.get("account");
     return isAccount(v) ? v : null;
   };
-  const greet = (name: string) => {
-    if (!ended) store.update({ greeting: { text: greetingText(first, name), typing: d.greetingTyping } });
-  };
+  /** One update, because an account without a greeting means that the greeting has ended (PA-90). */
   const show = (a: StoredAccount, limitedUntil: string | null) => {
-    store.update({ account: { ...a, limitedUntil } });
-    greet(a.displayName);
+    const greeting = { text: greetingText(first, a.displayName), typing: d.greetingTyping };
+    store.update({ account: { ...a, limitedUntil }, ...(ended ? {} : { greeting }) });
   };
 
   /** Stores the account the service names, and shows it. */
@@ -236,6 +234,14 @@ export function createAccount(d: AccountDeps) {
       d.stop();
       use(stored);
       return true;
+    },
+
+    /**
+     * Uses `stored`, the key a model request goes with, in a window that has none yet, as when another folder's
+     * instance signed in a moment ago. A held request then never shows as signed out.
+     */
+    adopt(stored: string): void {
+      if (!disposed && checking === null && key === null) use(stored);
     },
 
     /** RPC `ack_device_notices`: "It was me" acknowledges the notice on the card, the oldest (PA-111). */

@@ -3,9 +3,13 @@ import type { RpcOps } from "../rpc-ops";
 import type { DialogCard } from "../view/cards";
 
 export type CardKind = DialogCard["type"];
-/** A card's identity on screen: its kind, and for a device notice also the device, so each notice is its own card. */
-export type CardId = CardKind | `device_notice:${number}`;
-export const cardId = (c: DialogCard): CardId => (c.type === "device_notice" ? `device_notice:${c.device.id}` : c.type);
+/**
+ * A card's identity on screen: its kind, for a device notice also the device, so each notice is its own card, and for
+ * Rejoin also the folder whose request is held, so answering one folder's card does not hide another's (PA-402).
+ */
+export type CardId = CardKind | `device_notice:${number}` | `rejoin:${string}`;
+export const cardId = (c: DialogCard, folder: string): CardId =>
+  c.type === "device_notice" ? `device_notice:${c.device.id}` : c.type === "rejoin" ? `rejoin:${folder}` : c.type;
 export const kindOf = (id: CardId): CardKind => id.split(":")[0] as CardKind;
 
 /**

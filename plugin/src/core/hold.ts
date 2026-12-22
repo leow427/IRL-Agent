@@ -52,6 +52,8 @@ export interface HoldDeps {
   store: Store;
   send: (req: Request, signal: AbortSignal) => Promise<Response>;
   attemptTimeoutMs: number;
+  /** The device key, read as a request to the service reads it. */
+  key: () => Promise<string | null>;
 }
 
 export interface HoldController {
@@ -77,6 +79,14 @@ interface Entry {
   resolve(res: Response): void;
   onAbort(): void;
 }
+
+/**
+ * Every request held in this process (PA-402). Each folder's instance has its own copy of this module, and only
+ * `globalThis` is shared. An entry is here exactly while it is held, so an instance that ends leaves nothing behind.
+ */
+const HELD = Symbol.for("irl.held");
+const shared = globalThis as { [HELD]?: Set<Entry> };
+const heldAnywhere = (shared[HELD] ??= new Set());
 
 const ending = (code: string | undefined) => code === "client_too_old" || code === "account_disabled";
 
@@ -117,6 +127,7 @@ export function createHoldController(deps: HoldDeps): HoldController {
   function take(e: Entry): void {
     const i = held.indexOf(e);
     if (i !== -1) held.splice(i, 1);
+    heldAnywhere.delete(e);
     e.signal.removeEventListener("abort", e.onAbort);
   }
 
@@ -166,6 +177,7 @@ export function createHoldController(deps: HoldDeps): HoldController {
     seq++;
     if (first !== null) e.joined = first === "instruction";
     held.push(e);
+    heldAnywhere.add(e);
     e.signal.addEventListener("abort", e.onAbort, { once: true });
     publish();
     // A first instruction joins the queue (S-18). A refused resend stays as it was, and its status is fetched again.
@@ -236,7 +248,16 @@ export function createHoldController(deps: HoldDeps): HoldController {
     for (const e of batch) void run(e, null);
   }
 
-  /** Answers one held request as cancelled, and leaves the queue when no request waits in it any more (S-25). */
+  /**
+   * Leaves the queue, unless a request in another folder still waits in it. The place belongs to the account of the key,
+   * so only a request sent with the same key keeps it.
+   */
+  async function leaveQueue(): Promise<void> {
+    const authorization = `Bearer ${await deps.key()}`;
+    if (![...heldAnywhere].some((e) => e.joined && e.headers.get("authorization") === authorization)) await api.leaveQueue();
+  }
+
+  /** Answers held requests as cancelled, and leaves the queue when no request waits in it any more (S-25). */
   async function cancelEntries(entries: Entry[], message?: string): Promise<void> {
     const wasWaiting = waiting();
     for (const e of entries) {
@@ -245,10 +266,7 @@ export function createHoldController(deps: HoldDeps): HoldController {
     }
     publish();
     if (wasWaiting && !waiting()) {
-      leave = api.leaveQueue().then(
-        () => {},
-        () => {},
-      );
+      leave = leaveQueue().catch(() => {});
       await leave;
     }
   }

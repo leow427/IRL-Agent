@@ -57,11 +57,6 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   // O-5: a toast may tell of a booking an admin cancelled, which the status names only when it was the next one.
   irl.onToast((t) => (ctx.ui.toast.show(t), book.refresh(), calendar.refresh()), events.signal);
   irl.onAsk((a) => asks[a.kind]?.(a.data), events.signal);
-  // Read after subscribing, and used only if no newer state has arrived meanwhile.
-  irl.snapshot().then(
-    (s) => void (state() === null && (setState(s), reactNow())),
-    () => {},
-  );
 
   // The shipped configuration selects the IRL model, so no selection counts as the IRL model.
   const modelIsIrl = () => {
@@ -182,6 +177,8 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   // The profile is read again when the question's turn comes, so it shows the newest text, and nothing once the person
   // accepted or edited it elsewhere. A later question replaces one that waits.
   let latest: object;
+  /** The changes the person has answered in this run. Each folder's server part asks about the same one (PA-402). */
+  const reviewed = new Set<string>();
   const askProfile = (ready: () => boolean) => {
     const mine = (latest = {});
     const at = userId();
@@ -192,7 +189,11 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
       const ask = await profile.newer();
       // A dialog that opened meanwhile stays, and the queue keeps the question.
       if (stale() || ask === null || dialogOpen()) return done();
-      if (ask !== undefined && calm()) return profile.review(ask, done);
+      const change = `${at}:${ask?.profile.digest}`;
+      if (reviewed.has(change)) return done();
+      // A sign-out closes the question, and a dialog on screen right after the close replaced it: neither is an answer.
+      const closed = () => (setTimeout(() => userId() !== at || dialogOpen() || reviewed.add(change), 0), done());
+      if (ask !== undefined && calm()) return profile.review(ask, closed);
       // The person is busy again, or the profile cannot be read: then it is tried again after their next message.
       let worked = ask !== undefined;
       askProfile(() => (calm() ? worked : ((worked = true), false)));

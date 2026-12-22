@@ -87,7 +87,9 @@ test("PA-112: the device notice opens on Open /devices, which opens the screen a
 
 test("PA-111: each device notice is its own card, so a dismissal of one does not hide another", () => {
   const notice = (id: number) => ({ type: "device_notice" as const, device: { id, name: "Laptop", platform: "macOS", enrolled_at: "2026-12-14T19:00:00Z", last_used_at: "2026-12-14T19:00:00Z", limited_until: null } });
-  expect(cardId(notice(2))).not.toBe(cardId(notice(3)));
-  expect(kindOf(cardId(notice(2)))).toBe("device_notice");
-  expect(cardId({ type: "rejoin" })).toBe("rejoin");
+  expect(cardId(notice(2), "/a")).not.toBe(cardId(notice(3), "/a"));
+  expect(kindOf(cardId(notice(2), "/a"))).toBe("device_notice");
+  // PA-402: the Rejoin card is another card for a request held in another folder.
+  expect(cardId({ type: "rejoin" }, "/a")).not.toBe(cardId({ type: "rejoin" }, "/b"));
+  expect(kindOf(cardId({ type: "rejoin" }, "C:\\work"))).toBe("rejoin");
 });

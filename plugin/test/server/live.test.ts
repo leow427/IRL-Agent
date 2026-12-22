@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import { removeDevice } from "../../../service/src/identity/devices";
+import { MAX_STREAMS_PER_DEVICE } from "../../../service/src/scheduler/stream-hub";
 import { FakeClock } from "../../../service/test/support/fake-clock";
 import { openStream } from "../../../service/test/support/sharing-harness";
 import { flush, until } from "../../../service/test/support/wait";
@@ -235,9 +236,9 @@ test("new published limits are applied after the stream reconnects", async () =>
   await until(() => s.t.sharing.hub.count() === 1);
   expect((await snapshot()).limits).toEqual({ context: 32_768, output: 4096 });
   context = 65_536;
-  // Eight newer streams of the same device close the plugin's, the oldest (PA-67).
+  // As many newer streams of the same device as the service allows close the plugin's, the oldest (PA-403).
   const others: Array<{ close(): void }> = [];
-  for (let i = 0; i < 8; i++) others.push(await openStream(s.t, s.a.key));
+  for (let i = 0; i < MAX_STREAMS_PER_DEVICE; i++) others.push(await openStream(s.t, s.a.key));
   cleanups.push(() => others.forEach((o) => o.close()));
   await advanceUntil(s.t.clock, async () => (await snapshot()).limits?.context === 65_536);
   expect((await snapshot()).limits).toEqual({ context: 65_536, output: 4096 });

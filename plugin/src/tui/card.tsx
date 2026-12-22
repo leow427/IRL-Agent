@@ -52,7 +52,7 @@ export function showCards(
   };
   const id = () => {
     const c = card();
-    return c ? cardId(c) : null;
+    return c ? cardId(c, irl.folder()) : null;
   };
   const [selected, setSelected] = createSignal(0);
   const text = (): CardText | null => {

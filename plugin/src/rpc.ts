@@ -45,6 +45,7 @@ export const IRL_RPC_CONTRACT = {
           title: { type: "string" },
           message: { type: "string" },
           variant: { enum: ["info", "warning", "success", "error"] },
+          event: object,
         },
         required: ["message", "variant"],
         additionalProperties: false,
