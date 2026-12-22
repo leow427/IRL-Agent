@@ -1,7 +1,7 @@
 import { appendFile, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { AckAlertsRequest, AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest, HARDWARE_WINDOWS, type HardwareWindow, USAGE_DAYS, type UsageDays, type ViewerLinkResponse } from "@irl/shared";
+import { AckAlertsRequest, AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest, HARDWARE_WINDOWS, USAGE_DAYS, type ViewerLinkResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { z } from "zod";
 import { createIrlApi, IrlApiError, isUnreachable } from "../core/api";
@@ -10,7 +10,7 @@ import { buildContext } from "../core/context";
 import { type Clock, within } from "../core/clock";
 import { createFailureLog } from "../core/failure-log";
 import { createFileStorage } from "../core/file-storage";
-import { rewriteHeaders } from "../core/headers";
+import { irlHeaders } from "../core/headers";
 import { ATTEMPT_TIMEOUT_MS, createHoldController, errorReply } from "../core/hold";
 import { createLiveStatus } from "../core/live-status";
 import { createMemory, TOOL_NAME } from "../core/memory/tool";
@@ -29,7 +29,7 @@ import { OLDER_SERVICE_STUDENT_ID } from "../view/people";
 import { waitLine } from "../view/status-line";
 import { usageFileName } from "../view/usage";
 import { viewerNames } from "../view/viewers";
-import { callOp, type Ops } from "./ops";
+import { callOp, type RpcOpTable } from "./ops";
 import { readOptions } from "./options";
 
 /** The parts of OpenCode's server context the plugin uses, which the fake host implements. */
@@ -147,7 +147,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
 
     // Later than that of every earlier instance in this process, even when the laptop's clock is set back.
     const instance = performance.timeOrigin + performance.now();
-    const ops: Ops = {};
+    const ops: Partial<RpcOpTable> = {};
     const rpc = await ctx.rpc.register(deps.rpc, {
       snapshot: async () => ({ ...store.get(), instance }),
       // The contract's JSON Schema types the input as unknown, so its shape is checked here.
@@ -291,8 +291,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     // a change names the account its screen showed, as `/memory`'s do (PA-120). The service decides the rest.
     const scoped =
       (signedOut: string) =>
-      <I extends { user_id?: number }, O>(run: (input: I) => Promise<O>) =>
-        keyFirst(async (input: I) => {
+      <I, O>(run: (input: I) => Promise<O>) =>
+        keyFirst(async (input: I & { user_id?: number }) => {
           const current = store.get().account?.userId ?? null;
           if (input.user_id !== undefined && input.user_id !== current) throw new IrlApiError("invalid_state", BOOKINGS_OTHER_ACCOUNT, 409);
           if (current === null) throw new IrlApiError("invalid_state", signedOut, 409);
@@ -321,7 +321,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     const forNotice = scoped(NOTICE_SIGNED_OUT);
     ops.notice = {
       input: z.object({ asking: z.boolean().optional() }),
-      run: forNotice(async (i: { user_id?: number; asking?: boolean }) => {
+      run: forNotice(async (i) => {
         const reader = store.get().account!.userId;
         const n = await api.notice();
         return i.asking ? { ...n, due: await account.notice.check(reader, n.notice) } : n;
@@ -367,7 +367,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     // The code goes to the screen that shows it and nowhere else.
     ops.issue_code = { input: z.object({ user_id: userId }), run: forRecords(() => api.issueCode()) };
     // PA-85: a staff account reaches no admin route. The service checks the role on every call anyway (section 8.2).
-    const forAdmin = <I extends { user_id?: number }, O>(run: (input: I) => Promise<O>) =>
+    const forAdmin = <I, O>(run: (input: I) => Promise<O>) =>
       scoped(ADMIN_SIGNED_OUT)(async (input: I) => {
         if (store.get().account?.role !== "admin") throw new IrlApiError("forbidden", ADMIN_ONLY, 403);
         return run(input);
@@ -398,7 +398,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     };
     ops.admin_disable_user = { input: target, run: forAdmin((i) => api.adminDisableUser(i.id)) };
     ops.admin_issue_code = { input: target, run: forAdmin((i) => api.adminIssueCode(i.id)) };
-    ops.admin_profile = { input: z.object({ id: userId }), run: forAdmin((i: { user_id?: number; id: number }) => api.adminProfile(i.id)) };
+    ops.admin_profile = { input: z.object({ id: userId }), run: forAdmin((i) => api.adminProfile(i.id)) };
     ops.admin_put_profile = {
       input: target.extend({ body: z.string(), base_digest: z.string() }),
       run: forAdmin((i) => api.adminPutProfile(i.id, i.body, i.base_digest)),
@@ -442,13 +442,13 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       }),
     };
     ops.admin_verify_audit = { input: z.object({}), run: forAdmin(() => api.adminVerifyAudit()) };
-    ops.admin_usage = { input: z.object({ days: z.literal(USAGE_DAYS) }), run: forAdmin((i: { user_id?: number; days: UsageDays }) => api.adminUsage(i.days)) };
-    ops.admin_hardware = { input: z.object({ window: z.enum(HARDWARE_WINDOWS) }), run: forAdmin((i: { user_id?: number; window: HardwareWindow }) => api.adminHardware(i.window)) };
+    ops.admin_usage = { input: z.object({ days: z.literal(USAGE_DAYS) }), run: forAdmin((i) => api.adminUsage(i.days)) };
+    ops.admin_hardware = { input: z.object({ window: z.enum(HARDWARE_WINDOWS) }), run: forAdmin((i) => api.adminHardware(i.window)) };
     ops.admin_system = { input: z.object({}), run: forAdmin(() => api.adminSystem()) };
     ops.admin_run_backup = { input: z.object({ user_id: userId }), run: forAdmin(() => api.adminRunBackup()) };
     ops.admin_security_events = {
       input: z.object({ limit: z.number().int().positive() }),
-      run: forAdmin((i: { user_id?: number; limit: number }) => api.adminSecurityEvents(i.limit)),
+      run: forAdmin((i) => api.adminSecurityEvents(i.limit)),
     };
     ops.admin_alerts = { input: z.object({}), run: forAdmin(() => api.adminAlerts()) };
     ops.admin_ack_alerts = { input: AckAlertsRequest.extend({ user_id: userId }), run: forAdmin((i) => api.adminAckAlerts(i.ids)) };
@@ -462,7 +462,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         return r;
       }),
     };
-    ops.admin_bookings = { input: AdminBookingListQuery, run: forAdmin((q: AdminBookingListQuery & { user_id?: number }) => api.adminBookings(q.from, q.to)) };
+    ops.admin_bookings = { input: AdminBookingListQuery, run: forAdmin((q) => api.adminBookings(q.from, q.to)) };
     ops.admin_cancel_booking = { input: target, run: forAdmin((i) => api.adminCancelBooking(i.id)) };
     ops.admin_current_turn = { input: z.object({}), run: forAdmin(() => api.adminCurrentTurn()) };
     ops.admin_end_turn = { input: z.object({ user_id: userId, turn_id: z.number().int().positive() }), run: forAdmin((i) => api.adminEndTurn(i.turn_id)) };
@@ -644,10 +644,9 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
               return;
             }
             account.adopt(k);
-            const headers = new Headers(event.request.headers);
             const folder = await folderOf(event.sessionID);
             const projectId = folder === null ? null : await project.forDirectory(folder).catch(() => null);
-            rewriteHeaders(headers, { key: k, clientVersion: options.clientVersion, projectId });
+            const headers = irlHeaders(event.request.headers, { key: k, clientVersion: options.clientVersion, projectId });
             const signal = AbortSignal.any([event.request.signal, interrupt.signal]);
             const response = await hold.send(new Request(event.request, { headers }), kind, signal, (as) => event.kind === "primary" && classifier.retryAs(event.sessionID, as));
             event.response = response;

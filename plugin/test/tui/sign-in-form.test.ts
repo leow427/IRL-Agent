@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { createSignal } from "solid-js";
-import type { CallResult } from "../../src/rpc-ops";
+import type { CallResult, RpcOps } from "../../src/rpc-ops";
 import { createSignInForm, signInKeyLayer } from "../../src/tui/sign-in-form";
 
-function form(answer: (input: unknown) => CallResult = () => ({ ok: true, output: { display_name: "Person A", first_device: true } })) {
+function form(answer: (input: unknown) => CallResult<RpcOps["sign_in"]["output"]> = () => ({ ok: true, output: { display_name: "Person A", first_device: true } })) {
   const sent: unknown[] = [];
   const done: unknown[] = [];
   const opens: boolean[] = [];

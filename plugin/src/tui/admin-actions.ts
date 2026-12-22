@@ -47,7 +47,7 @@ export function createListActions(ctx: Plugin.Context, irl: IrlClient, choice: C
       if (scope.account() !== c.at) return null;
       if (!r.ok) c.say(r.message);
       void c.reload();
-      return r.ok ? (r.output as RpcOps[K]["output"]) : null;
+      return r.ok ? r.output : null;
     },
     /** Asks with the button that is not `yes` selected. A list of `text` is drawn as its lines. */
     async confirmed(c: Ctx, title: string, text: string | string[], buttons: string[], yes: 0 | 1 = 0): Promise<boolean> {

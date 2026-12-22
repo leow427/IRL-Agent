@@ -1,9 +1,8 @@
+import { CLIENT_VERSION_HEADER } from "@irl/shared";
 import type { MiddlewareHandler } from "hono";
 import { ApiError } from "../errors";
 import type { AppEnv } from "./app";
 
-/** PA-12. */
-export const CLIENT_VERSION_HEADER = "X-IRL-Client-Version";
 export const CLIENT_VERSION_PATTERN = /^[0-9A-Za-z.+-]{1,32}$/;
 
 const NUMERIC_VERSION = /^\d+\.\d+\.\d+(?:[-+]|$)/;

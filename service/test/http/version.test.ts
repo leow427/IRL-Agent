@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { CLIENT_VERSION_HEADER } from "@irl/shared";
 import type { Context } from "hono";
 import type { AppEnv } from "../../src/http/app";
-import { CLIENT_VERSION_HEADER, CLIENT_VERSION_PATTERN, compareVersions } from "../../src/http/version";
+import { CLIENT_VERSION_PATTERN, compareVersions } from "../../src/http/version";
 import { call, createTestContext, seedDevice, seedUser } from "../support/harness";
 
 let t: ReturnType<typeof createTestContext>;

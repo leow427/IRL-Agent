@@ -1,4 +1,3 @@
-import type { ProjectListResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import { PROJECT_PICKER } from "../view/profile";
 import type { IrlClient } from "./client";
@@ -15,7 +14,7 @@ export async function pickProject(ctx: Plugin.Context, irl: IrlClient, directory
   const error = (message: string) => ctx.ui.toast.show({ message, variant: "error" });
   const list = await irl.call("projects", {});
   if (!list.ok) return error(list.message);
-  const { projects } = list.output as ProjectListResponse;
+  const { projects } = list.output;
   ask(async (done) => {
     const choice = await ctx.ui.dialog.select<number | null>({
       title: PROJECT_PICKER.title,

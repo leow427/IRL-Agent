@@ -3,7 +3,7 @@ import type { Context, Hono } from "hono";
 import { sharingOf, type ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
 import { issueCode } from "../../identity/codes";
-import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevice } from "../../identity/devices";
+import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevice, toDeviceInfo } from "../../identity/devices";
 import { getProfile, putProfile, toProfileResponse } from "../../identity/profiles";
 import { hasStudentIdHash, setRequireCode } from "../../identity/users";
 import { listProjects, projectsForUser, toProjectInfo } from "../../records/projects";
@@ -13,7 +13,7 @@ import { buildStatus } from "../../scheduler/status";
 import type { AuditActor } from "../../records/audit";
 import type { AppEnv } from "../app";
 import { requireFullRights } from "../auth";
-import { iso, parseBody, parseId, toAccountInfo, toDeviceInfo } from "./device";
+import { iso, parseBody, parseId, toAccountInfo } from "./device";
 import { toBookingInfo } from "./sharing";
 
 const actor = (c: Context<AppEnv>): AuditActor => ({ kind: "user", userId: c.var.user.id, deviceId: c.var.device.id });

@@ -1,10 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { LOOPBACK, parseServiceUrl } from "@irl/shared";
 import { z } from "zod";
-import { parseServiceUrl } from "../../plugin/src/core/service-url";
-
-// Loopback only in Phase 1 (D-11, section 6.5). URL.hostname brackets IPv6 addresses.
-const LOOPBACK = new Set(["127.0.0.1", "::1", "[::1]", "localhost"]);
 
 const isTimeZone = (timeZone: string) => {
   try {
@@ -55,6 +52,7 @@ const ageRecipient = z
 const ServiceConfigSchema = z.strictObject({
   listen: z
     .strictObject({
+      // Loopback only in Phase 1 (D-11, section 6.5).
       host: z.string().refine((h) => LOOPBACK.has(h), "listen.host must be a loopback address").default("127.0.0.1"),
       port: port.default(8787),
       // The detailed health check, always on 127.0.0.1.

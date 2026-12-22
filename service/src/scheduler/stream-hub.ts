@@ -1,8 +1,7 @@
 import type { StatusResponse, StreamEvent } from "@irl/shared";
 import type { TimerId } from "../clock";
 import type { ServiceContext } from "../context";
-import { toDeviceInfo } from "../http/routes/device";
-import { getDevice, pendingDeviceNotices } from "../identity/devices";
+import { getDevice, pendingDeviceNotices, toDeviceInfo } from "../identity/devices";
 import { getUser } from "../identity/users";
 import type { Scheduler } from "./scheduler";
 import { buildStatus } from "./status";

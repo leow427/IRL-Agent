@@ -13,7 +13,7 @@ export type Shown<T> = { at: number; value: T };
 /** Reads one operation, for a reader's `read`. */
 export async function readOp<K extends keyof RpcOps>(irl: IrlClient, op: K, input: RpcOps[K]["input"]): Promise<Read<RpcOps[K]["output"]>> {
   const r = await irl.call(op, input);
-  return r.ok ? { ok: true, value: r.output as RpcOps[K]["output"] } : r;
+  return r.ok ? { ok: true, value: r.output } : r;
 }
 
 /**

@@ -10,7 +10,7 @@ type SignIn = RpcOps["sign_in"];
  */
 export function createSignInForm(deps: {
   createSignal: SignalFactory;
-  submit(input: SignIn["input"]): Promise<CallResult>;
+  submit(input: SignIn["input"]): Promise<CallResult<SignIn["output"]>>;
   /** `open` is whether the dialog that sent the values is still on screen. */
   done(output: SignIn["output"], open: boolean): void;
 }) {
@@ -37,7 +37,7 @@ export function createSignInForm(deps: {
     const open = isOpen() && opened === mine;
     if (!result.ok) return void (open && setError(result.message));
     if (open) close();
-    deps.done(result.output as SignIn["output"], open);
+    deps.done(result.output, open);
   }
 
   return {

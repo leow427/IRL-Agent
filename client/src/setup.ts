@@ -9,8 +9,9 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { deflateRawSync } from "node:zlib";
-import { parseServiceUrl } from "../../plugin/src/core/service-url";
+import { writeWhole } from "../../shared/src/files";
 import { parseAllowedSigners } from "../../shared/src/release/verify";
+import { parseServiceUrl } from "../../shared/src/service-url";
 import {
   activate,
   checkHome,
@@ -28,7 +29,6 @@ import {
   updaterName,
   writeRecord,
   writeVersion,
-  writeWhole,
 } from "./home";
 import { append, hasLine, pathLine, planLine } from "./shell-path";
 

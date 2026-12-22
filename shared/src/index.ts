@@ -13,5 +13,7 @@ export * from "./api/admin-stats";
 export * from "./api/admin-viewers";
 export * from "./run";
 export * from "./held-files";
+export * from "./files";
+export * from "./service-url";
 export * from "./release/manifest";
 export * from "./release/verify";

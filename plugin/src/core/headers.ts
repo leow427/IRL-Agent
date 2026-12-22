@@ -1,16 +1,14 @@
-import { PROJECT_HEADER } from "@irl/shared";
+import { CLIENT_VERSION_HEADER, PROJECT_HEADER } from "@irl/shared";
 
 /**
- * F-3 and PA-107: the headers OpenCode adds that identify the session or trace it, besides every `x-opencode-*` header.
- * `x-parent-session-id` is on every subagent request.
+ * The headers of an IRL request: the content type of OpenCode's own, and the ones the service reads (PA-458). Everything
+ * else OpenCode adds stays here, also a header of a later release: v2.5.1 adds its session and project IDs and tracing
+ * IDs. Its runtime still sends its own headers, with OpenCode's version in `User-Agent`.
  */
-const REMOVED = ["x-session-id", "x-session-affinity", "x-parent-session-id", "traceparent", "tracestate", "b3", "authorization"];
-
-/** PA-64: removes OpenCode's identifying headers from an IRL request and sets the IRL ones. */
-export function rewriteHeaders(h: Headers, o: { key: string; clientVersion: string; projectId: number | null }): void {
-  // Collected first: deleting while iterating skips entries.
-  for (const name of [...h.keys()]) if (name.startsWith("x-opencode-") || REMOVED.includes(name)) h.delete(name);
-  h.set("Authorization", `Bearer ${o.key}`);
-  h.set("X-IRL-Client-Version", o.clientVersion);
+export function irlHeaders(from: Headers, o: { key: string; clientVersion: string; projectId: number | null }): Headers {
+  const h = new Headers({ Authorization: `Bearer ${o.key}`, [CLIENT_VERSION_HEADER]: o.clientVersion });
+  const type = from.get("content-type");
+  if (type !== null) h.set("content-type", type);
   if (o.projectId !== null) h.set(PROJECT_HEADER, String(o.projectId));
+  return h;
 }

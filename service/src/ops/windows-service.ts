@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Run } from "@irl/shared";
-import { rename, writeNew } from "../../../client/src/home";
+import { rename, type Run, writeNew } from "@irl/shared";
 import { isRealFolder } from "./admin-files";
 import { escapeXml, powershell, setupLimited, system32 } from "./windows";
 

@@ -187,5 +187,5 @@ type Ops = {
  */
 export type RpcOps = { [K in keyof Ops]: { input: Ops[K]["input"]; output: Tolerant<Ops[K]["output"]> } };
 
-/** The output of the RPC method `call`. `details` are the service's own, such as the `reason` of a refusal. */
-export type CallResult = { ok: true; output: Record<string, unknown> } | { ok: false; code: string; message: string; details?: Record<string, unknown> };
+/** The result of the RPC method `call`. `details` are the service's own, such as the `reason` of a refusal. */
+export type CallResult<O = Record<string, unknown>> = { ok: true; output: O } | { ok: false; code: string; message: string; details?: Record<string, unknown> };

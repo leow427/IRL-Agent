@@ -1,13 +1,15 @@
 import type { z } from "zod";
 import { IrlApiError } from "../core/api";
-import type { CallResult } from "../rpc-ops";
+import type { CallResult, RpcOps } from "../rpc-ops";
 
 /** One operation of the RPC method `call`: its input schema and its handler. */
 export interface Op<I = any, O extends Record<string, unknown> = Record<string, unknown>> {
   input: z.ZodType<I>;
-  run(input: I): Promise<O>;
+  run: (input: I) => Promise<O>;
 }
 export type Ops = Record<string, Op>;
+/** The operations the TUI part knows, each with its own input and output. */
+export type RpcOpTable = { [K in keyof RpcOps]: Op<RpcOps[K]["input"], RpcOps[K]["output"]> };
 
 /**
  * Runs one operation for the TUI part. The input is validated first (PA-88). A failure becomes a code and a message for

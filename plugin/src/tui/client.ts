@@ -59,9 +59,9 @@ export function createIrlClient(ctx: Plugin.Context) {
     /** The folder whose instance's state is shown. */
     folder: () => shown,
     /** Runs one operation in the instance shown, or in that of `folder`. A failure to reach it is a result too, so a button press never throws. */
-    async call<K extends keyof RpcOps>(op: K, input: RpcOps[K]["input"], folder = shown): Promise<CallResult> {
+    async call<K extends keyof RpcOps>(op: K, input: RpcOps[K]["input"], folder = shown): Promise<CallResult<RpcOps[K]["output"]>> {
       try {
-        return (await rpc.call({ op, input }, at(folder))) as CallResult;
+        return (await rpc.call({ op, input }, at(folder))) as CallResult<RpcOps[K]["output"]>;
       } catch {
         return { ok: false, code: "internal_error", message: "The IRL plugin did not answer. Try again." };
       }

@@ -1,4 +1,3 @@
-import type { CodeResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
@@ -41,7 +40,7 @@ export function createDevicesScreen(ctx: Plugin.Context, irl: IrlClient, choice:
     const r = await irl.call("issue_code", { user_id: at });
     if (!r.ok) return error(r.message);
     if (scope.account() !== at || modal(ctx)) return;
-    const { code, expires_at } = r.output as CodeResponse;
+    const { code, expires_at } = r.output;
     await scope.dialog(() => ctx.ui.dialog.alert({ title: DEVICES_COPY.codeTitle, message: DEVICES_COPY.code(code, Date.parse(expires_at), tz(), now()) }));
   }
 

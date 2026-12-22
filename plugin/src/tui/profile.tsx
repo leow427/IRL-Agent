@@ -153,7 +153,7 @@ export function createProfileScreen(ctx: Plugin.Context, irl: IrlClient, choice:
     /** The newer profile that waits for acceptance now, null when none does, or undefined when it cannot be read. */
     async newer(): Promise<ProfileAsk | null | undefined> {
       const r = await irl.call("profile", { asking: true });
-      const s = r.ok ? (r.output as Shown) : null;
+      const s = r.ok ? r.output : null;
       if (!s?.current) return undefined;
       return waits(s) ? askOf(s) : null;
     },

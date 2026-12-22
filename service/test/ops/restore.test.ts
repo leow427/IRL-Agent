@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as home from "../../../client/src/home";
+import * as files from "../../../shared/src/files";
 import { runSetup } from "../../src/cli/setup";
 import { MIGRATIONS } from "../../src/db/migrations";
 import { type Db, openDb } from "../../src/db/sqlite";
@@ -315,7 +315,7 @@ test("what an earlier restore left is deleted, not followed, written into or rep
 
 test("a restore that stopped at any move is finished by a second one, and no file is lost", async () => {
   writeFileSync(given("key"), KEY);
-  const original = home.rename;
+  const original = files.rename;
   for (let stopAt = 1; stopAt <= 4; stopAt++) {
     for (const name of replaced()) rmSync(at("admin", name), { recursive: true });
     copyFileSync(join(templates, "current"), given("irl.db"));
@@ -323,7 +323,7 @@ test("a restore that stopped at any move is finished by a second one, and no fil
     writeFileSync(at("data", "irl.db"), "the old database");
     writeFileSync(at("secrets", "student-id-key"), KEY);
     let moves = 0;
-    const spy = spyOn(home, "rename").mockImplementation((from, to) => {
+    const spy = spyOn(files, "rename").mockImplementation((from, to) => {
       if (++moves === stopAt) throw new Error("the power went");
       original(from, to);
     });
@@ -343,8 +343,8 @@ test("a restore that stopped at any move is finished by a second one, and no fil
 });
 
 test("the old files are copied when admin_dir lies on another drive", async () => {
-  const original = home.rename;
-  const spy = spyOn(home, "rename").mockImplementation((from, to) => {
+  const original = files.rename;
+  const spy = spyOn(files, "rename").mockImplementation((from, to) => {
     if (to.includes("replaced-")) throw Object.assign(new Error("cross-device"), { code: "EXDEV" });
     original(from, to);
   });
@@ -357,7 +357,7 @@ test("the old files are copied when admin_dir lies on another drive", async () =
 });
 
 test.skipIf(process.platform === "win32")("a copy on another drive is deleted when the old file stays, so that it is in one place", async () => {
-  const spy = spyOn(home, "rename").mockImplementation(() => {
+  const spy = spyOn(files, "rename").mockImplementation(() => {
     // The copy succeeds, and the old file cannot be deleted.
     chmodSync(at("data"), 0o555);
     throw Object.assign(new Error("cross-device"), { code: "EXDEV" });

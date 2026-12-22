@@ -4,6 +4,9 @@ import { ProfileResponse } from "./profile";
 import { ProjectInfo } from "./projects";
 import { BookingInfo, BookingRules, Card } from "./sharing";
 
+/** PA-12: the client's version, on every request to the service. */
+export const CLIENT_VERSION_HEADER = "X-IRL-Client-Version";
+
 /** `client`: the version settings, so the client can ask for an update (PA-79). */
 export const MeResponse = z.object({
   user: AccountInfo,

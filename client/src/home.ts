@@ -1,7 +1,7 @@
 /** The layout of IRL_HOME: what an installation holds, and how it is switched from one version to another. */
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { retryHeldSync } from "../../shared/src/held-files";
+import { removeIfFree, rename, writeNew, writeWhole } from "../../shared/src/files";
 import { renderConfig } from "./render-config";
 import type { PathLine } from "./shell-path";
 
@@ -44,24 +44,6 @@ export function checkHome(home: string): void {
     throw new Error(`${home} is not an IRL Agent folder: it holds other files. Choose an empty or new folder with --home.`);
 }
 
-/** A rename that waits for a virus scanner, which holds new files open for a moment on Windows. */
-export function rename(from: string, to: string): void {
-  retryHeldSync(() => renameSync(from, to));
-}
-
-/** The first half of writeWhole, for files that belong together: each is written before the first is renamed. */
-export function writeNew(path: string, data: string | Uint8Array, mode = 0o644): void {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(`${path}.new`, data);
-  chmodSync(`${path}.new`, mode);
-}
-
-/** Writes the whole file under another name first, so that an interruption leaves the old one. */
-export function writeWhole(path: string, data: string | Uint8Array): void {
-  writeNew(path, data);
-  rename(`${path}.new`, path);
-}
-
 /** Puts a finished folder or program in the place of another one. Windows can rename a running program, not overwrite it. */
 export function replace(from: string, to: string): void {
   const old = `${to}.old`;
@@ -75,13 +57,6 @@ export function replace(from: string, to: string): void {
     throw e;
   }
   removeIfFree(old);
-}
-
-/** Windows does not delete a program that is running. What stays is removed by the next install. */
-export function removeIfFree(path: string): void {
-  try {
-    rmSync(path, { recursive: true, force: true });
-  } catch {}
 }
 
 /** install.json, or null when the setup script made this installation or there is none. */

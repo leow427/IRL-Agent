@@ -2,7 +2,6 @@ import type { AdminDevice } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import type { AdminUser } from "../core/replies";
 import type { ClientState } from "../core/store";
-import type { RpcOps } from "../rpc-ops";
 import { accountNames } from "../view/admin";
 import { afterAddPrompt, codeShown, disableConfirm, PEOPLE_COPY, peopleView, QUESTION_NAME_WIDTH, roleConfirm } from "../view/people";
 import { createListActions } from "./admin-actions";

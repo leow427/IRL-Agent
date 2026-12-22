@@ -1,5 +1,4 @@
 import type { AdminViewersResponse } from "@irl/shared";
-import { LOOPBACK } from "../core/service-url";
 import { accountNames } from "./admin";
 import { formatStamp } from "./devices";
 import { QUESTION_NAME_WIDTH } from "./people";
@@ -58,6 +57,9 @@ export function viewersView(
   };
 }
 
+/** The hosts of `LOOPBACK` in `@irl/shared`, from which the TUI part imports nothing at runtime. */
+const THIS_COMPUTER = /^(127\.0\.0\.1|localhost|\[::1\])$/;
+
 const cut = (name: string) => cutName(name, QUESTION_NAME_WIDTH);
 
 /**
@@ -70,7 +72,7 @@ export const linkShown = (name: string, link: string, expiresAt: number, tz: str
   after: [
     "It is not shown again.",
     // Until phase 5 the client reaches the service through a port forward of its own.
-    ...(LOOPBACK.has(new URL(link).hostname) ? wrapText("This address works only on this computer. Someone on another computer cannot open it.", dialogTextWidth()) : []),
+    ...(THIS_COMPUTER.test(new URL(link).hostname) ? wrapText("This address works only on this computer. Someone on another computer cannot open it.", dialogTextWidth()) : []),
   ],
 });
 

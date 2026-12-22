@@ -1,8 +1,7 @@
 import { closeSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { Run } from "@irl/shared";
+import { rename, type Run, writeNew } from "@irl/shared";
 import { z } from "zod";
-import { rename, writeNew } from "../../../client/src/home";
 import type { ServiceConfig } from "../config";
 import { isRealFolder } from "./admin-files";
 import { powershell } from "./windows";

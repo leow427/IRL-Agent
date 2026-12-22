@@ -21,7 +21,7 @@ import type { Context, Hono } from "hono";
 import type { ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
 import { issueCode } from "../../identity/codes";
-import { listAllDevices, listDevicesForUser, removeDevice } from "../../identity/devices";
+import { listAllDevices, listDevicesForUser, removeDevice, toDeviceInfo } from "../../identity/devices";
 import { getProfile, putProfile, toProfileResponse } from "../../identity/profiles";
 import { createUser, disableUser, listUsers, requireActiveUser, updateUser, type UserRow } from "../../identity/users";
 import { createProject, listProjects, toProjectInfo, updateProject } from "../../records/projects";
@@ -30,7 +30,7 @@ import { listSecurityEvents } from "../../records/security-events";
 import type { SettingKey } from "../../settings";
 import { settingsCatalog } from "../../settings-info";
 import type { AppEnv } from "../app";
-import { iso, parseBody, parseId, parseQuery, toAccountInfo, toDeviceInfo } from "./device";
+import { iso, parseBody, parseId, parseQuery, toAccountInfo } from "./device";
 
 export const actor = (c: Context<AppEnv>): AuditActor => ({ kind: "user", userId: c.var.user.id, deviceId: c.var.device.id });
 

@@ -28,7 +28,7 @@ export function createUsageScreen(ctx: Plugin.Context, irl: IrlClient, choice: C
     if (pressed !== 0 || scope.account() !== at) return;
     const r = await irl.call("save_usage", { user_id: at, folder });
     if (!r.ok) return toast(r.message, "error");
-    toast(SAVE_COPY.saved((r.output as { path: string }).path), "success");
+    toast(SAVE_COPY.saved(r.output.path), "success");
   }
 
   return createReadScreen(ctx, irl, scope, {

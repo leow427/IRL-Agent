@@ -8,13 +8,14 @@ import { chmodSync, closeSync, existsSync, mkdtempSync, openSync, readdirSync, r
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { parseServiceUrl } from "../../plugin/src/core/service-url";
+import { removeIfFree } from "../../shared/src/files";
 import { parseManifest, type ReleaseManifest } from "../../shared/src/release/manifest";
 import { parseAllowedSigners, verifyManifestSignature } from "../../shared/src/release/verify";
 import { limited, type Run, spawnRun, TIMED_OUT } from "../../shared/src/run";
+import { parseServiceUrl } from "../../shared/src/service-url";
 import signers from "../../release/allowed_signers" with { type: "text" };
 import pinFile from "../pin.json";
-import { activate, checkHome, type Files, holds, type InstallRecord, launcherName, newest, opencodeName, platformName, readRecord, removeIfFree, trustFile, updaterName, writeRecord } from "./home";
+import { activate, checkHome, type Files, holds, type InstallRecord, launcherName, newest, opencodeName, platformName, readRecord, trustFile, updaterName, writeRecord } from "./home";
 import { defaultHome, type Host, host, oldRecord, type Pin, runSetup } from "./setup";
 import { remove } from "./shell-path";
 

@@ -1,4 +1,3 @@
-import type { ReleaseResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import { isKnown } from "../core/replies";
 import type { ClientState } from "../core/store";
@@ -50,7 +49,7 @@ export function createQueueScreen(ctx: Plugin.Context, irl: IrlClient, choice: C
       if (pressed !== 0 || at === null || scope.account() !== at) return;
       const r = await irl.call("release", { user_id: at });
       if (!r.ok) return error(r.message);
-      if (!(r.output as ReleaseResponse).released) ctx.ui.toast.show({ message: BOOKING_COPY.notHolding, variant: "info" });
+      if (!r.output.released) ctx.ui.toast.show({ message: BOOKING_COPY.notHolding, variant: "info" });
     },
     unregister: screen.unregister,
   };

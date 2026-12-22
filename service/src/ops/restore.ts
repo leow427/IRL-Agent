@@ -1,6 +1,6 @@
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { rename } from "../../../client/src/home";
+import { rename } from "@irl/shared";
 import { isInside, loadConfig, type ServiceConfig } from "../config";
 import { MIGRATIONS } from "../db/migrations";
 import { type Db, openBytes, openReadOnly } from "../db/sqlite";

@@ -1,6 +1,5 @@
-import type { ProjectListResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
-import type { BookingInfo, BookingResponse, CalendarResponse, OwnBookingsResponse } from "../core/replies";
+import type { BookingInfo, CalendarResponse, OwnBookingsResponse } from "../core/replies";
 import { BOOKING_COPY, CALENDAR_SPAN_DAYS, bookConfirm, bookingChoices, bookScreen, cancelText, extendOptions, runningBooking, upcoming } from "../view/booking";
 import type { CardText } from "../view/cards";
 import { formatDay, formatHours, formatLabTime, formatLocalTime, labInstant } from "../view/time";
@@ -114,7 +113,7 @@ export function createBookScreen(ctx: Plugin.Context, irl: IrlClient, choice: Ch
     );
     if (end === undefined) return;
     // The project is optional, and a list that cannot be read only skips the question.
-    const projects = list.ok ? (list.output as ProjectListResponse).projects : [];
+    const projects = list.ok ? list.output.projects : [];
     let project: { id: number; name: string } | null = null;
     if (projects.length > 0) {
       const picked = await select<{ id: number; name: string } | null>(at, BOOKING_COPY.project, [
@@ -163,7 +162,7 @@ export function createBookScreen(ctx: Plugin.Context, irl: IrlClient, choice: Ch
     const done = await irl.call("extend", { user_id: at, id: b.id, end_at: iso(end) });
     changed();
     if (!done.ok) return toast(done.message, "error");
-    toast(BOOKING_COPY.extended(Date.parse((done.output as BookingResponse).booking.end_at), cal.time_zone, r.now), "success");
+    toast(BOOKING_COPY.extended(Date.parse(done.output.booking.end_at), cal.time_zone, r.now), "success");
   }
 
   const screen = readScreen<Data>(ctx, scope, {

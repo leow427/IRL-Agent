@@ -1,4 +1,4 @@
-import { parseServiceUrl } from "../../plugin/src/core/service-url";
+import { parseServiceUrl } from "../../shared/src/service-url";
 
 /** Fills the shipped configuration's placeholders. Each value is escaped for a JSON string. */
 export function renderConfig(template: string, v: { serviceUrl: URL; pluginDir: string; irlVersion: string }): string {

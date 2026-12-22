@@ -1,7 +1,7 @@
-/** The host names that mean the computer itself. */
-export const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+/** The host names that mean the computer itself. URL.hostname writes the IPv6 one in brackets; a configuration may not. */
+export const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 
-/** PA-86 and section 10.4: the one address the plugin contacts. https, or http to a loopback host only. */
+/** PA-86 and section 10.4: the one address the client contacts. https, or http to a loopback host only. */
 export function parseServiceUrl(raw: string): URL {
   let url: URL;
   try {

@@ -31,14 +31,6 @@ export interface AccountDeps {
 
 const PLATFORMS: Partial<Record<NodeJS.Platform, string>> = { darwin: "macOS", win32: "Windows" };
 
-/** Whether version `a` (MAJOR.MINOR.PATCH) is above `b`. */
-export function isNewer(a: string, b: string): boolean {
-  const x = a.split(".").map(Number);
-  const y = b.split(".").map(Number);
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return (x[i] ?? 0) > (y[i] ?? 0);
-  return false;
-}
-
 const isAccount = (v: unknown): v is StoredAccount =>
   typeof v === "object" && v !== null && typeof (v as StoredAccount).userId === "number" && typeof (v as StoredAccount).displayName === "string";
 
@@ -217,7 +209,7 @@ export function createAccount(d: AccountDeps) {
       const me = await api.me();
       await remember(me.user, me.device.limited_until);
       const v = me.client.recommended_version;
-      if (v !== null && isNewer(v, d.clientVersion)) store.update({ updateAvailable: v });
+      if (v !== null && Bun.semver.order(v, d.clientVersion) > 0) store.update({ updateAvailable: v });
       await notice.refresh(me.user.id);
       addNotices((await api.deviceNotices()).notices);
     },

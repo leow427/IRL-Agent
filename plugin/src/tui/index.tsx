@@ -2,7 +2,6 @@ import { Plugin } from "@opencode/plugin/tui";
 import { createRoot, createSignal } from "solid-js";
 import { systemClock } from "../core/clock";
 import type { ClientState } from "../core/store";
-import type { RpcOps } from "../rpc-ops";
 import { alertBanner } from "../view/admin";
 import { NOTICE_TITLE, noticeText, RECORDS_TITLE, UPDATE_DIALOG } from "../view/greeting";
 import { statusLine } from "../view/status-line";
@@ -226,7 +225,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
       // A notice that cannot be read comes back at the next start. A dialog that opened meanwhile stays, and the queue
       // keeps the question.
       if (stale() || !result.ok || dialogOpen()) return done();
-      const n = result.output as RpcOps["notice"]["output"];
+      const n = result.output;
       if (n.due === false) return done();
       if (!ready()) return askNotice(at), done();
       noticed.add(at);

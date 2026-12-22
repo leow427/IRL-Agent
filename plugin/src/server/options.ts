@@ -1,4 +1,4 @@
-import { parseServiceUrl } from "../core/service-url";
+import { parseServiceUrl } from "@irl/shared";
 
 export interface PluginOptions {
   serviceUrl: URL;

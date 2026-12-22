@@ -1,3 +1,4 @@
+import type { DeviceInfo } from "@irl/shared";
 import type { ServiceContext } from "../context";
 import type { Db } from "../db/sqlite";
 import { appendAudit, type AuditActor } from "../records/audit";
@@ -36,6 +37,17 @@ export const getDevice = (db: Db, id: number): DeviceRow | null => {
   const r = db.get<Stored<DeviceRow>>(`SELECT ${COLUMNS} FROM devices d WHERE d.id = ?`, id);
   return r ? toDevice(r) : null;
 };
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+export const toDeviceInfo = (d: DeviceRow): DeviceInfo => ({
+  id: d.id,
+  name: d.name,
+  platform: d.platform,
+  enrolled_at: iso(d.enrolled_at),
+  last_used_at: iso(d.last_used_at),
+  limited_until: d.limited_until === null ? null : iso(d.limited_until),
+});
 
 /** Returns the key for the client once; only its hash is stored. The caller audits the enrollment. */
 export function insertDevice(

@@ -35,7 +35,7 @@ export function createAdminSettingsScreen(ctx: Plugin.Context, irl: IrlClient, c
     const now = await irl.call("admin_settings", {});
     if (scope.account() !== c.at) return null;
     if (!now.ok) return now.message;
-    const { catalog, client_version } = now.output as Data;
+    const { catalog, client_version } = now.output;
     const s = catalog.find((x) => x.key === key)!;
     if (!Bun.deepEquals(s.value, value)) {
       if (base !== undefined && base.text !== s.value) return (base.text = s.value), COPY.changed;

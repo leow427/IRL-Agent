@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseServiceUrl } from "../../src/core/service-url";
+import { parseServiceUrl } from "../src/service-url";
 
 test("PA-86: https, or http to loopback only", () => {
   expect(parseServiceUrl("https://agent.example.org").host).toBe("agent.example.org");

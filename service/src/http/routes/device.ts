@@ -1,9 +1,9 @@
-import { EnrollRequest, type AccountInfo, type DeviceInfo, type EnrollResponse } from "@irl/shared";
+import { EnrollRequest, type AccountInfo, type EnrollResponse } from "@irl/shared";
 import type { Context, Hono } from "hono";
 import type { z } from "zod";
 import type { ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
-import type { DeviceRow } from "../../identity/devices";
+import { toDeviceInfo } from "../../identity/devices";
 import { enroll } from "../../identity/enrollment";
 import type { UserRow } from "../../identity/users";
 import type { AppEnv } from "../app";
@@ -29,15 +29,6 @@ export function parseId(raw: string, what: string): number {
   if (id === null) throw new ApiError("not_found", `${what} not found.`);
   return id;
 }
-
-export const toDeviceInfo = (d: DeviceRow): DeviceInfo => ({
-  id: d.id,
-  name: d.name,
-  platform: d.platform,
-  enrolled_at: iso(d.enrolled_at),
-  last_used_at: iso(d.last_used_at),
-  limited_until: d.limited_until === null ? null : iso(d.limited_until),
-});
 
 export const toAccountInfo = (u: UserRow): AccountInfo => ({
   id: u.id,

@@ -90,22 +90,15 @@ export function parseSettingInput({ unit, schema }: SettingInfo, text: string): 
   return { ok: false, message: "Write a whole number, such as 300." };
 }
 
-/** Below zero when version `a` is older than `b`. Both are MAJOR.MINOR.PATCH. */
-function compareVersions(a: string, b: string): number {
-  const [x, y] = [a, b].map((v) => v.split(".").map(Number)) as [number[], number[]];
-  const i = x.findIndex((n, k) => n !== y[k]);
-  return i < 0 ? 0 : x[i]! - y[i]!;
-}
-
 /** PA-218: the question before a change that deletes records or a text, or that stops older clients, or null. */
 export function confirmFor(s: SettingInfo, value: unknown, ownVersion: string): string | null {
   if (s.key.startsWith("retention.") && (value as number) < (s.value as number)) {
     const what = s.label[0]!.toLowerCase() + s.label.slice(1).replace(/ kept$/, "");
     return `Keep ${what} for ${withUnit(value as number, "days")} instead of ${num(s.value as number)}? Older records are deleted at the next daily clean-up and cannot be recovered.`;
   }
-  if (s.key === "client.min_version" && typeof value === "string" && (s.value === null || compareVersions(value, s.value as string) > 0)) {
+  if (s.key === "client.min_version" && typeof value === "string" && (s.value === null || Bun.semver.order(value, s.value as string) > 0)) {
     const question = `Require client version ${value} or newer? Older clients stop working until they are updated.`;
-    if (compareVersions(value, ownVersion) <= 0) return question;
+    if (Bun.semver.order(value, ownVersion) <= 0) return question;
     return `${question} This client is version ${ownVersion}. It loses the model and its status, but the admin screens keep working, so you can lower the minimum again here.`;
   }
   // The audit log holds only the length of a text (PA-80).

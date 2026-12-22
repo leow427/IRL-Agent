@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
-import { rewriteHeaders } from "../../src/core/headers";
+import { irlHeaders } from "../../src/core/headers";
 
-const IDENTIFYING = {
+/** What OpenCode v2.5.1 sends, a subagent's parent session, and a header no release has yet. */
+const SENT = new Headers({
+  "content-type": "application/json",
+  accept: "*/*",
+  "user-agent": "opencode/latest/2.5.1/cli",
   "x-opencode-client": "cli",
   "x-opencode-project": "project",
   "x-opencode-session": "ses_1",
@@ -13,13 +17,11 @@ const IDENTIFYING = {
   tracestate: "vendor=1",
   b3: "80f198ee56343ba864fe8b2a57d3eff7-e457b5a2e4d86bd1-1",
   authorization: "Bearer from-opencode",
-};
+  "x-of-a-later-release": "laptop-1",
+});
 
-test("PA-64: identifying headers are removed and the IRL headers set", () => {
-  const h = new Headers({ ...IDENTIFYING, "content-type": "application/json", accept: "text/event-stream" });
-  rewriteHeaders(h, { key: "irld_key", clientVersion: "0.3.0", projectId: 7 });
-  expect(Object.fromEntries(h)).toEqual({
-    accept: "text/event-stream",
+test("PA-458: an IRL request carries the content type and the headers the service reads, and nothing else", () => {
+  expect(Object.fromEntries(irlHeaders(SENT, { key: "irld_key", clientVersion: "0.3.0", projectId: 7 }))).toEqual({
     authorization: "Bearer irld_key",
     "content-type": "application/json",
     "x-irl-client-version": "0.3.0",
@@ -28,7 +30,5 @@ test("PA-64: identifying headers are removed and the IRL headers set", () => {
 });
 
 test("no project header is set when the folder has no project", () => {
-  const h = new Headers(IDENTIFYING);
-  rewriteHeaders(h, { key: "irld_key", clientVersion: "0.3.0", projectId: null });
-  expect(Object.fromEntries(h)).toEqual({ authorization: "Bearer irld_key", "x-irl-client-version": "0.3.0" });
+  expect(irlHeaders(SENT, { key: "irld_key", clientVersion: "0.3.0", projectId: null }).has("x-irl-project")).toBe(false);
 });

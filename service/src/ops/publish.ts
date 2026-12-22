@@ -1,9 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { keyFingerprint, parseAllowedSigners, parseManifest } from "@irl/shared";
-import { removeIfFree, rename, writeNew, writeWhole } from "../../../client/src/home";
-import { parseServiceUrl } from "../../../plugin/src/core/service-url";
+import { keyFingerprint, parseAllowedSigners, parseManifest, parseServiceUrl, removeIfFree, rename, writeNew, writeWhole } from "@irl/shared";
 
 // Bytes that are not UTF-8 throw, and a byte order mark stays, so that the parsers refuse it.
 export const decode = (data: Uint8Array) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);

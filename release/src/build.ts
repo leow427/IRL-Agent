@@ -7,9 +7,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { type Files, removeIfFree, rename, writeWhole } from "../../client/src/home";
+import type { Files } from "../../client/src/home";
 import { type Host, host, type Pin, PLAIN_FILES, pluginFiles, repositoryVscode } from "../../client/src/setup";
 import { system32 } from "../../service/src/ops/windows";
+import { removeIfFree, rename, writeWhole } from "../../shared/src/files";
 import { formatManifest, parseManifest, RELEASE_VERSION_FILES } from "../../shared/src/release/manifest";
 import { parseAllowedSigners, SIGNATURE_NAMESPACE, SIGNER_PRINCIPAL } from "../../shared/src/release/verify";
 import { type Run, spawnRun } from "../../shared/src/run";

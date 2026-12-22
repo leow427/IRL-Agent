@@ -41,6 +41,7 @@ import {
   StillHereResponse,
   UsageResponse,
   ViewerLinkResponse,
+  CLIENT_VERSION_HEADER,
   tolerant,
   type AckAlertsRequest,
   type AckNoticesRequest,
@@ -66,7 +67,6 @@ import { z } from "zod";
 import { MISMATCH } from "../view/greeting";
 import type { Clock } from "./clock";
 
-const CLIENT_VERSION_HEADER = "X-IRL-Client-Version";
 const DEFAULT_TIMEOUT_MS = 15_000;
 /** PA-339: a backup answers when it ends, and the service gives one 4 minutes. Bun itself ends a silent request after 5. */
 const BACKUP_TIMEOUT_MS = 270_000;

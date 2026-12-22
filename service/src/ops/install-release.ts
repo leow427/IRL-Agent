@@ -1,8 +1,7 @@
 import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
-import { checkFiles, limited, parseAllowedSigners, parseManifest, type ReleaseManifest, type Run, spawnRun, TIMED_OUT, verifyManifestSignature } from "@irl/shared";
-import { removeIfFree, rename, writeNew } from "../../../client/src/home";
+import { checkFiles, limited, parseAllowedSigners, parseManifest, type ReleaseManifest, removeIfFree, rename, type Run, spawnRun, TIMED_OUT, verifyManifestSignature, writeNew } from "@irl/shared";
 import { isInside, loadConfig, type ServiceConfig } from "../config";
 import { holdsData, missingDatabase } from "../db/existing";
 import { MIGRATIONS, migrate } from "../db/migrations";
