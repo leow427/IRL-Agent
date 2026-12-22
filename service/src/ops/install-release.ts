@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
-import { checkFiles, parseAllowedSigners, parseManifest, type ReleaseManifest, type Run, spawnRun, verifyManifestSignature } from "@irl/shared";
+import { checkFiles, limited, parseAllowedSigners, parseManifest, type ReleaseManifest, type Run, spawnRun, TIMED_OUT, verifyManifestSignature } from "@irl/shared";
 import { removeIfFree, rename, writeWhole } from "../../../client/src/home";
 import { isInside, loadConfig, type ServiceConfig } from "../config";
 import { holdsData, missingDatabase } from "../db/existing";
@@ -14,7 +14,7 @@ import { EMPTY_RECORD, type FolderRecord, inspectFolders, isOrdinaryFile, manage
 import { decode, publishClient, published } from "./publish";
 import { engineTaskProblem, readHealth } from "./watchdog";
 import { installWatchdogTask } from "./watchdog-task";
-import { limited, system32, TIMED_OUT, writeEvent } from "./windows";
+import { system32, writeEvent } from "./windows";
 import { checkServiceAccount, createService, hasOwnAccount, INSTALL_ROOT, queryService, readInstalled, SERVICE_NAME, setServiceAccount, setStartType, startWindowsService, stopService, writeWinsw } from "./windows-service";
 
 const HEALTH_WAIT_MS = 60_000;

@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { formatManifest } from "../../shared/src/release/manifest";
-import { spawnRun } from "../../shared/src/run";
+import { type Run, spawnRun } from "../../shared/src/run";
 import { activate, replace } from "../src/home";
-import { install, type InstallerDeps, run, update } from "../src/install";
-import { CLAUDE_QUESTION, type Pin, runSetup, VSCODE_QUESTION } from "../src/setup";
+import { install, type InstallerDeps, OPEN_QUESTION, run, update } from "../src/install";
+import { CLAUDE_QUESTION, PATH_QUESTION, type Pin, runSetup, VSCODE_QUESTION } from "../src/setup";
 
 const signing = test.skipIf(!Bun.which("ssh-keygen"));
 const title = (text: string) => (Bun.which("ssh-keygen") ? text : `${text} (skipped: ssh-keygen is not installed)`);
@@ -78,8 +78,8 @@ async function release(version: string, o: { by?: string; trust?: string; openco
 }
 
 /** One computer. Starting a downloaded installer runs `install` with that release's own pin and keys. */
-function computer(r: Release, o: { platform?: NodeJS.Platform; answer?: string; which?: string[] } = {}) {
-  const state = { release: r, answer: o.answer ?? "", fetched: [] as string[], commands: [] as string[][], questions: [] as string[], printed: [] as string[], installerFails: false, stopAt: "" };
+function computer(r: Release, o: { platform?: NodeJS.Platform; answer?: string; which?: string[]; env?: Record<string, string>; terminal?: boolean } = {}) {
+  const state = { check: spawnRun as Run, checkLimitMs: undefined as number | undefined, onQuestion: (_: string) => {}, release: r, answer: o.answer ?? "", fetched: [] as string[], commands: [] as string[][], questions: [] as string[], printed: [] as string[], installerFails: false, stopAt: "" };
   const platform = o.platform ?? "darwin";
   const deps = (of: Release, program: string): InstallerDeps => ({
     home,
@@ -88,7 +88,10 @@ function computer(r: Release, o: { platform?: NodeJS.Platform; answer?: string; 
     program,
     platform,
     arch: platform === "win32" ? "x64" : "arm64",
-    check: spawnRun,
+    env: o.env,
+    terminal: o.terminal,
+    check: (...command) => state.check(...command),
+    checkLimitMs: state.checkLimitMs,
     fetch: async (req) => {
       state.fetched.push(req.url);
       const opencode = /^https:\/\/github\.com\/anomalyco\/opencode\/releases\/download\/v([\d.]+)\//.exec(req.url)?.[1];
@@ -100,6 +103,7 @@ function computer(r: Release, o: { platform?: NodeJS.Platform; answer?: string; 
     },
     prompt: async (q) => {
       state.questions.push(q);
+      state.onQuestion(q);
       if (q === state.stopAt) throw new Error("stopped");
       return state.answer;
     },
@@ -108,7 +112,7 @@ function computer(r: Release, o: { platform?: NodeJS.Platform; answer?: string; 
     run: async (cmd, cwd) => {
       state.commands.push(cmd);
       if (cmd[0] === state.stopAt) throw new Error("stopped");
-      if (cmd[0] === "unzip") writeFileSync(join(cmd.at(-1)!, "opencode"), "#!/bin/sh\nenv\n");
+      if (cmd[0] === "unzip" || cmd[0] === "tar") writeFileSync(join(cmd.at(-1)!, "opencode"), "#!/bin/sh\nenv\n");
       if (cmd[0]!.endsWith("tar.exe")) writeFileSync(join(cwd!, "opencode.exe"), "binary");
       if (!/irl-install(\.exe)?$/.test(cmd[0]!)) return 0;
       if (state.installerFails) return 3;
@@ -514,3 +518,241 @@ test("the command line refuses half a set of options", async () => {
   for (const argv of [["--manifest", "x"], ["--service", LAB, "--signature", "x"], ["--service", LAB, "--manifest", "m", "--signature", "s", "--previous"]]) await expect(run({ ...deps, program: join(root, "x/bin/irl-update") }, argv)).rejects.toThrow("Usage:");
   await expect(run({ ...deps, program: join(root, "x/bin/irl-update") }, ["--previous", "--service", LAB])).rejects.toThrow("without --service");
 });
+
+signing(title("PA-445: a signature check that does not end changes nothing and says where to try again"), async () => {
+  const c = computer(await release("0.5.0"));
+  await c.install();
+  const before = snapshot();
+  c.state.release = await release("0.6.0");
+  c.state.check = () => new Promise(() => {});
+  c.state.checkLimitMs = 50;
+  await expect(c.update()).rejects.toThrow("Nothing was changed. Try again in a terminal on this computer itself, not over SSH.");
+  expect(snapshot()).toEqual(before);
+}, SLOW);
+
+signing(title("PA-441: while irl is open an update, an older version and a new address wait for a yes, and otherwise nothing is asked"), async () => {
+  const windows = process.platform === "win32";
+  // `ps` escapes such letters in a C locale, which a shell without a language has.
+  home = join(root, `Zoë ${++homes}`, ".irl-agent");
+  const r = await release("0.5.0", windows ? { platform: "windows-x64" } : {});
+  const c = computer(r, { platform: windows ? "win32" : "darwin" });
+  c.state.check = (cmd, args, o) => spawnRun(cmd, args, { ...o, env: { LC_ALL: "C", ...o?.env } });
+  await c.install();
+  c.state.printed = [];
+  const steps: string[][] = [[], ["--previous"], ["--service", "https://other.example.test"]];
+  // A real program that runs from this installation's folder.
+  const program = join(home, "opencode/2.5.1", windows ? "opencode.exe" : "opencode");
+  rmSync(program);
+  copyFileSync(process.execPath, program);
+  chmodSync(program, 0o755);
+  const open = () => Bun.spawn([program, "-e", "console.log(1); setInterval(() => {}, 1000)"], { stdout: "pipe", env: { ...process.env } });
+  c.state.release = await release("0.6.0", windows ? { platform: "windows-x64" } : {});
+  for (const step of steps) {
+    c.state.questions = [];
+    c.state.answer = "";
+    const child = open();
+    try {
+      await child.stdout.getReader().read();
+      const before = { record: record(), config: config() };
+      expect(await c.update(...step), step.join(" ")).toBe(1);
+      expect({ record: record(), config: config() }).toEqual(before);
+      expect(c.state.questions).toEqual([OPEN_QUESTION]);
+      expect(c.state.printed.splice(0)).toEqual(["IRL Agent is open on this computer.", "Nothing was changed. Close irl, then run the same command again."]);
+      // On Windows a running program's folder cannot be replaced, which these versions share.
+      c.state.answer = "y";
+      expect(await c.update(...step), step.join(" ")).toBe(0);
+      expect(c.state.questions).toEqual([OPEN_QUESTION, OPEN_QUESTION]);
+      // Up to date at the same address: an open window has nothing to load.
+      if (step[0] === "--service") {
+        expect(await c.update()).toBe(0);
+        expect(c.state.questions).toHaveLength(2);
+      }
+    } finally {
+      child.kill();
+      await child.exited;
+    }
+    // Closed again: back to the newest version, without a question.
+    c.state.questions = [];
+    expect(await c.update()).toBe(0);
+    expect(c.state.questions).toEqual([]);
+    c.state.printed = [];
+  }
+}, SLOW);
+
+signing(title("PA-441: without ps the update asks too, and an irl of another installation does not count"), async () => {
+  const c = computer(await release("0.5.0"));
+  await c.install();
+  c.state.release = await release("0.6.0");
+  c.state.printed = [];
+  const ps = (stdout: string, status = 0): Run => (cmd, args, o) => (cmd === "ps" ? Promise.resolve({ status, stdout, stderr: "" }) : spawnRun(cmd, args, o));
+  c.state.check = ps("", 127);
+  expect(await c.update()).toBe(1);
+  expect(c.state.printed).toEqual(["IRL Agent may be open on this computer.", "Nothing was changed. Close irl, then run the same command again."]);
+  // One that hangs tells as little.
+  c.state.check = (cmd, args, o) => (cmd === "ps" ? new Promise(() => {}) : spawnRun(cmd, args, o));
+  c.state.checkLimitMs = 2000;
+  expect(await c.update()).toBe(1);
+  expect(c.state.printed.splice(0)).toContain("IRL Agent may be open on this computer.");
+  c.state.checkLimitMs = undefined;
+  if (process.platform === "win32") return;
+  // Opened while the release was downloaded, and started through a link to the folder.
+  symlinkSync(dirname(home), `${dirname(home)} link`);
+  c.state.fetched = [];
+  c.state.questions = [];
+  c.state.check = (cmd, args, o) => ps(c.state.fetched.some((u) => u.endsWith("/server.js")) ? `${dirname(home)} link/.irl-agent/opencode/2.5.1/opencode --standalone\n` : "")(cmd, args, o);
+  const before = snapshot();
+  expect(await c.update()).toBe(1);
+  expect([c.state.questions, snapshot()]).toEqual([[OPEN_QUESTION], before]);
+  c.state.questions = [];
+  c.state.check = ps(`/home/other/.irl-agent/opencode/2.5.1/opencode\nvi ${home}/opencode/2.5.1/opencode\n${home}/bin/irl-update\n`);
+  expect(await c.update()).toBe(0);
+  expect(c.state.questions).toEqual([]);
+}, SLOW);
+
+/** A computer whose person has the home folder `person`, with these start-up files, and answers in a terminal. */
+async function shellComputer(shell: string, files: Record<string, string> = {}, o: { answer?: string; terminal?: boolean; platform?: "darwin" | "linux"; env?: Record<string, string> } = {}) {
+  const person = dirname(home);
+  for (const [name, data] of Object.entries(files)) {
+    mkdirSync(dirname(join(person, name)), { recursive: true });
+    writeFileSync(join(person, name), data);
+  }
+  const platform = o.platform ?? "darwin";
+  const c = computer(await release("0.5.0", { platform: `${platform}-arm64` }), {
+    platform, answer: o.answer ?? "y", terminal: o.terminal ?? true, env: { HOME: person, SHELL: shell, PATH: "/usr/bin:/bin", ...o.env },
+  });
+  return { c, person, read: (name: string) => readFileSync(join(person, name), "utf8") };
+}
+const posixSigning = test.skipIf(!Bun.which("ssh-keygen") || process.platform === "win32");
+const LINE = 'export PATH="$HOME/.irl-agent/bin:$PATH"';
+
+posixSigning(title("PA-446: a yes adds one line to the shell's own file, after naming both, and --remove-path takes exactly that out"), async () => {
+  const { c, person, read } = await shellComputer("/bin/zsh", { "dotfiles/zshrc": "alias a=b" });
+  chmodSync(join(person, "dotfiles/zshrc"), 0o600);
+  symlinkSync(join(person, "dotfiles/zshrc"), join(person, ".zshrc"));
+  expect(await c.install()).toBe(0);
+  expect(c.state.questions).toEqual([PATH_QUESTION, VSCODE_QUESTION]);
+  expect(c.state.printed).toEqual([
+    `To run irl by its name, its folder must be on your PATH. The installer can add this line to ${join(person, ".zshrc")}:`,
+    `  ${LINE}`,
+    "Open a new terminal, then run irl.",
+  ]);
+  expect(read(".zshrc")).toBe(`alias a=b\n${LINE}\n`);
+  expect(lstatSync(join(person, ".zshrc")).isSymbolicLink()).toBe(true);
+  expect(statSync(join(person, ".zshrc")).mode & 0o777).toBe(0o600);
+  const found = Bun.spawnSync(["sh", "-c", '. "$HOME/.zshrc"; command -v irl'], { env: { HOME: person, PATH: "/usr/bin:/bin" } });
+  expect(found.stdout.toString().trim()).toBe(join(home, "bin/irl"));
+
+  // An update asks nothing and keeps the record.
+  c.state.release = await release("0.6.0");
+  c.state.questions = [];
+  expect(await c.update()).toBe(0);
+  expect(c.state.questions).toEqual([]);
+  expect(record().path).toEqual({ file: join(person, ".zshrc"), added: `\n${LINE}\n`, created: false });
+
+  // Nor does the first update of an installation from before the offer.
+  const { path, ...old } = record();
+  const withLine = read(".zshrc");
+  writeFileSync(join(person, ".zshrc"), "alias a=b");
+  writeFileSync(join(home, "install.json"), JSON.stringify(old));
+  c.state.release = await release("0.7.0");
+  expect(await c.update()).toBe(0);
+  expect([c.state.questions, record().path]).toEqual([[], undefined]);
+  expect(read(".zshrc")).toBe("alias a=b");
+  writeFileSync(join(person, ".zshrc"), withLine);
+  writeFileSync(join(home, "install.json"), JSON.stringify({ ...record(), path }));
+
+  // What the person added since stays.
+  writeFileSync(join(person, ".zshrc"), `${read(".zshrc")}alias c=d\n`);
+  expect(await c.update("--remove-path")).toBe(0);
+  expect(read(".zshrc")).toBe("alias a=b\nalias c=d\n");
+  expect(lstatSync(join(person, ".zshrc")).isSymbolicLink()).toBe(true);
+  expect(statSync(join(person, ".zshrc")).mode & 0o777).toBe(0o600);
+  c.state.printed = [];
+  expect(await c.update("--remove-path")).toBe(0);
+  expect(c.state.printed).toEqual(["The installer added no line to a start-up file of your shell."]);
+}, SLOW);
+
+posixSigning(title("PA-446: every other answer changes nothing and is remembered, and without a terminal nothing is asked"), async () => {
+  const { c, person, read } = await shellComputer("/bin/zsh", { ".zshrc": "x\n" }, { answer: "yes please" });
+  // Stopped after the answer: the next run does not ask it again.
+  c.state.stopAt = VSCODE_QUESTION;
+  await expect(c.install()).rejects.toThrow("stopped");
+  expect(record()).toMatchObject({ path: false, vscode: null });
+  c.state.stopAt = "";
+  c.state.questions = [];
+  expect(await c.install()).toBe(0);
+  expect(c.state.questions).toEqual([VSCODE_QUESTION]);
+  expect(read(".zshrc")).toBe("x\n");
+  expect(c.state.printed.at(-1)).toBe(`Add ${join(home, "bin")} to your PATH, then run irl.`);
+
+  rmSync(home, { recursive: true });
+  const silent = await shellComputer("/bin/zsh", {}, { terminal: false });
+  expect(await silent.c.install()).toBe(0);
+  expect(silent.c.state.questions).toEqual([VSCODE_QUESTION]);
+  expect([read(".zshrc"), record().path]).toEqual(["x\n", undefined]);
+  expect(readdirSync(person).sort()).toEqual([".irl-agent", ".zshrc"]);
+}, SLOW);
+
+posixSigning(title("PA-446: each shell has its own file and line, and a file the installer made is deleted again"), async () => {
+  const cases = [
+    { shell: "/bin/zsh", file: "z/.zshrc", files: { "z/.zshrc": "" }, env: (p: string) => ({ ZDOTDIR: join(p, "z") }), line: LINE },
+    { shell: "/bin/bash", file: ".bash_profile", files: {}, line: LINE, created: true },
+    { shell: "/bin/bash", file: ".profile", files: { ".profile": "p\n", ".bashrc": "b\n" }, line: LINE },
+    { shell: "/usr/bin/bash", platform: "linux" as const, file: ".bashrc", files: { ".profile": "p\n", ".bashrc": "b\n" }, line: LINE },
+    { shell: "/usr/bin/fish", platform: "linux" as const, file: ".config/fish/config.fish", files: { ".config/fish/config.fish": "f\n" }, line: 'set -gx PATH "$HOME/.irl-agent/bin" $PATH' },
+  ];
+  for (const { shell, file, files, line, platform, env, created } of cases) {
+    home = join(root, `Person A ${++homes}`, ".irl-agent");
+    const { c, person, read } = await shellComputer(shell, files as unknown as Record<string, string>, { platform, env: env?.(dirname(home)) });
+    expect(await c.install()).toBe(0);
+    expect(read(file), file).toBe(`${(files as unknown as Record<string, string>)[file] ?? ""}${line}\n`);
+    expect(await c.update("--remove-path")).toBe(0);
+    if (created) expect(existsSync(join(person, file))).toBe(false);
+    for (const [name, data] of Object.entries(files)) expect(read(name), name).toBe(data);
+  }
+}, SLOW);
+
+posixSigning(title("PA-446: nothing is asked when irl is found already or the shell is unknown, and a file that cannot be changed stops no install"), async () => {
+  const quiet = [
+    { shell: "/bin/zsh", files: { ".zshrc": `${LINE}\n` }, env: {} },
+    { shell: "/bin/zsh", files: {}, env: (p: string) => ({ PATH: `/bin:${p}/.irl-agent/bin` }) },
+    { shell: "/bin/csh", files: {}, env: {} },
+  ];
+  for (const { shell, files, env } of quiet) {
+    home = join(root, `Person A ${++homes}`, ".irl-agent");
+    const { c } = await shellComputer(shell, files as Record<string, string>, { env: typeof env === "function" ? env(dirname(home)) : (env as Record<string, string>) });
+    expect(await c.install()).toBe(0);
+    expect(c.state.questions).toEqual([VSCODE_QUESTION]);
+  }
+  // Without a record --remove-path would not know the line, so the file is changed only after it is written.
+  home = join(root, `Person A ${++homes}`, ".irl-agent");
+  const full = await shellComputer("/bin/zsh", { ".zshrc": "x\n" });
+  full.c.state.onQuestion = (q) => (q === PATH_QUESTION ? mkdirSync(join(home, "install.json.new")) : rmSync(join(home, "install.json.new"), { recursive: true }));
+  expect(await full.c.install()).toBe(0);
+  expect([full.read(".zshrc"), record().path]).toEqual(["x\n", false]);
+  // A folder in the file's place, and a link that leads nowhere.
+  for (const broken of [(p: string) => mkdirSync(p, { recursive: true }), (p: string) => (mkdirSync(dirname(p), { recursive: true }), symlinkSync(join(root, "nowhere"), p))]) {
+    home = join(root, `Person A ${++homes}`, ".irl-agent");
+    broken(join(dirname(home), ".zshrc"));
+    const { c, person } = await shellComputer("/bin/zsh");
+    expect(await c.install()).toBe(0);
+    expect(c.state.printed.some((l) => l.startsWith(`${join(person, ".zshrc")} was not changed: `))).toBe(true);
+    expect(record()).toMatchObject({ vscode: true });
+    expect(record().path || false).toBe(false);
+  }
+  expect(existsSync(join(root, "nowhere"))).toBe(false);
+}, SLOW);
+
+posixSigning(title("PA-446: a folder name with quotes and dollar signs is added as it is, and one with a colon is not offered"), async () => {
+  const person = join(root, `Person A ${++homes}`);
+  home = join(person, "it's $HOME `x`");
+  const { c, read } = await shellComputer("/bin/zsh", {}, { env: { HOME: person } });
+  expect(await c.install()).toBe(0);
+  expect(read(".zshrc")).toStartWith("export PATH='");
+  const found = Bun.spawnSync(["sh", "-c", '. "$HOME/.zshrc"; command -v irl'], { env: { HOME: person, PATH: "/usr/bin:/bin" } });
+  expect(found.stdout.toString().trim()).toBe(join(home, "bin/irl"));
+  home = join(root, `Person:A ${homes}`, ".irl-agent");
+  const colon = await shellComputer("/bin/zsh");
+  expect(await colon.c.install()).toBe(0);
+  expect(colon.c.state.questions).toEqual([VSCODE_QUESTION]);
+}, SLOW);

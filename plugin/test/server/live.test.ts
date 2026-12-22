@@ -127,6 +127,100 @@ test("limits that arrive after setup stopped waiting are applied with a reload",
   expect(host.applyModels()[0]!.limit).toEqual({ context: 32_768, output: 4096 });
 });
 
+/** A second start on `dataDir`, whose service answers nothing until `answer` is called. */
+async function startAway(s: Awaited<ReturnType<typeof signedIn>>, options = OPTIONS) {
+  let answer: () => void = () => {};
+  const gate = new Promise<void>((resolve) => (answer = resolve));
+  // Without `hangMs` the clock stands still, so a setup that waited for the service would never end.
+  const w = await runSetup({ clock: s.t.clock, fetch: async (req) => (await gate, s.fetch(req)), dataDir: s.dataDir, options });
+  return { ...w, answer };
+}
+const LIMITS = { context: 32_768, output: 4096 };
+const limitsOf = (host: ReturnType<typeof createFakeHost>) => (host.setModels([IRL_MODEL]), host.applyModels()[0]!.limit);
+
+test("PA-440: a start with the limits of an earlier one does not wait for the service, and says that it is connecting", async () => {
+  const s = await signedIn();
+  const first = await runSetup({ clock: s.t.clock, fetch: s.fetch, dataDir: s.dataDir });
+  await first.cleanup();
+  expect(await createFileStorage(s.dataDir, s.t.clock).get("limits")).toEqual({ service: "http://127.0.0.1:8787", ...LIMITS });
+  const { host, snapshot, answer } = await startAway(s);
+  expect(await snapshot()).toMatchObject({ service: "connecting", limits: LIMITS });
+  expect(limitsOf(host)).toEqual(LIMITS);
+  // Silence is named after the same time as before.
+  s.t.clock.advance(SETUP_WAIT_MS);
+  while ((await snapshot()).service !== "unreachable") await Bun.sleep(1);
+  answer();
+  await advanceUntil(s.t.clock, async () => (await snapshot()).service === "ok");
+  expect(host.reloads()).toBe(0);
+});
+
+test("PA-440: limits that the service changed meanwhile replace the kept ones, for the next start too", async () => {
+  const s = await signedIn();
+  const storage = createFileStorage(s.dataDir, s.t.clock);
+  const old = { context: 999_999, output: 1 };
+  await storage.set("limits", { service: "http://127.0.0.1:8787", ...old });
+  const { host, answer } = await startAway(s);
+  expect(limitsOf(host)).toEqual(old);
+  answer();
+  await until(() => host.reloads() === 1);
+  expect(limitsOf(host)).toEqual(LIMITS);
+  await advanceUntil(s.t.clock, async () => Bun.deepEquals(await storage.get("limits"), { service: "http://127.0.0.1:8787", ...LIMITS }));
+});
+
+test("PA-440: kept limits of another address, or that cannot be read, count as none, and the start waits as the first one does", async () => {
+  const own = "http://127.0.0.1:8787";
+  for (const kept of [{ service: "https://old.example.test", ...LIMITS }, { service: own, context: "x", output: 1 }, { service: own, context: 0, output: 1 }, { service: own, tokens: 5 }, "text", null, [1]]) {
+    const s = await signedIn();
+    await createFileStorage(s.dataDir, s.t.clock).set("limits", kept);
+    const { snapshot } = await runSetup({ clock: s.t.clock, fetch: () => new Promise(() => {}), dataDir: s.dataDir, hangMs: SETUP_WAIT_MS });
+    expect((await snapshot()).limits).toBeNull();
+  }
+});
+
+test("PA-440: a key refused after a start with kept limits signs out, and a client too old says so", async () => {
+  for (const how of ["account_disabled", "client_too_old"] as const) {
+    const s = await signedIn(how === "client_too_old" ? { settings: { "client.min_version": "99.0.0" } } : undefined);
+    await createFileStorage(s.dataDir, s.t.clock).set("limits", { service: "http://127.0.0.1:8787", ...LIMITS });
+    if (how === "account_disabled") removeDevice(s.t.ctx, s.a.device.id, { kind: "setup" });
+    const { snapshot, answer } = await startAway(s);
+    answer();
+    await advanceUntil(s.t.clock, async () => (await snapshot()).service === (how === "client_too_old" ? how : "signed_out"));
+  }
+});
+
+test("PA-440: limits kept from a start without the service are refreshed at the first stream", async () => {
+  const s = await signedIn();
+  await createFileStorage(s.dataDir, s.t.clock).set("limits", { service: "http://127.0.0.1:8787", context: 999_999, output: 1 });
+  let down = true;
+  const fetch = async (req: Request) => {
+    if (down) throw new TypeError("network down");
+    return s.fetch(req);
+  };
+  const { host, snapshot } = await runSetup({ clock: s.t.clock, fetch, dataDir: s.dataDir });
+  while ((await snapshot()).service !== "unreachable") await Bun.sleep(1);
+  down = false;
+  await advanceUntil(s.t.clock, async () => (await snapshot()).limits?.context === LIMITS.context);
+  expect(limitsOf(host)).toEqual(LIMITS);
+});
+
+test("PA-440: a request for the limits that hangs does not hide a service that the stream has reached", async () => {
+  const s = await signedIn();
+  await createFileStorage(s.dataDir, s.t.clock).set("limits", { service: "http://127.0.0.1:8787", ...LIMITS });
+  const { host, snapshot } = await runSetup({
+    clock: s.t.clock,
+    fetch: (req) => (new URL(req.url).pathname === "/v1/models" ? new Promise(() => {}) : s.fetch(req)),
+    dataDir: s.dataDir,
+  });
+  await advanceUntil(s.t.clock, async () => (await snapshot()).service === "ok");
+  const states = () => host.rpcEvents().filter((e) => e.name === "state").map((e) => (e.data as ClientState).service);
+  const before = states().length;
+  s.t.clock.advance(SETUP_WAIT_MS);
+  await flush();
+  await Bun.sleep(5);
+  expect((await snapshot()).service).toBe("ok");
+  expect(states().slice(before)).not.toContain("unreachable");
+});
+
 test("Review Focus 2: setup finishes within 3 seconds when the service hangs, with service unreachable", async () => {
   const clock = new FakeClock();
   const dataDir = tempDir();

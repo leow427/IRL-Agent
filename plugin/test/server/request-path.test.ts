@@ -403,6 +403,29 @@ test("the cleanup answers held requests and those in flight, and a later refusal
   expect(queueCalls("DELETE")).toBe(1);
 });
 
+test("PA-442: where `irl mini` runs, a paused request ends with what to do, and a waiting one stays", async () => {
+  const s = await setup({ env: { IRL_NO_CARD: "1" } });
+  const { event, done } = await bWaits(s);
+  // Only a place that the service has given can be lost.
+  while ((await s.snapshot()).status?.queue.your_position !== 1) {
+    await s.run(250);
+    await Bun.sleep(1);
+  }
+  expect(event.response).toBeUndefined();
+  await call(s.t.app, "DELETE", "/api/client/queue", { key: s.b.key });
+  const agent = s.httpEvent(IRL);
+  while (event.response === undefined) {
+    await s.run(250);
+    await Bun.sleep(1);
+  }
+  await done;
+  const body = (message: string) => ({ error: { code: "invalid_request", message } });
+  expect(await event.response.json()).toEqual(body("You lost your place in line. Send a message to wait for the machine."));
+  await s.host.fireSession("http.request", agent);
+  expect(agent.response?.status).toBe(400);
+  expect(await agent.response!.json()).toEqual(body("Your turn ended. Send a message to wait for the machine."));
+});
+
 /** Has A take the machine and B's typed prompt refused, and returns once B waits in the queue. */
 async function bWaits(s: Awaited<ReturnType<typeof setup>>) {
   expect((await call(s.t.app, "POST", CHAT, { key: s.a.key, body: BODY })).status).toBe(200);

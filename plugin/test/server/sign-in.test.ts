@@ -57,8 +57,9 @@ function service(opts?: Parameters<typeof startTestService>[0]) {
 }
 
 /** One TUI window's server part on `dataDir`, with its fake host. */
-async function window(s: ReturnType<typeof service>, dataDir: string, options: Record<string, unknown> = OPTIONS, hostname = "laptop") {
-  const host = createFakeHost({ options, sessions: [{ id: "ses_root", location: { directory: "/work/project" } }] });
+async function window(s: ReturnType<typeof service>, dataDir: string, options: Record<string, unknown> = OPTIONS, hostname = "laptop", directory = "/work/project") {
+  const location = { directory, project: { id: "project", directory, canonical: directory } };
+  const host = createFakeHost({ options, location, sessions: [{ id: "ses_root", location: { directory: "/work/project" } }] });
   const cleanup = await createServerSetup({ clock: s.t.clock, fetch: s.fetch, env: { IRL_DATA_DIR: dataDir }, hostname, platform: "darwin", rpc: IRL_RPC_CONTRACT })(
     host.ctx,
   );
@@ -620,7 +621,7 @@ test("PA-402: a request cancelled in one folder leaves the queue only once none 
     return Response.json({ left: true });
   };
   const one = await window(s, dir);
-  const two = await window(s, dir);
+  const two = await window(s, dir, OPTIONS, "laptop", "/work/two");
   for (const w of [one, two]) {
     await w.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "steer" });
     void w.request();
@@ -632,6 +633,33 @@ test("PA-402: a request cancelled in one folder leaves the queue only once none 
   expect(leaves).toBe(1);
 });
 
+test("PA-443: a folder's instance that ends leaves its held request to the one that still runs the step", async () => {
+  const s = service();
+  const dir = tempDir();
+  await storage(s, dir).set("device", s.t.user("Person A").key);
+  let leaves = 0;
+  s.net.reply = (req) => {
+    const path = new URL(req.url).pathname;
+    if (path === "/v1/chat/completions") return Response.json({ error: { code: "machine_busy", message: "In use." } }, { status: MACHINE_BUSY_STATUS });
+    if (path === "/api/client/status") return new Response(null, { status: 503 });
+    if (path !== "/api/client/queue") return undefined;
+    if (req.method === "POST") return Response.json({ position: 1, offered: false });
+    leaves++;
+    return Response.json({ left: true });
+  };
+  const mode = async (w: Awaited<ReturnType<typeof window>>) => (await w.snapshot()).hold?.mode;
+  const one = await window(s, dir);
+  await one.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "steer" });
+  const answer = one.request();
+  while ((await mode(one)) !== "waiting") await Bun.sleep(1);
+  const two = await window(s, dir);
+  expect([await mode(one), await mode(two)]).toEqual([undefined, "waiting"]);
+  await two.cleanup();
+  expect([await mode(one), leaves]).toEqual(["waiting", 0]);
+  await one.cleanup();
+  expect([(await answer).status, leaves]).toEqual([400, 1]);
+});
+
 test("PA-402: an instance built again for a folder has a later number, in its states and its snapshot", async () => {
   const s = service();
   const dir = tempDir();
@@ -640,6 +668,8 @@ test("PA-402: an instance built again for a folder has a later number, in its st
     const w = await window(s, dir);
     const { instance } = (await w.snapshot()) as ClientState & { instance: number };
     await w.call("sign_in", { student_id: STUDENT_ID });
+    // The first stream keeps the limits. On this clock the next instance would wait for that write without end.
+    while ((await storage(s, dir).get("limits")) === undefined) await Bun.sleep(1);
     for (const e of w.host.rpcEvents().filter((e) => e.name === "state")) expect((e.data as { instance: number }).instance).toBe(instance);
     numbers.push(instance);
   }

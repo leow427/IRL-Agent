@@ -1,28 +1,11 @@
 import { win32 } from "node:path";
-import type { Run, RunResult } from "@irl/shared";
+import { limited, type Run } from "@irl/shared";
 
 /** A Windows program by its absolute path, so that no other folder can supply one of the same name. */
 export const system32 = (program: string): string => win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", program);
 
-/** How long one short command may take. */
-const COMMAND_TIMEOUT_MS = 30_000;
-
 /** Longer, because install-release and restore run on a machine that may still be scanning a new release. */
 const SETUP_TIMEOUT_MS = 120_000;
-/** The status of a command that was ended by its time limit. No program has it. */
-export const TIMED_OUT = -1;
-
-/** The same `run` with a time limit for each command. One that is ended reports a failure. */
-export const limited =
-  (run: Run, ms = COMMAND_TIMEOUT_MS): Run =>
-  (cmd, args, o) => {
-    const limit = AbortSignal.timeout(ms);
-    const late = new Promise<RunResult>((done) =>
-      limit.addEventListener("abort", () => done({ status: TIMED_OUT, stdout: "", stderr: `It did not end within ${ms / 1000} seconds.` }), { once: true }),
-    );
-    // Not only the signal: `run` waits for the output, which a program that the ended one had started can hold open.
-    return Promise.race([run(cmd, args, { ...o, signal: o?.signal ? AbortSignal.any([o.signal, limit]) : limit }), late]);
-  };
 /** `limited` for the short commands of install-release and restore. */
 export const setupLimited = (run: Run): Run => limited(run, SETUP_TIMEOUT_MS);
 

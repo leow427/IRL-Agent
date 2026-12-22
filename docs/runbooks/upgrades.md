@@ -146,7 +146,7 @@ To leave the old release again, install a fixed release with a higher version, a
 ### A client release that does not work
 
 1. If `Oldest client version allowed` is `<new>`, set it back to the version before. If `Recommended client version` is `<new>`, set it back too.
-2. Tell the staff to run this. It needs no network.
+2. Tell the staff to close `irl` and run this. It needs no network. If `irl` is still open, the command asks first, because the change stops a request that waits or runs there.
 
    ```
    irl-update --previous

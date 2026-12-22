@@ -1,7 +1,9 @@
 /** The layout of IRL_HOME: what an installation holds, and how it is switched from one version to another. */
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { retryHeldSync } from "../../shared/src/held-files";
 import { renderConfig } from "./render-config";
+import type { PathLine } from "./shell-path";
 
 /** A version in IRL_HOME, and the OpenCode version it runs. */
 export interface Installed {
@@ -17,6 +19,8 @@ export interface InstallRecord extends Installed {
   vscode: boolean | null;
   /** The version before this one, kept for `irl-update --previous`. After that command, the newer one it left. */
   previous: Installed | null;
+  /** What the installer added to a shell's start-up file, or false when it added nothing. Absent until it is decided. */
+  path?: PathLine | false;
 }
 
 /** Files by their path in a release, such as client/plugin/server.js. */
@@ -42,14 +46,7 @@ export function checkHome(home: string): void {
 
 /** A rename that waits for a virus scanner, which holds new files open for a moment on Windows. */
 export function rename(from: string, to: string): void {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return renameSync(from, to);
-    } catch (e) {
-      if (process.platform !== "win32" || attempt === 20 || !["EPERM", "EACCES", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
-      Bun.sleepSync(100);
-    }
-  }
+  retryHeldSync(() => renameSync(from, to));
 }
 
 /** The first half of writeWhole, for files that belong together: each is written before the first is renamed. */

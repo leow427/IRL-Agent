@@ -31,9 +31,6 @@ export interface LiveStatusDeps {
 export interface LiveStatus {
   start(): void;
   stop(): void;
-  /** Fetches the status once, whether the stream is up or not. A failure while the stream is up is dropped. */
-  refresh(): Promise<void>;
-  connected(): boolean;
 }
 
 const refusal = (e: unknown): Refusal | null =>
@@ -76,14 +73,13 @@ export function createLiveStatus(deps: LiveStatusDeps): LiveStatus {
     deps.onRefused(code);
   }
 
-  /** One status request. A poll's answer is dropped when the stream came back meanwhile, as its snapshot is newer. */
-  async function fetchStatus(isPoll: boolean): Promise<void> {
+  /** One poll's request. Its answer is dropped when the stream came back meanwhile, as its snapshot is newer. */
+  async function fetchStatus(): Promise<void> {
     try {
       const status = await api.status();
-      if (isPoll && (!running || isConnected)) return;
-      deps.onStatus(status, true);
+      if (running && !isConnected) deps.onStatus(status, true);
     } catch (e) {
-      if (isPoll && !running) return;
+      if (!running) return;
       const code = refusal(e);
       if (code) refuse(code);
       // While the stream is up, its snapshots are the status, so one failed request changes nothing.
@@ -96,7 +92,7 @@ export function createLiveStatus(deps: LiveStatusDeps): LiveStatus {
     poll = clock.setTimeout(pollNow, POLL_MS);
     if (polling) return;
     polling = true;
-    void fetchStatus(true).finally(() => void (polling = false));
+    void fetchStatus().finally(() => void (polling = false));
   }
 
   function down(): void {
@@ -175,7 +171,5 @@ export function createLiveStatus(deps: LiveStatusDeps): LiveStatus {
       void connect();
     },
     stop,
-    refresh: () => fetchStatus(false),
-    connected: () => isConnected,
   };
 }

@@ -24,6 +24,6 @@ export function notifyToToast(e: NotifyEvent, s: ClientState, startOf: (bookingI
   else if (e.type === "booking_cancelled") card = { type: "booking_cancelled", start_at: tz === null ? null : startOf(e.booking_id), by: e.by };
   else return null;
   // `now` decides whether a time shows its day (PA-108).
-  const text = cardText(card, { now, tz: tz ?? "UTC", rules: s.rules });
+  const text = cardText(card, { now, tz: tz ?? "UTC", rules: null });
   return { message: text.lines.join(" "), variant: "warning" };
 }

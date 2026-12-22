@@ -52,6 +52,8 @@ const IRL_PROVIDER = "irl";
 const IRL_MODEL = "irl";
 
 type Limits = NonNullable<ClientState["limits"]>;
+/** The model's limits as the state file keeps them for the next start (PA-440). They belong to the service's address. */
+const StoredLimits = z.object({ service: z.string(), context: z.number().int().positive(), output: z.number().int().positive() });
 
 const BOOKINGS_SIGNED_OUT = "Sign in to IRL Agent to see the lab's bookings and queue.";
 const BOOKINGS_OTHER_ACCOUNT = "The account that opened this screen is no longer signed in. Open it again.";
@@ -160,15 +162,25 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     store.onChange((state) => void rpc.events.emit("state", { ...state, instance }).catch(() => {}));
     if (!account || !storage) return () => rpc.dispose();
 
-    let limits: Limits | null = null;
-    /** Stores new limits and has OpenCode run the model transform again. */
-    const applyLimits = async (next: Limits) => {
-      if (limits?.context === next.context && limits.output === next.output) return;
-      limits = next;
-      store.update({ limits });
-      await ctx.model.reload();
+    const service = options.serviceUrl.origin;
+    const kept = StoredLimits.safeParse(await storage.get("limits").catch(() => null));
+    let limits: Limits | null = kept.success && kept.data.service === service ? { context: kept.data.context, output: kept.data.output } : null;
+    /** Whether the service has named its limits since the start. */
+    let named = false;
+    let transformed = false;
+    /** Has OpenCode run the model transform again when the limits the service named are new, and keeps them. */
+    const applyLimits = async ({ context, output }: Limits) => {
+      named = true;
+      if (limits?.context !== context || limits.output !== output) {
+        limits = { context, output };
+        store.update({ limits });
+        if (transformed) await ctx.model.reload();
+      }
+      const keep = { service, context, output };
+      // Without the write the next start waits, or begins with older limits.
+      if (!Bun.deepEquals(await storage.get("limits").catch(() => null), keep)) await storage.set("limits", keep).catch(() => {});
     };
-    const loadLimits = () => api.models().then(({ context, output }) => applyLimits({ context, output }));
+    const loadLimits = () => api.models().then(applyLimits);
 
     const hold = createHoldController({
       api,
@@ -178,18 +190,21 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       attemptTimeoutMs: ATTEMPT_TIMEOUT_MS,
       key,
       failed: (code) => failures?.record(CHAT_OPERATION, code),
+      folder: ctx.location.directory,
     });
     // `irl run` draws no status line, and OpenCode drops this process's output, so the launcher names the terminal. The
     // name is empty for a run without one. On Windows it is always the console, and the write fails without one.
     const terminal = deps.env.IRL_RUN_TTY;
-    if (terminal !== undefined) {
+    // PA-442: `irl mini` and `irl acp` show no card either, but a further message can follow there.
+    const run = terminal !== undefined;
+    if (run || deps.env.IRL_NO_CARD) {
       let shown: number | string | null = null;
       let waited = false;
       store.onChange((s) => {
         // S-27: the agent never rejoins by itself, and a run has no Rejoin card, so a paused request ends it.
         const lost = waited;
         waited = s.hold?.mode === "waiting";
-        if (s.hold?.mode === "paused") return void hold.cancel(`${lost ? "You lost your place in line" : "Your turn ended"}. Run the command again to wait for the machine.`);
+        if (s.hold?.mode === "paused") return void hold.cancel(`${lost ? "You lost your place in line" : "Your turn ended"}. ${run ? "Run the command again" : "Send a message"} to wait for the machine.`);
         const text = waitLine(s, deps.clock.now() + s.clockOffset);
         // The mismatch line has no place, so it is told by its text.
         const place = s.status?.queue.your_position ?? text;
@@ -499,7 +514,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       onRefused: refuse,
       // Limits loaded by setup need no second request at the first stream. The account is read at each opening.
       onOpen: () => {
-        if (opened || limits === null) loadLimits().catch(() => {});
+        if (opened || !named) loadLimits().catch(() => {});
         opened = true;
         account.refresh().catch(refuseFrom);
       },
@@ -508,29 +523,36 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     let started = false;
     if (hasKey) {
       const loading = api.models();
-      const result = await within(deps.clock, loading, SETUP_WAIT_MS);
-      if (result === undefined) {
-        // Limits that arrive after setup stopped waiting are applied then.
-        loading.then(({ context, output }) => applyLimits({ context, output })).catch(() => {});
-        store.update({ service: "unreachable" });
-        started = true;
-      } else if ("value" in result) {
-        limits = { context: result.value.context, output: result.value.output };
-        store.update({ service: "ok", limits });
-        started = true;
-      } else {
-        const code = result.error instanceof IrlApiError ? result.error.code : null;
-        if (isRefusal(code)) refuse(code);
-        else {
-          store.update({ service: awayState(result.error) });
-          started = true;
+      /** Settles the state with the first contact, unless the live status has done so meanwhile. */
+      const firstContact = async () => {
+        const result = await within(deps.clock, loading, SETUP_WAIT_MS);
+        const settle = (service: ClientState["service"]) => void (store.get().service === "connecting" && store.update({ service }));
+        if (result === undefined) {
+          // Limits that arrive later are applied then.
+          loading.then(applyLimits).catch(() => {});
+          settle("unreachable");
+        } else if ("value" in result) {
+          settle("ok");
+          await applyLimits(result.value);
+        } else {
+          const code = result.error instanceof IrlApiError ? result.error.code : null;
+          if (isRefusal(code)) return refuse(code), false;
+          settle(awayState(result.error));
         }
-      }
+        return true;
+      };
+      // PA-440: with the limits of an earlier start nothing waits for the service.
+      if (limits !== null) {
+        store.update({ limits });
+        firstContact().catch(() => {});
+        started = true;
+      } else started = await firstContact();
     } else account.watch();
 
     // Memory design 5.3: offered as a direct tool only, never inside Code Mode.
     const tools = await ctx.tool.transform((editor) => editor.add(memory.tool));
     // F-11: the first run finds no IRL model, and the editor is synchronous, so it reads limits loaded beforehand.
+    transformed = true;
     const transform = await ctx.model.transform((editor) => {
       if (limits === null) return;
       const { context, output } = limits;
@@ -690,6 +712,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       events.abort();
       // Every request in the hooks, held or in flight, answers the 400 cancel, and a held one leaves the queue (S-25).
       for (const set of interrupts.values()) for (const ac of set) ac.abort();
+      hold.dispose();
       // OpenCode exits right after the cleanup, so the queue leave is awaited, for a bounded time.
       await within(deps.clock, hold.leaving(), SETUP_WAIT_MS);
       await failures?.settled();

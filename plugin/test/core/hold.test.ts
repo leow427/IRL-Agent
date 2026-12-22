@@ -117,13 +117,15 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
     },
     attemptTimeoutMs: ATTEMPT_TIMEOUT_MS,
     failed: (code) => void failed.push(code),
+    folder: "/work/one",
   };
   const hold = createHoldController(holdDeps);
   /** The hold of another folder in the same process, with its own state and, if given, another account's key. */
-  const folder = (key = b.key) => {
+  const folder = (key = b.key, directory = `/work/other-${crypto.randomUUID()}`) => {
     const store = createStore();
     const api = createIrlApi({ baseUrl: new URL(BASE), clientVersion: TEST_CLIENT_VERSION, clock: t.clock, key: async () => key, fetch });
-    const hold = second.createHoldController({ ...holdDeps, api, store, key: async () => key });
+    const hold = second.createHoldController({ ...holdDeps, api, store, key: async () => key, folder: directory });
+    cleanups.push(() => hold.dispose());
     return { store, hold, send: (signal = new AbortController().signal, kind: RequestClass = "instruction") => hold.send(request(key), kind, signal, () => {}) };
   };
   const live = createLiveStatus({
@@ -137,7 +139,7 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
     },
     onRefused: () => {},
   });
-  cleanups.push(() => t.cleanup(), () => live.stop());
+  cleanups.push(() => t.cleanup(), () => live.stop(), () => hold.dispose());
 
   const request = (key = b.key) =>
     new Request(`${BASE}${CHAT}`, {
@@ -446,7 +448,7 @@ test("Review Focus 1: a hold survives a stream drop, resends from a polled offer
   h.net.eventsDown = true;
   h.cut();
   await h.run(1000);
-  expect(h.live.connected()).toBe(false);
+  expect(h.t.sharing.hub.count()).toBe(0);
   await h.aReleases();
   expect((await h.statusOfB()).machine.offer?.to_you).toBe(true);
   // The offer event is lost with the stream, and the next poll shows the offer.
@@ -457,7 +459,7 @@ test("Review Focus 1: a hold survives a stream drop, resends from a polled offer
   // The stream returns with a status snapshot: nothing is sent again.
   h.net.eventsDown = false;
   await h.run(15_000, 500);
-  expect(h.live.connected()).toBe(true);
+  expect(h.t.sharing.hub.count()).toBe(1);
   expect(h.sends.length).toBe(2);
 });
 
@@ -585,7 +587,7 @@ test("a 3-minute outage removes the person from the queue and the reconnect snap
   h.net.eventsDown = false;
   h.net.statusDown = false;
   await h.run(15_000, 500);
-  expect(h.live.connected()).toBe(true);
+  expect(h.t.sharing.hub.count()).toBe(1);
   expect(h.store.get().hold).toEqual({ mode: "paused", count: 1 });
   expect(h.sends.length).toBe(1);
   expect(r.res).toBeNull();
@@ -1122,7 +1124,7 @@ test("PA-404: a retry counts as automatic once the person's turn ended during th
 
 test("PA-405: while the service is known to be away, a request is answered at once and not sent", async () => {
   const h = harness();
-  for (const service of ["unreachable", "certificate"] as const) {
+  for (const service of ["unreachable", "certificate", "connecting"] as const) {
     h.store.update({ service });
     h.net.statusDown = true;
     const r = h.send("instruction");
@@ -1233,6 +1235,138 @@ test("PA-406: Escape while a request woken by an offer is on its way gives the o
     expect(h.count("DELETE", QUEUE)).toBe(others ? 0 : 1);
     if (!others) expect((await h.statusOfB()).machine.phase).toBe("free");
   }
+});
+
+test("PA-443: the newest instance of a folder takes over a paused request, and Rejoin there reaches it", async () => {
+  const h = harness();
+  await aHolds(h);
+  const r = h.send("automatic");
+  await h.run(500);
+  const next = h.folder(h.b.key, "/work/one");
+  expect([h.store.get().hold, next.store.get().hold]).toEqual([null, { mode: "paused", count: 1 }]);
+  // The old instance still runs, and has nothing to send or to cancel.
+  await h.hold.cancel();
+  await next.hold.rejoin();
+  await h.run(500);
+  expect(next.store.get().hold).toEqual({ mode: "waiting", count: 1 });
+  await h.aReleases();
+  // Only the new instance's own status fetch tells it here.
+  next.hold.check();
+  await h.run(500);
+  expect(r.res?.status).toBe(200);
+  expect(h.sends).toHaveLength(2);
+});
+
+test("PA-443: a waiting request keeps its place when it is taken over, also while its join is on its way", async () => {
+  for (const early of [false, true]) {
+    const h = harness();
+    await aHolds(h);
+    const g = gate();
+    if (early) h.net.joinGate = g.promise;
+    const ac = new AbortController();
+    const r = h.send("instruction", ac.signal);
+    await h.run(500);
+    const next = h.folder(h.b.key, "/work/one");
+    await h.run(500);
+    g.open();
+    await h.run(500);
+    expect(next.store.get().hold).toEqual({ mode: "waiting", count: 1 });
+    expect([h.count("POST", QUEUE), h.count("DELETE", QUEUE)]).toEqual([1, 0]);
+    // Escape reaches the request through its own signal.
+    ac.abort();
+    await h.run(500);
+    expect(r.res?.status).toBe(400);
+    expect([next.store.get().hold, h.count("DELETE", QUEUE)]).toEqual([null, 1]);
+  }
+});
+
+test("PA-443: a request on its way during the change is held by the newest instance when it is refused, and ends with it", async () => {
+  const h = harness();
+  await aHolds(h);
+  const g = gate();
+  h.scripted.push(async () => (await g.promise, refusal("machine_busy")));
+  const r = h.send("instruction");
+  await h.run(500);
+  const next = h.folder(h.b.key, "/work/one");
+  // Another folder's instance takes nothing.
+  const other = h.folder();
+  g.open();
+  await h.run(500);
+  expect([h.store.get().hold, next.store.get().hold, other.store.get().hold]).toEqual([null, { mode: "waiting", count: 1 }, null]);
+  // The end of the old instance changes nothing, and that of the new one answers the request.
+  h.hold.dispose();
+  expect(next.store.get().hold).not.toBeNull();
+  next.hold.dispose();
+  await next.hold.leaving();
+  await r.promise;
+  expect(r.res?.status).toBe(400);
+  expect(h.count("DELETE", QUEUE)).toBe(1);
+});
+
+test("PA-443: a second reload ends the newest instance first, and the request and its place stay", async () => {
+  for (const [kind, mode] of [["instruction", "waiting"], ["automatic", "paused"]] as const) {
+    const h = harness();
+    await aHolds(h);
+    const r = h.send(kind);
+    await h.run(500);
+    const second = h.folder(h.b.key, "/work/one");
+    await h.run(500);
+    second.hold.dispose();
+    await h.run(500);
+    expect([h.store.get().hold, second.store.get().hold]).toEqual([{ mode, count: 1 }, null]);
+    const third = h.folder(h.b.key, "/work/one");
+    await h.run(500);
+    expect([h.store.get().hold, third.store.get().hold]).toEqual([null, { mode, count: 1 }]);
+    expect([r.res, h.count("DELETE", QUEUE)]).toEqual([null, 0]);
+    // An exit ends all of them.
+    h.hold.dispose();
+    third.hold.dispose();
+    await third.hold.leaving();
+    await r.promise;
+    expect(r.res?.status).toBe(400);
+    expect(h.count("DELETE", QUEUE)).toBe(kind === "instruction" ? 1 : 0);
+  }
+});
+
+test("PA-443: a takeover waits for the join of the earlier instance, and then takes an offer made meanwhile", async () => {
+  for (const offered of [false, true]) {
+    const h = harness();
+    await aHolds(h);
+    const g = gate();
+    h.net.joinGate = g.promise;
+    const r = h.send("instruction");
+    await h.run(500);
+    const next = h.folder(h.b.key, "/work/one");
+    if (offered) await h.aReleases();
+    else {
+      // A status from before the join shows no place, which must not pause the request.
+      next.hold.check();
+      await h.run(500);
+      expect(next.store.get().hold).toEqual({ mode: "waiting", count: 1 });
+    }
+    g.open();
+    await h.run(500);
+    if (offered) expect(r.res?.status).toBe(200);
+    else expect(next.store.get().hold).toEqual({ mode: "waiting", count: 1 });
+  }
+});
+
+test("PA-443: Escape after a takeover leaves the queue only once the join of the earlier instance has its answer", async () => {
+  const h = harness();
+  await aHolds(h);
+  const g = gate();
+  h.net.joinGate = g.promise;
+  const ac = new AbortController();
+  h.send("instruction", ac.signal);
+  await h.run(500);
+  h.folder(h.b.key, "/work/one");
+  ac.abort();
+  await h.run(500);
+  expect(h.count("DELETE", QUEUE)).toBe(0);
+  g.open();
+  await h.run(500);
+  expect(h.count("DELETE", QUEUE)).toBe(1);
+  expect((await h.statusOfB()).queue.your_position).toBeNull();
 });
 
 /** What a service of a later release may answer in place of the machine's phase or state. */

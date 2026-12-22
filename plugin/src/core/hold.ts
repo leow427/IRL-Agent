@@ -83,6 +83,8 @@ export interface HoldDeps {
   key: () => Promise<string | null>;
   /** Told of a model request that failed, with a code for the failure log (PA-408). */
   failed: (code: string) => void;
+  /** The instance's folder. The newest instance of a folder holds the requests of the earlier ones (PA-443). */
+  folder: string;
 }
 
 export interface HoldController {
@@ -99,6 +101,8 @@ export interface HoldController {
   check(): void;
   /** Settles when the last queue leave has an answer, or failed. */
   leaving(): Promise<void>;
+  /** Ends the instance: what it holds goes to the newest one left in the folder, or is cancelled when there is none. */
+  dispose(): void;
 }
 
 /**
@@ -125,6 +129,22 @@ interface Entry {
 const OPEN = Symbol.for("irl.open");
 const shared = globalThis as { [OPEN]?: Set<Entry> };
 const openAnywhere = (shared[OPEN] ??= new Set());
+
+/** What instances of one folder pass to each other. */
+interface Holder {
+  /** Holds a refused request. `first` is its class at its first refusal. */
+  keep(e: Entry, first: RequestClass | null): void;
+  /** Moves every held request to another instance. */
+  handTo(other: Holder): void;
+  /** Takes over held requests. `joins` settles when the joins sent for them have their answers. */
+  adopt(entries: Entry[], joins: Promise<unknown>): void;
+}
+/**
+ * The living instances of each folder, the newest last. At "Reload configuration" OpenCode builds a new one and keeps an
+ * old one until its step ends, but the window reaches only the new one (PA-443). At a second one it ends the newest first.
+ */
+const LIVING = Symbol.for("irl.living");
+const living = ((globalThis as { [LIVING]?: Map<string, Holder[]> })[LIVING] ??= new Map());
 
 const ending = (code: string | undefined) => code === "client_too_old" || code === "account_disabled";
 
@@ -201,7 +221,8 @@ export function createHoldController(deps: HoldDeps): HoldController {
     if (e.signal.aborted) return cancelled();
     // PA-405: away from the lab a connection can wait for a minute or more, so the person hears of it first.
     const { service } = store.get();
-    const why = service === "unreachable" || service === "certificate" ? await whyAway(AWAY_CHECK_MS) : null;
+    // `connecting`: a start with kept limits does not wait, so nothing is known yet (PA-440).
+    const why = service === "unreachable" || service === "certificate" || service === "connecting" ? await whyAway(AWAY_CHECK_MS) : null;
     if (e.signal.aborted) return cancelled();
     if (why) return away(why);
     const ac = new AbortController();
@@ -262,16 +283,43 @@ export function createHoldController(deps: HoldDeps): HoldController {
       if (e.signal.aborted && e.joined) void leaveIfUnused();
       return;
     }
-    // Recorded before any await, so the store shows the hold at once.
-    seq++;
-    if (first !== null) e.joined = first === "instruction";
-    held.push(e);
-    e.signal.addEventListener("abort", e.onAbort, { once: true });
-    publish();
-    // A first instruction joins the queue (S-18). A refused resend stays as it was, and its status is fetched again.
-    if (first === "instruction") await join();
-    else void check();
+    (living.get(deps.folder)?.at(-1) ?? self).keep(e, first);
   }
+
+  /** Puts requests among the held ones, before any await, so the store shows the hold at once. */
+  function add(entries: Entry[]): void {
+    seq++;
+    for (const e of entries) {
+      e.onAbort = () => void cancelEntries([e]);
+      held.push(e);
+      e.signal.addEventListener("abort", e.onAbort, { once: true });
+    }
+    publish();
+  }
+
+  const self: Holder = {
+    keep(e, first) {
+      if (first !== null) e.joined = first === "instruction";
+      add([e]);
+      // A first instruction joins the queue (S-18). A refused resend stays as it was, and its status is fetched again.
+      if (first === "instruction") void join();
+      else void check();
+    },
+    handTo(other) {
+      if (held.length === 0) return;
+      const entries = [...held];
+      for (const e of entries) take(e);
+      publish();
+      other.adopt(entries, joins);
+    },
+    adopt(entries, sent) {
+      add(entries);
+      // A status read before the service has handled a join would show no place in the queue.
+      joining++;
+      joins = Promise.allSettled([joins, sent]);
+      void joins.then(() => (joining--, check()));
+    },
+  };
 
   async function join(): Promise<void> {
     seq++;
@@ -376,6 +424,9 @@ export function createHoldController(deps: HoldDeps): HoldController {
     if (wasWaiting) await leaveIfUnused();
   }
 
+  living.get(deps.folder)?.at(-1)?.handTo(self);
+  living.set(deps.folder, [...(living.get(deps.folder) ?? []), self]);
+
   return {
     async send(req, kind, signal, retryAs) {
       const body = await req.clone().text();
@@ -389,7 +440,8 @@ export function createHoldController(deps: HoldDeps): HoldController {
           joined: false,
           retryAs,
           resolve,
-          onAbort: () => void cancelEntries([e]),
+          // Set each time the request is held.
+          onAbort: () => {},
         };
         openAnywhere.add(e);
         void run(e, kind);
@@ -414,5 +466,14 @@ export function createHoldController(deps: HoldDeps): HoldController {
     cancel: (message) => cancelEntries([...held], message),
     check: () => void check(),
     leaving: () => leave,
+    dispose() {
+      const left = (living.get(deps.folder) ?? []).filter((h: Holder) => h !== self);
+      if (left.length > 0) living.set(deps.folder, left);
+      else living.delete(deps.folder);
+      const next = left.at(-1);
+      // An older instance that still lives runs the step that waits for the reply.
+      if (next) self.handTo(next);
+      else if (held.length > 0) void cancelEntries([...held]);
+    },
   };
 }

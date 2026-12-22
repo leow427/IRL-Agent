@@ -30,6 +30,7 @@ import {
   writeVersion,
   writeWhole,
 } from "./home";
+import { append, hasLine, pathLine, planLine } from "./shell-path";
 
 export interface Pin {
   irl_version: string;
@@ -44,6 +45,9 @@ export interface Host {
   run: (cmd: string[], cwd?: string, env?: Record<string, string>) => Promise<number>;
   which: (name: string) => string | null;
   print: (line: string) => void;
+  /** Whether a person reads the output and can answer. */
+  terminal?: boolean;
+  env?: Record<string, string | undefined>;
   platform?: NodeJS.Platform;
   arch?: string;
 }
@@ -64,9 +68,12 @@ export interface SetupDeps extends Host {
     /** The installer's own program, which becomes irl-update. */
     installer: string;
   };
+  /** Asked once everything is downloaded and before the first write. False leaves everything as it is. */
+  mayWrite?: () => Promise<boolean>;
 }
 
 export const CLAUDE_QUESTION = "Claude Code is not installed. Install it now with Anthropic's official installer? [y/N]";
+export const PATH_QUESTION = "Add this line? [y/N]";
 export const VSCODE_QUESTION = "Install the IRL Agent extension into VS Code? [y/N]";
 
 /** A program of Windows by its full path, so that none in the current folder is taken for it. */
@@ -104,7 +111,8 @@ export function oldRecord(home: string): InstallRecord | null {
   }
 }
 
-export async function runSetup(deps: SetupDeps): Promise<void> {
+/** False when `mayWrite` stopped it. */
+export async function runSetup(deps: SetupDeps): Promise<boolean> {
   const platform = deps.platform ?? process.platform;
   const target = platformName(platform, deps.arch ?? process.arch);
   const serviceUrl = parseServiceUrl(deps.serviceUrl);
@@ -122,6 +130,7 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   // Everything is read and checked in memory, so nothing is written when something does not match.
   const archive = installed ? null : await downloadOpencode(deps, opencode, asset);
   const files = release?.files ?? (await repositoryFiles(deps));
+  if (deps.mayWrite && !(await deps.mayWrite())) return false;
   if (archive) await unpackOpencode(deps, home, opencode, asset.file, archive, platform);
   writeVersion(home, version, files, platform);
 
@@ -138,7 +147,7 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
     const last = old && old.version !== version ? { version: old.version, opencode: old.opencode } : (old?.previous ?? null);
     // A newer one stays recorded without its files too, because `newest` reads it.
     const keep = last && (Bun.semver.order(last.version, version) > 0 || holds(home, last, platform));
-    record = { ...now, platform: target, vscode: old?.vscode ?? null, previous: keep ? last : null };
+    record = { ...now, platform: target, vscode: old?.vscode ?? null, previous: keep ? last : null, ...(old?.path === undefined ? {} : { path: old.path }) };
     // Section 9.4: the keys are taken over only from a release newer than every installed one.
     if (!old || !existsSync(trustFile(home)) || Bun.semver.order(version, newest(old)) > 0)
       writeWhole(trustFile(home), `${parseAllowedSigners(new TextDecoder().decode(file(files, "trust/allowed_signers"))).join("\n")}\n`);
@@ -156,7 +165,9 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   // An update asks nothing, unless the first install stopped before its questions were answered.
   const asks = !release || typeof old?.vscode !== "boolean";
   const bin = join(home, "bin");
-  const onPath = asks && platform === "win32" && (await deps.run([...POWERSHELL, ADD_TO_PATH], undefined, { IRL_BIN: bin })) === 0;
+  let onPath = false;
+  if (asks && platform === "win32") onPath = (await deps.run([...POWERSHELL, ADD_TO_PATH], undefined, { IRL_BIN: bin })) === 0;
+  else if (asks && record) onPath = await offerPath(deps, home, bin, record);
   if (asks && !deps.which("claude") && (await yes(deps, CLAUDE_QUESTION))) {
     if ((await deps.run(platform === "win32" ? CLAUDE_INSTALL_WINDOWS : CLAUDE_INSTALL)) !== 0) deps.print("The Claude Code installer did not finish. IRL Agent is installed without it.");
   }
@@ -169,6 +180,41 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   }
   if (!asks) deps.print(`IRL Agent ${version} is installed.`);
   else deps.print(onPath ? "Open a new terminal, then run irl." : `Add ${bin} to your PATH, then run irl.`);
+  return true;
+}
+
+/**
+ * PA-446: offers once to add IRL_HOME/bin to the PATH in the start-up file of the person's shell. True when a new
+ * terminal finds `irl`. No failure here stops the install.
+ */
+async function offerPath(deps: Host, home: string, bin: string, record: InstallRecord): Promise<boolean> {
+  const env = deps.env ?? {};
+  if (env.PATH?.split(":").includes(bin)) return true;
+  const target = pathLine(bin, env, deps.platform ?? process.platform);
+  if (!target) return false;
+  const { file, line } = target;
+  try {
+    const plan = planLine(file, line);
+    if (hasLine(file, line)) return true;
+    if (!deps.terminal || record.path !== undefined) return false;
+    deps.print(`To run irl by its name, its folder must be on your PATH. The installer can add this line to ${file}${plan.created ? ", a new file" : ""}:`);
+    deps.print(`  ${line}`);
+    const wanted = await yes(deps, PATH_QUESTION);
+    // Recorded before the change, so that irl-update --remove-path knows of it after a stop too.
+    record.path = wanted && plan;
+    writeRecord(home, record);
+    if (wanted) append(plan);
+    return wanted;
+  } catch (e) {
+    deps.print(`${file} was not changed: ${e instanceof Error ? e.message : String(e)}`);
+    if (record.path) {
+      record.path = false;
+      try {
+        writeRecord(home, record);
+      } catch {}
+    }
+    return false;
+  }
 }
 
 const yes = async (deps: Host, question: string) => (await deps.prompt(question)).trim().toLowerCase() === "y";
@@ -319,6 +365,8 @@ export const host: Host = {
   },
   which: (name) => Bun.which(name, { PATH: process.env.PATH ?? "" }),
   print: (line) => console.log(line),
+  terminal: process.stdin.isTTY === true && process.stdout.isTTY === true,
+  env: process.env,
 };
 
 export function defaultHome(): string {

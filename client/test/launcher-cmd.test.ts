@@ -101,6 +101,12 @@ windows(name("irl.cmd finds its home from any folder, also when the command is q
   }
 });
 
+windows(name("irl.cmd tells the plugin of mini and acp, and names irl-update for update and upgrade"), () => {
+  for (const line of ["mini", "acp", "mini -c"]) expect(irl(line).env.IRL_NO_CARD, line).toBe("1");
+  for (const line of ["", "run mini", "models"]) expect(irl(line, { env: { IRL_NO_CARD: "own" } }).env.IRL_NO_CARD, line).toBeUndefined();
+  for (const line of ["update", "upgrade 2.6.0"]) expect(irl(line)).toMatchObject({ code: 1, started: false, err: "Run irl-update to update IRL Agent.\r\n" });
+});
+
 windows(name("irl.cmd leaves --standalone out for the commands that refuse it, and adds --global to mcp add once"), () => {
   for (const line of ["plugin add x", "plugin remove x", "debug paths", "acp"]) expect(irl(line).args, line).toEqual(line.split(" "));
   for (const line of ["mcp list", "plugin list", "acp --login", "debug config", "run mcp add", "--version"]) expect(irl(line).args, line).toEqual(["--standalone", ...line.split(" ")]);

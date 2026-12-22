@@ -80,11 +80,16 @@ irl_ask_first() {
   fi
 }
 
+# OpenCode's own update would replace the pinned version, so these two names lead to the client's.
+case "${1-}" in
+  upgrade | update) echo "Run irl-update to update IRL Agent." >&2; exit 1 ;;
+esac
+
 # Only the full client, OpenCode's command without a subcommand, loads these plugins. The names are every subcommand and
 # alias of v2.5.1 (cli/src/commands/commands.ts), to recheck when the pin is raised. A subcommand wins over a folder of
 # the same name, and any other first argument may open the full client, so it asks.
 case "${1-}" in
-  upgrade | update | uninstall | acp | api | debug | auth | login | mcp | plugin | models | stats | mini | run | \
+  uninstall | acp | api | debug | auth | login | mcp | plugin | models | stats | mini | run | \
     session | service | reload | machine | pair | serve | --version | -v | --help | -h) ;;
   *) irl_ask_first "$@" ;;
 esac
@@ -92,11 +97,15 @@ esac
 # `irl run` shows no status line, so the plugin writes one line there while the request waits in the queue. It runs in
 # OpenCode's server, whose output is dropped, so it gets the name of the terminal behind standard error, or an empty name
 # if there is none. The variable also tells the plugin that no card can be shown.
-unset IRL_RUN_TTY
+unset IRL_RUN_TTY IRL_NO_CARD
 if [ "${1-}" = run ]; then
   IRL_RUN_TTY=$(tty <&2) || IRL_RUN_TTY=
   export IRL_RUN_TTY
 fi
+# These show no card either, so the plugin ends a paused request with a message (PA-442).
+case "${1-}" in
+  mini | acp) export IRL_NO_CARD=1 ;;
+esac
 
 # --standalone keeps OpenCode off a shared background server. These commands refuse the flag and reach no such server
 # without it. To recheck when the pin is raised. `acp --login` would start one, so only a plain `acp` is listed.

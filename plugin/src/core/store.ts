@@ -1,5 +1,5 @@
 import type { DeviceInfo } from "@irl/shared";
-import type { CalendarResponse, Role, StatusResponse } from "./replies";
+import type { Role, StatusResponse } from "./replies";
 
 /**
  * The one state the server part publishes to the TUI part (Design, "Client state"). It never holds the device key. A
@@ -16,7 +16,6 @@ export type ClientState = {
   hold: { mode: "waiting" | "paused"; count: number } | null;
   greeting: { text: string; typing: boolean } | null;
   limits: { context: number; output: number } | null;
-  rules: CalendarResponse["rules"] | null;
   deviceNotices: DeviceInfo[];
   memoryEnabled: boolean;
   /** PA-238: the notice differs from the one the account last confirmed here. False until the service has answered. */
@@ -46,7 +45,6 @@ export function createStore(): Store {
     hold: null,
     greeting: null,
     limits: null,
-    rules: null,
     deviceNotices: [],
     memoryEnabled: false,
     noticeDue: false,

@@ -25,8 +25,10 @@ irm https://<host>/install/install.ps1 | iex
 
 1. The first line of the output is `Release keys:` with the fingerprints. **Compare them with those from the admin.** **If they differ, stop using the laptop and tell an admin.** The installer does not wait for the comparison, so a program that the lab did not sign may already have run. Do not start `irl`, and do not use the laptop for anything until an admin has checked it. Removing IRL Agent is not enough.
 2. The installer checks the signature of the release and downloads the client and OpenCode.
-3. It asks whether to install Claude Code, when that is missing, and whether to install the VS Code extension. Enter `y` for yes. Any other answer means no.
-4. On macOS and Linux, tell the terminal where `irl` is. Run the line for the shell in use. macOS uses zsh, and most Linux systems use bash. `echo $SHELL` shows which one it is.
+3. On macOS and Linux it offers to add `irl` to the `PATH`, so that a terminal finds it, and shows the file and the line first. It also asks whether to install Claude Code, when that is missing, and whether to install the VS Code extension. Enter `y` for yes. Any other answer means no. Each question comes once.
+4. If the last line of the output is `Add ... to your PATH, then run irl.`, do that by hand. Otherwise go on with item 5. On Windows the installer always adds it.
+
+   Run the line for the shell in use. macOS uses zsh, and most Linux systems use bash. `echo $SHELL` shows which one it is.
 
    For zsh:
 
@@ -45,8 +47,6 @@ irm https://<host>/install/install.ps1 | iex
    ```
    echo 'export PATH="$HOME/.irl-agent/bin:$PATH"' >> ~/.bash_profile
    ```
-
-   On Windows the installer has already done this.
 5. Close the terminal and open a new one.
 6. Run `irl` and sign in.
 
@@ -58,7 +58,7 @@ The client lies in `~/.irl-agent`, or in `%LOCALAPPDATA%\irl-agent` on Windows.
 irl-update
 ```
 
-It installs the lab's current release when that is newer, and asks nothing. The sign-in, the conversations and the personal settings stay. Close `irl` first.
+It installs the lab's current release when that is newer. The sign-in, the conversations and the personal settings stay. Close `irl` first. Otherwise a request that waits or runs there is stopped, so `irl-update` asks before it changes anything, and any answer but `y` leaves everything as it is. With `irl` closed it asks nothing.
 
 To go back to the version before the last update, which needs no network:
 
@@ -103,6 +103,7 @@ Do this only when an admin asks for it, in person or in a message that does not 
 | `The installer did not match the signed release.`, or a file that `does not match the signed release` | **Stop and tell an admin.** |
 | `This computer's OpenSSH is older than 8.1, which the release signature needs.` | Update OpenSSH through the system's own updates, then run the line again. |
 | `IRL Agent has no build for ...` | This kind of computer is not supported. Tell an admin. |
+| `ssh-keygen did not finish the signature check in time.` | Run `irl-update` in a terminal on the laptop itself, not over SSH. If it comes back, tell an admin. |
 | `The downloaded OpenCode archive does not match the checksum in pin.json.` | **Stop and tell an admin.** |
 | `The lab's release ... is older than this installation` | Tell an admin. The installed client stays as it is. |
 | The service cannot be reached, or an answer of `404`, which Windows shows as `Not found.` | Check the address and the network. If both are right, tell an admin. |
@@ -121,7 +122,14 @@ After each of these messages nothing has been installed or changed. An admin who
 ## Remove
 
 1. Remove the device's access: in `irl`, open `/devices` and remove this device, or ask an admin to do it.
-2. Close `irl` and delete the client's folder. This also deletes the conversations stored on this laptop.
+2. On macOS or Linux, take the line that the installer added out of the shell's file:
+
+   ```
+   ~/.irl-agent/bin/irl-update --remove-path
+   ```
+
+   It removes only that line. If it says that the file does not hold the line as it was added, or if you added a line by hand, open the file in an editor, with `nano ~/.zshrc` for zsh, `nano ~/.bashrc` for bash on Linux, or `nano ~/.bash_profile` for bash on macOS, and delete `export PATH="$HOME/.irl-agent/bin:$PATH"`. In `nano`, Ctrl+O and Enter save, and Ctrl+X closes.
+3. Close `irl` and delete the client's folder. This also deletes the conversations stored on this laptop.
 
    On macOS or Linux:
 
@@ -135,11 +143,7 @@ After each of these messages nothing has been installed or changed. An admin who
    Remove-Item -Recurse -Force "$env:LOCALAPPDATA\irl-agent"
    ```
 
-3. Remove the `PATH` entry, then open a new terminal.
-
-   On macOS or Linux, open the file in an editor, with `nano ~/.zshrc` for zsh, `nano ~/.bashrc` for bash on Linux, or `nano ~/.bash_profile` for bash on macOS. Delete the line `export PATH="$HOME/.irl-agent/bin:$PATH"`. In `nano`, Ctrl+O and Enter save, and Ctrl+X closes.
-
-   On Windows, open the Start menu, search for "Edit environment variables for your account", select `Path`, choose **Edit**, select the entry that ends in `irl-agent\bin`, and choose **Delete** and **OK**.
-4. If the VS Code extension was installed, remove it with `code --uninstall-extension irl.irl-agent`.
+4. On Windows, remove the `PATH` entry: open the Start menu, search for "Edit environment variables for your account", select `Path`, choose **Edit**, select the entry that ends in `irl-agent\bin`, and choose **Delete** and **OK**.
+5. If the VS Code extension was installed, remove it with `code --uninstall-extension irl.irl-agent`.
 
 Claude Code is a separate program and stays.

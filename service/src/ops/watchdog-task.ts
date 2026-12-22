@@ -1,8 +1,8 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Run } from "@irl/shared";
+import { limited, type Run } from "@irl/shared";
 import { watchdogFolder } from "./watchdog";
-import { escapeXml, limited, system32 } from "./windows";
+import { escapeXml, system32 } from "./windows";
 
 export const WATCHDOG_TASK = "IRL Agent watchdog";
 

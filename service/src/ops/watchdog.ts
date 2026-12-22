@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { Run } from "@irl/shared";
+import { limited, type Run } from "@irl/shared";
 import { z } from "zod";
 import { loadConfig, type ServiceConfig } from "../config";
 import { createLogger } from "../log";
@@ -8,7 +8,7 @@ import { localDay } from "../records/requests";
 import { isRealFolder, pruneAdminDir } from "./admin-files";
 import { HealthDetail } from "./health-detail";
 import { logFilesToDelete } from "./logs";
-import { limited, system32, writeEvent } from "./windows";
+import { system32, writeEvent } from "./windows";
 import { SERVICE_CODES, SERVICE_NAME, type ServiceCodes, serviceCodes } from "./windows-service";
 
 const MINUTE_MS = 60_000;

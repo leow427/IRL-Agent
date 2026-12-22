@@ -54,7 +54,7 @@ export const IRL_RPC_CONTRACT = {
     ask: {
       schema: {
         type: "object",
-        properties: { kind: { enum: ["project", "profile", "notice", "sign_in", "update_needed"] }, data: object },
+        properties: { kind: { enum: ["project", "profile", "notice", "sign_in"] }, data: object },
         required: ["kind", "data"],
         additionalProperties: false,
       },

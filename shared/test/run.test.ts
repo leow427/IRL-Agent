@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnRun } from "../src/run";
+import { limited, spawnRun, TIMED_OUT } from "../src/run";
 
 const evaluate = (code: string, ...args: string[]) => ["-e", code, ...args];
 
@@ -62,4 +62,10 @@ test("spawnRun never runs a program from the working directory by its bare name"
 
 test.skipIf(process.platform !== "win32")("on Windows only the low byte of an exit status arrives", async () => {
   expect((await spawnRun("cmd.exe", ["/d", "/c", "exit 1060"])).status).toBe(36);
+});
+
+test("limited ends a command that does not finish, also when `run` itself never returns", async () => {
+  expect(await limited(spawnRun, 50)(process.execPath, evaluate("setInterval(() => {}, 1000)"))).toMatchObject({ status: TIMED_OUT });
+  expect(await limited(() => new Promise(() => {}), 50)("x", [])).toEqual({ status: TIMED_OUT, stdout: "", stderr: "It did not end within 0.05 seconds." });
+  expect(await limited(async () => ({ status: 0, stdout: "ok", stderr: "" }))("x", [])).toEqual({ status: 0, stdout: "ok", stderr: "" });
 });

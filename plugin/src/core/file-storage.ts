@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { retryHeld } from "@irl/shared";
 import type { Clock } from "./clock";
 import { withLock } from "./file-lock";
 
@@ -23,7 +24,7 @@ export function createFileStorage(dir: string, clock: Clock): ClientStorage {
   let queue: Promise<unknown> = Promise.resolve();
 
   async function read(): Promise<Record<string, unknown>> {
-    const text = await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? null : Promise.reject(e)));
+    const text = await retryHeld(() => readFile(file, "utf8")).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? null : Promise.reject(e)));
     if (text === null) return {};
     // The file is replaced by a rename, so content that is not an object means damage. It reads as empty, and the next
     // write repairs it.
@@ -54,7 +55,7 @@ export function createFileStorage(dir: string, clock: Clock): ClientStorage {
         const temp = join(dir, `state.${randomUUID()}.tmp`);
         try {
           await writeFile(temp, JSON.stringify(state), { mode: 0o600, flag: "wx" });
-          await rename(temp, file);
+          await retryHeld(() => rename(temp, file));
         } catch (e) {
           // The temporary file holds the whole state, the device key included.
           await unlink(temp).catch(() => {});

@@ -33,10 +33,18 @@ set "IRL_REST=!IRL_ARGS!"
 call :irl_next
 set "IRL_ARG1=!IRL_ARG!"
 
+rem These two names would run OpenCode's own update.
+set "IRL_UPDATE="
+for %%C in (upgrade update) do if "!IRL_ARG1!"=="%%C" set "IRL_UPDATE=1"
+if defined IRL_UPDATE (
+  >&2 echo Run irl-update to update IRL Agent.
+  exit /b 1
+)
+
 rem Only the full client loads a repository's plugins. The names are every subcommand and alias of OpenCode v2.5.1, to
 rem recheck when the pin is raised.
 set "IRL_ASK=1"
-for %%C in (upgrade update uninstall acp api debug auth login mcp plugin models stats mini run session service reload machine pair serve --version -v --help -h) do if "!IRL_ARG1!"=="%%C" set "IRL_ASK="
+for %%C in (uninstall acp api debug auth login mcp plugin models stats mini run session service reload machine pair serve --version -v --help -h) do if "!IRL_ARG1!"=="%%C" set "IRL_ASK="
 set "IRL_FOUND="
 if defined IRL_ASK call :irl_look
 
@@ -44,6 +52,9 @@ rem The console, where the plugin writes while a run waits in line. The write fa
 rem variable alone tells the plugin that no card can be shown.
 set "IRL_RUN_TTY="
 if "!IRL_ARG1!"=="run" set "IRL_RUN_TTY=\\.\CONOUT$"
+rem These show no card either (PA-442).
+set "IRL_NO_CARD="
+for %%C in (mini acp) do if "!IRL_ARG1!"=="%%C" set "IRL_NO_CARD=1"
 
 rem The commands that refuse --standalone.
 set "IRL_FLAG=--standalone"

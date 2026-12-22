@@ -12,5 +12,6 @@ export * from "./api/projects";
 export * from "./api/admin-stats";
 export * from "./api/admin-viewers";
 export * from "./run";
+export * from "./held-files";
 export * from "./release/manifest";
 export * from "./release/verify";

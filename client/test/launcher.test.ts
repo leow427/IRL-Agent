@@ -140,7 +140,7 @@ test.skipIf(!posix)("--standalone is left out only for the commands that refuse 
   for (const args of [
     ["mcp"], ["mcp", "list"], ["mcp", "auth", "x"], ["mcp", "logout", "x"], ["plugin"], ["plugin", "list"], ["plugin", "check"], ["plugin", "update"],
     ["debug", "config"], ["debug", "heap-dump"], ["auth", "list"], ["login"], ["models"], ["stats"], ["mini"], ["session", "list"], ["api", "x"], ["reload"],
-    ["acp", "--login"], ["upgrade"], ["update"], ["uninstall"], ["pair"], ["serve"], ["service", "status"], ["machine", "list"],
+    ["acp", "--login"], ["uninstall"], ["pair"], ["serve"], ["service", "status"], ["machine", "list"],
     ["run", "mcp", "add"], ["mcp add"], ["--version"], ["--help"],
   ])
     expect(passed(args)).toEqual(["--standalone", ...args]);
@@ -158,6 +158,17 @@ test.skipIf(!posix)("only `irl run` names its terminal to the plugin, with an em
   for (const args of [[], ["models"], ["mini"]]) expect(launch({ ...env, IRL_RUN_TTY: "/own" }, args).env.IRL_RUN_TTY).toBeUndefined();
   // Standard error is a pipe here.
   expect(launch({ HOME: home, IRL_RUN_TTY: "/own" }, ["run", "go"]).env.IRL_RUN_TTY).toBe("");
+});
+
+test.skipIf(!posix)("PA-442: mini and acp tell the plugin that no card can be shown", () => {
+  const { home } = fakeHome();
+  for (const args of [["mini"], ["acp"], ["mini", "-c"]]) expect(launch({ HOME: home }, args).env.IRL_NO_CARD).toBe("1");
+  for (const args of [[], ["run", "mini"], ["models"]]) expect(launch({ HOME: home, IRL_NO_CARD: "own" }, args).env.IRL_NO_CARD).toBeUndefined();
+});
+
+test.skipIf(!posix)("update and upgrade name irl-update and start nothing", () => {
+  const { home } = fakeHome();
+  for (const args of [["update"], ["upgrade", "2.6.0"]]) expect(launchIn(home, home, "closed", args)).toEqual({ code: 1, started: false, err: "Run irl-update to update IRL Agent.\n" });
 });
 
 const QUESTION = "This folder holds OpenCode plugins that would run with your rights. Start IRL Agent anyway? [y/N]";
@@ -308,7 +319,7 @@ test.skipIf(!posix)("a folder named on the command line, where OpenCode starts, 
 test.skipIf(!posix)("only a start of the full client asks: a subcommand, --version and --help start at once", () => {
   const { home, repo, start } = decoyRepo();
   plugin(repo);
-  for (const args of [["run", "go"], ["update"], ["models"], ["--version"], ["-v"], ["--help"], ["-h"]])
+  for (const args of [["run", "go"], ["models"], ["--version"], ["-v"], ["--help"], ["-h"]])
     expect(launchIn(home, start, "closed", args)).toMatchObject({ code: 0, started: true, err: "" });
   // Anything else may open it, and so asks.
   for (const args of [[], [start], ["--auto", start], ["--", start], ["--", "run"], ["--print-logs", "run"], ["-c"], ["unknown"], [""]])

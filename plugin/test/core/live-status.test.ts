@@ -81,7 +81,7 @@ test("8.3: the stream reconnects with backoff and polls while it is down", async
   expect(h.times(EVENTS)).toEqual([0, 1000, 3000, 8000]);
   // A poll as soon as the stream is down, then every 5 seconds until it returns.
   expect(h.times(STATUS)).toEqual([0, 5000]);
-  expect(h.live.connected()).toBe(true);
+  expect(h.t.sharing.hub.count()).toBe(1);
   expect(h.seen.statuses.every((s) => s.reachable)).toBe(true);
 });
 
@@ -117,10 +117,8 @@ test("Review Focus 1: a stream silent for 40 seconds is dropped and polling star
   h.net.eventsAnswer = silentStream;
   h.live.start();
   await h.run(39_000);
-  expect(h.live.connected()).toBe(true);
   expect(h.times(STATUS)).toEqual([]);
   await h.run(1000);
-  expect(h.live.connected()).toBe(false);
   expect(h.times(STATUS)).toEqual([40_000]);
   // The stream is opened again after the first delay.
   await h.run(1000);
@@ -131,7 +129,7 @@ test("pings keep a quiet stream alive", async () => {
   const h = harness();
   h.live.start();
   await h.run(120_000, 1000);
-  expect(h.live.connected()).toBe(true);
+  expect(h.t.sharing.hub.count()).toBe(1);
   expect(h.times(EVENTS)).toEqual([0]);
   expect(h.times(STATUS)).toEqual([]);
 });
@@ -144,7 +142,7 @@ test("a refused stream or poll stops the live status and reports account_disable
   expect(old.seen.refused).toEqual(["client_too_old"]);
   expect(old.times(EVENTS)).toEqual([0]);
   expect(old.times(STATUS)).toEqual([]);
-  expect(old.live.connected()).toBe(false);
+  expect(old.t.sharing.hub.count()).toBe(0);
 
   // A removed device refuses the poll while the stream is down.
   const h = harness();
@@ -172,7 +170,7 @@ test("a stream that returns does not double the polling", async () => {
   h.net.failEvents = 2;
   h.live.start();
   await h.run(4000);
-  expect(h.live.connected()).toBe(true);
+  expect(h.t.sharing.hub.count()).toBe(1);
   const polls = h.times(STATUS).length;
   // The watchdog is the live status's only timer once the stream is back.
   expect(h.t.clock.timerDelays().filter((d) => d === 5000 || d === 40_000)).toEqual([40_000]);
@@ -191,7 +189,6 @@ test("stop cancels every timer and the open stream", async () => {
   expect(h.t.sharing.hub.count()).toBe(1);
   h.live.stop();
   await h.run(1000);
-  expect(h.live.connected()).toBe(false);
   expect(h.t.sharing.hub.count()).toBe(0);
   expect(h.t.clock.timerDelays().filter((d) => [1000, 2000, 5000, 10_000, 40_000].includes(d))).toEqual([]);
 });
@@ -204,16 +201,20 @@ function closableStreams() {
   return { answer, closeLast: () => controllers.at(-1)!.close() };
 }
 
-test("a failed refresh while the stream is up leaves the service reachable and the status as it was", async () => {
+test("a poll that fails once the stream is back leaves the service reachable and the status as it was", async () => {
   const h = harness();
+  let fail: (e: Error) => void = () => {};
+  h.net.statusGate = new Promise<void>((_, reject) => (fail = reject));
+  h.net.failEvents = 1;
   h.live.start();
-  await h.run(500);
+  await h.run(1500);
+  expect([h.times(STATUS), h.t.sharing.hub.count()]).toEqual([[0], 1]);
   const before = h.seen.statuses.length;
   expect(h.seen.statuses.at(-1)?.reachable).toBe(true);
-  h.net.failStatus = 1;
-  await h.live.refresh();
+  fail(new TypeError("network down"));
+  await h.run(500);
   expect(h.seen.statuses.length).toBe(before);
-  expect(h.live.connected()).toBe(true);
+  expect(h.t.sharing.hub.count()).toBe(1);
 });
 
 test("the delays start again after a stream stayed open for 30 seconds", async () => {
@@ -254,7 +255,7 @@ test("a poll waiting for its answer is not sent again, and its answer is dropped
   expect(h.times(STATUS)).toEqual([0]);
   await h.run(1000);
   expect(h.times(EVENTS)).toEqual([0, 1000, 3000, 8000]);
-  expect(h.live.connected()).toBe(true);
+  expect(h.t.sharing.hub.count()).toBe(1);
   const fromStream = h.seen.statuses.length;
   expect(fromStream).toBeGreaterThan(0);
   release();

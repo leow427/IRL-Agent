@@ -21,3 +21,20 @@ export const spawnRun: Run = async (cmd, args, o = {}) => {
   const [stdout, stderr, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   return { status, stdout, stderr };
 };
+
+/** How long one short command may take. */
+const COMMAND_TIMEOUT_MS = 30_000;
+/** The status of a command that was ended by its time limit. No program has it. */
+export const TIMED_OUT = -1;
+
+/** The same `run` with a time limit for each command. One that is ended reports a failure. */
+export const limited =
+  (run: Run, ms = COMMAND_TIMEOUT_MS): Run =>
+  (cmd, args, o) => {
+    const limit = AbortSignal.timeout(ms);
+    const late = new Promise<RunResult>((done) =>
+      limit.addEventListener("abort", () => done({ status: TIMED_OUT, stdout: "", stderr: `It did not end within ${ms / 1000} seconds.` }), { once: true }),
+    );
+    // Not only the signal: `run` waits for the output, which a program that the ended one had started can hold open.
+    return Promise.race([run(cmd, args, { ...o, signal: o?.signal ? AbortSignal.any([o.signal, limit]) : limit }), late]);
+  };

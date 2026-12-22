@@ -5,7 +5,7 @@ import type { ClientState, InstanceState } from "../core/store";
 import { IRL_RPC_CONTRACT } from "../rpc";
 import type { CallResult, RpcOps } from "../rpc-ops";
 
-export type AskEvent = { kind: "project" | "profile" | "notice" | "sign_in" | "update_needed"; data: Record<string, unknown> };
+export type AskEvent = { kind: "project" | "profile" | "notice" | "sign_in"; data: Record<string, unknown> };
 
 /** Every instance reports one event of the service within this time. The same event later is a new one. */
 const SAME_EVENT_MS = 60_000;

@@ -241,7 +241,7 @@ The later parts need an admin's client, so the Mac comes first. The other laptop
 curl -fsSL http://127.0.0.1:8787/install/install.sh | sh
 ```
 
-Expected: `Release keys:` with the fingerprint of Step 2, `Downloading IRL Agent 0.4.90.`, and the questions about the VS Code extension and, if it is missing, Claude Code. Answer `y` for the extension. No security warning of macOS appears. Then start `~/.irl-agent/bin/irl`. Expected: no sign-in, and the conversation of Step 12 is still in the list of sessions.
+Expected: `Release keys:` with the fingerprint of Step 2, `Downloading IRL Agent 0.4.90.`, an offer to add `irl` to the `PATH` that names the file and the line (PA-446; none when `irl` is found already), and the questions about the VS Code extension and, if it is missing, Claude Code. Answer `y` for the `PATH` and the extension, and check that the file ends with the line. No security warning of macOS appears. Then start `~/.irl-agent/bin/irl`. Expected: no sign-in, and the conversation of Step 12 is still in the list of sessions.
 
 **Step 14. Check that a personal OpenCode was left alone.** Window M, if OpenCode is also installed for personal use on this Mac. Do not use it between Step 12 and this step.
 
@@ -434,7 +434,7 @@ Expected: no process, no folder `0.4.91` or `0.4.91.partial`, and `Running`. If 
 $f = "<install-dir>\releases\0.4.91\client\plugin\server.js"; Copy-Item $f "<admin-dir>\server.js.saved" -ErrorAction Stop; Add-Content $f "//"
 ```
 
-Window M: `~/.irl-agent/bin/irl-update`. Expected: `client/plugin/server.js does not match the signed release. Nothing was changed.` The client in Window A still starts, and `cat ~/.irl-agent/install.json` still names 0.4.90.
+Quit every client on the Mac. Window M: `~/.irl-agent/bin/irl-update`. Expected: `client/plugin/server.js does not match the signed release. Nothing was changed.` The client in Window A still starts, and `cat ~/.irl-agent/install.json` still names 0.4.90.
 
 Put the file back. Workstation Window A:
 
@@ -452,8 +452,8 @@ Then go back and forward on each laptop: `irl-update --previous`. Expected: `IRL
 
 1. Window A: `/admin`, `7`, and set `Recommended client version` to `0.4.91`. Start `irl` in Window L or W, which runs 0.4.90. Without another laptop, use the Mac, whose admin screens keep working. Expected: `IRL Agent 0.4.91 is available. Run irl-update to update.`
 2. Window A: set `Oldest client version allowed` to `0.4.91`, and send a message in the other client. Expected: the dialog `IRL Agent needs an update`, and `IRL · update needed · run irl-update`.
-3. Run `irl-update` on every laptop of this run, the Mac included. Expected: the client works again.
-4. **Empty both settings, in Window A.** Expected: both show `none (default)`. **Do not leave this step before they do,** because the staff stay locked out until then.
+3. Quit every client, then run `irl-update` on every laptop of this run, the Mac included, and start the client, in Window A too. Expected: the client works again.
+4. **Empty both settings, in the client that was started again in Window A.** Expected: both show `none (default)`. **Do not leave this step before they do,** because the staff stay locked out until then.
 
 ## Part 8: Go back to 0.4.90
 
@@ -630,8 +630,8 @@ Expected: `False` and `Running`. The service does not read this file.
 **Step 45. Remove the test data.**
 
 1. Window A: check that maintenance mode is off and that the Settings screen shows the values from before the run. Disable Person B on the People screen, and remove Viewer A and Viewer B. Then remove the admin's device of this run on the Devices screen. It is the one marked `this device`, and it comes last, because its removal signs this client out. **Keep the device of the client that was moved aside,** which was enrolled earlier.
-2. Each test laptop: items 2 to 4 of "Remove" in `client-install.md`. A laptop whose client stays in use needs the real keys later, as "When the release keys were replaced" in the same guide says.
-3. The Mac: quit every client and VS Code, then do items 2 to 4 of "Remove" in `client-install.md` there too. Item 2 deletes `~/.irl-agent`, which is the test client. Leave out item 3 if the `PATH` entry was there before the run. Item 4 comes before the next command, because VS Code does not replace an extension with an older one by itself.
+2. Each test laptop: items 2 to 5 of "Remove" in `client-install.md`. A laptop whose client stays in use needs the real keys later, as "When the release keys were replaced" in the same guide says.
+3. The Mac: quit every client and VS Code, then do items 2, 3 and 5 of "Remove" in `client-install.md` there too. Item 2 takes out only the `PATH` line that the test installer added. Item 3 deletes `~/.irl-agent`, which is the test client. Item 5 comes before the next command, because VS Code does not replace an extension with an older one by itself.
 
    If a client was moved aside, bring it back. Window M:
 

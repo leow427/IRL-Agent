@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { link, readdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { retryHeld } from "@irl/shared";
 import type { Clock } from "./clock";
 
 const RETRY_MS = 50;
@@ -96,7 +97,11 @@ export async function withLock<T>(lockPath: string, clock: Clock, fn: () => Prom
   try {
     return await fn();
   } finally {
-    if ((await readLock(lockPath)) === mine) await unlink(lockPath).catch(() => {});
+    // A lock that stays makes every other window wait until it is stale, and give up before that.
+    const release = async () => {
+      if ((await readFile(lockPath, "utf8")) === mine) await unlink(lockPath);
+    };
+    await retryHeld(release).catch(() => {});
   }
 }
 

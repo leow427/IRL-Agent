@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { retryHeld } from "@irl/shared";
 import type { Clock } from "../clock";
 import { withLock } from "../file-lock";
 import { emptyNotes, NotesFormatError, parseNotes, serializeNotes, type Notes } from "./notes";
@@ -25,7 +26,7 @@ type Failure = { error: string };
 const code = (e: unknown) => (e as NodeJS.ErrnoException).code;
 
 async function readText(path: string): Promise<string | null> {
-  return readFile(path, "utf8").catch((e: unknown) => (code(e) === "ENOENT" ? null : Promise.reject(e)));
+  return retryHeld(() => readFile(path, "utf8")).catch((e: unknown) => (code(e) === "ENOENT" ? null : Promise.reject(e)));
 }
 
 /**
@@ -72,7 +73,7 @@ export function createMemoryStore(dataDir: string, userId: number, clock: Clock)
     const temp = join(dir, `${prefix}.${randomUUID()}.tmp`);
     try {
       await writeFile(temp, text, { mode: 0o600, flag: "wx" });
-      await rename(temp, path);
+      await retryHeld(() => rename(temp, path));
     } catch (e) {
       await unlink(temp).catch(() => {});
       throw e;
@@ -148,7 +149,7 @@ export function createMemoryStore(dataDir: string, userId: number, clock: Clock)
     async forget(): Promise<Failure | undefined> {
       const r = await locked(async () => {
         const all = await readSettings();
-        await unlink(file).catch((e: unknown) => (code(e) === "ENOENT" ? undefined : Promise.reject(e)));
+        await retryHeld(() => unlink(file)).catch((e: unknown) => (code(e) === "ENOENT" ? undefined : Promise.reject(e)));
         await removeTemps(`account-${userId}`);
         await revise(all);
       });
