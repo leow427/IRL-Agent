@@ -176,3 +176,13 @@ test("a change that fits shows no hint, more than 40 diff lines are all shown, a
   expect(tall.scroll!.rows).toBe(60);
   expect(acceptanceText(accepted, p, TZ, 24).scroll!.rows).toBeLessThan(60);
 });
+
+test("PA-423: a change by an actor of a later release is dated and names nobody", () => {
+  expect(changeLine({ updated_at: at(-30 * MIN), updated_by: "unknown", updated_by_device: "Second laptop" }, TZ)).toBe("Changed on Mon 14 at 1:15 PM.");
+});
+
+test("without a status the change is dated in UTC, and says so", () => {
+  expect(changeLine(profile(), null)).toMatch(/ [AP]M UTC\.$/);
+  expect(acceptanceText("old", profile({ body: "new" }), null).lines.join(" ")).toContain("M UTC.");
+  expect(profileScreen({ accepted: copy("Old text."), current: null, tz: null }).join(" ")).toContain("M UTC.");
+});

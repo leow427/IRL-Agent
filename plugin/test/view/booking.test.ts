@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import type { CalendarResponse, OwnBookingsResponse } from "@irl/shared";
+import type { CalendarResponse, OwnBookingsResponse } from "../../src/core/replies";
 import { BOOK_KEYS, choiceTextWidth, bookConfirm, bookingChoices, bookScreen, cancelText, extendOptions, releaseText, runningBooking, upcoming } from "../../src/view/booking";
 import { isOnStep, localMidnight, nextDay } from "../../../service/src/scheduler/lab-time";
 import { formatLocalTime } from "../../src/view/time";
 import { widthOf } from "../../src/view/width";
-import { booking, MIN, NOW, TZ } from "../support/status-fixtures";
+import { at, booking, MIN, NOW, TZ } from "../support/status-fixtures";
 
 const HOUR = 60 * MIN;
 const RULES = { step_minutes: 15, lead_minutes: 30, horizon_days: 7, daily_cap_minutes: 300, quiet_release_minutes: 30, still_there_lead_minutes: 5 };
@@ -196,4 +196,17 @@ test("no line is wider than 80 columns", () => {
   const start = Date.parse(b.start_at);
   const lines = [...bookScreen([b], TZ, 0), ...bookConfirm(start, Date.parse(b.end_at), TZ, long.slice(0, 60), () => HOUR).lines, ...cancelText(b, TZ).lines];
   for (const l of lines) expect(widthOf(l)).toBeLessThanOrEqual(80);
+});
+
+test("PA-423: a booking in a state of a later release is listed, takes its time and is not extended", () => {
+  const odd = booking(1, "Person B", at(-MIN), at(60 * MIN), { yours: true, state: "unknown" });
+  const own = { bookings: [odd], cap: [] };
+  expect(upcoming(own, NOW)).toEqual([odd]);
+  expect(bookScreen(upcoming(own, NOW), TZ, 0).join("\n")).toContain("state not known");
+  // `/extend` finds it only when no booking that it can extend runs now.
+  expect(runningBooking(own, NOW)).toEqual(odd);
+  const known = booking(2, "Person B", at(0), at(60 * MIN), { yours: true, state: "active" });
+  expect(runningBooking({ bookings: [odd, known], cap: [] }, NOW)).toEqual(known);
+  const first = (bookings: typeof own.bookings) => local(bookingChoices(NOW, TZ, RULES, OWN, { ...CAL, bookings }).starts("2026-12-14")[0]!);
+  expect([first([]), first([odd])]).toEqual(["2:15 PM", "2:45 PM"]);
 });

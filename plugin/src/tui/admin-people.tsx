@@ -1,5 +1,6 @@
-import type { AdminDevice, AdminUser } from "@irl/shared";
+import type { AdminDevice } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
+import type { AdminUser } from "../core/replies";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
 import { accountNames } from "../view/admin";
@@ -75,6 +76,7 @@ export function createAdminPeopleScreen(ctx: Plugin.Context, irl: IrlClient, cho
       const u = c.data.users.find((x) => x.id === c.selected);
       if (u === undefined || busy()) return false;
       if (u.status === "disabled") return c.say(PEOPLE_COPY.disabled);
+      if (u.status === "unknown" || u.role === "unknown") return c.say(PEOPLE_COPY.notKnown);
       return once(() => run(c, u, { id: u.id, name: namesOf(c.data.users).get(u.id)! }));
     },
   });

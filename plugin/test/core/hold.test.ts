@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { MACHINE_BUSY_STATUS, type StatusResponse } from "@irl/shared";
+import { MACHINE_BUSY_STATUS } from "@irl/shared";
 import { removeDevice } from "../../../service/src/identity/devices";
 import { sseCompletion } from "../../../service/test/support/fake-engine";
 import { call } from "../../../service/test/support/harness";
@@ -9,6 +9,7 @@ import { createIrlApi } from "../../src/core/api";
 import { ATTEMPT_TIMEOUT_MS, createHoldController, type HoldDeps } from "../../src/core/hold";
 import type { RequestClass } from "../../src/core/classify";
 import { createLiveStatus } from "../../src/core/live-status";
+import type { StatusResponse } from "../../src/core/replies";
 import { parseSse } from "../../src/core/sse";
 import { createStore } from "../../src/core/store";
 import { startTestService, TEST_CLIENT_VERSION } from "../support/service";
@@ -53,6 +54,10 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
     joinGate: null as Promise<void> | null,
     joinReplyGate: null as Promise<void> | null,
     statusReplyGate: null as Promise<void> | null,
+    /** Replaces these fields of the machine in the replies to status requests, as a service of a later release may. */
+    machine: null as object | null,
+    /** Further ones, in the next such reply only. */
+    once: null as object | null,
   };
   const cuts: Array<() => void> = [];
   /** A stream body the test can cut as a dropped connection does, which also closes it on the service's side. */
@@ -85,6 +90,12 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
     const res = await t.app.fetch(req);
     if (join && net.joinReplyGate) await net.joinReplyGate;
     if (path === STATUS && net.statusReplyGate) await net.statusReplyGate;
+    if (path === STATUS && net.machine !== null) {
+      const status = (await res.json()) as StatusResponse;
+      const machine = { ...status.machine, ...net.once, ...net.machine };
+      net.once = null;
+      return Response.json({ ...status, machine });
+    }
     return path === EVENTS && res.status === 200 ? cuttable(res) : res;
   };
   const api = createIrlApi({ baseUrl: new URL(BASE), clientVersion: TEST_CLIENT_VERSION, clock: t.clock, key: async () => b.key, fetch });
@@ -1099,4 +1110,92 @@ test("PA-406: Escape while a request woken by an offer is on its way gives the o
     expect(h.count("DELETE", QUEUE)).toBe(others ? 0 : 1);
     if (!others) expect((await h.statusOfB()).machine.phase).toBe("free");
   }
+});
+
+/** What a service of a later release may answer in place of the machine's phase or state. */
+const LATER = [{ phase: "of_a_later_release" }, { state: "of_a_later_release" }];
+
+test("PA-423: a status in a phase or state of a later release neither sends nor pauses a held request, and the offer still sends it", async () => {
+  for (const later of LATER) {
+    const h = harness();
+    h.net.machine = later;
+    await aHolds(h);
+    const r = h.send("instruction");
+    await h.run(500);
+    // What an offer or a booking means there is not known.
+    for (const more of [
+      { offer: { display_name: "Person B", to_you: true, expires_at: null } },
+      { reserved: { booking_id: 1, owner: { display_name: "Person B" }, yours: true, no_show_at: null, end_at: new Date(h.t.clock.now() + 3_600_000).toISOString() } },
+    ]) {
+      h.net.once = more;
+      h.hold.onEvent({ type: "status", status: await h.statusOfB() });
+      await h.run(500);
+      expect(h.net.once).toBeNull();
+    }
+    await h.run(10_000);
+    expect(h.store.get().hold).toEqual({ mode: "waiting", count: 1 });
+    expect(h.sends).toHaveLength(1);
+    await h.aReleases();
+    await h.run(500);
+    expect(r.res?.status).toBe(200);
+    expect(h.sends).toHaveLength(2);
+  }
+});
+
+test("PA-423: a place lost while the client was away pauses the held request, in a phase of a later release too", async () => {
+  const h = harness();
+  h.net.machine = LATER[0]!;
+  await aHolds(h);
+  h.send("instruction");
+  await h.run(500);
+  h.net.eventsDown = h.net.statusDown = true;
+  h.cut();
+  await h.run(180_000, 1000);
+  // Only the polls answer, so no event tells of the lost place.
+  h.net.statusDown = false;
+  await h.run(15_000, 500);
+  expect(h.store.get().hold).toEqual({ mode: "paused", count: 1 });
+  expect(h.sends).toHaveLength(1);
+});
+
+/** B's request waits, and B's other window takes the turn while no event reaches this one. The polls then answer again. */
+async function otherWindowTakes(h: Harness) {
+  await aHolds(h);
+  const r = h.send("instruction");
+  await h.run(500);
+  h.net.eventsDown = h.net.statusDown = true;
+  h.cut();
+  await h.aReleases();
+  expect((await h.chatAs(h.b.key)).status).toBe(200);
+  h.net.statusDown = false;
+  return r;
+}
+
+test("PA-423: the person's own turn sends a held request in a phase or state of a later release", async () => {
+  for (const later of LATER) {
+    const h = harness();
+    h.net.machine = later;
+    const r = await otherWindowTakes(h);
+    await h.run(15_000, 500);
+    expect(r.res?.status).toBe(200);
+    expect(h.sends).toHaveLength(2);
+  }
+});
+
+test("PA-423: a phase of a later release that refuses its own holder is tried once in each turn, and the request then waits for Rejoin", async () => {
+  const h = harness();
+  h.net.machine = LATER[0]!;
+  // More refusals than the test asks for. One without them would end a loop with an answer.
+  for (let i = 0; i < 20; i++) h.scripted.push(() => refusal("machine_busy"));
+  h.scripted.unshift(() => refusal("machine_busy"));
+  const r = await otherWindowTakes(h);
+  await h.run(60_000, 500);
+  expect(h.sends).toHaveLength(2);
+  expect(h.store.get().hold).toEqual({ mode: "paused", count: 1 });
+  await call(h.t.app, "POST", "/api/client/release", { key: h.b.key });
+  await h.run(1000);
+  expect((await h.chatAs(h.b.key)).status).toBe(200);
+  await h.run(60_000, 500);
+  expect(h.sends).toHaveLength(3);
+  expect(r.res).toBeNull();
 });

@@ -1,4 +1,5 @@
 import type { BookingRules, DeviceInfo } from "@irl/shared";
+import { isKnown } from "../core/replies";
 import type { ClientState } from "../core/store";
 import { formatCountdown, formatDay, formatLabTime, formatLocalTime } from "./time";
 import { cutName } from "./width";
@@ -17,9 +18,9 @@ export type DialogCard =
 /** Every card, including those shown as toasts: the S-12 warning, a cancelled booking and a removal from the queue. */
 export type CardInput =
   | DialogCard
-  | { type: "booking_warning"; starts_at: string; minutes_before: number; kind: "booking" | "maintenance" }
-  | { type: "booking_cancelled"; start_at: string | null; by: "admin" | "maintenance" }
-  | { type: "queue_removed"; reason: "contact_timeout" | "offer_lapsed" };
+  | { type: "booking_warning"; starts_at: string; minutes_before: number; kind: "booking" | "maintenance" | "unknown" }
+  | { type: "booking_cancelled"; start_at: string | null; by: "admin" | "maintenance" | "unknown" }
+  | { type: "queue_removed"; reason: "contact_timeout" | "offer_lapsed" | "unknown" };
 
 export interface CardText {
   /** Empty for a card shown as a toast. */
@@ -79,27 +80,27 @@ export function cardText(card: CardInput, ctx: CardContext): CardText {
     case "booking_warning": {
       // S-12 warnings also precede maintenance (PA-41), and the service says which. A warning sent already due keeps
       // its lead, so the minutes are counted from now (PA-109).
-      const what = card.kind === "booking" ? "A booking" : "Maintenance";
+      const what = { booking: "A booking", maintenance: "Maintenance", unknown: "Other use of the machine" }[card.kind];
       return { title: "", lines: [`${what} starts at ${at(card.starts_at)}. Your turn ends in ${minutes(minutesUntil(card.starts_at, ctx.now))}.`], buttons: [] };
     }
     case "booking_cancelled": {
       const which = card.start_at ? `Your booking at ${at(card.start_at)}` : "One of your bookings";
+      if (card.by === "unknown") return { title: "", lines: [`${which} was cancelled.`], buttons: [] };
       const why = card.by === "admin" ? "by an admin" : "for maintenance";
       return { title: "", lines: [`${which} was cancelled ${why}.`, "The time is credited back."], buttons: [] };
     }
-    case "queue_removed":
-      return {
-        title: "",
-        lines: [card.reason === "contact_timeout" ? "You left the queue: no contact for 2 minutes." : "You left the queue: the machine was offered and not started."],
-        buttons: [],
-      };
+    case "queue_removed": {
+      const why = { contact_timeout: ": no contact for 2 minutes", offer_lapsed: ": the machine was offered and not started", unknown: "" }[card.reason];
+      return { title: "", lines: [`You left the queue${why}.`], buttons: [] };
+    }
   }
 }
 
 /**
  * The card to show now, if any: the Rejoin card while a hold is paused, the still-there card while the status holds
  * one, the I'm here or offer card while it is true and no request is held, because a held request is sent at once
- * (S-25), and last a new device on the account. Every card but Rejoin needs a status, for the lab's time zone.
+ * (S-25), and last a new device on the account. Every card but Rejoin needs a status, for the lab's time zone. In a phase or
+ * state of a later release the machine is not offered (PA-423).
  */
 export function activeCard(s: ClientState): DialogCard | null {
   if (s.hold?.mode === "paused") return { type: "rejoin" };
@@ -108,8 +109,8 @@ export function activeCard(s: ClientState): DialogCard | null {
   const still = st.cards.find((c) => c.type === "still_there");
   if (still) return still;
   if (s.hold) return null;
-  if (st.machine.reserved?.yours) return { type: "here", no_show_at: st.machine.reserved.no_show_at };
-  if (st.machine.offer?.to_you) return { type: "offer", expires_at: st.machine.offer.expires_at };
+  if (isKnown(st) && st.machine.reserved?.yours) return { type: "here", no_show_at: st.machine.reserved.no_show_at };
+  if (isKnown(st) && st.machine.offer?.to_you) return { type: "offer", expires_at: st.machine.offer.expires_at };
   // PA-111: the oldest notice first, one card each, so "It was me" acknowledges only the device it names.
   const device = s.deviceNotices[0];
   return device ? { type: "device_notice", device } : null;

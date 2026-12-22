@@ -46,6 +46,7 @@ import type {
   SettingsResponse,
   StillHereResponse,
   UpdateUserRequest,
+  Tolerant,
   UsageDays,
   UsageResponse,
   ViewerLinkResponse,
@@ -54,11 +55,8 @@ import type {
 /** A viewer's link, whole, on this client's own service address. It crosses here once, back to the dialog that shows it. */
 type ViewerLink = Omit<ViewerLinkResponse, "path"> & { link: string };
 
-/**
- * The input and output of every operation of the RPC method `call` (PA-88). The TUI part imports this with `import type`
- * only. Each later task adds its operations.
- */
-export type RpcOps = {
+/** Each operation as the service's types name it. */
+type Ops = {
   /** S-18: join the queue for the paused requests (the Rejoin card). */
   rejoin: { input: Record<string, never>; output: Record<string, never> };
   /** S-25: answer the held requests as cancelled and leave the queue. */
@@ -182,6 +180,12 @@ export type RpcOps = {
   admin_issue_viewer_link: { input: { user_id: number; id: number }; output: ViewerLink };
   admin_remove_viewer: { input: { user_id: number; id: number }; output: Record<string, never> };
 };
+
+/**
+ * The input and output of every operation of the RPC method `call` (PA-88). The TUI part imports this with `import type`
+ * only. An output holds the service's replies as the client reads them (PA-423).
+ */
+export type RpcOps = { [K in keyof Ops]: { input: Ops[K]["input"]; output: Tolerant<Ops[K]["output"]> } };
 
 /** The output of the RPC method `call`. `details` are the service's own, such as the `reason` of a refusal. */
 export type CallResult = { ok: true; output: Record<string, unknown> } | { ok: false; code: string; message: string; details?: Record<string, unknown> };

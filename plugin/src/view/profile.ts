@@ -1,4 +1,4 @@
-import type { ProfileResponse } from "@irl/shared";
+import type { ProfileResponse } from "../core/replies";
 import type { CardText } from "./cards";
 import { formatDay, formatLocalTime } from "./time";
 import { cutName, textWidth, wrapText } from "./width";
@@ -72,12 +72,15 @@ const isOwnEdit = (p: ProfileChange) => p.updated_by === "self" && p.updated_by_
 
 /**
  * Who made the profile's last change and when, in lab time, or null when the account has no profile. `format` writes
- * the time, by default as "Wed 2 at 9:00 AM".
+ * the time, by default as "Wed 2 at 9:00 AM". `zone` is null without a status, which names the lab's zone.
  */
-export function changeLine(p: ProfileChange, tz: string, format = (ms: number) => `${formatDay(ms, tz)} at ${formatLocalTime(ms, tz)}`): string | null {
+export function changeLine(p: ProfileChange, zone: string | null, format?: (ms: number) => string): string | null {
   if (p.updated_at === null) return null;
-  const when = format(Date.parse(p.updated_at));
+  const ms = Date.parse(p.updated_at);
+  const tz = zone ?? "UTC";
+  const when = format ? format(ms) : `${formatDay(ms, tz)} at ${formatLocalTime(ms, tz)}${zone === null ? " UTC" : ""}`;
   if (p.updated_by === "admin") return `Changed by an admin on ${when}.`;
+  if (p.updated_by === "unknown" || p.updated_by === null) return `Changed on ${when}.`;
   if (!isOwnEdit(p)) return `Changed from a device since removed, on ${when}.`;
   return `Changed from your device ${cutName(p.updated_by_device!, 30)} on ${when}.`;
 }
@@ -103,7 +106,7 @@ export const SCROLL_HINT = "Up and Down scroll the change.";
  * in a scrolling area. On a terminal of `rows` rows, the area is as tall as fits with the buttons still on screen, and
  * a change that does not fit adds `SCROLL_HINT`.
  */
-export function acceptanceText(accepted: string | null, p: ProfileResponse, tz: string, rows = Number.POSITIVE_INFINITY): CardText {
+export function acceptanceText(accepted: string | null, p: ProfileResponse, tz: string | null, rows = Number.POSITIVE_INFINITY): CardText {
   const change = changeLine(p, tz);
   const header = wrapAll(
     [
@@ -133,7 +136,7 @@ export const profileWaits = (accepted: string | null, current: ProfileResponse |
  * `/profile` (section 9.7): the accepted profile, the one the agent receives, with the change that made it. When the
  * service holds a newer profile, the screen says so and offers `a`. `current` is null when the service cannot be reached.
  */
-export function profileScreen(o: { accepted: AcceptedProfile | null; current: ProfileResponse | null; tz: string }): string[] {
+export function profileScreen(o: { accepted: AcceptedProfile | null; current: ProfileResponse | null; tz: string | null }): string[] {
   const { current } = o;
   const accepted = o.accepted?.body ?? null;
   const waiting = profileWaits(accepted, current);

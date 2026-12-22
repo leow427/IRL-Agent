@@ -1,4 +1,5 @@
 import type { ProjectInfo } from "@irl/shared";
+import type { Role } from "../core/replies";
 import type { ClientState } from "../core/store";
 import { cutName, widthOf } from "./width";
 
@@ -38,7 +39,7 @@ export function alertBanner(s: ClientState | null): string {
  * PA-216: `/admin` lists the `registered` screens, the `selected` one marked with `>`. The service checks the role on
  * every call (section 8.2). `role` is null while no account is known.
  */
-export function adminMenu(role: "staff" | "admin" | null, registered: ReadonlySet<AdminScreenId>, selected = 0): string[] {
+export function adminMenu(role: Role | null, registered: ReadonlySet<AdminScreenId>, selected = 0): string[] {
   if (role !== "admin") return [role === null ? ADMIN_SIGNED_OUT : ADMIN_ONLY, "", "Escape: back"];
   return [
     "Admin screens",

@@ -1,5 +1,6 @@
-import { SECURITY_EVENT_TYPES, type AdminSystemResponse, type Alert, type SecurityEventListResponse } from "@irl/shared";
+import { SECURITY_EVENT_TYPES, type Alert, type SecurityEventListResponse } from "@irl/shared";
 import { expect, test } from "bun:test";
+import type { AdminSystemResponse } from "../../src/core/replies";
 import { accountNames } from "../../src/view/admin";
 import { BACKUP_REASONS, SECURITY_EVENT_TEXT, systemView } from "../../src/view/system";
 import { followColumns, widthOf } from "../../src/view/width";
@@ -109,7 +110,7 @@ test("the four states of the backup are each said in words", () => {
   expect(said({ state: "not_set_up" })).toBe("Last backup: not set up yet.");
   expect(said({ state: "pending" })).toBe("Last backup: none yet. The first one runs after 3:00 AM.");
   expect(said({ state: "ok", at, file })).toBe(`Last backup: 2020-12-20 3:05 AM, ${file}.`);
-  const failing = (error: keyof typeof BACKUP_REASONS, last_ok_at: string | null) => said({ state: "failing", since: at, error, last_ok_at });
+  const failing = (error: Exclude<keyof typeof BACKUP_REASONS, "unknown">, last_ok_at: string | null) => said({ state: "failing", since: at, error, last_ok_at });
   for (const [error, reason] of Object.entries({
     snapshot_failed: "the database copy could not be made",
     check_failed: "the database copy failed its check",
@@ -117,7 +118,7 @@ test("the four states of the backup are each said in words", () => {
     encrypt_failed: "the encryption tool failed",
     overdue: "no backup has run",
   })) {
-    expect(failing(error as keyof typeof BACKUP_REASONS, null)).toBe(`Backups are failing since 2020-12-20 3:05 AM: ${reason}. Last good backup: none.`);
+    expect(failing(error as Parameters<typeof failing>[0], null)).toBe(`Backups are failing since 2020-12-20 3:05 AM: ${reason}. Last good backup: none.`);
   }
   expect(failing("overdue", "2020-12-18T21:05:00.000Z")).toEndWith("Last good backup: 2020-12-18 3:05 PM.");
 });
@@ -237,4 +238,11 @@ test("the System screen draws its events and alerts in a terminal too narrow for
 
 test("O-8: a version from an earlier reading, as with only the engine stopped, is named as of the last reading", () => {
   expect(text({ versions: { engine_from_last_reading: true } })).toContain("Engine 0.0.0-test at its last reading, model irl");
+});
+
+test("PA-423: a certificate, a backup state or a reason of a later release is called not known", () => {
+  const NOT_KNOWN = "not known. The versions of this client and the lab service do not match. Run irl-update in a terminal.";
+  expect(text({ backup: { state: "unknown" } })).toContain(`Last backup: ${NOT_KNOWN}`);
+  expect(text({ certificate: { state: "unknown" } })).toContain(`Certificate expiry: ${NOT_KNOWN}`);
+  expect(text({ backup: { state: "failing", since: "2020-12-20T09:05:00.000Z", error: "unknown", last_ok_at: null } })).toContain("for a reason that this client does not know");
 });

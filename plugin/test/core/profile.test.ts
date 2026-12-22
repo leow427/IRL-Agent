@@ -3,6 +3,7 @@ import type { ProfileResponse } from "@irl/shared";
 import { FakeClock } from "../../../service/test/support/fake-clock";
 import type { IrlApi } from "../../src/core/api";
 import { createProfile } from "../../src/core/profile";
+import { changeLine } from "../../src/view/profile";
 import { createFakeStorage } from "../support/fake-storage";
 
 const A = 1;
@@ -189,4 +190,14 @@ test("a session read for one account sends nothing once another has signed in, n
   s.signIn(B);
   await s.answer(profileOf("Person A's profile.", "dA"));
   expect(await reading).toBeNull();
+});
+
+test("PA-423: an accepted profile's actor of a later release is stored as not named", async () => {
+  const s = setup();
+  const later: object = { updated_by: "unknown" };
+  Object.assign(s.profiles[A]!, later);
+  await s.profile.current();
+  await s.profile.accept("dA");
+  expect(await s.storage.get("profile_accepted")).toEqual({ ...s.profiles[A], updated_by: null, userId: A });
+  expect(changeLine((await s.profile.accepted())!, "America/Chicago")).toBe("Changed on Mon 14 at 1:00 PM.");
 });

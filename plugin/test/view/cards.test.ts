@@ -181,3 +181,16 @@ test("the device notice fits its large dialog at 80 columns: 74 columns of text"
   for (const l of [t.title, ...t.lines]) expect(widthOf(l)).toBeLessThanOrEqual(74);
   expect(widthOf(t.buttons.map((b) => `[ ${b} ]`).join("   "))).toBeLessThanOrEqual(74);
 });
+
+test("PA-423: a value of a later release names no reason, and an unknown phase or state offers nothing", () => {
+  const text = (card: CardInput) => cardText(card, ctx).lines;
+  expect(text({ type: "booking_cancelled", start_at: null, by: "unknown" })).toEqual(["One of your bookings was cancelled."]);
+  expect(text({ type: "queue_removed", reason: "unknown" })).toEqual(["You left the queue."]);
+  expect(text({ type: "booking_warning", starts_at: at(10 * MIN), minutes_before: 10, kind: "unknown" })[0]).toStartWith("Other use of the machine");
+  const offer = { to_you: true, display_name: "Person B", expires_at: at(MIN) };
+  const reserved = { booking_id: 1, owner: { display_name: "Person B" }, yours: true, no_show_at: at(MIN), end_at: at(60 * MIN) };
+  expect(activeCard(state({ status: status({ machine: { phase: "offered", offer } }) }))?.type).toBe("offer");
+  for (const machine of [{ phase: "unknown" }, { phase: "offered", state: "unknown" }, { phase: "reserved", state: "unknown" }] as const)
+    expect(activeCard(state({ status: status({ machine: { ...machine, offer, reserved } }) }))).toBeNull();
+  expect(activeCard(state({ status: status({ machine: { phase: "unknown" }, cards: [{ type: "still_there", release_at: null }] }) }))?.type).toBe("still_there");
+});

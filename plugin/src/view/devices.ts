@@ -1,4 +1,5 @@
-import type { AccountInfo, DeviceInfo, DeviceListResponse } from "@irl/shared";
+import type { DeviceInfo, DeviceListResponse } from "@irl/shared";
+import type { AccountInfo } from "../core/replies";
 import { screenTextWidth } from "./profile";
 import { formatLabTime, formatLocalTime, labDay } from "./time";
 import { cutName, fitLine } from "./width";
@@ -8,6 +9,9 @@ export type DevicesShown = DeviceListResponse & { require_code: AccountInfo["req
 
 /** "2026-12-01 9:00 AM" on the lab's clock: records can be months old, so the date is written in full. */
 export const formatStamp = (ms: number, tz: string): string => `${labDay(ms, tz)} ${formatLocalTime(ms, tz)}`;
+
+/** Whose times a screen shows. `zone` is null without a status, which names the lab's zone. */
+export const timesIn = (zone: string | null): string => (zone === null ? "times in UTC" : `times in the lab's zone, ${zone}`);
 
 /** Section 5.3 and D-40: whether new devices need a code, in words. */
 export const codeLine = (r: AccountInfo["require_code"]): string =>
@@ -38,14 +42,15 @@ export const DEVICES_COPY = {
   },
   removeButtons: ["Remove", "Keep it"],
   codeTitle: "One-time code",
-  code: (code: string, expires: number, tz: string, now: number) => `Code ${code}, valid until ${formatLabTime(expires, tz, now)}. Enter it on the new laptop.`,
+  code: (code: string, expires: number, tz: string | null, now: number) => `Code ${code}, valid until ${formatLabTime(expires, tz ?? "UTC", now)}${tz === null ? " UTC" : ""}. Enter it on the new laptop.`,
 } as const;
 
 /** `/devices` (section 5.5): each device with its last use, the `selected` one marked with `>`, and the code setting. */
-export function devicesView(list: DevicesShown, tz: string, now: number, selected: number): string[] {
+export function devicesView(list: DevicesShown, zone: string | null, now: number, selected: number): string[] {
+  const tz = zone ?? "UTC";
   const rows = list.devices.flatMap((d, i) => deviceLines(d, tz, now, i === selected ? "> " : "  "));
   return [
-    `Your devices · times in the lab's zone, ${tz}`,
+    `Your devices · ${timesIn(zone)}`,
     "",
     codeLine(list.require_code),
     "",

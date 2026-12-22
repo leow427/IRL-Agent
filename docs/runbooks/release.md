@@ -58,7 +58,13 @@ The commands are for a terminal on macOS or Linux. On Windows, PowerShell runs t
    - `service/package.json`, `version`
    - `client/pin.json`, `irl_version`
    - `client/vscode/package.json`, `version`
-2. Run `bun install`, which writes the version into `bun.lock`. Commit the four files, open a pull request, wait for CI and merge it.
+2. Run `bun install`, which writes the version into `bun.lock`. Then record what this release's service answers, so that the clients of later releases are tested against it (PA-423):
+
+   ```
+   bun plugin/test/support/record-replies.ts
+   ```
+
+   It writes `plugin/test/fixtures/replies/0.5.0.json` with made-up people. The tests fail while a release has no such file. Never change or delete the file of an earlier release: when a test cannot read one, the new client could not work with that service after a rollback. Commit the five files, open a pull request, wait for CI and merge it.
 3. In the clone for releases, check out the merged commit. `git status` must report a clean working tree.
 
    ```

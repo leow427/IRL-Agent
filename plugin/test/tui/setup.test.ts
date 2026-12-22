@@ -7,7 +7,8 @@ import type { ClientState } from "../../src/core/store";
 import { SETTINGS, type SettingKey } from "../../../service/src/settings";
 import { settingsCatalog } from "../../../service/src/settings-info";
 import { DISCARD_TEXT, dialogTextRows, PROFILE_EDITOR, SCROLL_HINT, tooLong } from "../../src/view/profile";
-import type { Alert, BookingInfo } from "@irl/shared";
+import type { Alert } from "@irl/shared";
+import type { BookingInfo } from "../../src/core/replies";
 import { labDay, labInstant } from "../../src/view/time";
 import { widthOf } from "../../src/view/width";
 import { at, booking, MIN, NOW, state, status } from "../support/status-fixtures";
@@ -707,6 +708,19 @@ test("a profile question for an account that has signed out since is not shown, 
   d.ask("profile", { accepted: null, profile: PROFILE });
   await settle();
   expect(titles(d).filter((t) => t === REVIEW)).toHaveLength(2);
+  d.cleanup();
+});
+
+test("/profile and its question say that their times are in UTC while there is no status", async () => {
+  const { d } = await withProfile({ accepted: ACCEPTED, current: NEWER });
+  d.send(state({ service: "unreachable", status: null }));
+  d.command("irl.profile");
+  await settle();
+  expect(screenLines(d)!.join(" ")).toContain("M UTC.");
+  d.key("irl.profile.accept", "a");
+  expect(d.shown.renders.at(-1)!().props.text().lines.join(" ")).toContain("M UTC.");
+  d.send(state());
+  expect(screenLines(d)!.join(" ")).not.toContain("UTC");
   d.cleanup();
 });
 
@@ -4379,6 +4393,12 @@ test("System: b backs up once backups are set up, one at a time, and shows the a
   const { d, data, text } = await withAdminSystem();
   const press = () => d.key("irl.admin_system.backup", "b");
   expect(press()).toBe(false);
+  // PA-423: nor in a state of a later release.
+  data.backup = { state: "unknown" };
+  d.key("irl.admin_system.refresh", "r");
+  await until(() => count(d, "admin_system") === 2);
+  await settle();
+  expect(press()).toBe(false);
   data.backup = { state: "pending" };
   d.key("irl.admin_system.refresh", "r");
   await until(() => text().includes("none yet"));
@@ -4985,4 +5005,65 @@ test("PA-402: the answer about a folder's project goes to that folder's instance
   expect(d.shown.inputs.at(-1)).toEqual({ op: "set_project", input: { directory: TWO, project_id: 1 } });
   expect(d.shown.folders).toEqual([ONE, TWO]);
   d.cleanup();
+});
+
+test("PA-423: with values of a later release no key joins the queue, cancels a booking, changes an account or edits a setting", async () => {
+  const MISMATCH = "The versions of this client and the lab service do not match. Run irl-update in a terminal.";
+  const { d } = await withBookings([booking(1, "Person B", at(-HOUR), at(2 * HOUR), { yours: true, state: "unknown" })]);
+  const LEFT = { message: `This client does not know the state of this booking, so it was left as it is. ${MISMATCH}`, variant: "error" };
+  d.command("irl.queue");
+  d.send(state({ status: status({ machine: { phase: "unknown", state: "held", held_by_you: true } }) }));
+  expect(d.key("irl.queue.join", "j")).toBe(false);
+  for (const machine of [{ phase: "unknown" }, { state: "unknown" }] as const) {
+    d.send(state({ status: status({ machine }) }));
+    expect(d.key("irl.queue.join", "j")).toBe(false);
+  }
+  d.send(state({ status: status({ machine: { phase: "unknown", state: "held", held_by_you: true } }) }));
+  // Without a turn that it can read, the client does not say that the person holds nothing.
+  d.command("irl.release");
+  d.send(state({ service: "mismatch", status: null }));
+  expect(lines(d, "queue").join(" ")).toContain(`The queue cannot be shown. ${MISMATCH.slice(0, 20)}`);
+  d.command("irl.release");
+  expect(d.shown.toasts).toEqual(Array(2).fill({ message: `Your turn, if you have one, has not been released. ${MISMATCH}`, variant: "error" }));
+  d.send(state());
+  d.command("irl.extend");
+  await until(() => d.shown.toasts.length === 3);
+  expect(d.shown.toasts.at(-1)).toEqual(LEFT);
+  expect(d.shown.selects).toEqual([]);
+  d.command("irl.book");
+  await until(() => d.shown.calls.includes("own_bookings"));
+  await settle();
+  d.key("irl.book.cancel", "c");
+  expect(d.shown.toasts.slice(3)).toEqual([LEFT]);
+  expect(titles(d)).not.toContain("Cancel this booking?");
+  d.cleanup();
+
+  const p = await withPeople((op) => (op === "admin_users" ? { ok: true, output: { users: [PERSON(3, "Person C", { role: "unknown" }), PERSON(4, "Person D", { status: "unknown" })] } } : undefined));
+  const keys = [["role", "o"], ["code", "c"], ["disable", "x"]] as const;
+  for (const [id, key] of keys) p.press(id, key);
+  p.press("down", "down");
+  for (const [id, key] of keys) p.press(id, key);
+  await settle();
+  expect(p.d.shown.calls).not.toContain("admin_issue_code");
+  expect(p.d.shown.toasts).toEqual(Array(6).fill({ message: `This client does not know the role or the status of this account, so it was left as it is. ${MISMATCH}`, variant: "error" }));
+  expect(titles(p.d)).toEqual([]);
+  p.d.cleanup();
+
+  const b = await withAdminBookings((op) => (op === "admin_bookings" ? { ok: true, output: { bookings: [BOOKED(1, 3, "Person C", HOUR, 2 * HOUR, { state: "unknown" })] } } : undefined));
+  b.press("cancel", "x");
+  expect(b.d.shown.toasts).toEqual([{ message: `This client does not know the state of this booking. ${MISMATCH}`, variant: "error" }]);
+  expect(b.changes()).toEqual([]);
+  expect(b.text()).not.toContain("Run irl-update");
+  b.d.send(state({ service: "mismatch", status: null, account: { userId: 2, displayName: "Person B", role: "admin", limitedUntil: null } }));
+  expect(b.text()).toContain("Run irl-update");
+  b.d.cleanup();
+
+  const odd = { key: "lab.days", label: "Lab days", value: { days: [1] }, default: { days: [] }, unit: null, schema: { type: "object" } };
+  const s = await withSettings((op) => (op === "admin_settings" ? { ok: true, output: { settings: {}, catalog: [odd], client_version: "0.3.0" } } : undefined));
+  s.press("enter", "return");
+  s.press("default", "d");
+  expect(s.d.shown.toasts).toEqual(Array(2).fill({ message: `This client cannot change this setting. ${MISMATCH}`, variant: "error" }));
+  expect(s.d.shown.prompts).toEqual([]);
+  expect(s.sent()).toEqual([]);
+  s.d.cleanup();
 });

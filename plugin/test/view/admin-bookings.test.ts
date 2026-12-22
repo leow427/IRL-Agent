@@ -1,5 +1,6 @@
-import type { AdminBooking, AdminCurrentTurnResponse, MaintenanceBlock } from "@irl/shared";
+import type { MaintenanceBlock } from "@irl/shared";
 import { expect, test } from "bun:test";
+import type { AdminBooking, AdminCurrentTurnResponse } from "../../src/core/replies";
 import {
   adminBookingsView,
   blockChoices,
@@ -261,4 +262,17 @@ test("a name with a newline or a tab forges no line of the list or of a question
   const text = [...v.header, ...v.rows[0]!.lines, cancelConfirm(forged, TZ), endTurnConfirm({ ...TURN, holder_display_name: "Person\nC" }, TZ, NOW), ...blockConfirm("now", NOW + HOUR, [forged], TZ)];
   for (const line of text) expect(line).not.toMatch(/\p{Cc}/u);
   expect(text.join("\n")).toContain("in use by Person C,");
+});
+
+test("PA-423: a phase, a turn or a booking of a later release is not called free, named wrongly or over", () => {
+  const MISMATCH = "The versions of this client and the lab service do not match. Run irl-update in a terminal.";
+  const now = (s: Parameters<typeof nowLine>[0], mismatch = false) => nowLine(s, TZ, NOW, [], null, mismatch);
+  expect(now(status({ machine: { phase: "unknown" } }))).toBe(`Now: not known. ${MISMATCH}`);
+  expect(now(null)).toBe("Now: not known.");
+  expect(now(null, true)).toBe(`Now: not known. ${MISMATCH}`);
+  expect(now(status({ machine: { phase: "unknown", state: "held", holder: { display_name: "Person C" }, turn: { kind: "unknown", started_at: at(0) } } }))).toStartWith("Now: in use by Person C, turn since ");
+  const odd = { ...B, state: "unknown" } as const;
+  expect(rows({ bookings: [odd] })[0]).toContain("state not known");
+  // The preview of a block warns of it, because the service may cancel it.
+  expect(overlapping([odd], Date.parse(B.start_at), Date.parse(B.end_at))).toEqual([odd]);
 });

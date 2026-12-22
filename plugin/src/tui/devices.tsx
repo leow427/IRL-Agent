@@ -17,7 +17,7 @@ import { createReadScreen, modal } from "./read-screen";
  * decides each change, and the list is read again after it. Call it from the top level of setup.
  */
 export function createDevicesScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope, state: () => ClientState | null) {
-  const tz = () => state()?.status?.time_zone ?? "UTC";
+  const tz = () => state()?.status?.time_zone ?? null;
   const error = (message: string) => ctx.ui.toast.show({ message, variant: "error" });
   let load: () => Promise<void> = async () => {};
 

@@ -59,8 +59,13 @@ const NOTICE_SIGNED_OUT = "Sign in to IRL Agent to see the notice and the usage 
 
 const CHAT_OPERATION = "POST /v1/chat/completions";
 
-/** What the status line says while the service does not answer. */
-const awayState = (e: unknown) => (e instanceof IrlApiError && e.code === "certificate" ? "certificate" : "unreachable");
+/** What the status line says while the client has no status. */
+const awayState = (e: unknown) => {
+  if (!(e instanceof IrlApiError)) return "unreachable";
+  // PA-423: a refusal with a code of a later release. With a status of 500 and above the service itself failed.
+  const mismatch = e.code === "version_mismatch" || (e.code === "unknown" && e.status < 500);
+  return e.code === "certificate" ? "certificate" : mismatch ? "mismatch" : "unreachable";
+};
 
 const isRefusal = (code: unknown): code is Refusal => code === "account_disabled" || code === "client_too_old";
 
@@ -177,7 +182,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     // name is empty for a run without one. On Windows it is always the console, and the write fails without one.
     const terminal = deps.env.IRL_RUN_TTY;
     if (terminal !== undefined) {
-      let shown: number | null = null;
+      let shown: number | string | null = null;
       let waited = false;
       store.onChange((s) => {
         // S-27: the agent never rejoins by itself, and a run has no Rejoin card, so a paused request ends it.
@@ -185,7 +190,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         waited = s.hold?.mode === "waiting";
         if (s.hold?.mode === "paused") return void hold.cancel(`${lost ? "You lost your place in line" : "Your turn ended"}. Run the command again to wait for the machine.`);
         const text = waitLine(s, deps.clock.now());
-        const place = s.status?.queue.your_position ?? null;
+        // The mismatch line has no place, so it is told by its text.
+        const place = s.status?.queue.your_position ?? text;
         if (!terminal || text === null || place === shown) return;
         shown = place;
         // A Windows console is opened for reading and writing, not for appending.
@@ -312,13 +318,13 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       input: z.object({ user_id: userId, folder: z.string().min(1) }),
       run: forRecords(async ({ user_id, folder }) => {
         if (!isAbsolute(folder)) throw new IrlApiError("invalid_state", "Give the folder as a full path. Nothing was saved.", 409);
-        const usage = await api.usage();
+        const { reply, sent } = await api.usageAsSent();
         // The key is read again for the request, so a key another window stored meanwhile reads another account's records.
-        if (usage.account.id !== user_id) throw new IrlApiError("invalid_state", BOOKINGS_OTHER_ACCOUNT, 409);
+        if (reply.account.id !== user_id) throw new IrlApiError("invalid_state", BOOKINGS_OTHER_ACCOUNT, 409);
         const tz = store.get().status?.time_zone ?? (await api.status()).time_zone;
         const path = join(folder, usageFileName(deps.clock.now(), tz));
         try {
-          await writeFile(path, `${JSON.stringify(usage, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+          await writeFile(path, `${JSON.stringify(sent, null, 2)}\n`, { flag: "wx", mode: 0o600 });
         } catch (e) {
           const code = (e as NodeJS.ErrnoException).code;
           const message =

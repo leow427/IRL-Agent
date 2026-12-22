@@ -202,3 +202,10 @@ test("no hardware line is wider than 75 columns", () => {
       expect(lines.filter((l) => widthOf(l) > 75 || /\p{Cc}/u.test(l))).toEqual([]);
     }
 });
+
+test("PA-423: a window or a part of a later release is shown without a wrong name", () => {
+  const h = { ...hardware({ outages: [] }), window: "unknown", outages: [{ kind: "unknown", started_at: iso(TO - HOUR), ended_at: null }] } as const;
+  const drawn = hardwareView({ ...h, outages: [...h.outages] });
+  expect(drawn[0]).toBe("From 2026-12-19 3:05 PM to 2026-12-20 3:05 PM lab time");
+  expect(drawn.join(" ")).toContain("Other part down 1 time in this window, 1 hour in total. The other part has been down since");
+});

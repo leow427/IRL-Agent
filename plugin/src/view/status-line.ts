@@ -7,6 +7,7 @@ import { cutName, fitLine, widthOf } from "./width";
 export const STATUS_LINE_WIDTH = 78;
 
 const CONNECTING = "IRL · connecting to the lab service";
+const MISMATCHED = "IRL · client and service versions do not match · run irl-update";
 
 function ordinal(n: number): string {
   const teen = n % 100 >= 11 && n % 100 <= 13;
@@ -27,9 +28,11 @@ export function statusLine(s: ClientState, ui: { modelIsIrl: boolean; modelLabel
 
 /**
  * The line `irl run` prints while its request waits in the queue: the status line as a person outside the queue sees
- * it, which names who has the machine, with the place in line. Null while no request waits.
+ * it, which names who has the machine, with the place in line, or that the status cannot be read (PA-423). Null while
+ * no request waits.
  */
 export function waitLine(s: ClientState, now: number): string | null {
+  if (s.service === "mismatch" && s.hold?.mode === "waiting") return MISMATCHED;
   const place = s.status?.queue.your_position ?? null;
   if (!s.status || place === null || s.hold?.mode !== "waiting" || s.status.machine.offer?.to_you) return null;
   const outside = { ...s, status: { ...s.status, queue: { ...s.status.queue, your_position: null } } };
@@ -49,6 +52,8 @@ function line(s: ClientState, ui: { modelIsIrl: boolean; modelLabel: string }, n
       return "IRL · update needed · run irl-update";
     case "unreachable":
       return "IRL · cannot reach the lab service · retrying";
+    case "mismatch":
+      return MISMATCHED;
     case "certificate":
       return "IRL · the lab's certificate was not accepted · retrying";
   }
@@ -86,6 +91,14 @@ function line(s: ClientState, ui: { modelIsIrl: boolean; modelLabel: string }, n
     }
     return "IRL · yours · nobody waiting";
   }
+  const inUse = () => {
+    const until = m.free_at ? ` until ${at(m.free_at)}${m.free_at_may_move ? " or later" : ""}` : "";
+    const place = st.queue.your_position;
+    if (place !== null) return `IRL · in use${until} · you're ${ordinal(place)} in line`;
+    return `IRL · in use by ${cutName(m.holder?.display_name ?? "someone")}${until}`;
+  };
+  // PA-423: in a state of a later release the machine is not called free, and nothing is offered.
+  if (m.phase === "unknown" || m.state === "unknown") return m.state === "held" ? inUse() : MISMATCHED;
   if (m.offer?.to_you) return m.offer.expires_at ? `IRL · yours to start · ${left(m.offer.expires_at)} left to claim` : "IRL · yours to start";
   if (m.reserved?.yours) {
     return m.reserved.no_show_at ? `IRL · your booking is ready · ${left(m.reserved.no_show_at)} left to start` : "IRL · your booking is ready";
@@ -99,12 +112,7 @@ function line(s: ClientState, ui: { modelIsIrl: boolean; modelLabel: string }, n
     if (!m.handover_until) return "IRL · changing hands";
     return `IRL · changing hands · ready in ${Math.max(0, Math.ceil((Date.parse(m.handover_until) - now) / 1000))} s`;
   }
-  if (m.state === "held") {
-    const until = m.free_at ? ` until ${at(m.free_at)}${m.free_at_may_move ? " or later" : ""}` : "";
-    const place = st.queue.your_position;
-    if (place !== null) return `IRL · in use${until} · you're ${ordinal(place)} in line`;
-    return `IRL · in use by ${cutName(m.holder?.display_name ?? "someone")}${until}`;
-  }
+  if (m.state === "held") return inUse();
   if (m.reserved) return `IRL · reserved for ${cutName(m.reserved.owner.display_name)} until ${at(m.reserved.end_at)}`;
   if (st.next_booking) return `IRL · free · nothing booked until ${at(st.next_booking.start_at)}`;
   return "IRL · free · nothing booked";

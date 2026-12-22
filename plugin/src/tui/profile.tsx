@@ -1,8 +1,8 @@
 import type { ScrollBoxRenderable } from "@opentui/core";
-import type { ProfileResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import { useTerminalDimensions } from "@opentui/solid";
 import { createSignal, For, Show } from "solid-js";
+import type { ProfileResponse } from "../core/replies";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
 import type { CardText } from "../view/cards";
@@ -55,7 +55,7 @@ export function createProfileScreen(ctx: Plugin.Context, irl: IrlClient, choice:
   let account: number | null | undefined;
   /** Whether a dialog this screen opened is on screen, closed when another account signs in. */
   let dialog = false;
-  const tz = () => state()?.status?.time_zone ?? "UTC";
+  const tz = () => state()?.status?.time_zone ?? null;
   const error = (message: string) => ctx.ui.toast.show({ message, variant: "error" });
   const isOpen = () => {
     const route = ctx.ui.router.current();

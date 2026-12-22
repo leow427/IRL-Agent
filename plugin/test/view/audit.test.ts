@@ -185,3 +185,8 @@ test("the Audit log draws in a terminal too narrow for its stamps, down to a wid
     followColumns();
   }
 });
+
+test("PA-423: an actor or a turn of a later release is not taken for a known one", () => {
+  expect(say(entry("user.disabled", { actor_kind: "robot" as never, actor_user_id: null }))).toBe("An unknown actor disabled Person B's account.");
+  expect(say(entry("turn.ended", { target_id: "4", details: { holder_user_id: 2, kind: "loan" } }))).toBe("Person A ended Person B's turn 4.");
+});

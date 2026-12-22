@@ -56,12 +56,14 @@ async function setup(opts: { signedIn?: boolean; eventsDown?: boolean; env?: Rec
   /**
    * `chatGate`, when set, holds a model request's reply after the service has answered. `eventsDown` and `statusDown`
    * make the stream and the status requests fail as a network error, and `chatDown` the model requests, with its code.
+   * `statusUnreadable` answers a status that no client can read.
    */
-  const net = { chatGate: null as Promise<void> | null, eventsDown: opts.eventsDown ?? false, statusDown: false, chatDown: null as string | null };
+  const net = { chatGate: null as Promise<void> | null, eventsDown: opts.eventsDown ?? false, statusDown: false, statusUnreadable: false, chatDown: null as string | null };
   const fetch = async (req: Request, init?: { timeout?: false }) => {
     const path = new URL(req.url).pathname;
     sent.push({ method: req.method, path, headers: Object.fromEntries(req.headers), init });
     if ((path === "/api/client/events" && net.eventsDown) || (path === "/api/client/status" && net.statusDown)) throw new TypeError("network down");
+    if (path === "/api/client/status" && net.statusUnreadable) return Response.json({});
     if (path === CHAT && net.chatDown) throw Object.assign(new TypeError(`failed: ${req.url}`), { code: net.chatDown });
     const res = await t.app.fetch(req);
     if (path === CHAT && net.chatGate) await net.chatGate;
@@ -478,6 +480,21 @@ test("`irl run` writes one line to its terminal when the request starts to wait,
   await done;
   expect(event.response?.status).toBe(200);
   expect(places()).toHaveLength(2);
+});
+
+test("PA-423: `irl run` says once on its terminal that the versions do not match, while its request waits", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "irl-tty-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const tty = join(dir, "tty");
+  writeFileSync(tty, "");
+  const s = await setup({ env: { IRL_RUN_TTY: tty }, eventsDown: true });
+  s.net.statusUnreadable = true;
+  expect((await call(s.t.app, "POST", CHAT, { key: s.a.key, body: BODY })).status).toBe(200);
+  const { event, done } = await bWaits(s);
+  const written = () => readFileSync(tty, "utf8");
+  await until(() => written() !== "");
+  await s.run(60_000);
+  expect(written()).toBe("IRL · client and service versions do not match · run irl-update\n");
 });
 
 test("`irl run` ends with an error when its turn has ended or its place is lost, and never rejoins", async () => {

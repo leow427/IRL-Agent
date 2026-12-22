@@ -1,6 +1,8 @@
-import type { AdminDevice, AdminUser, ProfileResponse } from "@irl/shared";
+import type { AdminDevice } from "@irl/shared";
+import type { AdminUser, ProfileResponse } from "../core/replies";
 import { accountNames } from "./admin";
 import { formatStamp } from "./devices";
+import { MISMATCH } from "./greeting";
 import { screenTextWidth } from "./profile";
 import { type AdminListRow, type Column, rowTextWidth, table } from "./table";
 import { formatLocalTime, labDay } from "./time";
@@ -30,7 +32,8 @@ export function peopleView(
   const day = (iso: string) => labDay(Date.parse(iso), tz);
   const active = users.filter((u) => u.status === "active").sort((a, b) => a.display_name.localeCompare(b.display_name) || a.id - b.id);
   const disabled = users.filter((u) => u.status === "disabled").sort((a, b) => Date.parse(b.disabled_at ?? "") - Date.parse(a.disabled_at ?? "") || a.id - b.id);
-  const shown = [...active, ...disabled];
+  const other = users.filter((u) => u.status === "unknown");
+  const shown = [...active, ...other, ...disabled];
   const names = accountNames(users.map((u) => [u.id, u.display_name]), NAME_WIDTH);
   const [heading, ...lines] = table(
     COLUMNS,
@@ -39,7 +42,8 @@ export function peopleView(
       const off = u.status === "disabled";
       return [
         `${names.get(u.id)}${u.id === o.selfUserId ? " (you)" : ""}`,
-        u.role,
+        // The column holds the two roles it knows.
+        u.role === "unknown" ? "other" : u.role,
         u.status,
         String(used.length),
         // Disabling deletes the devices, so "never" would be false.
@@ -51,7 +55,7 @@ export function peopleView(
   );
   return {
     header: [
-      `${active.length} active, ${disabled.length} disabled`,
+      `${active.length} active, ${disabled.length} disabled${other.length === 0 ? "" : `, ${other.length} not known`}`,
       o.tz === null ? "Days are in UTC." : `Days are in the lab's zone, ${o.tz}.`,
       "Last used: on current devices. Code: a new device needs a one-time code.",
       "",
@@ -101,7 +105,7 @@ export function profileLines(name: string, p: ProfileResponse, tz: string | null
   const when = p.updated_at === null ? null : `${formatStamp(Date.parse(p.updated_at), tz ?? "UTC")}${tz === null ? " UTC" : ""}`;
   return [
     `The profile of ${cut(name)}.`,
-    ...(when === null ? [] : [`Last changed by ${p.updated_by === "admin" ? "an admin" : "the person"} on ${when}.`]),
+    ...(when === null ? [] : [`Last changed${p.updated_by === "unknown" ? "" : ` by ${p.updated_by === "admin" ? "an admin" : "the person"}`} on ${when}.`]),
     "",
     ...(p.body === "" ? ["The profile is empty."] : p.body.split(/\r?\n/).flatMap((l) => wrapText(l.replace(/[^\P{Cc}\t]/gu, " "), screenTextWidth()))),
   ];
@@ -117,6 +121,7 @@ export const PEOPLE_COPY = {
   addRole: "Their role",
   rename: { title: "Rename the person", description: "A name of 1 to 80 characters." },
   tooLong: "A name holds at most 80 characters.",
+  notKnown: `This client does not know the role or the status of this account, so it was left as it is. ${MISMATCH}`,
   disabled: `This account is disabled, which cannot be undone. ${ADD_AGAIN}`,
   disableTitle: "Disable this person?",
   disableButtons: (name: string) => [`Keep ${cutName(name, 14)}`, `Disable ${cutName(name, 14)}`],

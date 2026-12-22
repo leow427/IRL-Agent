@@ -1,4 +1,5 @@
-import type { AdminHardwareResponse, HardwareWindow } from "@irl/shared";
+import type { HardwareWindow } from "@irl/shared";
+import type { AdminHardwareResponse } from "../core/replies";
 import { sparkline, timeAxis } from "./chart";
 import { formatStamp } from "./devices";
 import { screenTextWidth } from "./profile";
@@ -65,18 +66,19 @@ export function hardwareView(h: AdminHardwareResponse): string[] {
   const sum = (points: Points) => known(points).reduce((a, b) => a + b, 0);
   const trimmed = to - from > h.requests_kept_days * DAY_MS;
 
-  const outages = (["service", "model"] as const).flatMap((kind) => {
+  const outages = (["service", "model", "unknown"] as const).flatMap((kind) => {
+    const name = kind === "unknown" ? "other part" : kind;
     const list = h.outages.filter((o) => o.kind === kind);
     if (list.length === 0) return [];
     const total = list.reduce((ms, o) => ms + (o.ended_at === null ? to : Math.min(to, Date.parse(o.ended_at))) - Math.max(from, Date.parse(o.started_at)), 0);
     const open = list.find((o) => o.ended_at === null);
     return wrap(
-      `${kind === "service" ? "Service" : "Model"} down ${plural(list.length, "time")} in this window, ${formatDuration(total)} in total.${open ? ` The ${kind} has been down since ${stamp(open.started_at)}.` : ""}`,
+      `${name[0]!.toUpperCase()}${name.slice(1)} down ${plural(list.length, "time")} in this window, ${formatDuration(total)} in total.${open ? ` The ${name} has been down since ${stamp(open.started_at)}.` : ""}`,
     );
   });
 
   return [
-    `Last ${HARDWARE_WINDOW_NAMES[h.window]}, to ${stamp(h.to)} lab time`,
+    `${h.window === "unknown" ? `From ${stamp(h.from)}` : `Last ${HARDWARE_WINDOW_NAMES[h.window]},`} to ${stamp(h.to)} lab time`,
     "",
     ...noReading(h.failing_since, c !== null, h.time_zone),
     ...reading(),

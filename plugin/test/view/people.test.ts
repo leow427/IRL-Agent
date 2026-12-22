@@ -1,5 +1,6 @@
-import type { AdminDevice, AdminUser } from "@irl/shared";
+import type { AdminDevice } from "@irl/shared";
 import { expect, test } from "bun:test";
+import type { AdminUser } from "../../src/core/replies";
 import { adminProfileNote, afterAddPrompt, codeShown, disableConfirm, peopleView, profileLines, roleConfirm } from "../../src/view/people";
 import { rowTextWidth } from "../../src/view/table";
 import { widthOf } from "../../src/view/width";
@@ -137,4 +138,12 @@ test("a name with a newline or a tab forges no line of the list or of a question
     expect(line).toContain("Person B X");
     expect(line).not.toMatch(/\p{Cc}/u);
   }
+});
+
+test("PA-423: an account with a status or role of a later release stays on the list", () => {
+  const v = peopleView([person(1, "Person A", { role: "unknown" }), person(2, "Person B", { status: "unknown" })], [], { selfUserId: null, tz: TZ });
+  expect(v.header[0]).toBe("1 active, 0 disabled, 1 not known");
+  expect(v.rows.map((r) => r.lines[0]!.replace(/ {2,}/g, " "))).toEqual(["Person A other active 0 never no", "Person B staff unknown 0 never no"]);
+  const p = { body: "", digest: "d", updated_at: "2026-12-01T15:00:00Z", updated_by: "unknown", updated_by_device: null } as const;
+  expect(profileLines("Person A", p, TZ)[1]).toStartWith("Last changed on 2026-12-01");
 });

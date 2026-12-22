@@ -72,3 +72,11 @@ test("no queue line is wider than 80 columns with 80-character names", () => {
   const offered = status({ machine: { phase: "offered", offer: { to_you: false, display_name: long("F"), expires_at: null } } });
   for (const l of queueScreen(offered, NOW)) expect(widthOf(l)).toBeLessThanOrEqual(80);
 });
+
+test("PA-423: without a phase or a status that this client knows, the screen says so and offers no place", () => {
+  const MISMATCH = "The versions of this client and the lab service do not match. Run irl-update in a terminal.";
+  const drawn = queueScreen(status({ machine: { phase: "unknown" } }), NOW).join("\n").replaceAll("\n", " ");
+  expect(drawn).toContain(`What the machine does is not known. ${MISMATCH}`);
+  expect(drawn).not.toContain("j: join");
+  expect(queueScreen(null, NOW, true).join(" ")).toStartWith(`The queue cannot be shown. ${MISMATCH}`);
+});

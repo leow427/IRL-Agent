@@ -1,6 +1,7 @@
-import { StreamEvent, type StatusResponse } from "@irl/shared";
-import { IrlApiError, type IrlApi } from "./api";
+import { StreamEvent as StreamEventSchema, tolerant } from "@irl/shared";
+import { IrlApiError, versionMismatch, type IrlApi } from "./api";
 import type { Clock, TimerId } from "./clock";
+import type { StatusResponse, StreamEvent } from "./replies";
 import { parseSse } from "./sse";
 
 /** PA-92: a stream with no frame for this long, more than two of the service's 15-second pings, is down. */
@@ -19,7 +20,7 @@ export interface LiveStatusDeps {
   clock: Clock;
   /** Every stream event except `status`, which goes to `onStatus`. */
   onEvent(e: StreamEvent): void;
-  /** A status from the stream or a poll, or null, false and the error when a poll could not reach the service. */
+  /** A status from the stream or a poll, or null, false and the error when it could not be fetched or read. */
   onStatus(s: StatusResponse | null, reachable: boolean, error?: unknown): void;
   /** The service refused the key or the client version. The live status has stopped. */
   onRefused(code: Refusal): void;
@@ -151,8 +152,12 @@ export function createLiveStatus(deps: LiveStatusDeps): LiveStatus {
         } catch {
           continue;
         }
-        const parsed = StreamEvent.safeParse(data);
-        if (!parsed.success) continue;
+        const parsed = tolerant(StreamEventSchema).safeParse(data);
+        if (!parsed.success) {
+          if ((data as { type?: unknown } | null)?.type === "status") deps.onStatus(null, false, versionMismatch(res.status));
+          continue;
+        }
+        if (parsed.data.type === "unknown") continue;
         if (parsed.data.type === "status") deps.onStatus(parsed.data.status, true);
         else deps.onEvent(parsed.data);
       }

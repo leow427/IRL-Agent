@@ -1,7 +1,7 @@
-import type { CalendarResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import { useTerminalDimensions } from "@opentui/solid";
 import { createMemo, createSignal, For } from "solid-js";
+import type { CalendarResponse } from "../core/replies";
 import { calendarScreen, moveView, openView, SLOTS, slotDetails, slotItems, type View } from "../view/calendar";
 import { addDays, labDay, labInstant } from "../view/time";
 import type { createBookScreen } from "./book";

@@ -14,7 +14,7 @@ import { createReadScreen, modal } from "./read-screen";
  * person confirms, the TUI's folder by default, never over a file (PA-96). Call it from the top level of setup.
  */
 export function createUsageScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope, state: () => ClientState | null) {
-  const tz = () => state()?.status?.time_zone ?? "UTC";
+  const tz = () => state()?.status?.time_zone ?? null;
   const toast = (message: string, variant: "success" | "error") => ctx.ui.toast.show({ message, variant });
 
   async function save(at: number): Promise<void> {
@@ -22,7 +22,7 @@ export function createUsageScreen(ctx: Plugin.Context, irl: IrlClient, choice: C
     const typed = await scope.dialog(() => ctx.ui.dialog.prompt({ ...SAVE_COPY.folder, value: ctx.location?.directory ?? "" }));
     const folder = typed?.trim();
     if (!folder || scope.account() !== at) return;
-    const path = `${folder.replace(/[\\/]+$/, "")}/${usageFileName(Date.now(), tz())}`;
+    const path = `${folder.replace(/[\\/]+$/, "")}/${usageFileName(Date.now(), tz() ?? "UTC")}`;
     const pressed = await ask(ctx, choice, scope, { title: SAVE_COPY.title, lines: wrapText(SAVE_COPY.question(path), choiceTextWidth()), buttons: [...SAVE_COPY.buttons] }, 0);
     if (pressed !== 0 || scope.account() !== at) return;
     const r = await irl.call("save_usage", { user_id: at, folder });

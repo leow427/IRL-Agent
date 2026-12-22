@@ -1,5 +1,5 @@
-import type { ProfileResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
+import type { ProfileResponse } from "../core/replies";
 import type { ClientState } from "../core/store";
 import { adminProfileNote, PEOPLE_COPY, profileLines } from "../view/people";
 import { PROFILE_LIMIT, tooLong } from "../view/profile";

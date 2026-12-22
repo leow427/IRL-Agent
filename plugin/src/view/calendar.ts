@@ -1,4 +1,4 @@
-import type { CalendarResponse } from "@irl/shared";
+import type { CalendarResponse } from "../core/replies";
 import { addDays, formatDay, formatLabTime, labInstant } from "./time";
 import { screenTextWidth } from "./profile";
 import { cutName, fitLine, widthOf, wrapText } from "./width";

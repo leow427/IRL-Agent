@@ -1,4 +1,4 @@
-import type { BookingInfo, StatusResponse } from "@irl/shared";
+import type { BookingInfo, StatusResponse } from "../../src/core/replies";
 import type { ClientState } from "../../src/core/store";
 
 /** 2026-12-14, a Monday, in the lab's zone America/Chicago (UTC-6). */

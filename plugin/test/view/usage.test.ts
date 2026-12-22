@@ -105,3 +105,7 @@ test("PA-18: at the service's cap of 1,000 request records, the screen says only
   expect(text(1000)).toContain("The service also keeps 1 daily total and may keep more request records than it sends. Only the newest 1,000 reach this laptop, and only they are saved.");
   expect(text(1000)).not.toContain("1,000 request records and");
 });
+
+test("without a status the times are in UTC, and are not called the lab's", () => {
+  expect(usageView(usage(), null, NOW)[0]).toBe("Your records · times in UTC");
+});

@@ -41,6 +41,7 @@ import {
   StillHereResponse,
   UsageResponse,
   ViewerLinkResponse,
+  tolerant,
   type AckAlertsRequest,
   type AckNoticesRequest,
   type AdminBookingListQuery,
@@ -56,11 +57,13 @@ import {
   type ExtendBookingRequest,
   type HardwareWindow,
   type PutProfileRequest,
+  type Tolerant,
   type UpdateProjectRequest,
   type UpdateUserRequest,
   type UsageDays,
 } from "@irl/shared";
 import { z } from "zod";
+import { MISMATCH } from "../view/greeting";
 import type { Clock } from "./clock";
 
 const CLIENT_VERSION_HEADER = "X-IRL-Client-Version";
@@ -86,7 +89,8 @@ export interface IrlApiOptions {
 
 export class IrlApiError extends Error {
   constructor(
-    readonly code: ErrorCode | "network" | "certificate" | "invalid_response",
+    /** The service's, "unknown" for one of a later release, or the client's own. */
+    readonly code: ErrorCode | "unknown" | "network" | "certificate" | "invalid_response" | "version_mismatch",
     message: string,
     readonly status: number,
     readonly details?: Record<string, unknown>,
@@ -102,6 +106,12 @@ const networkError = (reason: string) =>
   new IrlApiError("network", "The lab service cannot be reached. Check that this laptop is on the makerspace Wi-Fi.", 0, undefined, reason);
 const invalidResponse = (status: number) =>
   new IrlApiError("invalid_response", "The IRL service sent a reply the client cannot read.", status, undefined, `unreadable_${status}`);
+
+/** PA-423: a reply of the service that not even a tolerant reader can read. The request itself may have been carried out. */
+export const versionMismatch = (status: number) =>
+  new IrlApiError("version_mismatch", `The answer of the lab service cannot be read. ${MISMATCH}`, status, undefined, `unreadable_${status}`);
+/** Hono's answer for a route it does not have. Every other `not_found` of the service names what was not found. */
+const NO_ROUTE = "Not found.";
 
 /** The error for a request whose fetch threw. A refused certificate is named, every other failure is the connection's. */
 export function connectionError(e: unknown): IrlApiError {
@@ -135,7 +145,7 @@ async function readJson(res: Response): Promise<unknown> {
 
 export type IrlApi = ReturnType<typeof createIrlApi>;
 
-/** A typed client for every IRL route the plugin uses, each reply checked against its shared schema. */
+/** A typed client for every IRL route the plugin uses, each reply read by the tolerant reader of its shared schema. */
 export function createIrlApi(o: IrlApiOptions) {
   const timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
@@ -154,9 +164,11 @@ export function createIrlApi(o: IrlApiOptions) {
     if (res.ok) return res;
     const away = await proxyError(res);
     if (away) throw away;
-    const parsed = ErrorBody.safeParse(await readJson(res));
+    const parsed = tolerant(ErrorBody).safeParse(await readJson(res));
     if (!parsed.success) throw invalidResponse(res.status);
     const { code, message, details } = parsed.data.error;
+    if (code === "not_found" && message === NO_ROUTE)
+      throw new IrlApiError(code, "The lab service does not know this request. It may be older than this client. Tell an admin.", res.status, details);
     throw new IrlApiError(code, message, res.status, details);
   }
 
@@ -175,7 +187,7 @@ export function createIrlApi(o: IrlApiOptions) {
       return await Promise.race([request(method, path, body, signal).then(read), expired]);
     } catch (e) {
       // A caller that closed its own request has no failure to report, and a refusal is an answer.
-      if (e instanceof IrlApiError && (e.status === 0 || e.status >= 500 || e.code === "invalid_response") && !outer?.aborted)
+      if (e instanceof IrlApiError && (e.status === 0 || e.status >= 500 || e.code === "invalid_response" || e.code === "version_mismatch") && !outer?.aborted)
         o.onFailure?.(`${method} ${path.split("?")[0]!.replace(/\/\d+/g, "/:id")}`, e.reason);
       throw e;
     } finally {
@@ -183,12 +195,16 @@ export function createIrlApi(o: IrlApiOptions) {
     }
   }
 
-  function call<T>(schema: z.ZodType<T>, method: string, path: string, body?: unknown, limitMs?: number): Promise<T> {
-    return send(method, path, body, async (res) => {
-      const parsed = schema.safeParse(await readJson(res));
-      if (!parsed.success) throw invalidResponse(res.status);
-      return parsed.data;
-    }, undefined, limitMs);
+  /** A reply as this client reads it, and as the service sent it. */
+  async function readReply<T>(schema: z.ZodType<T>, res: Response): Promise<{ reply: Tolerant<T>; sent: unknown }> {
+    const sent = await readJson(res);
+    const parsed = tolerant(schema).safeParse(sent);
+    if (!parsed.success) throw versionMismatch(res.status);
+    return { reply: parsed.data, sent };
+  }
+
+  function call<T>(schema: z.ZodType<T>, method: string, path: string, body?: unknown, limitMs?: number): Promise<Tolerant<T>> {
+    return send(method, path, body, async (res) => (await readReply(schema, res)).reply, undefined, limitMs);
   }
 
   /** A route that answers 204 No Content. */
@@ -220,6 +236,8 @@ export function createIrlApi(o: IrlApiOptions) {
     extend: (id: number, body: ExtendBookingRequest) => call(BookingResponse, "POST", `/api/client/bookings/${id}/extend`, body),
     cancelBooking: (id: number) => callEmpty("DELETE", `/api/client/bookings/${id}`),
     usage: () => call(UsageResponse, "GET", "/api/client/usage"),
+    /** PA-96: with the JSON as the service sent it, for the person's file. */
+    usageAsSent: () => send("GET", "/api/client/usage", undefined, (res) => readReply(UsageResponse, res)),
     devices: () => call(DeviceListResponse, "GET", "/api/client/devices"),
     removeDevice: (id: number) => callEmpty("DELETE", `/api/client/devices/${id}`),
     setRequireCode: (enabled: boolean) => call(RequireCodeResponse, "PUT", "/api/client/require-code", { enabled }),

@@ -1,5 +1,7 @@
-import type { BookingInfo, BookingRules, CalendarResponse, OwnBookingsResponse } from "@irl/shared";
+import type { BookingRules } from "@irl/shared";
+import type { BookingInfo, CalendarResponse, OwnBookingsResponse, StatusResponse } from "../core/replies";
 import type { CardText } from "./cards";
+import { MISMATCH } from "./greeting";
 import { screenTextWidth } from "./profile";
 import { keyLines } from "./table";
 import { addDays, formatDay, formatHours, formatLabTime, formatLocalTime, labDay, labInstant, labMinuteOfDay } from "./time";
@@ -17,6 +19,9 @@ export const CALENDAR_SPAN_DAYS = 14;
  */
 export const choiceTextWidth = (): number => textWidth(56, 6);
 
+/** A booking in a state of a later release counts as one that takes its time, and nothing is done with it (PA-423). */
+const mayHold = (b: BookingInfo) => b.state === "scheduled" || b.state === "active" || b.state === "unknown";
+
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
 /**
@@ -28,7 +33,7 @@ const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
  */
 export function bookingChoices(now: number, tz: string, rules: BookingRules, own: OwnBookingsResponse, cal: CalendarResponse) {
   const limit = now + Math.min(rules.horizon_days, CALENDAR_SPAN_DAYS) * DAY;
-  const busy = [...cal.bookings.filter((b) => b.state === "scheduled" || b.state === "active"), ...cal.blocks].map(span);
+  const busy = [...cal.bookings.filter(mayHold), ...cal.blocks].map(span);
   const free = (from: number, to: number) => busy.every(([s, e]) => e <= from || s >= to);
   const capLeft = new Map(own.cap.map((c) => [c.day, c.cap_ms - c.charged_ms]));
   const left = (day: string) => capLeft.get(day) ?? rules.daily_cap_minutes * MIN;
@@ -103,12 +108,13 @@ export function bookConfirm(start: number, end: number, tz: string, project: str
 
 /** The person's bookings that have not ended, soonest first. */
 export function upcoming(own: OwnBookingsResponse, now: number): BookingInfo[] {
-  return own.bookings.filter((b) => (b.state === "scheduled" || b.state === "active") && Date.parse(b.end_at) > now).toSorted((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
+  return own.bookings.filter((b) => mayHold(b) && Date.parse(b.end_at) > now).toSorted((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
 }
 
-/** The person's booking that holds the time now, which `/extend` extends. */
+/** The person's booking that holds the time now, which `/extend` extends, or else one in an unknown state, which it does not. */
 export function runningBooking(own: OwnBookingsResponse, now: number): BookingInfo | null {
-  return upcoming(own, now).find((b) => Date.parse(b.start_at) <= now) ?? null;
+  const covering = upcoming(own, now).filter((b) => Date.parse(b.start_at) <= now);
+  return covering.find((b) => b.state !== "unknown") ?? covering[0] ?? null;
 }
 
 export const BOOK_KEYS = ["Up and Down: select", "b: book", "c: cancel it", "Escape: back"] as const;
@@ -118,7 +124,7 @@ export function bookScreen(list: BookingInfo[], tz: string, selected: number): s
   const rows = list.map((b, i) => {
     const [start, end] = span(b);
     const text = `${i === selected ? ">" : " "} ${formatDay(start, tz)}  ${formatLocalTime(start, tz)} to ${formatLabTime(end, tz, start)}`;
-    return fitLine(`${text}${b.state === "active" ? " · running" : ""}${b.project ? ` · ${b.project.name}` : ""}`, screenTextWidth());
+    return fitLine(`${text}${b.state === "active" ? " · running" : b.state === "unknown" ? " · state not known" : ""}${b.project ? ` · ${b.project.name}` : ""}`, screenTextWidth());
   });
   return [
     ...wrapText(`Your bookings · times in the lab's zone, ${tz}`, screenTextWidth()),
@@ -136,7 +142,7 @@ export function cancelText(b: BookingInfo, tz: string): CardText {
 }
 
 /** `/release`'s question (S-05, PA-98). "Keep it" is selected first. */
-export function releaseText(kind: "walk_up" | "booked"): CardText {
+export function releaseText(kind: NonNullable<StatusResponse["your_turn"]>["kind"]): CardText {
   return { title: "End your turn now?", lines: kind === "booked" ? ["The rest of your booking is freed."] : [], buttons: ["End my turn", "Keep it"] };
 }
 
@@ -159,6 +165,8 @@ export const BOOKING_COPY = {
   nothingOnDay: "Nothing can be booked on that day.",
   notHolding: "You do not hold the machine.",
   holdingUnknown: "The lab service cannot be reached, or you are not signed in. Your turn, if you have one, has not been released.",
+  notReleased: "Your turn, if you have one, has not been released.",
+  stateUnknown: `This client does not know the state of this booking, so it was left as it is. ${MISMATCH}`,
   cancelled: "Your booking is cancelled.",
   booked: (start: number, end: number, tz: string) => `Booked: ${when(start, end, tz)}.`,
   extended: (end: number, tz: string, now: number) => `Your booking now ends at ${formatLabTime(end, tz, now)}.`,

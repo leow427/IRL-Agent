@@ -1,15 +1,17 @@
-import type { AccountInfo, DeviceInfo } from "@irl/shared";
+import type { DeviceInfo } from "@irl/shared";
 import { greetingText } from "../view/greeting";
 import { IrlApiError, type IrlApi } from "./api";
 import type { Clock, TimerId } from "./clock";
 import type { ClientStorage } from "./file-storage";
 import { createNotice } from "./notice";
+import type { AccountInfo, Role } from "./replies";
 import type { Store } from "./store";
 
 /** While signed out, the state file is read this often, so a sign-in in another window is adopted (PA-67). */
 export const SIGNED_OUT_POLL_MS = 5000;
 
-type StoredAccount = { userId: number; displayName: string; role: "staff" | "admin" };
+/** Without a role when this client did not know it, so "unknown" is never stored (PA-423). */
+type StoredAccount = { userId: number; displayName: string; role?: Exclude<Role, "unknown"> };
 export type Refusal = "account_disabled" | "client_too_old";
 
 export interface AccountDeps {
@@ -67,12 +69,12 @@ export function createAccount(d: AccountDeps) {
   /** One update, because an account without a greeting means that the greeting has ended (PA-90). */
   const show = (a: StoredAccount, limitedUntil: string | null) => {
     const greeting = { text: greetingText(first, a.displayName), typing: d.greetingTyping };
-    store.update({ account: { ...a, limitedUntil }, ...(ended ? {} : { greeting }) });
+    store.update({ account: { ...a, role: a.role ?? "unknown", limitedUntil }, ...(ended ? {} : { greeting }) });
   };
 
   /** Stores the account the service names, and shows it. */
   async function remember(user: AccountInfo, limitedUntil: string | null): Promise<void> {
-    const a: StoredAccount = { userId: user.id, displayName: user.display_name, role: user.role };
+    const a: StoredAccount = { userId: user.id, displayName: user.display_name, ...(user.role === "unknown" ? {} : { role: user.role }) };
     if (!Bun.deepEquals(await readAccount(), a)) await storage.set("account", a);
     show(a, limitedUntil);
   }

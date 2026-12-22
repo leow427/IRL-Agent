@@ -128,7 +128,7 @@ Use this when release `<new>` does not work and the lab needs the service now. A
 
 What stays as the newer release left it:
 
-- **The client.** The workstation keeps offering release `<new>` to laptops. If that client does not work, follow "A client release that does not work" in Part 3.
+- **The client.** The workstation keeps offering release `<new>` to laptops. It works with the older service. An action that the older service does not have ends with `The lab service does not know this request.` If that client does not work, follow "A client release that does not work" in Part 3.
 - **The trust file.** It keeps the keys of the newest release that was installed, so that a replaced key does not come back.
 
 To leave the old release again, install a fixed release with a higher version, as in Part 1.

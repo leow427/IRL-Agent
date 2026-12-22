@@ -1,4 +1,5 @@
 import type { SettingInfo } from "@irl/shared";
+import { MISMATCH } from "./greeting";
 import { screenTextWidth } from "./profile";
 import { type AdminListRow, rowTextWidth, table } from "./table";
 import { fitLine, widthOf, wrapText } from "./width";
@@ -18,10 +19,19 @@ function bytes(n: number): string {
   return `${withUnit(n, "bytes")} (${num(size)} ${unit})`;
 }
 
+const number = (s?: Schema) => s?.type === "integer" || s?.type === "number";
+
+/** Whether this client knows how the setting is written. One of a later release may hold another kind of value (PA-423). */
+export function isEditable({ unit, schema }: SettingInfo): boolean {
+  const s = schema as Schema;
+  return unit === "text" || unit === "version" || (unit === "dollars" && !!s.anyOf?.some(number)) || number(s) || (s.type === "array" && number(s.items));
+}
+
 /** A setting's value in words, on one line. A text starts with its length, which a cut keeps. */
 export function formatSettingValue({ value, unit, schema }: SettingInfo): string {
   if (value === null) return unit === "dollars" ? "not set" : "none";
   if ("const" in schema) return `${value} (fixed)`;
+  if (typeof value === "object" && !(Array.isArray(value) && value.every((v) => typeof v === "number"))) return JSON.stringify(value);
   if (Array.isArray(value)) {
     if (value.length < 2) return value.length === 0 ? "none" : withUnit(value[0], unit);
     return `${value.slice(0, -1).map(num).join(", ")} and ${num(value.at(-1))} ${unit}`;
@@ -33,18 +43,21 @@ export function formatSettingValue({ value, unit, schema }: SettingInfo): string
 }
 
 /** What the service takes for a setting, from its schema, or null when the schema does not say. */
-export function allowedRange({ unit, schema }: SettingInfo): string | null {
-  const s = schema as Schema;
-  const range = (r: Schema) => `${num(r.minimum!)} to ${withUnit(r.maximum!, unit)}`;
+export function allowedRange(setting: SettingInfo): string | null {
+  if (!isEditable(setting)) return null;
+  const { unit } = setting;
+  const s = setting.schema as Schema;
+  const range = (r: Schema) => (r.minimum === undefined || r.maximum === undefined ? null : `${num(r.minimum)} to ${withUnit(r.maximum, unit)}`);
   if (unit === "version") return "A version such as 0.3.0, or empty for none.";
   if (unit === "dollars") {
-    const price = s.anyOf!.find((r) => r.type === "number")!;
-    return `From $${num(price.minimum!)} to $${num(price.maximum!)}, or empty for not set.`;
+    const { minimum, maximum } = s.anyOf?.find(number) ?? s;
+    return minimum === undefined || maximum === undefined ? null : `From $${num(minimum)} to $${num(maximum)}${s.anyOf ? ", or empty for not set" : ""}.`;
   }
   if (s.const !== undefined) return `Fixed at ${s.const}.`;
   if (s.maxLength !== undefined) return `Up to ${num(s.maxLength)} characters.`;
-  if (s.items !== undefined) return [`Up to ${s.maxItems} values, each from ${range(s.items)}.`, s.description].filter(Boolean).join(" ");
-  return s.minimum === undefined || s.maximum === undefined ? null : `From ${range(s)}.`;
+  const allowed = range(s.items ?? s);
+  if (allowed === null || (s.items && s.maxItems === undefined)) return null;
+  return s.items ? [`Up to ${s.maxItems} values, each from ${allowed}.`, s.description].filter(Boolean).join(" ") : `From ${allowed}.`;
 }
 
 /** A setting's value as the admin edits it, which `parseSettingInput` reads back unchanged. */
@@ -121,6 +134,7 @@ export function refusalText(s: SettingInfo, r: { message: string; details?: Reco
 export const SETTINGS_COPY = {
   confirmTitle: "Change this setting?",
   confirmButtons: ["Change it", "Keep it"],
+  notEditable: `This client cannot change this setting. ${MISMATCH}`,
   interrupted: "The setting was not changed, because the question about it could not be shown. Try again.",
   changed: "Another admin changed this text since you opened it. Save again to replace it with yours, or press Escape to leave yours and see it.",
 };

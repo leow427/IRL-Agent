@@ -1,5 +1,5 @@
-import type { NotifyEvent } from "@irl/shared";
 import { cardText, type CardInput } from "../view/cards";
+import type { NotifyEvent } from "./replies";
 import type { ClientState } from "./store";
 
 /**

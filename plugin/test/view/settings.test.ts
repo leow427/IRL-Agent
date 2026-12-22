@@ -3,7 +3,7 @@ import type { SettingInfo } from "@irl/shared";
 import { SHARING_CONSTRAINTS } from "../../../service/src/scheduler/setting-constraints";
 import { SETTINGS, type SettingKey } from "../../../service/src/settings";
 import { settingsCatalog } from "../../../service/src/settings-info";
-import { allowedRange, CONSTRAINT_TEXT, confirmFor, formatSettingValue, parseSettingInput, refusalText, settingInput, settingsView } from "../../src/view/settings";
+import { allowedRange, CONSTRAINT_TEXT, confirmFor, formatSettingValue, isEditable, parseSettingInput, refusalText, settingInput, settingsView } from "../../src/view/settings";
 import { rowTextWidth } from "../../src/view/table";
 import { followColumns, widthOf } from "../../src/view/width";
 
@@ -169,4 +169,29 @@ test("in a narrow terminal a value is not cut below its own width: the row grows
   } finally {
     followColumns();
   }
+});
+
+test("PA-423: a setting of a later release's kind is shown and not edited", () => {
+  const odd = (over: Partial<SettingInfo>): SettingInfo => ({ ...setting("booking.no_show_minutes"), ...over });
+  expect(catalog().filter((s) => !isEditable(s))).toEqual([]);
+  for (const s of [odd({ unit: null, value: true, schema: { type: "boolean" } }), odd({ unit: null, value: { days: [1, 2] }, schema: { type: "object" } }), odd({ unit: "dollars", value: 1, schema: {} })]) {
+    expect(isEditable(s)).toBe(false);
+    expect(allowedRange(s)).toBeNull();
+  }
+  // Kinds that can be edited, with a range that this client finds or leaves out.
+  const range = { minimum: 1, maximum: 9 };
+  for (const [s, allowed] of [
+    [odd({ unit: "dollars", schema: { type: "number", ...range } }), "From $1 to $9."],
+    [odd({ unit: "dollars", schema: { anyOf: [{ type: "integer", ...range }, { type: "null" }] } }), "From $1 to $9, or empty for not set."],
+    [odd({ unit: "dollars", schema: { anyOf: [{ type: "number", minimum: 0 }, { type: "null" }] } }), null],
+    [odd({ schema: { type: "array", maxItems: 3, items: { type: "integer" } } }), null],
+    [odd({ schema: { type: "array", items: { type: "integer", ...range } } }), null],
+    [odd({ schema: { type: "integer", minimum: 1 } }), null],
+  ] as const) {
+    expect(isEditable(s)).toBe(true);
+    expect(allowedRange(s)).toBe(allowed);
+  }
+  expect(formatSettingValue(odd({ unit: null, value: { days: [1, 2] }, schema: { type: "object" } }))).toBe('{"days":[1,2]}');
+  expect(formatSettingValue(odd({ unit: null, value: ["mon", "tue"], schema: { type: "array" } }))).toBe('["mon","tue"]');
+  expect(formatSettingValue(odd({ unit: null, value: true, schema: { type: "boolean" } }))).toBe("true");
 });

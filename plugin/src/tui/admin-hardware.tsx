@@ -1,5 +1,6 @@
-import type { AdminHardwareResponse, HardwareWindow } from "@irl/shared";
+import type { HardwareWindow } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
+import type { AdminHardwareResponse } from "../core/replies";
 import { HARDWARE_WINDOWS, hardwareView } from "../view/hardware";
 import { adminListScreen, read } from "./admin-list";
 import type { Scope } from "./booking-scope";

@@ -1,5 +1,6 @@
-import type { AdminSystemResponse, Alert, SecurityEventListResponse } from "@irl/shared";
+import type { Alert, SecurityEventListResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
+import type { AdminSystemResponse } from "../core/replies";
 import { accountNames } from "../view/admin";
 import { BACKUP_REASONS, systemView } from "../view/system";
 import { createListActions } from "./admin-actions";
@@ -65,7 +66,7 @@ export function createAdminSystemScreen(ctx: Plugin.Context, irl: IrlClient, cho
         // Not `once`: it works while a backup runs, and a second press marks nothing twice.
         run: (c) => (modal(ctx) ? false : void change(c, "admin_ack_alerts", { user_id: c.at, ids: unread(c.data) })),
       },
-      { id: "backup", key: "b", label: "back up now", when: (d) => d.system.backup.state !== "not_set_up", run: (c) => once(() => backUp(c)) },
+      { id: "backup", key: "b", label: "back up now", when: (d) => !["not_set_up", "unknown"].includes(d.system.backup.state), run: (c) => once(() => backUp(c)) },
     ],
   });
   return {

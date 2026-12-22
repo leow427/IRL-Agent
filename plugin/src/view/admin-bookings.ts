@@ -1,5 +1,7 @@
-import type { AdminBooking, AdminCurrentTurnResponse, MaintenanceBlock, MaintenanceResponse, StatusResponse } from "@irl/shared";
+import type { MaintenanceBlock, MaintenanceResponse } from "@irl/shared";
+import type { AdminBooking, AdminCurrentTurnResponse, StatusResponse } from "../core/replies";
 import { choiceTextWidth } from "./booking";
+import { MISMATCH } from "./greeting";
 import { screenTextWidth } from "./profile";
 import { type AdminListRow, type Column, rowTextWidth, table } from "./table";
 import { addDays, formatDay, formatLocalTime, labDay, labInstant, labMinuteOfDay } from "./time";
@@ -22,7 +24,7 @@ const cut = (name: string) => cutName(name, BOOKING_NAME_WIDTH);
 
 type Span = { start_at: string; end_at: string };
 type CurrentTurn = NonNullable<AdminCurrentTurnResponse["turn"]>;
-const TURN_KIND = { walk_up: "walk-up", booked: "booked" } as const;
+const TURN_KIND = { walk_up: "walk-up turn", booked: "booked turn", unknown: "turn" } as const;
 
 /** "3:00 PM", and "1:30 AM CDT" for a time that the lab's clock shows twice that night. */
 function clock(ms: number, tz: string): string {
@@ -55,6 +57,7 @@ const STATES: Record<AdminBooking["state"], string> = {
   released: "released",
   no_show: "no-show",
   cancelled: "cancelled",
+  unknown: "state not known",
 };
 const stateWords = (b: AdminBooking) => REASONS[`${b.state} ${b.end_reason}`] ?? STATES[b.state];
 /** A block's state in words, as a booking's (O-2). The screen lists only blocks not yet over. */
@@ -66,18 +69,21 @@ export function bookingWindow(now: number, tz: string, week: number): { from: nu
   return { from: labInstant(start, 0, tz), to: labInstant(addDays(start, 9), 0, tz) };
 }
 
+const NOT_KNOWN = `Now: not known. ${MISMATCH}`;
+
 /**
  * What the machine does now, from the live status, which names people without their accounts. The `turn` and the
  * `bookings` read give the name that tells two people apart when they are the same ones.
  */
-export function nowLine(status: StatusResponse | null, tz: string, now: number, bookings: AdminBooking[], turn: CurrentTurn | null): string {
-  if (status === null) return "Now: not known.";
+export function nowLine(status: StatusResponse | null, tz: string, now: number, bookings: AdminBooking[], turn: CurrentTurn | null, mismatch = false): string {
+  if (status === null) return mismatch ? NOT_KNOWN : "Now: not known.";
   const m = status.machine;
   const time = (iso: string) => clockOn(Date.parse(iso), tz, now);
   if (m.turn && m.holder) {
     const name = turn?.started_at === m.turn.started_at ? turn.holder_display_name : m.holder.display_name;
-    return `Now: in use by ${cut(name)}, ${TURN_KIND[m.turn.kind]} turn since ${time(m.turn.started_at)}.`;
+    return `Now: in use by ${cut(name)}, ${TURN_KIND[m.turn.kind]} since ${time(m.turn.started_at)}.`;
   }
+  if (m.state === "unknown") return NOT_KNOWN;
   switch (m.phase) {
     case "handover":
       return "Now: changing hands.";
@@ -89,8 +95,12 @@ export function nowLine(status: StatusResponse | null, tz: string, now: number, 
       const r = m.reserved!;
       return `Now: reserved for ${cut(bookings.find((b) => b.id === r.booking_id)?.owner.display_name ?? r.owner.display_name)} until ${time(r.end_at)}.`;
     }
-    default:
+    case "free":
+    case "walk_up":
+    case "booked":
       return "Now: free.";
+    case "unknown":
+      return NOT_KNOWN;
   }
 }
 
@@ -104,6 +114,8 @@ export function adminBookingsView(o: {
   bookings: AdminBooking[];
   maintenance: MaintenanceResponse;
   status: StatusResponse | null;
+  /** The status is null because this client cannot read it. */
+  mismatch?: boolean;
   turn?: CurrentTurn | null;
   from: number;
   to: number;
@@ -122,7 +134,7 @@ export function adminBookingsView(o: {
   const none = (text: string): AdminListRow<BookingKey> => ({ key: null, lines: [text] });
   return {
     header: [
-      ...wrapText(nowLine(o.status, tz, o.now, bookings, o.turn ?? null), screenTextWidth()),
+      ...wrapText(nowLine(o.status, tz, o.now, bookings, o.turn ?? null, o.mismatch), screenTextWidth()),
       ...wrapText(`Maintenance mode: ${mode ? "on. No turns start, and bookings are cancelled as they start." : "off."}`, screenTextWidth()),
       "",
       `Bookings from ${labDay(o.from, tz)} to ${labDay(o.to - 1, tz)}`,
@@ -171,16 +183,16 @@ export function blockChoices(now: number, tz: string) {
 /** Whether there is still something of the booking to cancel. */
 export const isLive = (b: AdminBooking): boolean => b.state === "scheduled" || b.state === "active";
 
-/** The bookings a block would cancel, for the preview only: the service decides. */
+/** The bookings a block would cancel, for the preview only: the service decides. One in a state not known may be among them. */
 export const overlapping = (bookings: AdminBooking[], startAt: number, endAt: number): AdminBooking[] =>
-  bookings.filter((b) => isLive(b) && Date.parse(b.start_at) < endAt && Date.parse(b.end_at) > startAt);
+  bookings.filter((b) => (isLive(b) || b.state === "unknown") && Date.parse(b.start_at) < endAt && Date.parse(b.end_at) > startAt);
 
 export const cancelConfirm = (b: AdminBooking, tz: string): string =>
   `Cancel ${cut(b.owner.display_name)}'s booking on ${onDay(b, tz)}? They are told in the client, and the unused time is credited back.${b.state === "active" ? " Their turn ends after the handover grace." : ""}`;
 
 /** `now` is the service's time. */
 export const endTurnConfirm = (t: CurrentTurn, tz: string, now: number): string =>
-  `End ${cut(t.holder_display_name)}'s ${TURN_KIND[t.kind]} turn, held since ${clockOn(Date.parse(t.started_at), tz, now)}? They are told in the client, and the machine passes on after the handover grace.${t.kind === "booked" ? " The rest of their booking is freed." : ""}`;
+  `End ${cut(t.holder_display_name)}'s ${TURN_KIND[t.kind]}, held since ${clockOn(Date.parse(t.started_at), tz, now)}? They are told in the client, and the machine passes on after the handover grace.${t.kind === "booked" ? " The rest of their booking is freed." : ""}`;
 
 export const maintenanceConfirm = (on: boolean): string =>
   on
@@ -229,5 +241,6 @@ export const ADMIN_BOOKINGS_COPY = {
   end: "End at",
   noTurn: "No one holds the machine.",
   over: "This booking has ended or was cancelled, so there is nothing to cancel.",
+  stateUnknown: `This client does not know the state of this booking. ${MISMATCH}`,
   removed: "This block is already removed.",
 };

@@ -1,6 +1,8 @@
-import type { AdminBackupState, AdminSystemResponse, Alert, SecurityEventListResponse, SecurityEventType } from "@irl/shared";
+import type { Alert, SecurityEventListResponse, SecurityEventType } from "@irl/shared";
+import type { AdminBackupState, AdminSystemResponse } from "../core/replies";
 import { line, stampedLines } from "./audit";
 import { formatStamp } from "./devices";
+import { MISMATCH } from "./greeting";
 import { gib, noReading, tenths } from "./hardware";
 import { screenTextWidth } from "./profile";
 import { formatCount, formatDuration } from "./time";
@@ -35,6 +37,7 @@ export const BACKUP_REASONS: Record<Extract<AdminBackupState, { state: "failing"
   destination_unavailable: "the backup folder could not be written",
   encrypt_failed: "the encryption tool failed",
   overdue: "no backup has run",
+  unknown: "for a reason that this client does not know",
 };
 
 function backupLine(b: AdminBackupState, stamp: (iso: string) => string): string {
@@ -45,6 +48,8 @@ function backupLine(b: AdminBackupState, stamp: (iso: string) => string): string
       return "Last backup: none yet. The first one runs after 3:00 AM.";
     case "ok":
       return `Last backup: ${stamp(b.at)}, ${b.file}.`;
+    case "unknown":
+      return `Last backup: not known. ${MISMATCH}`;
     case "failing":
       return `Backups are failing since ${stamp(b.since)}: ${BACKUP_REASONS[b.error]}. Last good backup: ${b.last_ok_at === null ? "none" : stamp(b.last_ok_at)}.`;
   }
@@ -118,7 +123,7 @@ export function systemView(s: AdminSystemResponse, events: Events | string, name
         ]),
     "",
     "Certificate and backup",
-    "Certificate expiry: not set up yet.",
+    ...wrap(`Certificate expiry: ${s.certificate.state === "unknown" ? `not known. ${MISMATCH}` : "not set up yet."}`),
     ...wrap(backupLine(s.backup, stamp)),
     "",
     "Security events",

@@ -15,6 +15,7 @@ import type { ClientState } from "../../src/core/store";
 import { IRL_RPC_CONTRACT } from "../../src/rpc";
 import { callOp, type Ops } from "../../src/server/ops";
 import { createServerSetup, SETUP_WAIT_MS } from "../../src/server/setup";
+import { statusLine } from "../../src/view/status-line";
 import { createFakeHost } from "../support/fake-host";
 import { startTestService, TEST_CLIENT_VERSION } from "../support/service";
 
@@ -275,4 +276,36 @@ test("a device removed during a session reads as signed out and its stream ends"
   expect(state.service).toBe("signed_out");
   expect(state.status).toBeNull();
   expect(s.t.sharing.hub.count()).toBe(0);
+});
+
+test("PA-423: a status that cannot be read, from the stream or a poll, says that the versions do not match", async () => {
+  const s = await signedIn();
+  let answer: (path: string) => Response | undefined = () => undefined;
+  const { snapshot } = await runSetup({ clock: s.t.clock, dataDir: s.dataDir, fetch: async (req) => answer(new URL(req.url).pathname) ?? s.fetch(req) });
+  await advanceUntil(s.t.clock, async () => (await snapshot()).status !== null);
+  const line = async () => statusLine(await snapshot(), { modelIsIrl: true, modelLabel: "IRL" }, s.t.clock.now());
+  expect(await line()).toBe("IRL · free · nothing booked");
+
+  const frame = (data: unknown) => new TextEncoder().encode(`event: status\ndata: ${JSON.stringify(data)}\n\n`);
+  let push: (data: unknown) => void = () => {};
+  const body = () => new ReadableStream<Uint8Array>({ start: (c) => void (push = (data) => c.enqueue(frame(data))) });
+  let polls: Response | null = null;
+  answer = (path) => (path === "/api/client/events" ? new Response(body(), { headers: { "content-type": "text/event-stream" } }) : path === "/api/client/status" ? polls?.clone() : undefined);
+  s.t.sharing.hub.closeAll();
+  s.t.clock.advance(40_000);
+  await advanceUntil(s.t.clock, async () => (push({ type: "status", status: { machine: "of another shape" } }), (await snapshot()).service === "mismatch"));
+  expect(await line()).toBe("IRL · client and service versions do not match · run irl-update");
+
+  // An event of an unknown type changes nothing, and a status that can be read ends it.
+  const good = (await (await s.t.app.request("/api/client/status", { headers: { authorization: `Bearer ${s.a.key}` } })).json()) as object;
+  push({ type: "of_a_later_release" });
+  push({ type: "status", status: good });
+  await advanceUntil(s.t.clock, async () => (await snapshot()).service === "ok");
+  polls = Response.json({ error: { code: "of_a_later_release", message: "Not here." } }, { status: 403 });
+  answer = (path) => (path === "/api/client/events" ? new Response(null, { status: 500 }) : path === "/api/client/status" ? polls!.clone() : undefined);
+  s.t.clock.advance(40_000);
+  await advanceUntil(s.t.clock, async () => (await snapshot()).service === "mismatch");
+  // With a status of 500 and above the service itself failed.
+  polls = Response.json({ error: { code: "of_a_later_release", message: "Not now." } }, { status: 503 });
+  await advanceUntil(s.t.clock, async () => (await snapshot()).service === "unreachable");
 });

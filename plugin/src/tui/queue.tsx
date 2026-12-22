@@ -1,8 +1,10 @@
 import type { ReleaseResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import { createMemo, For } from "solid-js";
+import { isKnown } from "../core/replies";
 import type { ClientState } from "../core/store";
 import { BOOKING_COPY, releaseText } from "../view/booking";
+import { MISMATCH } from "../view/greeting";
 import { queueScreen } from "../view/queue";
 import { ask } from "./book";
 import type { Scope } from "./booking-scope";
@@ -24,11 +26,11 @@ export function createQueueScreen(ctx: Plugin.Context, irl: IrlClient, choice: C
     void irl.call(op, { user_id: userId }).then((r) => void (r.ok || error(r.message)));
   };
   const keys: Plugin.KeymapCommand[] = [
-    { id: "irl.queue.join", title: "Join the queue", bind: "j", run: queue("join_queue", (s) => s.queue.your_position === null && !s.machine.held_by_you) },
+    { id: "irl.queue.join", title: "Join the queue", bind: "j", run: queue("join_queue", (s) => s.queue.your_position === null && !s.machine.held_by_you && isKnown(s)) },
     { id: "irl.queue.leave", title: "Leave the queue", bind: "l", run: queue("leave_queue", (s) => s.queue.your_position !== null) },
   ];
   const render = () => {
-    const lines = createMemo(() => queueScreen(state()?.status ?? null, now()));
+    const lines = createMemo(() => queueScreen(state()?.status ?? null, now(), state()?.service === "mismatch"));
     return (
       <box flexDirection="column" paddingLeft={2} paddingTop={1}>
         <For each={lines()}>{(line) => <text>{line}</text>}</For>
@@ -42,8 +44,10 @@ export function createQueueScreen(ctx: Plugin.Context, irl: IrlClient, choice: C
     /** "Keep it" is selected first (PA-108). */
     async release(): Promise<void> {
       const status = state()?.status;
-      if (!status) return error(BOOKING_COPY.holdingUnknown);
+      const notRead = `${BOOKING_COPY.notReleased} ${MISMATCH}`;
+      if (!status) return error(state()?.service === "mismatch" ? notRead : BOOKING_COPY.holdingUnknown);
       const turn = status.your_turn;
+      if (!turn && !isKnown(status)) return error(notRead);
       if (!turn) return ctx.ui.toast.show({ message: BOOKING_COPY.notHolding, variant: "info" });
       const at = scope.account();
       const pressed = await ask(ctx, choice, scope, releaseText(turn.kind), 1);

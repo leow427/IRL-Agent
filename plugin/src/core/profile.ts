@@ -1,8 +1,8 @@
-import type { ProfileResponse } from "@irl/shared";
 import { type AcceptedProfile, PROFILE_CHANGED } from "../view/profile";
 import { IrlApiError, type IrlApi } from "./api";
 import { type Clock, within } from "./clock";
 import type { ClientStorage } from "./file-storage";
+import type { ProfileResponse } from "./replies";
 
 /** A session waits at most this long for the profile, then uses the accepted copy (PA-92). */
 export const PROFILE_WAIT_MS = 3000;
@@ -58,7 +58,9 @@ export function createProfile(d: { api: IrlApi; storage: ClientStorage; clock: C
   /** Stores the accepted copy for `userId`, unless another account has signed in meanwhile. */
   async function store(p: ProfileResponse, userId: number | null): Promise<void> {
     const { body, digest, updated_at, updated_by, updated_by_device } = p;
-    if (userId !== null && sync() === userId) await d.storage.set(KEY, { digest, body, updated_at, updated_by, updated_by_device, userId } satisfies Accepted);
+    // An actor of a later release is stored as not named, so that no later client reads "unknown" for a value (PA-423).
+    const by = updated_by === "unknown" ? null : updated_by;
+    if (userId !== null && sync() === userId) await d.storage.set(KEY, { digest, body, updated_at, updated_by: by, updated_by_device, userId } satisfies Accepted);
   }
   /** Reads the profile. `asking` is the question's own read, whose change counts as asked about. */
   async function current(asking = false): Promise<ProfileResponse> {

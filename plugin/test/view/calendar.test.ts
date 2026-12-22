@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import type { CalendarResponse } from "@irl/shared";
+import type { CalendarResponse } from "../../src/core/replies";
 import { CALENDAR_KEYS, calendarScreen, DEFAULT_ROWS, moveView, openView, shownDays, slotDetails, type View, weekGrid } from "../../src/view/calendar";
 import { widthOf } from "../../src/view/width";
 import { booking, TZ } from "../support/status-fixtures";

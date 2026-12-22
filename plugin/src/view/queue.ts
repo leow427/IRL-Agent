@@ -1,4 +1,5 @@
-import type { StatusResponse } from "@irl/shared";
+import { isKnown, type StatusResponse } from "../core/replies";
+import { MISMATCH } from "./greeting";
 import { screenTextWidth } from "./profile";
 import { formatLabTime } from "./time";
 import { cutName, fitLine, wrapText } from "./width";
@@ -11,6 +12,7 @@ function holderLine(s: StatusResponse, now: number): string {
   if (m.phase === "maintenance") return "The machine is down for maintenance.";
   if (m.held_by_you) return `You hold the machine${m.turn?.kind === "booked" ? ", booked" : ""}${until}.`;
   if (m.holder !== null) return `${cutName(m.holder.display_name)} holds the machine${until}.`;
+  if (!isKnown(s)) return `What the machine does is not known. ${MISMATCH}`;
   if (m.offer !== null) return `The machine is offered to ${m.offer.to_you ? "you" : cutName(m.offer.display_name)}.`;
   if (m.reserved !== null) return `The machine is reserved for ${m.reserved.yours ? "you" : cutName(m.reserved.owner.display_name)} until ${time(m.reserved.end_at)}.`;
   if (m.phase === "handover") return "The machine is changing hands.";
@@ -22,15 +24,18 @@ function holderLine(s: StatusResponse, now: number): string {
  * status the service sends. `j` joins and `l` leaves, offered only when they apply. Names are cut, as the status line
  * cuts them, so the words and times after a name stay on screen.
  */
-export function queueScreen(s: StatusResponse | null, now: number): string[] {
-  if (s === null) return [...wrapText("The queue cannot be shown: the lab service cannot be reached, or you are not signed in.", screenTextWidth()), "", "Escape: back"];
+export function queueScreen(s: StatusResponse | null, now: number, mismatch = false): string[] {
+  if (s === null) {
+    const why = mismatch ? `The queue cannot be shown. ${MISMATCH}` : "The queue cannot be shown: the lab service cannot be reached, or you are not signed in.";
+    return [...wrapText(why, screenTextWidth()), "", "Escape: back"];
+  }
   const time = (iso: string) => formatLabTime(Date.parse(iso), s.time_zone, now);
   const { entries, your_position } = s.queue;
   const next = s.next_booking;
   const lines = [
     `The machine and its queue · times in the lab's zone, ${s.time_zone}`,
     "",
-    holderLine(s, now),
+    ...wrapText(holderLine(s, now), screenTextWidth()),
     "",
     ...(entries.length === 0
       ? ["Nobody is waiting."]
@@ -38,7 +43,7 @@ export function queueScreen(s: StatusResponse | null, now: number): string[] {
     "",
     next === null ? "Nothing is booked next." : `Booked next: ${next.yours ? "you" : cutName(next.owner.display_name)}, ${time(next.start_at)} to ${time(next.end_at)}.`,
     "",
-    your_position !== null ? "l: leave the queue · Escape: back" : s.machine.held_by_you ? "Escape: back" : "j: join the queue · Escape: back",
+    your_position !== null ? "l: leave the queue · Escape: back" : s.machine.held_by_you || !isKnown(s) ? "Escape: back" : "j: join the queue · Escape: back",
   ];
   return lines.map((l) => fitLine(l, screenTextWidth()));
 }

@@ -72,7 +72,7 @@ const AUDIT_SENTENCES: Record<AuditAction, (w: Words, e: AuditEntry) => string> 
   "audit.checkpoint": (w) => `${w.who} removed ${w.details.removed_count === 1 ? "1 entry" : `${w.detail("removed_count")} entries`} older than the audit log keeps.`,
   "booking.cancelled": (w) =>
     `${w.who} cancelled ${w.whose(w.details.owner_user_id)} booking ${w.id} ${w.details.state_before === "active" ? "while it was running" : "before it started"}.`,
-  "turn.ended": (w) => `${w.who} ended ${w.whose(w.details.holder_user_id)} ${w.details.kind === "walk_up" ? "walk-up" : "booked"} turn ${w.id}.`,
+  "turn.ended": (w) => `${w.who} ended ${w.whose(w.details.holder_user_id)} ${w.details.kind === "walk_up" ? "walk-up " : w.details.kind === "booked" ? "booked " : ""}turn ${w.id}.`,
   "maintenance.mode_changed": (w) => `${w.who} turned maintenance mode ${w.details.on ? "on" : "off"}.`,
   "maintenance.block_created": (w) =>
     `${w.who} blocked out ${w.time("start_at")} to ${w.time("end_at")} for maintenance (block ${w.id})${w.details.cancelled_count ? `, which cancelled ${plural(w.detail("cancelled_count"), "booking")}` : ""}.`,
@@ -101,7 +101,7 @@ export function auditSentence(e: AuditEntry, names: ReadonlyMap<number, string>,
   if (sentence === undefined) return line([e.action, Object.entries(e.details).map(([k, v]) => `${k} ${v}`).join(", ")].filter(Boolean).join(" "));
   const account = (id: Value | undefined) => (id == null ? "an unknown account" : (names.get(Number(id)) ?? `account ${id}`));
   const detail = (key: string) => String(e.details[key] ?? "unknown");
-  const who = e.actor_kind === "user" ? account(e.actor_user_id) : e.actor_kind === "setup" ? "The setup tool" : "The service";
+  const who = e.actor_kind === "user" ? account(e.actor_user_id) : e.actor_kind === "setup" ? "The setup tool" : e.actor_kind === "system" ? "The service" : "An unknown actor";
   return line(
     sentence(
       {

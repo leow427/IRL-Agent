@@ -1,6 +1,7 @@
 export * from "./openai";
 export * from "./chat";
 export * from "./errors";
+export * from "./tolerant";
 export * from "./api/device";
 export * from "./api/client";
 export * from "./api/admin";

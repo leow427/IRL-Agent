@@ -1,7 +1,7 @@
 import type { SettingInfo } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
 import type { RpcOps } from "../rpc-ops";
-import { allowedRange, confirmFor, parseSettingInput, refusalText, settingInput, SETTINGS_COPY as COPY, settingsView } from "../view/settings";
+import { allowedRange, confirmFor, isEditable, parseSettingInput, refusalText, settingInput, SETTINGS_COPY as COPY, settingsView } from "../view/settings";
 import { createListActions } from "./admin-actions";
 import { adminListScreen, type ListCtx, read } from "./admin-list";
 import { ask } from "./book";
@@ -101,6 +101,7 @@ export function createAdminSettingsScreen(ctx: Plugin.Context, irl: IrlClient, c
       run: (c) => {
         const s = selected(c);
         if (s === undefined || busy()) return false;
+        if (!isEditable(s)) return c.say(COPY.notEditable);
         return s.unit === "text" ? editText(c, s) : once(() => edit(c, s));
       },
     },
@@ -113,6 +114,7 @@ export function createAdminSettingsScreen(ctx: Plugin.Context, irl: IrlClient, c
         run: (c) => {
           const s = selected(c);
           if (s === undefined || Bun.deepEquals(s.value, s.default)) return false;
+          if (!isEditable(s)) return c.say(COPY.notEditable);
           return once(() => restore(c, s));
         },
       },

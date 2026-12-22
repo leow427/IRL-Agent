@@ -1,7 +1,8 @@
-import type { BookingInfo, BookingResponse, CalendarResponse, OwnBookingsResponse, ProjectListResponse } from "@irl/shared";
+import type { ProjectListResponse } from "@irl/shared";
 import type { ScrollBoxRenderable } from "@opentui/core";
 import type { Plugin } from "@opencode/plugin/tui";
 import { createMemo, createSignal, For } from "solid-js";
+import type { BookingInfo, BookingResponse, CalendarResponse, OwnBookingsResponse } from "../core/replies";
 import { BOOKING_COPY, CALENDAR_SPAN_DAYS, bookConfirm, bookingChoices, bookScreen, cancelText, extendOptions, runningBooking, upcoming } from "../view/booking";
 import type { CardText } from "../view/cards";
 import { formatDay, formatHours, formatLabTime, formatLocalTime, labInstant } from "../view/time";
@@ -131,6 +132,7 @@ export function createBookScreen(ctx: Plugin.Context, irl: IrlClient, choice: Ch
 
   /** Asks first, with "Keep it" selected (PA-108). */
   async function cancel(b: BookingInfo, tz: string): Promise<void> {
+    if (b.state === "unknown") return toast(BOOKING_COPY.stateUnknown, "error");
     const at = scope.account();
     const pressed = await ask(ctx, choice, scope, cancelText(b, tz), 1);
     if (pressed !== 0 || at === null || scope.account() !== at) return;
@@ -147,6 +149,7 @@ export function createBookScreen(ctx: Plugin.Context, irl: IrlClient, choice: Ch
     const { at, now, cal, own } = r;
     const b = runningBooking(own, now);
     if (b === null) return toast(BOOKING_COPY.noRunning);
+    if (b.state === "unknown") return toast(BOOKING_COPY.stateUnknown, "error");
     const currentEnd = Date.parse(b.end_at);
     const ends = bookingChoices(now, cal.time_zone, cal.rules, own, cal).ends(currentEnd);
     if (ends.length === 0) return toast(BOOKING_COPY.cannotExtend);

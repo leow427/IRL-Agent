@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import type { StatusResponse, StreamEvent } from "@irl/shared";
 import { removeDevice } from "../../../service/src/identity/devices";
 import { flush } from "../../../service/test/support/wait";
 import { createIrlApi } from "../../src/core/api";
 import { createLiveStatus } from "../../src/core/live-status";
+import type { StatusResponse, StreamEvent } from "../../src/core/replies";
 import { createStore } from "../../src/core/store";
 import { startTestService, TEST_CLIENT_VERSION } from "../support/service";
 
@@ -260,4 +260,15 @@ test("a poll waiting for its answer is not sent again, and its answer is dropped
   release();
   await h.run(500);
   expect(h.seen.statuses.length).toBe(fromStream);
+});
+
+test("PA-423: an event other than a status that cannot be read is skipped, and is no mismatch", async () => {
+  const h = harness();
+  const frame = (data: unknown) => `event: x\ndata: ${JSON.stringify(data)}\n\n`;
+  const text = frame({ type: "queue_removed" }) + frame({ type: "queue_removed", reason: "contact_timeout" });
+  h.net.eventsAnswer = () => new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode(text)) }), { headers: { "content-type": "text/event-stream" } });
+  h.live.start();
+  await h.run(500);
+  expect(h.seen.events).toEqual([{ type: "queue_removed", reason: "contact_timeout" }]);
+  expect(h.seen.statuses.filter((s) => s.status === null)).toEqual([]);
 });

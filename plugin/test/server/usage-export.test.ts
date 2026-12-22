@@ -87,3 +87,38 @@ test("a key another window stores while the records are read saves nothing of th
   });
   expect(readdirSync(folder)).toEqual([]);
 });
+
+test("PA-423: the export holds the reply as the service sent it, with values and fields of a later release", async () => {
+  const s = await pluginService(cleanups);
+  let sent: unknown;
+  const inner = s.fetch;
+  s.fetch = async (req: Request) => {
+    const res = await inner(req);
+    if (new URL(req.url).pathname !== "/api/client/usage") return res;
+    const reply = (await res.json()) as UsageResponse;
+    sent = { ...reply, account: { ...reply.account, role: "guest" }, profile: { ...reply.profile, updated_by: "parent" }, badges: ["laser"] };
+    return Response.json(sent);
+  };
+  const w = await pluginWindow(s, cleanups);
+  const folder = mkdtempSync(join(tmpdir(), "irl-usage-"));
+  cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
+  const saved = await w.call("save_usage", { user_id: s.b.user.id, folder });
+  expect(saved).toMatchObject({ ok: true });
+  expect(JSON.parse(readFileSync(saved.output.path, "utf8"))).toEqual(sent);
+});
+
+test("PA-423: a role of a later release is shown as unknown and never stored", async () => {
+  const s = await pluginService(cleanups);
+  const inner = s.fetch;
+  s.fetch = async (req: Request) => {
+    const res = await inner(req);
+    if (new URL(req.url).pathname !== "/api/client/me") return res;
+    const me = (await res.json()) as { user: object };
+    return Response.json({ ...me, user: { ...me.user, role: "guest" } });
+  };
+  for (let i = 0; i < 2; i++) {
+    const w = await pluginWindow(s, cleanups);
+    while ((await w.snapshot()).account?.role !== "unknown") await Bun.sleep(1);
+    expect(await s.storage.get("account")).toEqual({ userId: s.b.user.id, displayName: "Person B" });
+  }
+});

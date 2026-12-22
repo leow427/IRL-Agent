@@ -1,5 +1,6 @@
-import type { AdminBooking, AdminCurrentTurnResponse, MaintenanceBlock, MaintenanceResponse } from "@irl/shared";
+import type { MaintenanceBlock, MaintenanceResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin/tui";
+import type { AdminBooking, AdminCurrentTurnResponse } from "../core/replies";
 import type { ClientState } from "../core/store";
 import { accountNames } from "../view/admin";
 import {
@@ -30,6 +31,8 @@ type Data = { week: number; from: number; to: number; tz: string; now: number; t
 type Ctx = ListCtx<Data, BookingKey>;
 
 const iso = (ms: number) => new Date(ms).toISOString();
+/** Why there is nothing to cancel. */
+const notLive = (b: AdminBooking | undefined) => (b?.state === "unknown" ? COPY.stateUnknown : COPY.over);
 /** The people's names as `accountNames` tells them apart. */
 const namedBookings = (list: AdminBooking[], names: Map<number, string>) => list.map((b) => ({ ...b, owner: { display_name: names.get(b.owner_user_id) ?? b.owner.display_name } }));
 const namedTurn = (t: Turn, names: Map<number, string>): Turn => t && { ...t, holder_display_name: names.get(t.holder_user_id) ?? t.holder_display_name };
@@ -60,7 +63,7 @@ export function createAdminBookingsScreen(ctx: Plugin.Context, irl: IrlClient, c
     if (!r.ok) return c.say(r.message);
     const b = namedBookings(r.value.bookings, c.data.names).find((x) => x.id === listed.id);
     if (b === undefined || !isLive(b)) {
-      c.say(COPY.over);
+      c.say(notLive(b));
       return void c.reload();
     }
     if (await confirmed(c, COPY.cancelTitle, cancelConfirm(b, c.data.tz), COPY.cancelButtons)) await change(c, "admin_cancel_booking", { user_id: c.at, id: b.id });
@@ -151,7 +154,7 @@ export function createAdminBookingsScreen(ctx: Plugin.Context, irl: IrlClient, c
     view: (data) => {
       const status = state()?.status ?? null;
       // The status is live, and can be newer than what was read or older.
-      return adminBookingsView({ ...data, status, now: Math.max(data.now, status === null ? 0 : Date.parse(status.now)) });
+      return adminBookingsView({ ...data, status, mismatch: state()?.service === "mismatch", now: Math.max(data.now, status === null ? 0 : Date.parse(status.now)) });
     },
     actions: [
       turnWeek("earlier", "[", "an earlier week", -1),
@@ -172,7 +175,7 @@ export function createAdminBookingsScreen(ctx: Plugin.Context, irl: IrlClient, c
             return b.removed_at === null ? once(() => remove(c, b)) : c.say(COPY.removed);
           }
           const b = c.data.bookings.find((x) => x.id === id)!;
-          return isLive(b) ? once(() => cancel(c, b)) : c.say(COPY.over);
+          return isLive(b) ? once(() => cancel(c, b)) : c.say(notLive(b));
         },
       },
     ],

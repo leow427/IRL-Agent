@@ -126,10 +126,14 @@ test("a refused request keeps the service's details", async () => {
   expect([err.code, err.status, err.message, err.details]).toEqual(["machine_busy", MACHINE_BUSY_STATUS, "In use.", { queue_position: 1 }]);
 });
 
-test("a reply that does not match its schema fails with invalid_response", async () => {
-  for (const reply of [Response.json({ user: "nobody" }), new Response("<html>", { status: 500 }), new Response("not json")]) {
+test("PA-423: a reply that is not of the service fails with invalid_response, and one of a service that does not match with version_mismatch", async () => {
+  for (const [reply, code] of [
+    [Response.json({ user: "nobody" }), "version_mismatch"],
+    [new Response("<html>", { status: 500 }), "invalid_response"],
+    [new Response("not json"), "invalid_response"],
+  ] as const) {
     const api = createIrlApi({ baseUrl: new URL("https://agent.example.org"), clientVersion: "0.3.0", fetch: async () => reply, key: async () => "k", clock: new FakeClock() });
-    expect(await api.me().catch((e) => [e instanceof IrlApiError, e.code])).toEqual([true, "invalid_response"]);
+    expect(await api.me().catch((e) => [e instanceof IrlApiError, e.code])).toEqual([true, code]);
   }
 });
 
@@ -197,6 +201,10 @@ test("a reported failure names the route without its numbers or its query, and n
   const unreadable = reporting(async () => new Response("secret"));
   await unreadable.api.me().catch(() => {});
   expect(unreadable.failures).toEqual(["GET /api/client/me unreadable_200"]);
+  // PA-423: so is an answer of a service that does not match.
+  const other = reporting(async () => Response.json({ user: "nobody" }));
+  await other.api.me().catch(() => {});
+  expect(other.failures).toEqual(["GET /api/client/me unreadable_200"]);
 });
 
 test("a refusal, or a stream its caller closes, is not reported as a failure", async () => {
@@ -340,4 +348,22 @@ test("every call sends the client version, and the key only when there is one", 
   expect((await t.api.me()).user.display_name).toBe("Person A");
   t.ctx.settings.set("client.min_version", "0.4.0", { kind: "setup" });
   expect(await t.api.me().catch((e) => e.code)).toBe("client_too_old");
+});
+
+test("PA-423: a code of a later release keeps the service's message and status, and is no failure below 500", async () => {
+  const later = (status: number) => reporting(async () => Response.json({ error: { code: "lab_closed", message: "The lab is closed today.", details: { until: "Monday" }, more: 1 } }, { status }));
+  for (const status of [409, 503]) {
+    const { api, failures } = later(status);
+    expect(await api.me().catch((e) => [e.code, e.status, e.message, e.details])).toEqual(["unknown", status, "The lab is closed today.", { until: "Monday" }]);
+    expect(failures).toHaveLength(status === 503 ? 1 : 0);
+  }
+});
+
+test("PA-423: a request that an older service does not have is told from a thing that was not found", async () => {
+  const t = service();
+  const a = t.user("Person A");
+  const old = createIrlApi({ baseUrl: new URL("https://agent.example.org"), clientVersion: TEST_CLIENT_VERSION, key: async () => a.key, clock: t.clock, fetch: async (req) => t.app.request("/api/client/of-a-later-release", { method: req.method, headers: req.headers }) });
+  expect(await old.projects().catch((e) => [e.code, e.status, e.message])).toEqual(["not_found", 404, "The lab service does not know this request. It may be older than this client. Tell an admin."]);
+  t.setKey(a.key);
+  expect(await t.api.cancelBooking(9).catch((e) => [e.code, e.message])).toEqual(["not_found", "Booking not found."]);
 });

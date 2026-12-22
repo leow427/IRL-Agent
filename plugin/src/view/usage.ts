@@ -1,5 +1,5 @@
-import type { UsageResponse } from "@irl/shared";
-import { codeLine, deviceLines, formatStamp } from "./devices";
+import type { UsageResponse } from "../core/replies";
+import { codeLine, deviceLines, formatStamp, timesIn } from "./devices";
 import { changeLine, screenTextWidth } from "./profile";
 import { addDays, formatCount, formatHours, formatLabTime, labDay, plural } from "./time";
 import { cutName, fitLine, wrapText } from "./width";
@@ -18,7 +18,8 @@ const stateWords = (state: string) => state.replace(/_/g, " ");
  * turns, and requests, machine time and tokens by project from the daily project totals, over the last 7 and 30 lab days
  * up to `now`, then the bookings, devices and profile. The records themselves are saved to a file with `s`.
  */
-export function usageView(u: UsageResponse, tz: string, now: number): string[] {
+export function usageView(u: UsageResponse, zone: string | null, now: number): string[] {
+  const tz = zone ?? "UTC";
   const today = labDay(now, tz);
   /** The first lab day of the last `n` days, today included. */
   const since = (n: number) => addDays(today, 1 - n);
@@ -48,7 +49,7 @@ export function usageView(u: UsageResponse, tz: string, now: number): string[] {
   const a = u.account;
 
   const lines = [
-    `Your records · times in the lab's zone, ${tz}`,
+    `Your records · ${timesIn(zone)}`,
     "",
     "Account",
     `  ${cutName(a.display_name, 40)} · ${a.role} · since ${labDay(Date.parse(a.created_at), tz)}`,

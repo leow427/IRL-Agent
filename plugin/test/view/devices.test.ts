@@ -75,3 +75,11 @@ test("the remove question says whether signing in again needs a one-time code, w
   const long = { ...mine, name: "D".repeat(64) };
   for (const line of wrapText(DEVICES_COPY.remove(long, { enabled: true, enforced_by_role: true }), choiceTextWidth())) expect(widthOf(line)).toBeLessThanOrEqual(choiceTextWidth());
 });
+
+test("without a status the times are in UTC, and are not called the lab's", () => {
+  const lines = devicesView(list(), null, NOW, 0);
+  expect(lines[0]).toBe("Your devices · times in UTC");
+  expect(lines).toContain("    Enrolled 2026-12-01 3:00 PM · last used 2026-12-14 7:40 PM");
+  expect(DEVICES_COPY.code("ABCD", NOW, null, NOW)).toBe("Code ABCD, valid until 7:45 PM UTC. Enter it on the new laptop.");
+  expect(DEVICES_COPY.code("ABCD", NOW, TZ, NOW)).toBe("Code ABCD, valid until 1:45 PM. Enter it on the new laptop.");
+});

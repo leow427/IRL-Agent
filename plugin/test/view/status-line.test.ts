@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import type { StatusResponse } from "@irl/shared";
 import { formatLocalTime as serviceTime } from "../../../service/src/scheduler/lab-time";
+import type { StatusResponse } from "../../src/core/replies";
 import type { ClientState } from "../../src/core/store";
-import { statusLine, waitLine } from "../../src/view/status-line";
+import { STATUS_LINE_WIDTH, statusLine, waitLine } from "../../src/view/status-line";
 import { formatCountdown, formatDay, formatLocalTime } from "../../src/view/time";
 import { cutName, fitLine, widthOf } from "../../src/view/width";
 import { startTestService } from "../support/service";
@@ -262,6 +262,9 @@ test("the line of `irl run` names who has the machine and the place in line, and
     state({ hold, status: status({ ...inLine, machine: { phase: "offered", offer } }) }),
   ])
     expect(waitLine(s, NOW)).toBeNull();
+  // PA-423: a request that waits without a status that can be read.
+  expect(waitLine(state({ hold, service: "mismatch", status: null }), NOW)).toBe("IRL · client and service versions do not match · run irl-update");
+  expect(waitLine(state({ service: "mismatch", status: null }), NOW)).toBeNull();
 });
 
 test("PA-330: an admin's line ends with the unread alerts when all of it fits in 78 columns", () => {
@@ -280,4 +283,17 @@ test("PA-330: an admin's line ends with the unread alerts when all of it fits in
   // `irl run` never says it.
   const waits = { machine: held(), queue: waiting(["Person B"], true) };
   expect(waitLine({ ...admin(3, waits), hold: { mode: "waiting", count: 1 } }, NOW)).toBe("IRL · in use by Person A · you're 1st in line");
+});
+
+test("PA-423: in a phase of a later release the line says who has the machine, or that the versions do not match", () => {
+  const MISMATCH = "IRL · client and service versions do not match · run irl-update";
+  const drawn = (over: Parameters<typeof state>[0]) => statusLine(state(over), { modelIsIrl: true, modelLabel: "IRL" }, NOW);
+  expect(widthOf(MISMATCH)).toBeLessThanOrEqual(STATUS_LINE_WIDTH);
+  expect(drawn({ service: "mismatch", status: null })).toBe(MISMATCH);
+  expect(drawn({ status: status({ machine: { phase: "unknown" } }) })).toBe(MISMATCH);
+  expect(drawn({ status: status({ machine: { state: "unknown" } }) })).toBe(MISMATCH);
+  expect(drawn({ status: status({ machine: { phase: "unknown", offer: { to_you: true, display_name: "Person B", expires_at: null } } }) })).toBe(MISMATCH);
+  expect(drawn({ status: status({ machine: { phase: "unknown", state: "held", holder: { display_name: "Person C" } } }) })).toBe("IRL · in use by Person C");
+  const mine = { ends_at: null, limit_at: null, quiet_release_at: null, still_here: false };
+  expect(drawn({ status: status({ machine: { phase: "unknown", state: "held" }, your_turn: { ...mine, kind: "unknown" } }) })).toBe("IRL · yours · nobody waiting");
 });

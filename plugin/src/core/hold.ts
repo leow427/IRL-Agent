@@ -1,7 +1,8 @@
-import { ErrorBody, MACHINE_BUSY_STATUS, type StatusResponse, type StreamEvent } from "@irl/shared";
+import { ErrorBody, MACHINE_BUSY_STATUS } from "@irl/shared";
 import { connectionError, IrlApiError, isUnreachable, proxyError, type IrlApi } from "./api";
 import type { RequestClass } from "./classify";
 import { within, type Clock } from "./clock";
+import { isKnown, type StatusResponse, type StreamEvent } from "./replies";
 import type { Store } from "./store";
 
 /** PA-63: the wait for one attempt's response headers. */
@@ -151,6 +152,8 @@ export function createHoldController(deps: HoldDeps): HoldController {
    * broken reply compares it with the count at its start.
    */
   let turnsEnded = 0;
+  /** The start of the turn that last sent the held requests while the machine was in an unknown phase or state (PA-423). */
+  let tried: string | null = null;
   let joining = 0;
   let checking = false;
   let again = false;
@@ -313,7 +316,15 @@ export function createHoldController(deps: HoldDeps): HoldController {
   function decide(s: StatusResponse): void {
     const offered = s.machine.offer?.to_you === true;
     // Held or reserved for the person: their turn, or their own booking (an automatic hold wakes for it too, S-27).
-    if (s.your_turn !== null || s.machine.reserved?.yours === true || (offered && waiting())) return wake();
+    // PA-423: a phase or state of a later release may give a booking or an offer another meaning, so then only the
+    // person's turn or the service's event sends the request. It is sent once in a turn: that phase may refuse its own
+    // holder, and each refusal reads the status again.
+    if (isKnown(s)) {
+      if (s.your_turn !== null || s.machine.reserved?.yours === true || (offered && waiting())) return wake();
+    } else if (s.your_turn !== null) {
+      const turn = s.machine.turn?.started_at ?? "";
+      if (turn !== tried) return void ((tried = turn), wake());
+    }
     // Lost place: removed for no contact, a /queue leave, or another window's cancel.
     if (waiting() && s.queue.your_position === null && !offered) pause();
   }
