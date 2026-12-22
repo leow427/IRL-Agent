@@ -134,6 +134,22 @@ test("Review Focus 2: setup finishes within 3 seconds when the service hangs, wi
   expect((await snapshot()).service).toBe("unreachable");
 });
 
+test("a certificate that is not accepted has its own state, from setup on and in the polls", async () => {
+  const s = await signedIn();
+  const down = { on: true };
+  const polls: string[] = [];
+  const fetch = (req: Request) => (new URL(req.url).pathname === "/api/client/status" && polls.push(req.url), down.on ? Promise.reject(Object.assign(new TypeError("expired"), { code: "CERT_HAS_EXPIRED" })) : s.fetch(req));
+  const { snapshot } = await runSetup({ clock: s.t.clock, fetch, dataDir: s.dataDir });
+  expect((await snapshot()).service).toBe("certificate");
+  const { length } = polls;
+  s.t.clock.advance(5000);
+  await until(() => polls.length > length);
+  await flush();
+  expect((await snapshot()).service).toBe("certificate");
+  down.on = false;
+  await advanceUntil(s.t.clock, async () => (await snapshot()).service === "ok");
+});
+
 test("without a key, setup starts no stream and the state is signed_out", async () => {
   const s = await signedIn();
   const dataDir = tempDir();

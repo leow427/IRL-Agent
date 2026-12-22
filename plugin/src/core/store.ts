@@ -6,8 +6,8 @@ import type { CalendarResponse, DeviceInfo, StatusResponse } from "@irl/shared";
  */
 export type ClientState = {
   account: { userId: number; displayName: string; role: "staff" | "admin"; limitedUntil: string | null } | null;
-  /** `connecting`: a key exists and the first contact with the service has not settled the state yet (PA-104). */
-  service: "ok" | "unreachable" | "client_too_old" | "signed_out" | "not_started" | "connecting";
+  /** `certificate`: unreachable, because the service's certificate was not accepted. `connecting`: a key exists and the first contact with the service has not settled the state yet (PA-104). */
+  service: "ok" | "unreachable" | "certificate" | "client_too_old" | "signed_out" | "not_started" | "connecting";
   updateAvailable: string | null;
   status: StatusResponse | null;
   hold: { mode: "waiting" | "paused"; count: number } | null;

@@ -426,7 +426,7 @@ test("PA-90: the stored display name greets at once, and the greeting stays unti
 
   const w = await window(s, dir);
   await advanceUntil(s, async () => (await w.snapshot()).service === "ok");
-  await w.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "queue" });
+  await w.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "steer" });
   expect((await w.snapshot()).greeting).not.toBeNull();
   expect((await w.request()).status).toBe(200);
   expect((await w.snapshot()).greeting).toBeNull();
@@ -622,7 +622,7 @@ test("PA-402: a request cancelled in one folder leaves the queue only once none 
   const one = await window(s, dir);
   const two = await window(s, dir);
   for (const w of [one, two]) {
-    await w.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "queue" });
+    await w.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "steer" });
     void w.request();
     while ((await w.snapshot()).hold?.mode !== "waiting") await Bun.sleep(1);
   }

@@ -69,6 +69,23 @@ test("4.7: the holder's parallel requests are served one at a time and a waiting
   expect(requestRows().map((r) => r.turn_id)).toEqual([oldTurn.id, admitted.turn.id]);
 });
 
+test("PA-407: a request refused because its turn ended carries no Retry-After, also while the engine is not loaded", async () => {
+  const fake = await useFake({ kind: "hang" });
+  const a = t.user("Person A");
+  const first = chat(a.key);
+  await until(() => fake.received.length === 1);
+  const second = chat(a.key);
+  await until(() => t.ctx.upstreamSlot.waiting() === 1);
+  t.probe.setState("unreachable");
+  await t.sharing.model.probeOnce();
+  await call(t.app, "POST", "/api/client/release", { key: a.key });
+  t.clock.advance(60_000);
+  await first;
+  const res = await second;
+  expect((await res.json()).error).toEqual({ code: "turn_ended", message: "Your turn ended before this request started." });
+  expect(res.headers.get("retry-after")).toBeNull();
+});
+
 test("machine_busy details carry reason, free_at, free_at_may_move and queue_position", async () => {
   await useFake(sseCompletion("hi"));
   const a = t.user("Person A");

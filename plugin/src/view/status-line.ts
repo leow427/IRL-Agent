@@ -49,6 +49,8 @@ function line(s: ClientState, ui: { modelIsIrl: boolean; modelLabel: string }, n
       return "IRL · update needed · run irl-update";
     case "unreachable":
       return "IRL · cannot reach the lab service · retrying";
+    case "certificate":
+      return "IRL · the lab's certificate was not accepted · retrying";
   }
   if (s.hold?.mode === "paused") return "IRL · paused · your turn ended · press Enter to rejoin";
   // In contact, but the first status has not arrived yet.

@@ -55,13 +55,14 @@ async function setup(opts: { signedIn?: boolean; eventsDown?: boolean; env?: Rec
   const sent: Array<{ method: string; path: string; headers: Record<string, string>; init?: { timeout?: false } }> = [];
   /**
    * `chatGate`, when set, holds a model request's reply after the service has answered. `eventsDown` and `statusDown`
-   * make the stream and the status requests fail as a network error.
+   * make the stream and the status requests fail as a network error, and `chatDown` the model requests, with its code.
    */
-  const net = { chatGate: null as Promise<void> | null, eventsDown: opts.eventsDown ?? false, statusDown: false };
+  const net = { chatGate: null as Promise<void> | null, eventsDown: opts.eventsDown ?? false, statusDown: false, chatDown: null as string | null };
   const fetch = async (req: Request, init?: { timeout?: false }) => {
     const path = new URL(req.url).pathname;
     sent.push({ method: req.method, path, headers: Object.fromEntries(req.headers), init });
     if ((path === "/api/client/events" && net.eventsDown) || (path === "/api/client/status" && net.statusDown)) throw new TypeError("network down");
+    if (path === CHAT && net.chatDown) throw Object.assign(new TypeError(`failed: ${req.url}`), { code: net.chatDown });
     const res = await t.app.fetch(req);
     if (path === CHAT && net.chatGate) await net.chatGate;
     return res;
@@ -90,7 +91,7 @@ async function setup(opts: { signedIn?: boolean; eventsDown?: boolean; env?: Rec
   });
   const snapshot = () => host.rpcCall("irl", "snapshot", {}) as Promise<ClientState>;
   const chats = () => sent.filter((s) => s.path === CHAT);
-  return { t, a, b, host, sent, chats, run, httpEvent, snapshot, net, cleanup };
+  return { t, a, b, dataDir, host, sent, chats, run, httpEvent, snapshot, net, cleanup };
 }
 
 test("IRL requests carry the key and the version, and lose OpenCode's identifying headers", async () => {
@@ -187,7 +188,7 @@ test("a typed prompt's refused request joins the queue, an agent's pauses, and t
   expect(automatic.response?.status).toBe(400);
 
   // A prompt the person types makes the next request an instruction, which joins the queue (S-18).
-  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "queue" });
+  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "steer" });
   const instruction = s.httpEvent(IRL);
   const waiting = s.host.fireSession("http.request", instruction);
   await until(() => s.chats().length === 2);
@@ -204,7 +205,7 @@ test("PA-106: an interrupt of the session cancels its held request and leaves th
   const s = await setup();
   await s.run(500);
   expect((await call(s.t.app, "POST", CHAT, { key: s.a.key, body: BODY })).status).toBe(200);
-  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "queue" });
+  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "steer" });
   const instruction = s.httpEvent(IRL);
   const held = s.host.fireSession("http.request", instruction);
   await until(() => s.chats().length === 1);
@@ -238,6 +239,125 @@ test("PA-106: an interrupt of the session cancels its held request and leaves th
   expect(s.chats().length).toBe(1);
 });
 
+test("PA-404: OpenCode's retry of a lost instruction joins the queue, and a later request of the agent does not", async () => {
+  const s = await setup();
+  await s.run(500);
+  const prompt = () => s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "steer" });
+  const base = { id: "evt_1", created: s.t.clock.now(), durable: { aggregateID: "ses_root", seq: 1, version: 1 as const } };
+  const error = { type: "provider.internal", message: "gone" };
+  const scheduled: Plugin.SessionRetryScheduled = { ...base, type: "session.retry.scheduled", data: { sessionID: "ses_root", assistantMessageID: "msg_2", attempt: 2, at: s.t.clock.now() + 2000, error } };
+  const failed: Plugin.SessionExecutionFailed = { ...base, type: "session.execution.failed", data: { sessionID: "ses_root", error } };
+  const succeeded: Plugin.SessionExecutionSucceeded = { ...base, type: "session.execution.succeeded", data: { sessionID: "ses_root" } };
+  const interrupted: Plugin.SessionExecutionInterrupted = { ...base, type: "session.execution.interrupted", data: { sessionID: "ses_root", reason: "user" } };
+  /** Loses one request, and returns what the next one does after `events` while Person A holds the machine. */
+  const afterLoss = async (...events: Plugin.OpenCodeEvent[]) => {
+    s.net.chatDown = "ECONNREFUSED";
+    const lost = s.httpEvent(IRL);
+    await s.host.fireSession("http.request", lost);
+    expect(lost.response?.status).toBe(503);
+    s.net.chatDown = null;
+    for (const e of events) s.host.emitEvent(e);
+    await flush();
+    const held = s.host.fireSession("http.request", s.httpEvent(IRL));
+    const sent = s.chats().length;
+    await until(() => s.chats().length > sent);
+    await s.run(500);
+    const { hold } = await s.snapshot();
+    await s.host.rpcCall("irl", "call", { op: "cancel_hold", input: {} });
+    await held;
+    return hold?.mode;
+  };
+  expect((await call(s.t.app, "POST", CHAT, { key: s.a.key, body: BODY })).status).toBe(200);
+  await prompt();
+  expect(await afterLoss(scheduled)).toBe("waiting");
+  // Once the run has ended, nothing the agent sends later joins by itself.
+  for (const ended of [failed, succeeded, interrupted]) {
+    await prompt();
+    expect(await afterLoss(scheduled, ended)).toBe("paused");
+  }
+  // A request of the agent's own is no instruction when it is retried either.
+  expect(await afterLoss(scheduled)).toBe("paused");
+});
+
+test("PA-404: a reply cut by the end of the person's turn is retried as the agent's request, which joins nothing", async () => {
+  const s = await setup();
+  await s.run(500);
+  // The engine answers a part and goes on until the service cuts the reply.
+  const { engine } = s.t.ctx;
+  s.t.ctx.engine = {
+    chat: async (_, signal) => {
+      const start = new TextEncoder().encode((sseCompletion("hi") as { events: string[] }).events[0]!);
+      return new Response(new ReadableStream({ start: (c) => (c.enqueue(start), signal.addEventListener("abort", () => c.error(signal.reason))) }), { headers: { "content-type": "text/event-stream" } });
+    },
+  };
+  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "steer" });
+  const cut = s.httpEvent(IRL);
+  cut.request = new Request(cut.request, { body: JSON.stringify({ ...BODY, stream: true }) });
+  await s.host.fireSession("http.request", cut);
+  const text = cut.response!.text();
+  await call(s.t.app, "POST", "/api/client/release", { key: s.b.key });
+  await s.run(60_000);
+  expect(await text).toContain("Your turn ended before this reply finished.");
+  s.t.ctx.engine = engine;
+  expect((await call(s.t.app, "POST", CHAT, { key: s.a.key, body: BODY })).status).toBe(200);
+  s.host.emitEvent({ id: "evt_1", created: 0, type: "session.retry.scheduled", durable: { aggregateID: "ses_root", seq: 1, version: 1 }, data: { sessionID: "ses_root", assistantMessageID: "msg_2", attempt: 2, at: 0, error: { type: "provider.internal", message: "cut" } } });
+  await flush();
+  const held = s.host.fireSession("http.request", s.httpEvent(IRL));
+  await until(() => s.chats().length === 2);
+  await s.run(500);
+  expect((await s.snapshot()).hold?.mode).toBe("paused");
+  expect(s.sent.some((r) => r.method === "POST" && r.path === "/api/client/queue")).toBe(false);
+  await s.host.rpcCall("irl", "call", { op: "cancel_hold", input: {} });
+  await held;
+});
+
+test("PA-409: a prompt in OpenCode's queue is an instruction once it is delivered, by the hook or by the event", async () => {
+  const s = await setup();
+  await s.run(500);
+  expect((await call(s.t.app, "POST", CHAT, { key: s.a.key, body: BODY })).status).toBe(200);
+  const mode = async () => {
+    const sent = s.chats().length;
+    const held = s.host.fireSession("http.request", s.httpEvent(IRL));
+    await until(() => s.chats().length > sent);
+    await s.run(500);
+    const { hold } = await s.snapshot();
+    await s.host.rpcCall("irl", "call", { op: "cancel_hold", input: {} });
+    await held;
+    return hold?.mode;
+  };
+  const queue = (messageID: string) => s.host.fireSession("prompt", { sessionID: "ses_root", messageID, prompt: { text: "next" }, delivery: "queue" });
+  const context = (id: string) =>
+    s.host.fireSession("context", { sessionID: "ses_root", agent: "build", model: IRL, system: [], messages: [{ id, role: "user", content: [] }], options: {}, tools: {} });
+  await queue("msg_1");
+  await context("msg_0");
+  expect(await mode()).toBe("paused");
+  await context("msg_1");
+  expect(await mode()).toBe("waiting");
+  await s.host.inbox("delivered", "ses_root", "msg_1");
+  expect(await mode()).toBe("paused");
+  await queue("msg_2");
+  await s.host.inbox("delivered", "ses_root", "msg_2");
+  expect(await mode()).toBe("waiting");
+  await queue("msg_3");
+  await s.host.inbox("cancelled", "ses_root", "msg_3");
+  await context("msg_3");
+  expect(await mode()).toBe("paused");
+});
+
+test("PA-408: failures go to a file with the time, the operation and the code only, and a certificate is named", async () => {
+  // The plugin's own calls are written too: here the event stream.
+  const s = await setup({ eventsDown: true });
+  await flush();
+  s.net.chatDown = "CERT_HAS_EXPIRED";
+  const event = s.httpEvent(IRL);
+  await s.host.fireSession("http.request", event);
+  expect(event.response?.status).toBe(503);
+  expect(((await event.response!.json()) as { error: { message: string } }).error.message).toContain("certificate of the lab service was not accepted (CERT_HAS_EXPIRED)");
+  await s.cleanup();
+  const time = new Date(s.t.clock.now()).toISOString();
+  expect(readFileSync(join(s.dataDir, "failures.log"), "utf8")).toBe(`${time} GET /api/client/events Error\n${time} POST /v1/chat/completions CERT_HAS_EXPIRED\n`);
+});
+
 test("the cleanup ends the event subscription", async () => {
   const s = await setup();
   expect(s.host.subscriptions()).toBe(1);
@@ -252,7 +372,7 @@ test("the cleanup answers held requests and those in flight, and a later refusal
   expect((await call(s.t.app, "POST", CHAT, { key: s.a.key, body: BODY })).status).toBe(200);
   const queueCalls = (method: string) => s.sent.filter((r) => r.method === method && r.path === "/api/client/queue").length;
   // One instruction is held in the queue.
-  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "queue" });
+  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "steer" });
   const held = s.httpEvent(IRL);
   const holding = s.host.fireSession("http.request", held);
   await until(() => s.chats().length === 1);
@@ -262,7 +382,7 @@ test("the cleanup answers held requests and those in flight, and a later refusal
   // A second instruction's refusal is on its way when the plugin is unloaded.
   let release: () => void = () => {};
   s.net.chatGate = new Promise((resolve) => (release = resolve));
-  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_2", prompt: { text: "again" }, delivery: "queue" });
+  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_2", prompt: { text: "again" }, delivery: "steer" });
   const inFlight = s.httpEvent(IRL);
   const sending = s.host.fireSession("http.request", inFlight);
   await until(() => s.chats().length === 2);
@@ -284,7 +404,7 @@ test("the cleanup answers held requests and those in flight, and a later refusal
 /** Has A take the machine and B's typed prompt refused, and returns once B waits in the queue. */
 async function bWaits(s: Awaited<ReturnType<typeof setup>>) {
   expect((await call(s.t.app, "POST", CHAT, { key: s.a.key, body: BODY })).status).toBe(200);
-  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "queue" });
+  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "steer" });
   const event = s.httpEvent(IRL);
   const done = s.host.fireSession("http.request", event);
   await until(() => s.chats().length === 1);
@@ -343,7 +463,7 @@ test("`irl run` writes one line to its terminal when the request starts to wait,
   await call(s.t.app, "POST", "/api/client/queue", { key: c.key });
   await s.run(500);
   const event = s.httpEvent(IRL);
-  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "queue" });
+  await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "steer" });
   const done = s.host.fireSession("http.request", event);
   const places = () => readFileSync(tty, "utf8").split("\n").slice(0, -1).map((l) => /^IRL · in use by Person A.* · (you're .* in line)$/.exec(l)?.[1]);
   await until(() => places().length === 1);
@@ -369,7 +489,7 @@ test("`irl run` ends with an error when its turn has ended or its place is lost,
     expect((await call(s.t.app, "POST", CHAT, { key: s.a.key, body: BODY })).status).toBe(200);
     await s.run(500);
     const event = s.httpEvent(IRL);
-    if (kind === "instruction") await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "queue" });
+    if (kind === "instruction") await s.host.fireSession("prompt", { sessionID: "ses_root", messageID: "msg_1", prompt: { text: "hello" }, delivery: "steer" });
     const done = s.host.fireSession("http.request", event);
     if (kind === "instruction") {
       // The store shows the place once the plugin has joined and read the status after it.

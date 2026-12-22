@@ -4,10 +4,11 @@ import { isAbsolute, join } from "node:path";
 import { AckAlertsRequest, AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest, HARDWARE_WINDOWS, type HardwareWindow, USAGE_DAYS, type UsageDays, type ViewerLinkResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { z } from "zod";
-import { createIrlApi, IrlApiError } from "../core/api";
+import { createIrlApi, IrlApiError, isUnreachable } from "../core/api";
 import { createClassifier } from "../core/classify";
 import { buildContext } from "../core/context";
 import { type Clock, within } from "../core/clock";
+import { createFailureLog } from "../core/failure-log";
 import { createFileStorage } from "../core/file-storage";
 import { rewriteHeaders } from "../core/headers";
 import { ATTEMPT_TIMEOUT_MS, createHoldController, errorReply } from "../core/hold";
@@ -55,6 +56,11 @@ const BOOKINGS_SIGNED_OUT = "Sign in to IRL Agent to see the lab's bookings and 
 const BOOKINGS_OTHER_ACCOUNT = "The account that opened this screen is no longer signed in. Open it again.";
 const RECORDS_SIGNED_OUT = "Sign in to IRL Agent to see your records and devices.";
 const NOTICE_SIGNED_OUT = "Sign in to IRL Agent to see the notice and the usage rules.";
+
+const CHAT_OPERATION = "POST /v1/chat/completions";
+
+/** What the status line says while the service does not answer. */
+const awayState = (e: unknown) => (e instanceof IrlApiError && e.code === "certificate" ? "certificate" : "unreachable");
 
 const isRefusal = (code: unknown): code is Refusal => code === "account_disabled" || code === "client_too_old";
 
@@ -104,6 +110,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     // PA-104: the folder and the key are read before the RPC is registered, so the first snapshot is already right.
     const dataDir = deps.env.IRL_DATA_DIR;
     const storage = dataDir ? createFileStorage(dataDir, deps.clock) : null;
+    const failures = dataDir ? createFailureLog(dataDir, deps.clock) : null;
     const key = async () => {
       const value = await storage?.get("device");
       const k = typeof value === "string" ? value : null;
@@ -112,7 +119,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       return k;
     };
     const store = createStore();
-    const api = createIrlApi({ baseUrl: options.serviceUrl, clientVersion: options.clientVersion, fetch: deps.fetch, key, clock: deps.clock });
+    const api = createIrlApi({ baseUrl: options.serviceUrl, clientVersion: options.clientVersion, fetch: deps.fetch, key, clock: deps.clock, onFailure: failures?.record });
     const account = storage
       ? createAccount({
           api,
@@ -157,7 +164,15 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     };
     const loadLimits = () => api.models().then(({ context, output }) => applyLimits({ context, output }));
 
-    const hold = createHoldController({ api, clock: deps.clock, store, send: (req) => deps.fetch(req, { timeout: false }), attemptTimeoutMs: ATTEMPT_TIMEOUT_MS, key });
+    const hold = createHoldController({
+      api,
+      clock: deps.clock,
+      store,
+      send: (req) => deps.fetch(req, { timeout: false }),
+      attemptTimeoutMs: ATTEMPT_TIMEOUT_MS,
+      key,
+      failed: (code) => failures?.record(CHAT_OPERATION, code),
+    });
     // `irl run` draws no status line, and OpenCode drops this process's output, so the launcher names the terminal. The
     // name is empty for a run without one. On Windows it is always the console, and the write fails without one.
     const terminal = deps.env.IRL_RUN_TTY;
@@ -196,7 +211,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       input: z.object({ asking: z.boolean().optional() }),
       run: async (input) => ({
         accepted: await profile.accepted(),
-        current: await profile.current(input.asking).catch((e: unknown) => (e instanceof IrlApiError && e.code === "network" ? null : Promise.reject(e))),
+        current: await profile.current(input.asking).catch((e: unknown) => (isUnreachable(e) ? null : Promise.reject(e))),
       }),
     };
     ops.save_profile = {
@@ -461,8 +476,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         if (e.type === "device_notice") account.addNotices([e.device]);
         else if (e.type !== "status") void toast(e);
       },
-      onStatus: (status, reachable) => {
-        store.update({ status, service: reachable ? "ok" : "unreachable" });
+      onStatus: (status, reachable, error) => {
+        store.update({ status, service: reachable ? "ok" : awayState(error) });
         // A snapshot or a poll only has the hold fetch a fresh status of its own.
         if (status) hold.onEvent({ type: "status", status });
       },
@@ -492,7 +507,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         const code = result.error instanceof IrlApiError ? result.error.code : null;
         if (isRefusal(code)) refuse(code);
         else {
-          store.update({ service: "unreachable" });
+          store.update({ service: awayState(result.error) });
           started = true;
         }
       }
@@ -518,8 +533,21 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     const events = new AbortController();
     void (async () => {
       try {
-        for await (const e of ctx.event.subscribe({ types: ["session.execution.interrupted"], signal: events.signal })) {
-          for (const ac of interrupts.get(e.data.sessionID) ?? []) ac.abort();
+        const types = [
+          "session.inbox.delivered",
+          "session.inbox.cancelled",
+          "session.retry.scheduled",
+          "session.execution.succeeded",
+          "session.execution.failed",
+          "session.execution.interrupted",
+        ] as const;
+        for await (const e of ctx.event.subscribe({ types, signal: events.signal })) {
+          // OpenCode publishes a retry at least 1.6 seconds before it sends the request again.
+          if (e.type === "session.inbox.delivered") classifier.delivered(e.data.inboxID);
+          else if (e.type === "session.inbox.cancelled") classifier.cancelled(e.data.inboxID);
+          else if (e.type === "session.retry.scheduled") classifier.retrying(e.data.sessionID);
+          else classifier.ended(e.data.sessionID);
+          if (e.type === "session.execution.interrupted") for (const ac of interrupts.get(e.data.sessionID) ?? []) ac.abort();
         }
       } catch {
         // The subscription ends with the plugin.
@@ -557,7 +585,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         if (event.model.providerID !== IRL_PROVIDER) delete event.tools[TOOL_NAME];
       }),
       ctx.session.hook("prompt", (e) => (memory.onPrompt(e), classifier.onPrompt(e))),
-      // V-05: the hook never throws, and every reply it makes itself has a status OpenCode does not retry.
+      // V-05: the hook never throws. Of the replies it makes itself, OpenCode retries only a failed connection's 503
+      // (PA-404).
       ctx.session.hook(
         "http.request",
         async (event) => {
@@ -583,7 +612,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
             const projectId = folder === null ? null : await project.forDirectory(folder).catch(() => null);
             rewriteHeaders(headers, { key: k, clientVersion: options.clientVersion, projectId });
             const signal = AbortSignal.any([event.request.signal, interrupt.signal]);
-            const response = await hold.send(new Request(event.request, { headers }), kind, signal);
+            const response = await hold.send(new Request(event.request, { headers }), kind, signal, (as) => event.kind === "primary" && classifier.retryAs(event.sessionID, as));
             event.response = response;
             if (response.ok) {
               void profile.answered();
@@ -608,6 +637,9 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       ctx.session.hook(
         "context",
         async (event) => {
+          // PA-409: OpenCode runs this hook before every primary request, so a delivered prompt is always found in time.
+          // The event serves a prompt that a compaction has already folded into its summary.
+          for (const m of event.messages) if (m.id !== undefined) classifier.delivered(m.id);
           // The key the request goes with is read first, so a key another window stored is adopted before the profile is.
           await key();
           const profileText = await profile.forSession(event.sessionID);
@@ -645,6 +677,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       for (const set of interrupts.values()) for (const ac of set) ac.abort();
       // OpenCode exits right after the cleanup, so the queue leave is awaited, for a bounded time.
       await within(deps.clock, hold.leaving(), SETUP_WAIT_MS);
+      await failures?.settled();
       for (const h of hooks) await h.dispose();
       await tools.dispose();
       await transform.dispose();

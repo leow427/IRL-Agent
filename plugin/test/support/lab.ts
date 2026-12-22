@@ -65,8 +65,8 @@ async function startLaptop(cleanups: Cleanups, name: string, base: string, clock
    */
   const request = async (sessionID: string, text: string, kind: "instruction" | "automatic" = "instruction") => {
     host.addSession({ id: sessionID, location: { directory } });
-    if (kind === "instruction") await host.fireSession("prompt", { sessionID, messageID: "msg_1", prompt: { text }, delivery: "queue" });
-    const context: Plugin.SessionContext = { sessionID, agent: "build", model: IRL, system: [], messages: [], options: {}, tools: {} };
+    if (kind === "instruction") await host.fireSession("prompt", { sessionID, messageID: "msg_1", prompt: { text }, delivery: "steer" });
+    const context: Plugin.SessionContext = { sessionID, agent: "build", model: IRL, system: [], messages: [{ id: "msg_1", role: "user", content: [{ type: "text", text }] }], options: {}, tools: {} };
     await host.fireSession("context", context);
     const messages = [...context.system.map((p) => ({ role: "system", content: p.text })), { role: "user", content: text }];
     const event: Plugin.SessionHttpRequest = {

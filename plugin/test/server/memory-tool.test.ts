@@ -56,7 +56,7 @@ function helpers(s: PluginService, w: Window) {
     return result.content;
   };
   const prompt = (sessionID: string, metadata?: Record<string, unknown>) =>
-    w.host.fireSession("prompt", { sessionID, messageID: "msg_0", prompt: { text: "hi" }, delivery: "queue", ...(metadata ? { metadata } : {}) });
+    w.host.fireSession("prompt", { sessionID, messageID: "msg_0", prompt: { text: "hi" }, delivery: "steer", ...(metadata ? { metadata } : {}) });
   const seed = (text = SEED) => (mkdirSync(join(s.dataDir, "memory"), { recursive: true }), writeFileSync(file, text));
   const toasts = () => w.host.rpcEvents().filter((e) => e.name === "toast").map((e) => (e.data as { message: string }).message);
   const userId = s.b.user.id;

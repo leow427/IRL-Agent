@@ -7,6 +7,7 @@ import { seedBooking } from "../../../service/test/support/sharing-harness";
 import { flush } from "../../../service/test/support/wait";
 import { createIrlApi } from "../../src/core/api";
 import { ATTEMPT_TIMEOUT_MS, createHoldController, type HoldDeps } from "../../src/core/hold";
+import type { RequestClass } from "../../src/core/classify";
 import { createLiveStatus } from "../../src/core/live-status";
 import { parseSse } from "../../src/core/sse";
 import { createStore } from "../../src/core/store";
@@ -89,6 +90,7 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
   const api = createIrlApi({ baseUrl: new URL(BASE), clientVersion: TEST_CLIENT_VERSION, clock: t.clock, key: async () => b.key, fetch });
   const store = createStore();
   const sends: number[] = [];
+  const failed: string[] = [];
   const scripted: Array<(req: Request) => Promise<Response> | Response> = [];
   const holdDeps: HoldDeps = {
     api,
@@ -102,6 +104,7 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
       return next ? next(req) : t.app.fetch(req);
     },
     attemptTimeoutMs: ATTEMPT_TIMEOUT_MS,
+    failed: (code) => void failed.push(code),
   };
   const hold = createHoldController(holdDeps);
   /** The hold of another folder in the same process, with its own state and, if given, another account's key. */
@@ -109,7 +112,7 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
     const store = createStore();
     const api = createIrlApi({ baseUrl: new URL(BASE), clientVersion: TEST_CLIENT_VERSION, clock: t.clock, key: async () => key, fetch });
     const hold = second.createHoldController({ ...holdDeps, api, store, key: async () => key });
-    return { store, hold, send: (signal = new AbortController().signal) => hold.send(request(key), "instruction", signal) };
+    return { store, hold, send: (signal = new AbortController().signal) => hold.send(request(key), "instruction", signal, () => {}) };
   };
   const live = createLiveStatus({
     api,
@@ -132,8 +135,8 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
     });
   /** Sends one request of B's through the hold. `result.res` is set once it is answered. */
   function send(kind: "instruction" | "automatic", signal = new AbortController().signal) {
-    const result = { res: null as Response | null };
-    const promise = hold.send(request(), kind, signal).then((res) => (result.res = res));
+    const result = { res: null as Response | null, retryAs: null as RequestClass | null };
+    const promise = hold.send(request(), kind, signal, (as) => void (result.retryAs = as)).then((res) => (result.res = res));
     return Object.assign(result, { promise });
   }
   const chatAs = (key: string) => call(t.app, "POST", CHAT, { key, body: BODY });
@@ -155,7 +158,7 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
   }
   const count = (method: string, path: string) => log.filter((r) => r.method === method && r.path === path).length;
   const cut = () => cuts.splice(0).forEach((c) => c());
-  return { t, a, b, net, log, store, sends, scripted, hold, folder, live, send, chatAs, aTakes, aReleases, statusOfB, run, count, cut };
+  return { t, a, b, net, log, store, sends, failed, scripted, hold, folder, live, send, chatAs, aTakes, aReleases, statusOfB, run, count, cut };
 }
 
 type Harness = ReturnType<typeof harness>;
@@ -454,25 +457,20 @@ test("a 3-minute outage removes the person from the queue and the reconnect snap
   expect(r.res).toBeNull();
 });
 
-test("the plugin's own failures are 400 or 401 replies, never a throw", async () => {
+test("an attempt that times out is a 400, and a removed device the service's 401, never a throw", async () => {
   const h = harness();
   h.live.start();
   await h.run(500);
   // An attempt with no reply headers after 900 seconds.
   h.scripted.push(() => new Promise<Response>(() => {}));
   const hung = h.send("instruction");
-  await h.run(ATTEMPT_TIMEOUT_MS - 1000, 60_000);
+  // In steps shorter than the status check that runs meanwhile, whose own time would otherwise pass in one step.
+  await h.run(ATTEMPT_TIMEOUT_MS - 1000, 5000);
   expect(hung.res).toBeNull();
   await h.run(1000);
   expect(hung.res?.status).toBe(400);
   expect((await body(hung.res)).error).toEqual({ code: "model_unavailable", message: "The lab service did not answer. Try again." });
-
-  // An attempt that cannot connect.
-  h.scripted.push(() => Promise.reject(new TypeError("network down")));
-  const failed = h.send("automatic");
-  await h.run(500);
-  expect(failed.res?.status).toBe(400);
-  expect((await body(failed.res)).error.code).toBe("model_unavailable");
+  expect(h.failed).toEqual(["timeout"]);
 
   // A removed device ends the hold with the service's own reply.
   await h.aTakes();
@@ -781,7 +779,7 @@ function brokenReply(cancelled = () => {}) {
   return {
     res: new Response(stream, { headers: { "content-type": "text/event-stream" } }),
     push: (text: string) => ctl.enqueue(new TextEncoder().encode(text)),
-    break: () => ctl.error(new TypeError("ECONNRESET")),
+    break: () => ctl.error(Object.assign(new TypeError("ECONNRESET"), { code: "ECONNRESET" })),
     close: () => ctl.close(),
   };
 }
@@ -860,4 +858,245 @@ test("a reader that leaves a streamed reply closes it at the service", async () 
   await flush();
   await r.res!.body!.cancel();
   expect(cancelled).toBe(1);
+});
+
+test("PA-408: a reply that OpenCode closes is no failure, at its end or half way", async () => {
+  for (const text of ['data: {"n":1}\n\ndata: [DONE]\n\n', 'data: {"n":1}\n\n']) {
+    const h = harness();
+    const reply = brokenReply();
+    h.scripted.push(() => reply.res);
+    const r = h.send("instruction");
+    await flush();
+    const reader = r.res!.body!.getReader();
+    reply.push(text);
+    let read = "";
+    while (read.length < text.length) read += new TextDecoder().decode((await reader.read()).value);
+    // As OpenCode does: the next read waits while the reply is closed.
+    const next = reader.read();
+    await flush();
+    await reader.cancel();
+    await next;
+    await flush();
+    expect([read, r.retryAs, h.failed]).toEqual([text, null, []]);
+  }
+});
+
+test("PA-408: a reply that breaks is a failure of any request, unless it was complete, the person stopped it or the turn had ended", async () => {
+  const part = 'data: {"n":1}\n\n';
+  const fail = async (kind: RequestClass, text: string, before: (h: Harness, ac: AbortController) => void) => {
+    const h = harness();
+    const reply = brokenReply();
+    h.scripted.push(() => reply.res);
+    const ac = new AbortController();
+    const r = h.send(kind, ac.signal);
+    await flush();
+    const read = readAll(r.res!);
+    reply.push(text);
+    await flush();
+    before(h, ac);
+    reply.break();
+    await read;
+    return h.failed;
+  };
+  expect(await fail("instruction", part, () => {})).toEqual(["ECONNRESET"]);
+  expect(await fail("automatic", part, () => {})).toEqual(["ECONNRESET"]);
+  expect(await fail("automatic", `${part}data: [DONE]\n\n`, () => {})).toEqual([]);
+  expect(await fail("automatic", part, (_, ac) => ac.abort())).toEqual([]);
+  expect(await fail("automatic", part, (h) => h.hold.onEvent(TURN_ENDED))).toEqual([]);
+});
+
+const WIFI = "The lab service cannot be reached. Check that this laptop is on the makerspace Wi-Fi.";
+/** Answers nothing, and fails as a fetch does when the request is aborted. */
+const untilAborted = (req: Request) => new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+const refusedConnection = () => Promise.reject(Object.assign(new TypeError("refused"), { code: "ECONNREFUSED" }));
+
+test("PA-404: a failed connection is a 503, which OpenCode retries, and a cancel stays a 400", async () => {
+  const h = harness();
+  h.scripted.push(refusedConnection);
+  const lost = h.send("automatic");
+  await h.run(500);
+  expect(lost.res?.status).toBe(503);
+  expect((await body(lost.res)).error).toEqual({ code: "model_unavailable", message: WIFI });
+
+  h.scripted.push(() => Promise.reject(Object.assign(new TypeError("expired"), { code: "CERT_HAS_EXPIRED" })));
+  const certificate = h.send("automatic");
+  await h.run(500);
+  expect(certificate.res?.status).toBe(503);
+  expect((await body(certificate.res)).error.message).toStartWith("The certificate of the lab service was not accepted (CERT_HAS_EXPIRED).");
+
+  // A reverse proxy's own reply, and a 503 of the service, which passes through.
+  h.scripted.push(() => new Response("<html>", { status: 502 }));
+  const proxy = h.send("automatic");
+  await h.run(500);
+  expect([proxy.res?.status, (await body(proxy.res)).error.message]).toEqual([503, WIFI]);
+  h.scripted.push(() => envelope(503, "model_unavailable", "No model."));
+  const model = h.send("automatic");
+  await h.run(500);
+  expect((await body(model.res)).error.message).toBe("No model.");
+  h.scripted.push(() => envelope(500, "internal", "Broken."));
+  const internal = h.send("automatic");
+  await h.run(500);
+  expect(internal.res?.status).toBe(500);
+  expect(h.failed).toEqual(["ECONNREFUSED", "CERT_HAS_EXPIRED", "http_502", "http_503", "http_500"]);
+
+  const ac = new AbortController();
+  h.scripted.push(untilAborted);
+  const cancelled = h.send("instruction", ac.signal);
+  await h.run(500);
+  ac.abort();
+  await h.run(500);
+  expect(cancelled.res?.status).toBe(400);
+  expect(h.failed.length).toBe(5);
+});
+
+test("PA-404: a retry counts as an instruction once the person rejoined the request", async () => {
+  const h = harness();
+  h.scripted.push(refusedConnection);
+  const lost = h.send("automatic");
+  await h.run(500);
+  expect([lost.res?.status, lost.retryAs]).toEqual([503, null]);
+
+  await h.aTakes();
+  const rejoined = h.send("automatic");
+  await h.run(500);
+  void h.hold.rejoin();
+  await h.run(500);
+  h.scripted.push(refusedConnection);
+  h.hold.onEvent({ type: "turn_started" } as never);
+  await h.run(500);
+  expect([rejoined.res?.status, rejoined.retryAs]).toEqual([503, "instruction"]);
+});
+
+test("PA-404: a retry counts as automatic once the person's turn ended during the reply, however the reply ends", async () => {
+  for (const end of ["break", "close", "cancel"] as const)
+    for (const ended of [true, false]) {
+      const h = harness();
+      const reply = brokenReply();
+      h.scripted.push(() => reply.res);
+      const r = h.send("instruction");
+      await flush();
+      reply.push('data: {"n":1}\n\n');
+      if (ended) h.hold.onEvent(TURN_ENDED);
+      if (end === "cancel") await r.res!.body!.cancel();
+      else {
+        reply[end]();
+        await readAll(r.res!);
+      }
+      expect(r.retryAs).toBe(ended ? "automatic" : null);
+    }
+});
+
+test("PA-405: while the service is known to be away, a request is answered at once and not sent", async () => {
+  const h = harness();
+  for (const service of ["unreachable", "certificate"] as const) {
+    h.store.update({ service });
+    h.net.statusDown = true;
+    const r = h.send("instruction");
+    await flush();
+    expect(r.res?.status).toBe(503);
+    expect((await body(r.res)).error.message).toBe(WIFI);
+  }
+  // A service that accepts the connection and never answers costs a second.
+  h.net.statusDown = false;
+  h.net.statusReplyGate = new Promise(() => {});
+  const hung = h.send("instruction");
+  await h.run(750);
+  expect(hung.res).toBeNull();
+  await h.run(250);
+  expect(hung.res?.status).toBe(503);
+  expect(h.sends.length).toBe(0);
+  // Back again, before the live status has noticed.
+  h.net.statusReplyGate = null;
+  const back = h.send("instruction");
+  await h.run(500);
+  expect(back.res?.status).toBe(200);
+});
+
+test("PA-405: a request with no reply asks for the status, and ends when that cannot be read either", async () => {
+  const h = harness();
+  let signal!: AbortSignal;
+  h.scripted.push((req) => ((signal = req.signal), new Promise<Response>(() => {})));
+  const r = h.send("instruction");
+  await h.run(60_000);
+  expect(r.res).toBeNull();
+  expect(signal.aborted).toBe(false);
+  h.net.statusDown = true;
+  await h.run(10_000);
+  expect(r.res?.status).toBe(503);
+  // OpenCode sends the request again, so the one that was given up must not run as well.
+  expect(signal.aborted).toBe(true);
+});
+
+test("PA-405: a check that ends after the reply began does not cut the reply", async () => {
+  const h = harness();
+  const reply = gate();
+  const status = gate();
+  let signal!: AbortSignal;
+  h.scripted.push(async (req) => ((signal = req.signal), await reply.promise, new Response("fine")));
+  const r = h.send("instruction");
+  h.net.statusReplyGate = status.promise;
+  await h.run(10_000);
+  reply.open();
+  await h.run(20_000);
+  expect(r.res?.status).toBe(200);
+  expect(signal.aborted).toBe(false);
+});
+
+test("PA-406: Escape while the join is on its way leaves the queue after it", async () => {
+  const h = harness();
+  await aHolds(h);
+  const g = gate();
+  h.net.joinGate = g.promise;
+  const ac = new AbortController();
+  const r = h.send("instruction", ac.signal);
+  await h.run(500);
+  expect(h.count("POST", QUEUE)).toBe(1);
+  ac.abort();
+  await h.run(500);
+  expect(r.res?.status).toBe(400);
+  g.open();
+  await h.run(500);
+  expect(h.count("DELETE", QUEUE)).toBe(1);
+  expect((await h.statusOfB()).queue.your_position).toBeNull();
+});
+
+test("PA-406: a cancel waits for every join on its way, not only for the latest", async () => {
+  const h = harness();
+  await aHolds(h);
+  const g = gate();
+  h.net.joinGate = g.promise;
+  const ac = new AbortController();
+  h.send("instruction", ac.signal);
+  await h.run(500);
+  // The second join overtakes the first.
+  h.net.joinGate = null;
+  h.send("instruction", ac.signal);
+  await h.run(500);
+  expect(h.count("POST", QUEUE)).toBe(2);
+  ac.abort();
+  await h.run(500);
+  expect(h.count("DELETE", QUEUE)).toBe(0);
+  g.open();
+  await h.run(500);
+  expect((await h.statusOfB()).queue.your_position).toBeNull();
+});
+
+test("PA-406: Escape while a request woken by an offer is on its way gives the offer up, unless another request uses it", async () => {
+  for (const others of [0, 1]) {
+    const h = harness();
+    await aHolds(h);
+    const ac = new AbortController();
+    h.send("instruction", ac.signal);
+    if (others) h.send("instruction");
+    await h.run(500);
+    for (let i = 0; i <= others; i++) h.scripted.push(untilAborted);
+    await h.aReleases();
+    await h.run(500);
+    expect(h.store.get().hold).toBeNull();
+    expect((await h.statusOfB()).machine.offer?.to_you).toBe(true);
+    ac.abort();
+    await h.run(500);
+    expect(h.count("DELETE", QUEUE)).toBe(others ? 0 : 1);
+    if (!others) expect((await h.statusOfB()).machine.phase).toBe("free");
+  }
 });

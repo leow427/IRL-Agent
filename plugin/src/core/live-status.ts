@@ -19,8 +19,8 @@ export interface LiveStatusDeps {
   clock: Clock;
   /** Every stream event except `status`, which goes to `onStatus`. */
   onEvent(e: StreamEvent): void;
-  /** A status from the stream or a poll, or null and false when a poll could not reach the service. */
-  onStatus(s: StatusResponse | null, reachable: boolean): void;
+  /** A status from the stream or a poll, or null, false and the error when a poll could not reach the service. */
+  onStatus(s: StatusResponse | null, reachable: boolean, error?: unknown): void;
   /** The service refused the key or the client version. The live status has stopped. */
   onRefused(code: Refusal): void;
   /** A stream has opened, the first or a reconnect. */
@@ -86,7 +86,7 @@ export function createLiveStatus(deps: LiveStatusDeps): LiveStatus {
       const code = refusal(e);
       if (code) refuse(code);
       // While the stream is up, its snapshots are the status, so one failed request changes nothing.
-      else if (!isConnected) deps.onStatus(null, false);
+      else if (!isConnected) deps.onStatus(null, false, e);
     }
   }
 

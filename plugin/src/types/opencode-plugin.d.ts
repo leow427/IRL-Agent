@@ -120,8 +120,12 @@ declare module "@opencode/plugin" {
     interface OtherPart {
       readonly type: "media" | "tool-call" | "tool-result" | "reasoning" | "compaction" | "effort";
     }
-    /** A model message as hooks see it. Only the role, the parts, a text part's text and the stored metadata are declared. */
+    /**
+     * A model message as hooks see it. Only the ID, the role, the parts, a text part's text and the stored metadata are
+     * declared. A prompt's message has the `messageID` of its `prompt` event.
+     */
     interface SessionRequestMessage {
+      readonly id?: string;
       readonly role: "system" | "user" | "assistant" | "tool";
       readonly content: ReadonlyArray<TextPart | OtherPart>;
       readonly metadata?: Record<string, unknown>;
@@ -280,8 +284,32 @@ declare module "@opencode/plugin" {
       location?: { directory: string; workspaceID?: string };
       data: { sessionID: string; reason: "user" | "shutdown" | "superseded" | "inactivity" };
     }
+    /** `@opencode/client`'s `SessionExecutionFailed` event: the run ended with an error, after any retries. */
+    interface SessionExecutionFailed extends Omit<SessionExecutionInterrupted, "type" | "data"> {
+      type: "session.execution.failed";
+      data: { sessionID: string; error: { type: string; message: string; status?: number } };
+    }
+    /** `@opencode/client`'s `SessionExecutionSucceeded` event: the run ended normally. */
+    interface SessionExecutionSucceeded extends Omit<SessionExecutionInterrupted, "type" | "data"> {
+      type: "session.execution.succeeded";
+      data: { sessionID: string };
+    }
+    /** `@opencode/client`'s `SessionRetryScheduled` event: the failed model request is sent again at `at`. */
+    interface SessionRetryScheduled extends Omit<SessionExecutionInterrupted, "type" | "data"> {
+      type: "session.retry.scheduled";
+      data: { sessionID: string; assistantMessageID: string; attempt: number; at: number; error: { type: string; message: string; status?: number } };
+    }
+    /** `@opencode/client`'s `SessionInboxDelivered` event: a prompt that waited in the inbox has reached the agent. */
+    interface SessionInboxDelivered extends Omit<SessionExecutionInterrupted, "type" | "data"> {
+      type: "session.inbox.delivered";
+      data: { sessionID: string; inboxID: string };
+    }
+    /** `@opencode/client`'s `SessionInboxCancelled` event: the person took a waiting prompt back. */
+    interface SessionInboxCancelled extends Omit<SessionInboxDelivered, "type"> {
+      type: "session.inbox.cancelled";
+    }
     /** `@opencode/client`'s `OpenCodeEvent` union, of which only the events the plugin reads are declared. */
-    type OpenCodeEvent = SessionExecutionInterrupted;
+    type OpenCodeEvent = SessionExecutionInterrupted | SessionExecutionFailed | SessionExecutionSucceeded | SessionRetryScheduled | SessionInboxDelivered | SessionInboxCancelled;
     /** `@opencode/client`'s `SubscribeOptions`. */
     interface SubscribeOptions<Type extends string = string> {
       readonly types?: ReadonlyArray<Type>;

@@ -6,6 +6,7 @@ import { removeDevice } from "../../src/identity/devices";
 import { disableUser } from "../../src/identity/users";
 import { assembledCompletion, sseCompletion, startFakeEngine, type FakeBehaviour } from "../support/fake-engine";
 import { call, createTestContext, seedDevice, seedUser, TEST_ENGINE_KEY } from "../support/harness";
+import { createSharingTestContext } from "../support/sharing-harness";
 import { until } from "../support/wait";
 
 let t: ReturnType<typeof createTestContext>;
@@ -166,6 +167,27 @@ test("engine down, 503 or 429 returns model_unavailable", async () => {
     const res = await chat(aliceKey);
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: { code: "model_unavailable", message: "The model is not available right now." } });
+  }
+});
+
+test("PA-407: model_unavailable carries Retry-After while the engine is not loaded", async () => {
+  const w = createSharingTestContext();
+  fakes.push(() => w.cleanup());
+  const { key } = w.user("Person A");
+  w.ctx.engine = { chat: () => Promise.reject(new TypeError("refused")) };
+  const refused = async () => {
+    const res = await call(w.app, "POST", "/v1/chat/completions", { key, body: minimalChat });
+    expect(res.status).toBe(503);
+    return [res.headers.get("retry-after"), (await res.json()).error.details];
+  };
+  // Not probed yet, then loaded: a short failure recovers with OpenCode's own short waits.
+  expect(await refused()).toEqual([null, undefined]);
+  await w.sharing.model.probeOnce();
+  expect(await refused()).toEqual([null, undefined]);
+  for (const state of ["unreachable", "loading", "unloaded"] as const) {
+    w.probe.setState(state);
+    await w.sharing.model.probeOnce();
+    expect(await refused()).toEqual(["45", { retry_after_seconds: 45 }]);
   }
 });
 

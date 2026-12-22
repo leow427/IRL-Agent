@@ -80,26 +80,51 @@ export interface IrlApiOptions {
   key: () => Promise<string | null>;
   clock: Clock;
   timeoutMs?: number;
+  /** Told of every request without a usable answer: the route without its numbers and its query, and a code (PA-408). */
+  onFailure?: (operation: string, code: string) => void;
 }
 
 export class IrlApiError extends Error {
   constructor(
-    readonly code: ErrorCode | "network" | "invalid_response",
+    readonly code: ErrorCode | "network" | "certificate" | "invalid_response",
     message: string,
     readonly status: number,
     readonly details?: Record<string, unknown>,
+    /** For the failure log: the system's or the proxy's code of a failure without an answer of the service. */
+    readonly reason: string = code,
   ) {
     super(message);
     this.name = "IrlApiError";
   }
 }
 
-const networkError = () => new IrlApiError("network", "The IRL service cannot be reached.", 0);
-const invalidResponse = (status: number) => new IrlApiError("invalid_response", "The IRL service sent a reply the client cannot read.", status);
+const networkError = (reason: string) =>
+  new IrlApiError("network", "The lab service cannot be reached. Check that this laptop is on the makerspace Wi-Fi.", 0, undefined, reason);
+const invalidResponse = (status: number) =>
+  new IrlApiError("invalid_response", "The IRL service sent a reply the client cannot read.", status, undefined, `unreadable_${status}`);
+
+/** The error for a request whose fetch threw. A refused certificate is named, every other failure is the connection's. */
+export function connectionError(e: unknown): IrlApiError {
+  const code = (e as { code?: unknown } | null)?.code;
+  const reason = typeof code === "string" && /^\w{1,64}$/.test(code) ? code : "Error";
+  if (!/CERT|LEAF_SIGNATURE/.test(reason)) return networkError(reason);
+  const message = `The certificate of the lab service was not accepted (${reason}). Check the date and time on this laptop. If they are right, tell an admin.`;
+  return new IrlApiError("certificate", message, 0, undefined, reason);
+}
+
+/** Whether the client got no answer from the service itself. */
+export const isUnreachable = (e: unknown): e is IrlApiError => e instanceof IrlApiError && (e.code === "network" || e.code === "certificate");
+
+/** The error for a 502, 503 or 504 without the service's envelope: a reverse proxy answered for a service that is away. */
+export async function proxyError(res: Response): Promise<IrlApiError | null> {
+  if (res.status < 502 || res.status > 504) return null;
+  const body = (await res.clone().json().catch(() => null)) as { error?: { code?: unknown } } | null;
+  return typeof body?.error?.code === "string" ? null : networkError(`http_${res.status}`);
+}
 
 async function readJson(res: Response): Promise<unknown> {
-  const text = await res.text().catch(() => {
-    throw networkError();
+  const text = await res.text().catch((e) => {
+    throw connectionError(e);
   });
   try {
     return JSON.parse(text) as unknown;
@@ -123,37 +148,43 @@ export function createIrlApi(o: IrlApiOptions) {
     let res: Response;
     try {
       res = await o.fetch(req);
-    } catch {
-      throw networkError();
+    } catch (e) {
+      throw connectionError(e);
     }
     if (res.ok) return res;
+    const away = await proxyError(res);
+    if (away) throw away;
     const parsed = ErrorBody.safeParse(await readJson(res));
     if (!parsed.success) throw invalidResponse(res.status);
     const { code, message, details } = parsed.data.error;
     throw new IrlApiError(code, message, res.status, details);
   }
 
-  /** Runs `work` under the timeout on the injected clock. On expiry the request is aborted and the call fails. */
-  async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, outer?: AbortSignal, limitMs = timeoutMs): Promise<T> {
+  /** Sends one request under the timeout on the injected clock. On expiry the request is aborted and the call fails. */
+  async function send<T>(method: string, path: string, body: unknown, read: (res: Response) => T | Promise<T>, outer?: AbortSignal, limitMs = timeoutMs): Promise<T> {
     const ac = new AbortController();
     const signal = outer ? AbortSignal.any([outer, ac.signal]) : ac.signal;
     let timer = 0;
     const expired = new Promise<never>((_, reject) => {
       timer = o.clock.setTimeout(() => {
         ac.abort();
-        reject(networkError());
+        reject(networkError("timeout"));
       }, limitMs);
     });
     try {
-      return await Promise.race([work(signal), expired]);
+      return await Promise.race([request(method, path, body, signal).then(read), expired]);
+    } catch (e) {
+      // A caller that closed its own request has no failure to report, and a refusal is an answer.
+      if (e instanceof IrlApiError && (e.status === 0 || e.status >= 500 || e.code === "invalid_response") && !outer?.aborted)
+        o.onFailure?.(`${method} ${path.split("?")[0]!.replace(/\/\d+/g, "/:id")}`, e.reason);
+      throw e;
     } finally {
       o.clock.clearTimeout(timer);
     }
   }
 
   function call<T>(schema: z.ZodType<T>, method: string, path: string, body?: unknown, limitMs?: number): Promise<T> {
-    return withTimeout(async (signal) => {
-      const res = await request(method, path, body, signal);
+    return send(method, path, body, async (res) => {
       const parsed = schema.safeParse(await readJson(res));
       if (!parsed.success) throw invalidResponse(res.status);
       return parsed.data;
@@ -161,10 +192,7 @@ export function createIrlApi(o: IrlApiOptions) {
   }
 
   /** A route that answers 204 No Content. */
-  const callEmpty = (method: string, path: string, body?: unknown): Promise<void> =>
-    withTimeout(async (signal) => {
-      await request(method, path, body, signal);
-    });
+  const callEmpty = (method: string, path: string, body?: unknown): Promise<void> => send(method, path, body, () => {});
 
   const query = (q: CalendarQuery | AdminBookingListQuery | Partial<AuditListQuery> = {}) => {
     const params = new URLSearchParams(Object.entries(q).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])));
@@ -237,6 +265,6 @@ export function createIrlApi(o: IrlApiOptions) {
     adminIssueViewerLink: (id: number) => call(ViewerLinkResponse, "POST", `/api/admin/viewers/${id}/link`),
     adminRemoveViewer: (id: number) => callEmpty("DELETE", `/api/admin/viewers/${id}`),
     /** The live status stream. The timeout covers the response headers only, and the caller watches the open stream. */
-    eventsResponse: (signal: AbortSignal) => withTimeout((s) => request("GET", "/api/client/events", undefined, s), signal),
+    eventsResponse: (signal: AbortSignal) => send("GET", "/api/client/events", undefined, (res) => res, signal),
   };
 }

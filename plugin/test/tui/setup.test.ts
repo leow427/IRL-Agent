@@ -1439,6 +1439,13 @@ test("/queue joins and leaves for the account shown, /release asks with Keep it 
   // /release without a turn says so, and with a booked turn asks first.
   d.command("irl.release");
   expect(d.shown.toasts.at(-1)).toEqual({ message: "You do not hold the machine.", variant: "info" });
+  // With no status nobody knows, so it does not say that the turn is over.
+  d.send(state({ service: "unreachable", status: null }));
+  d.command("irl.release");
+  expect(d.shown.toasts.at(-1)).toEqual({
+    message: "The lab service cannot be reached, or you are not signed in. Your turn, if you have one, has not been released.",
+    variant: "error",
+  });
   d.send(state({ status: status({ your_turn: { kind: "booked", ends_at: at(60 * MIN), limit_at: null, quiet_release_at: null, still_here: false } }) }));
   d.command("irl.release");
   expect(titles(d).at(-1)).toBe("End your turn now?");
@@ -1453,7 +1460,7 @@ test("/queue joins and leaves for the account shown, /release asks with Keep it 
   await until(() => d.shown.calls.includes("release"));
   expect(inputs(d, "release")).toEqual([{ user_id: 2 }]);
   d.command("irl.extend");
-  await until(() => d.shown.toasts.length === 2);
+  await until(() => d.shown.toasts.length === 3);
   expect(d.shown.toasts.at(-1)).toEqual({ message: "You have no booking running to extend.", variant: "info" });
   d.cleanup();
 });

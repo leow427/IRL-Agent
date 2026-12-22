@@ -158,6 +158,7 @@ export const BOOKING_COPY = {
   nothingToBook: "Nothing can be booked within the booking horizon.",
   nothingOnDay: "Nothing can be booked on that day.",
   notHolding: "You do not hold the machine.",
+  holdingUnknown: "The lab service cannot be reached, or you are not signed in. Your turn, if you have one, has not been released.",
   cancelled: "Your booking is cancelled.",
   booked: (start: number, end: number, tz: string) => `Booked: ${when(start, end, tz)}.`,
   extended: (end: number, tz: string, now: number) => `Your booking now ends at ${formatLabTime(end, tz, now)}.`,

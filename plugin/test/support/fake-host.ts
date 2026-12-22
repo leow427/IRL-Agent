@@ -1,4 +1,5 @@
 import type { Plugin } from "@opencode/plugin";
+import { flush } from "../../../service/test/support/wait";
 
 type Ctx = Plugin.Context;
 type SessionInfo = Plugin.SessionInfo;
@@ -109,8 +110,21 @@ export function createFakeHost(opts: FakeHostOptions = {}) {
 
   return {
     ctx,
-    /** Runs the session hooks named `name` in registration order, and scoped hooks only for their provider. */
-    fireSession: <N extends keyof Plugin.SessionHooks>(name: N, event: Plugin.SessionHooks[N]) => fire("session", name, event),
+    /**
+     * Runs the session hooks named `name` in registration order, and scoped hooks only for their provider. A prompt that
+     * is not for OpenCode's queue is also delivered, as an idle session does it at once.
+     */
+    async fireSession<N extends keyof Plugin.SessionHooks>(name: N, event: Plugin.SessionHooks[N]) {
+      await fire("session", name, event);
+      if (name !== "prompt") return;
+      const { sessionID, messageID, delivery } = event as Plugin.SessionPrompt;
+      if (delivery === "steer") await this.inbox("delivered", sessionID, messageID);
+    },
+    /** Publishes what happened to a prompt in the inbox, and waits until the subscribers have read it. */
+    async inbox(what: "delivered" | "cancelled", sessionID: string, inboxID: string) {
+      this.emitEvent({ id: "evt_inbox", created: 0, type: `session.inbox.${what}`, durable: { aggregateID: sessionID, seq: 1, version: 1 }, data: { sessionID, inboxID } });
+      await flush();
+    },
     fireTool: <N extends keyof Plugin.ToolHooks>(name: N, event: Plugin.ToolHooks[N]) => fire("tool", name, event),
     fireShell: (name: "create.before", event: Plugin.ShellCreateBefore) => fire("shell", name, event),
     /** The tools after every registered transform, starting from `base`, with the tools the plugin added. */

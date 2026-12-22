@@ -16,6 +16,8 @@ import { createSseMeter, meterJsonBody, type MeterResult } from "./meter";
 import { buildUpstreamBody } from "./sanitize";
 
 const UNAVAILABLE = "The model is not available right now.";
+/** PA-407: OpenCode waits this long before each of its 10 retries, in place of 2 to 10 seconds. That outlasts a watchdog restart and the load after it. */
+const LOADING_RETRY_SECONDS = 45;
 /** The client has gone, so nobody reads this; 499 is the "client closed request" convention. */
 const CLIENT_CLOSED = 499;
 
@@ -117,7 +119,9 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
   };
   const fail = (code: ErrorCode, message: string, outcome: RequestOutcome, errorCode: RecordErrorCode = code): ApiError => {
     end(outcome, errorCode, ERROR_HTTP_STATUS[code]);
-    return new ApiError(code, message);
+    // Before the first probe the state is null, and a short failure then recovers sooner without the header.
+    const loading = code === "model_unavailable" && (ctx.sharing?.model.engine() ?? "loaded") !== "loaded";
+    return new ApiError(code, message, loading ? { retry_after_seconds: LOADING_RETRY_SECONDS } : undefined);
   };
   const clientGone = () => {
     end("cancelled", "client_disconnected", CLIENT_CLOSED);

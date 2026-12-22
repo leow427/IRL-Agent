@@ -109,6 +109,15 @@ Do this only when an admin asks for it, in person or in a message that does not 
 
 After each of these messages nothing has been installed or changed. An admin who is told about a signature or checksum failure treats the workstation as possibly tampered with until the cause is known.
 
+### When `irl` cannot reach the lab
+
+| Message | What to do |
+|---|---|
+| `The lab service cannot be reached. Check that this laptop is on the makerspace Wi-Fi.` | Connect to the makerspace Wi-Fi. `irl` tries again by itself for about 80 seconds. If the agent has stopped by then, send the message again. If the laptop is on the makerspace Wi-Fi, tell an admin. |
+| `The certificate of the lab service was not accepted (...)` | Check the date and the time on the laptop. If both are right, tell an admin, with the code in the brackets. |
+
+`irl` keeps a list of failed contacts with the lab service in `~/.irl-agent/data/irl/failures.log`, or in `%LOCALAPPDATA%\irl-agent\data\irl\failures.log` on Windows. Each line holds the time in UTC, the operation and a code, for example `2026-12-01T15:00:00.000Z GET /api/client/status ECONNREFUSED`. It holds no messages, names, keys or student IDs, so it can be sent to an admin. The same failure is written at most once in 10 minutes per window and folder, and the file stays below 64 KB. It can be deleted at any time.
+
 ## Remove
 
 1. Remove the device's access: in `irl`, open `/devices` and remove this device, or ask an admin to do it.

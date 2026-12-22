@@ -127,7 +127,7 @@ test("a refused request keeps the service's details", async () => {
 });
 
 test("a reply that does not match its schema fails with invalid_response", async () => {
-  for (const reply of [Response.json({ user: "nobody" }), new Response("<html>", { status: 502 }), new Response("not json")]) {
+  for (const reply of [Response.json({ user: "nobody" }), new Response("<html>", { status: 500 }), new Response("not json")]) {
     const api = createIrlApi({ baseUrl: new URL("https://agent.example.org"), clientVersion: "0.3.0", fetch: async () => reply, key: async () => "k", clock: new FakeClock() });
     expect(await api.me().catch((e) => [e instanceof IrlApiError, e.code])).toEqual([true, "invalid_response"]);
   }
@@ -144,6 +144,72 @@ test("a fetch that throws fails with code network", async () => {
     clock: new FakeClock(),
   });
   expect(await api.status().catch((e) => [e instanceof IrlApiError, e.code, e.status])).toEqual([true, "network", 0]);
+});
+
+/** An API whose fetch answers as `fetch` says, and the failures it reports. */
+function reporting(fetch: () => Promise<Response>) {
+  const clock = new FakeClock();
+  const failures: string[] = [];
+  const api = createIrlApi({ baseUrl: new URL("https://agent.example.org"), clientVersion: "0.3.0", fetch, key: async () => "k", clock, onFailure: (operation, code) => void failures.push(`${operation} ${code}`) });
+  return { api, clock, failures };
+}
+const failing = (code: string) => reporting(() => Promise.reject(Object.assign(new TypeError("failed"), { code })));
+
+test("a 502, 503 or 504 without the service's envelope is a failed connection, and one with it is the service's answer", async () => {
+  for (const status of [502, 503, 504]) {
+    const { api, failures } = reporting(async () => new Response("<html>", { status }));
+    expect(await api.me().catch((e) => [e.code, e.status, e.message])).toEqual(["network", 0, "The lab service cannot be reached. Check that this laptop is on the makerspace Wi-Fi."]);
+    expect(failures).toEqual([`GET /api/client/me http_${status}`]);
+  }
+  const { api } = reporting(async () => Response.json({ error: { code: "model_unavailable", message: "No model." } }, { status: 503 }));
+  expect(await api.me().catch((e) => [e.code, e.status, e.message])).toEqual(["model_unavailable", 503, "No model."]);
+});
+
+test("PA-408: a reply of 500 and above is a failure, and a refusal is not", async () => {
+  for (const [status, reported] of [[500, true], [503, true], [499, false], [409, false]] as const) {
+    const { api, failures } = reporting(async () => Response.json({ error: { code: "invalid_state", message: "No." } }, { status }));
+    await api.me().catch(() => {});
+    expect(failures).toEqual(reported ? ["GET /api/client/me invalid_state"] : []);
+  }
+});
+
+test("a certificate error is named, and no other failure is taken for one", async () => {
+  for (const code of ["DEPTH_ZERO_SELF_SIGNED_CERT", "CERT_HAS_EXPIRED", "ERR_TLS_CERT_ALTNAME_INVALID", "UNABLE_TO_VERIFY_LEAF_SIGNATURE"]) {
+    const { api, failures } = failing(code);
+    const err = await api.me().catch((e) => e);
+    expect([err.code, err.message]).toEqual(["certificate", `The certificate of the lab service was not accepted (${code}). Check the date and time on this laptop. If they are right, tell an admin.`]);
+    expect(failures).toEqual([`GET /api/client/me ${code}`]);
+  }
+  for (const code of ["ECONNREFUSED", "ENOTFOUND", "EPROTO"]) expect(await failing(code).api.me().catch((e) => e.code)).toBe("network");
+});
+
+test("a reported failure names the route without its numbers or its query, and never the text of an error", async () => {
+  const { api, clock, failures } = reporting(() => new Promise<Response>(() => {}));
+  const calls = [api.cancelBooking(12), api.adminBookings("2026-12-01", "2026-12-02")].map((p) => p.catch(() => {}));
+  await flush();
+  clock.advance(15_000);
+  await Promise.all(calls);
+  expect(failures).toEqual(["DELETE /api/client/bookings/:id timeout", "GET /api/admin/bookings timeout"]);
+
+  const odd = reporting(() => Promise.reject(Object.assign(new Error("secret"), { code: "see https://host/?q=secret" })));
+  await odd.api.me().catch(() => {});
+  expect(odd.failures).toEqual(["GET /api/client/me Error"]);
+  const unreadable = reporting(async () => new Response("secret"));
+  await unreadable.api.me().catch(() => {});
+  expect(unreadable.failures).toEqual(["GET /api/client/me unreadable_200"]);
+});
+
+test("a refusal, or a stream its caller closes, is not reported as a failure", async () => {
+  const refused = reporting(async () => Response.json({ error: { code: "invalid_state", message: "No." } }, { status: 409 }));
+  await refused.api.release().catch(() => {});
+  expect(refused.failures).toEqual([]);
+  const ac = new AbortController();
+  const closed = reporting(() => new Promise((_, reject) => ac.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))));
+  const stream = closed.api.eventsResponse(ac.signal).catch(() => {});
+  await flush();
+  ac.abort();
+  await stream;
+  expect(closed.failures).toEqual([]);
 });
 
 function hangingApi(timeoutMs?: number) {

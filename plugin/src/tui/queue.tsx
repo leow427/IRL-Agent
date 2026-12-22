@@ -41,7 +41,9 @@ export function createQueueScreen(ctx: Plugin.Context, irl: IrlClient, choice: C
     open: () => screen.open(),
     /** "Keep it" is selected first (PA-108). */
     async release(): Promise<void> {
-      const turn = state()?.status?.your_turn;
+      const status = state()?.status;
+      if (!status) return error(BOOKING_COPY.holdingUnknown);
+      const turn = status.your_turn;
       if (!turn) return ctx.ui.toast.show({ message: BOOKING_COPY.notHolding, variant: "info" });
       const at = scope.account();
       const pressed = await ask(ctx, choice, scope, releaseText(turn.kind), 1);
