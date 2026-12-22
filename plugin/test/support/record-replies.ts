@@ -317,6 +317,7 @@ async function records(): Promise<void> {
   await admin.api.adminCreateUser({ display_name: "Person C", student_id: "0000777", role: "staff" });
   const c = t.ctx.db.get<{ id: number }>("SELECT id FROM users WHERE display_name = 'Person C'")!.id;
   await admin.api.adminUpdateUser(c, { role: "admin" });
+  await admin.api.adminUpdateUser(c, { student_id: "0000779" });
   await admin.api.adminIssueCode(c);
   await admin.api.adminDisableUser(c);
   await admin.api.adminCreateUser({ display_name: "Person D", student_id: "0000778", role: "staff" });

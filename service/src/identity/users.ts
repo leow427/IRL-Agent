@@ -79,13 +79,19 @@ function guardAdminChange(db: Db, target: UserRow, change: { disables: boolean; 
   }
 }
 
+/** Never quotes the submitted ID. */
+function validStudentId(raw: string): string {
+  const normalized = normalizeStudentId(raw);
+  if (normalized === null) throw new ApiError("invalid_request", "Student ID must be 5 to 12 digits.");
+  return normalized;
+}
+const studentIdInUse = () => new ApiError("student_id_in_use", "An active account already has this student ID.");
+
 export function createUser(ctx: ServiceContext, input: { displayName: string; studentId: string; role: Role }, actor: AuditActor): UserRow {
   const name = displayName(input.displayName);
-  const normalized = normalizeStudentId(input.studentId);
-  // Never quote the submitted ID.
-  if (normalized === null) throw new ApiError("invalid_request", "Student ID must be 5 to 12 digits.");
+  const normalized = validStudentId(input.studentId);
   return ctx.db.transaction(() => {
-    if (findActiveUserByStudentId(ctx, normalized)) throw new ApiError("student_id_in_use", "An active account already has this student ID.");
+    if (findActiveUserByStudentId(ctx, normalized)) throw studentIdInUse();
     const { lastInsertRowid: id } = ctx.db.run(
       "INSERT INTO users (display_name, student_id_hash, role, status, created_at) VALUES (?, ?, ?, 'active', ?)",
       name,
@@ -98,11 +104,14 @@ export function createUser(ctx: ServiceContext, input: { displayName: string; st
   });
 }
 
-export function updateUser(ctx: ServiceContext, id: number, patch: { displayName?: string; role?: Role }, actor: AuditActor): UserRow {
+export function updateUser(ctx: ServiceContext, id: number, patch: { displayName?: string; role?: Role; studentId?: string }, actor: AuditActor): UserRow {
   const name = patch.displayName === undefined ? undefined : displayName(patch.displayName);
+  const studentId = patch.studentId === undefined ? undefined : validStudentId(patch.studentId);
   return ctx.db.transaction(() => {
     const user = requireActiveUser(ctx.db, id);
     const role = patch.role ?? user.role;
+    const holder = studentId === undefined ? null : findActiveUserByStudentId(ctx, studentId);
+    if (holder && holder.id !== id) throw studentIdInUse();
     guardAdminChange(ctx.db, user, { disables: false, removesAdmin: user.role === "admin" && role !== "admin" }, actor);
     ctx.db.run("UPDATE users SET display_name = ?, role = ? WHERE id = ?", name ?? user.display_name, role, id);
     // Names stay out of the audit log: it outlives the name's retention (section 11.2).
@@ -115,7 +124,16 @@ export function updateUser(ctx: ServiceContext, id: number, patch: { displayName
       details.devices_removed = ctx.db.run("DELETE FROM devices WHERE user_id = ?", id).changes;
       details.codes_removed = ctx.db.run("DELETE FROM enrollment_codes WHERE user_id = ? AND used_at IS NULL", id).changes;
     }
-    appendAudit(ctx.db, ctx.clock, { actor, action: "user.updated", targetKind: "user", targetId: String(id), details });
+    const newStudentId = studentId !== undefined && !holder;
+    if (!newStudentId || patch.displayName !== undefined || patch.role !== undefined) {
+      appendAudit(ctx.db, ctx.clock, { actor, action: "user.updated", targetKind: "user", targetId: String(id), details });
+    }
+    if (newStudentId) {
+      // PA-437: the devices stay. A code issued while the account had the other ID ends, since that ID can be a colleague's.
+      ctx.db.run("UPDATE users SET student_id_hash = ? WHERE id = ?", hashStudentId(ctx.studentIdKey, studentId), id);
+      const codes_removed = ctx.db.run("DELETE FROM enrollment_codes WHERE user_id = ? AND used_at IS NULL", id).changes;
+      appendAudit(ctx.db, ctx.clock, { actor, action: "user.student_id_changed", targetKind: "user", targetId: String(id), details: { codes_removed } });
+    }
     return getUser(ctx.db, id)!;
   });
 }

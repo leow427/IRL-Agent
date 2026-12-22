@@ -10,6 +10,8 @@ export const MAX_UNREAD_FRAMES = 256;
 /** Section 8.3: GET /api/client/events. checkClientVersion and requireDevice run group-wide (app.ts). */
 export function registerEvents(app: Hono<AppEnv>, ctx: ServiceContext): void {
   app.get("/api/client/events", (c) => {
+    // Hono answers HEAD with this handler and drops the body, so a stream opened here would never end.
+    if (c.req.method === "HEAD") return c.body(null, 200, { "Content-Type": "text/event-stream" });
     const { user, device } = c.var;
     return streamSSE(c, (stream) => {
       let unread = 0;

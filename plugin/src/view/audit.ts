@@ -63,6 +63,8 @@ const AUDIT_SENTENCES: Record<AuditAction, (w: Words, e: AuditEntry) => string> 
     const account = `${w.whose(e.target_id)} account`;
     return changes.length === 0 ? `${w.who} saved ${account} with no change.` : `${w.who} changed ${account}: ${changes.join(", ")}.`;
   },
+  "user.student_id_changed": (w, e) =>
+    `${w.who} changed ${w.whose(e.target_id)} student ID${w.details.codes_removed ? `, which removed ${plural(w.detail("codes_removed"), "unused code")}` : ""}.`,
   "user.disabled": (w, e) => `${w.who} disabled ${w.whose(e.target_id)} account.`,
   "code.issued": (w, e) => `${w.who} issued a one-time code for ${w.whose(e.target_id) === "their own" ? "their own account" : w.target}.`,
   "device.enrolled": (w) => `${w.who} enrolled device ${w.id} (${w.detail("platform")}) ${w.details.with_code ? "with" : "without"} a one-time code.`,

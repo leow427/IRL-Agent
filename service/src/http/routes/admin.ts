@@ -72,7 +72,7 @@ export function registerAdmin(app: Hono<AppEnv>, ctx: ServiceContext): void {
   app.patch("/api/admin/users/:id", async (c) => {
     const id = parseId(c.req.param("id"), "Account");
     const body = await parseBody(c, UpdateUserRequest);
-    return c.json(userResponse(updateUser(ctx, id, { displayName: body.display_name, role: body.role }, actor(c))));
+    return c.json(userResponse(updateUser(ctx, id, { displayName: body.display_name, role: body.role, studentId: body.student_id }, actor(c))));
   });
 
   app.post("/api/admin/users/:id/disable", (c) => c.json(userResponse(disableUser(ctx, parseId(c.req.param("id"), "Account"), actor(c)))));

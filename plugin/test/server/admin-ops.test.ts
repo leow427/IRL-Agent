@@ -169,6 +169,40 @@ test("PA-219: adding a person sends the student ID once, and it appears in no st
   expect(JSON.stringify([added, again, malformed]) + (await kept())).not.toContain("0000001");
 });
 
+test("PA-437: a corrected student ID is sent once, and it appears in no state, event, storage or console output", async () => {
+  const { s, w, admin } = await adminWindow();
+  const kept = recorder(s, w);
+  const change = { user_id: admin.id, id: s.b.user.id, student_id: "0000041" };
+  const answers = [await w.call("admin_update_user", change)];
+  expect(answers[0]).toMatchObject({ ok: true, output: { user: { id: s.b.user.id, device_count: 1 } } });
+  await w.call("admin_create_user", { user_id: admin.id, display_name: "Person C", student_id: "0000042", role: "staff" });
+  answers.push(await w.call("admin_update_user", { ...change, student_id: "0000042" }), await w.call("admin_update_user", { ...change, student_id: "0000041x" }));
+  expect(answers.slice(1)).toEqual([
+    { ok: false, code: "student_id_in_use", message: "An active account already has this student ID." },
+    { ok: false, code: "invalid_request", message: "Student ID must be 5 to 12 digits." },
+  ]);
+  expect(JSON.stringify(answers) + (await kept())).not.toMatch(/000004[12]/);
+});
+
+test("PA-437: a service from before the change says that it cannot change a student ID", async () => {
+  const { s, w, admin } = await adminWindow();
+  const { app } = s.t;
+  const now = app.fetch;
+  // As that service does: it ignores the field, and refuses a change without another one.
+  app.fetch = async (req, ...rest) => {
+    if (req.method !== "PATCH") return now(req, ...rest);
+    const { student_id: _, ...known } = (await req.json()) as Record<string, unknown>;
+    return now(new Request(req.url, { method: "PATCH", headers: req.headers, body: JSON.stringify(known) }), ...rest);
+  };
+  const target = { user_id: admin.id, id: s.b.user.id };
+  expect(await w.call("admin_update_user", { ...target, student_id: "0000041" })).toEqual({
+    ok: false,
+    code: "invalid_request",
+    message: "The lab service is an earlier release, which cannot change a student ID. Nothing was changed.",
+  });
+  expect(await w.call("admin_update_user", { ...target, display_name: "Person D" })).toMatchObject({ ok: true });
+});
+
 test("a code is returned once, with its expiry, and kept nowhere", async () => {
   const { s, w, admin } = await adminWindow();
   const kept = recorder(s, w);

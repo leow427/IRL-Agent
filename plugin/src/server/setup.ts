@@ -25,6 +25,7 @@ import { titleFor } from "../core/title";
 import type { IRL_RPC_CONTRACT } from "../rpc";
 import { ADMIN_ONLY, ADMIN_SIGNED_OUT } from "../view/admin";
 import { UPDATE_DIALOG } from "../view/greeting";
+import { OLDER_SERVICE_STUDENT_ID } from "../view/people";
 import { waitLine } from "../view/status-line";
 import { usageFileName } from "../view/usage";
 import { viewerNames } from "../view/viewers";
@@ -371,8 +372,14 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       run: forAdmin(({ user_id: _, ...body }) => api.adminCreateUser(body)),
     };
     ops.admin_update_user = {
-      input: target.extend({ display_name: z.string().optional(), role: role.optional() }),
-      run: forAdmin(({ user_id: _, id, ...body }) => api.adminUpdateUser(id, body)),
+      input: target.extend({ display_name: z.string().optional(), role: role.optional(), student_id: z.string().optional() }),
+      run: forAdmin(({ user_id: _, id, ...body }) =>
+        api.adminUpdateUser(id, body).catch((e: unknown) => {
+          // PA-437: only a service from before it answers a student ID with its general message.
+          const older = body.student_id !== undefined && e instanceof IrlApiError && e.message === "Invalid request.";
+          throw older ? new IrlApiError("invalid_request", OLDER_SERVICE_STUDENT_ID, 400) : e;
+        }),
+      ),
     };
     ops.admin_disable_user = { input: target, run: forAdmin((i) => api.adminDisableUser(i.id)) };
     ops.admin_issue_code = { input: target, run: forAdmin((i) => api.adminIssueCode(i.id)) };

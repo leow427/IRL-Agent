@@ -75,6 +75,15 @@ test("8.3: the stream sends a status snapshot on connect and after each change",
   sa.close();
 });
 
+test("a HEAD request opens no stream and keeps nobody in the queue", async () => {
+  for (let i = 0; i < 3; i++) {
+    const res = await call(t.app, "HEAD", "/api/client/events", { key: a.key });
+    expect([res.status, res.headers.get("content-type"), await res.text()]).toEqual([200, "text/event-stream", ""]);
+  }
+  expect(hub().count()).toBe(0);
+  expect((await call(t.app, "HEAD", "/api/client/events")).status).toBe(401);
+});
+
 test("8.3: turn granted, offer, card, queue position and turn end arrive as events", async () => {
   t.engine.admit(a.user.id);
   const sa = await openStream(t, a.key);

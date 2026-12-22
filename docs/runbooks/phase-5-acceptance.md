@@ -567,6 +567,16 @@ $env:IRL_DB = "<drill>\data\irl.db"; 'const { Database } = require("bun:sqlite")
 3. Run the restore of item 4 of the drill without `--keys`. Expected: `Restore failed: The audit chain of this copy is broken at entry <n>`. Run it again with `--allow-broken-chain`. Expected: `Warning:` and then `Database restored.`
 4. Finish with item 8 of the drill.
 
+**Step 40b. Unmatched sign-ins, in the drill (PA-436 in `docs/plans/review-fixes.md`).** Step 40a deleted the drill, so do Step 37 up to item 5 with fresh copies of the decrypted files. In a second elevated window, send 20 attempts whose student IDs have a letter, so that none can be a person's:
+
+```powershell
+1..20 | ForEach-Object { try { Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:28787/api/device/enroll" -Headers @{ "X-IRL-Client-Version" = "99.0.0" } -ContentType "application/json" -Body (@{ student_id = "drill$_"; device_name = "Drill"; platform = "windows" } | ConvertTo-Json) } catch { [int]$_.Exception.Response.StatusCode } }
+```
+
+Expected: `401` 20 times. Within a minute, the service prints `alert.raised` with `20 sign-in attempts within 24 hours used a student ID that no account has, most recently at <time>.`, and event 130 has the same sentence. No line holds `drill1`. Finish with item 8 of the drill.
+
+**When this alert appears in use,** somebody may be guessing student IDs, or a person's ID was stored wrong and they keep trying. Look at the security events on the System screen and ask who had trouble signing in. Correct a wrong ID with `i` on the People screen. Otherwise look on the Audit log screen for devices enrolled since the attempts began, ask their owners, and remove a device that nobody knows. A person can require a one-time code for new devices in `/devices`. Then mark the alert as read. It comes back after 20 more such attempts. `Sign-ins were paused after repeated failures` is the same alert for attempts that reached a limit.
+
 ## Part 11: The settings of Windows
 
 **Step 41. Read the settings of section 13.2.** Workstation Window A. Every command only reads. Compare each result with the list, change nothing in this step, and record each difference as a follow-up. Record numbers of accounts, not their names.

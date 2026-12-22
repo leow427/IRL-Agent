@@ -1,6 +1,6 @@
 import type { ServiceContext } from "../context";
 import { normalizeStudentId } from "../identity/student-id";
-import { createUser, findActiveUserByStudentId, type Role } from "../identity/users";
+import { createUser, findActiveUserByStudentId, listUsers, type Role } from "../identity/users";
 import { appendAudit } from "../records/audit";
 
 // Format PA-56, behavior PA-57.
@@ -16,7 +16,7 @@ export interface RosterRow {
   role: Role;
 }
 
-export type RosterErrorReason = "header" | "columns" | "quoting" | "display_name" | "student_id" | "role" | "duplicate_in_file" | "too_large";
+export type RosterErrorReason = "header" | "columns" | "quoting" | "display_name" | "student_id" | "role" | "duplicate_in_file" | "name_in_use" | "too_large";
 
 /** A line number and a reason, never a field value. */
 export interface RosterError {
@@ -33,6 +33,10 @@ export interface RosterReport {
   errors: RosterError[];
   dryRun: boolean;
 }
+
+const oneSpaced = (name: string) => name.trim().replace(/\s+/g, " ");
+/** Whether two names are one apart from case, accents and the number of spaces. */
+export const sameName = (a: string, b: string): boolean => oneSpaced(a).localeCompare(oneSpaced(b), undefined, { sensitivity: "base" }) === 0;
 
 /** Comma-separated fields, each trimmed, optionally wrapped in double quotes with "" for a quote; null on bad quoting. */
 function splitFields(line: string): string[] | null {
@@ -116,6 +120,13 @@ export function parseRoster(text: string): { rows: RosterRow[]; errors: RosterEr
 export function importRoster(ctx: ServiceContext, rows: RosterRow[], opts: { dryRun: boolean }): RosterReport {
   const run = (): RosterReport => {
     const report: RosterReport = { rowsRead: rows.length, createdStaff: 0, createdAdmin: 0, alreadyPresent: 0, adminUserIds: [], errors: [], dryRun: opts.dryRun };
+    // PA-438: a known name with another ID is a person whose ID was corrected on one side only. A second account would
+    // split them, or let the holder of the wrong ID in.
+    const active = listUsers(ctx.db).filter((u) => u.status === "active");
+    for (const row of rows) {
+      if (!findActiveUserByStudentId(ctx, row.studentId) && active.some((u) => sameName(u.display_name, row.displayName))) report.errors.push({ line: row.line, reason: "name_in_use" });
+    }
+    if (report.errors.length > 0) return report;
     for (const row of rows) {
       // Left unchanged: name and role changes go through the admin API (PA-57).
       if (findActiveUserByStudentId(ctx, row.studentId)) {
@@ -145,6 +156,12 @@ export function formatRosterReport(r: RosterReport): string {
   const out = [r.dryRun ? "Dry run: nothing was written." : "Roster import.", `rows read: ${r.rowsRead}`];
   if (r.errors.length > 0) {
     for (const e of r.errors) out.push(`line ${e.line}: ${e.reason}`);
+    if (r.errors.some((e) => e.reason === "name_in_use")) {
+      out.push(
+        "name_in_use: an active account has this name and another student ID. If it is the same person, correct the ID in the file or on the People screen. " +
+          "If not, take the row out and add them on the People screen. Do not change the name.",
+      );
+    }
     out.push(`Nothing was imported: ${r.errors.length} ${r.errors.length === 1 ? "problem" : "problems"} found. Fix the file and run the command again.`);
     return out.join("\n") + "\n";
   }

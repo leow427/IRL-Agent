@@ -238,6 +238,8 @@ Expected on the screen:
 | Projects | `a`, type `Greenhouse` | `Greenhouse · active` |
 | People | `a`, `Person C`, `0000002`, `Staff` | `Person C`, `staff`, `active` |
 | People | On Person C: `n`. The field holds the current name: clear it with Ctrl+U, then type `Person C2` | The new name |
+| People | On Person C2: `i`, then `0000001` | Refused: `An active account already has this student ID.` |
+| People | On Person C2: `i`, then `0000002` | `Saved. Person C2 signs in on a new laptop with this student ID.` The ID is shown nowhere |
 | People | On Person C2: `o`, `Change it` | Role `admin` |
 | People | On Person C2: `o`, `Change it` again | Refused: `At least two admin accounts must remain.` |
 | People | On Person C2: `c` | `One-time code for Person C2:`, the code and `It works once`. Type the code into Window K before closing the dialog |

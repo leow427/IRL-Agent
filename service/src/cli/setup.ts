@@ -25,7 +25,7 @@ import { installTurns } from "../scheduler/turns";
 import { createEngineKeyFile, createStudentIdKeyFile, readStudentIdKey, STUDENT_ID_KEY_FILE } from "../secrets";
 import { createSettings } from "../settings";
 import { isElevated } from "./elevation";
-import { formatRosterReport, importRoster, parseRoster, ROSTER_MAX_BYTES, type RosterReport } from "./roster";
+import { formatRosterReport, importRoster, parseRoster, ROSTER_MAX_BYTES, type RosterReport, sameName } from "./roster";
 
 export interface SetupIo {
   readLine(prompt: string): Promise<string>;
@@ -198,8 +198,6 @@ function init(config: ServiceConfig, io: SetupIo): number {
   );
   return 0;
 }
-
-const sameName = (a: string, b: string) => a.trim().localeCompare(b.trim(), undefined, { sensitivity: "base" }) === 0;
 
 /** Creates the admin account, or makes the admin of a person who is on the roster as staff. */
 async function createAdmin(config: ServiceConfig, name: string, io: SetupIo): Promise<number> {

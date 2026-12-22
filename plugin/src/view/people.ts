@@ -121,11 +121,19 @@ export function profileLines(name: string, p: ProfileResponse, tz: string | null
 /** The longest display name, as the service counts it. */
 export const DISPLAY_NAME_MAX = 80;
 
+/** The answer to a corrected student ID when the service does not know the change (PA-437). */
+export const OLDER_SERVICE_STUDENT_ID = "The lab service is an earlier release, which cannot change a student ID. Nothing was changed.";
+
 /** The other words of the People screen and of the screen of one person's profile. */
 export const PEOPLE_COPY = {
   addName: { title: "Add a person", description: "Their name, as everyone in the lab sees it: 1 to 80 characters." },
   addStudentId: { title: "Their student ID", description: "5 to 12 digits. Only a keyed hash of it is stored." },
   addRole: "Their role",
+  studentId: (name: string) => ({
+    title: "Correct the student ID",
+    description: `The right student ID of ${cut(name)}, 5 to 12 digits. The stored one cannot be shown. Their devices stay, and their unused codes are cancelled.`,
+  }),
+  studentIdSaved: (name: string) => `Saved. ${cut(name)} signs in on a new laptop with this student ID.`,
   rename: { title: "Rename the person", description: "A name of 1 to 80 characters." },
   tooLong: "A name holds at most 80 characters.",
   notKnown: `This client does not know the role or the status of this account, so it was left as it is. ${MISMATCH}`,

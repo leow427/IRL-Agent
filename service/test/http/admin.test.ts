@@ -107,6 +107,32 @@ test("updating a user changes the name and role, and an empty patch is invalid",
   expect(missing.status).toBe(404);
 });
 
+test("PA-437: a corrected student ID signs in, the old one does not, and neither is returned, logged or audited", async () => {
+  const staff = seedUser(t.ctx, { studentId: "0000001", displayName: "Person B" });
+  const { key } = seedDevice(t.ctx, staff.id);
+  const enroll = (student_id: string) => call(t.app, "POST", "/api/device/enroll", { body: { student_id, device_name: "Laptop", platform: "macos" } });
+  const patch = (student_id: string) => call(t.app, "PATCH", `/api/admin/users/${staff.id}`, { key: adminKey, body: { student_id } });
+  const answers: string[] = [];
+  const saved = await patch(" 0000002 ");
+  answers.push(await saved.text());
+  expect(saved.status).toBe(200);
+  expect(AdminUserResponse.parse(JSON.parse(answers[0]!)).user).toMatchObject({ id: staff.id, display_name: "Person B", device_count: 1 });
+  // The device stays signed in.
+  expect((await call(t.app, "GET", "/api/client/me", { key })).status).toBe(200);
+  expect((await enroll("0000001")).status).toBe(401);
+  expect((await enroll("0000002")).status).toBe(201);
+  // The first admin's own, refused in the words of adding a person.
+  for (const [id, status, message] of [["0000000", 409, "An active account already has this student ID."], ["12ab9", 400, "Student ID must be 5 to 12 digits."], ["", 400, "Student ID must be 5 to 12 digits."], ["9".repeat(40), 400, "Student ID must be 5 to 12 digits."]] as const) {
+    const res = await patch(id);
+    const text = await res.text();
+    expect([res.status, JSON.parse(text).error.message]).toEqual([status, message]);
+    answers.push(text);
+  }
+  const audit = t.ctx.db.all<{ action: string; target_id: string; details: string }>("SELECT action, target_id, details FROM audit_log WHERE action LIKE 'user.%' AND action <> 'user.created'");
+  expect(audit).toEqual([{ action: "user.student_id_changed", target_id: String(staff.id), details: '{"codes_removed":0}' }]);
+  expect(JSON.stringify([answers, audit, t.logLines])).not.toMatch(/000000[012]|12ab9|99999|hash/);
+});
+
 test("promoting a user through PATCH signs out their devices", async () => {
   const staff = seedUser(t.ctx, { studentId: "0000001" });
   const { key } = seedDevice(t.ctx, staff.id, { withCode: true });

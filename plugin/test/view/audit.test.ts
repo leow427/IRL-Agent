@@ -43,6 +43,7 @@ const CASES: Record<AuditAction, [Partial<AuditEntry>, string]> = {
     { details: { name_changed: true, old_role: "staff", new_role: "admin", devices_removed: 2, codes_removed: 1 } },
     "Person A changed Person B's account: a new name, the role from staff to admin, 2 devices removed, 1 unused code removed.",
   ],
+  "user.student_id_changed": [{ details: { codes_removed: 1 } }, "Person A changed Person B's student ID, which removed 1 unused code."],
   "user.disabled": [{}, "Person A disabled Person B's account."],
   "code.issued": [{ details: { issued_by_kind: "admin" } }, "Person A issued a one-time code for Person B."],
   "device.enrolled": [{ target_kind: "device", target_id: "5", details: { device_id: 5, platform: "macOS", with_code: true } }, "Person A enrolled device 5 (macOS) with a one-time code."],
@@ -94,6 +95,7 @@ test("the other values of an action's details have words too", () => {
   const rest: Array<[AuditAction, Partial<AuditEntry>, string]> = [
     ["user.created", { details: { role: "staff" } }, "Person A added Person B as staff."],
     ["user.updated", {}, "Person A saved Person B's account with no change."],
+    ["user.student_id_changed", { details: { codes_removed: 0 } }, "Person A changed Person B's student ID."],
     ["code.issued", { target_id: "1" }, "Person A issued a one-time code for their own account."],
     ["device.enrolled", { target_id: "5", details: { platform: "Linux", with_code: false } }, "Person A enrolled device 5 (Linux) without a one-time code."],
     ["require_code.changed", { details: { enabled: false } }, "Person A turned off the one-time code for Person B's new devices."],

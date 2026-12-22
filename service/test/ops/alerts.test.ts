@@ -209,6 +209,116 @@ test("the sign-in alert lasts 24 hours from the newest pause and shows its time"
   expect(JSON.stringify([events, t.logLines.filter((l) => l.includes("alert.")), t.ctx.db.all("SELECT details FROM alerts")])).not.toMatch(/Person A|0000000/);
 });
 
+/** `n` sign-in attempts whose student ID matched no account. */
+const guess = (n: number) => {
+  for (let i = 0; i < n; i++) recordSecurityEvent(t.ctx.db, t.clock, "enroll_no_match", null);
+};
+/** Lets the minute's checks run after a jump of the clock. */
+const later = async (ms: number) => {
+  t.clock.jump(ms);
+  t.clock.advance(0);
+  await flush();
+  await minute();
+};
+
+test("PA-436: 20 unmatched attempts within 24 hours raise the sign-in alert once, and other failures do not count", async () => {
+  const user = seedUser(t.ctx, { displayName: "Person A" });
+  for (let i = 0; i < 30; i++) recordSecurityEvent(t.ctx.db, t.clock, i % 2 ? "enroll_bad_code" : "enroll_code_missing", user.id);
+  guess(1);
+  await install();
+  await later(DAY - 2 * MIN);
+  // 20 in all, but the first is more than 24 hours old when the last arrive.
+  guess(18);
+  await minute(2);
+  guess(1);
+  await minute();
+  expect(rows()).toEqual([]);
+  guess(1);
+  await minute();
+  expect(written()).toEqual([`130 WARNING 20 sign-in attempts within 24 hours used a student ID that no account has, most recently at 9:02 AM.`]);
+  guess(3);
+  await minute(3);
+  expect(rows()).toEqual(["enroll_failures open"]);
+  expect(listAlerts(t.ctx)[0]!.text).toStartWith("23 sign-in attempts within 24 hours");
+});
+
+test("PA-436: marked read, the alert stays quiet for the same attempts and comes back for 20 more", async () => {
+  guess(25);
+  await install();
+  t.ctx.db.run("UPDATE alerts SET acknowledged_at = ?", t.clock.now());
+  await minute();
+  guess(19);
+  await minute(3);
+  expect(rows()).toEqual(["enroll_failures open"]);
+  guess(1);
+  await minute(3);
+  expect(rows()).toEqual(["enroll_failures cleared", "enroll_failures open"]);
+  expect(listAlerts(t.ctx)[0]!.acknowledged_at).toBeNull();
+});
+
+test("PA-436: reaching 20 unmatched attempts raises an alert that was read for a pause again", async () => {
+  recordSecurityEvent(t.ctx.db, t.clock, "enroll_rate_limited", null, { scope: "id" });
+  guess(15);
+  await install();
+  t.ctx.db.run("UPDATE alerts SET acknowledged_at = ?", t.clock.now());
+  await minute();
+  expect(rows()).toEqual(["enroll_failures open"]);
+  guess(5);
+  await minute(2);
+  expect(rows()).toEqual(["enroll_failures cleared", "enroll_failures open"]);
+  expect(listAlerts(t.ctx)[0]!.acknowledged_at).toBeNull();
+});
+
+test("PA-436: pauses that go on for a day after the alert was read raise it again, once", async () => {
+  const pause = () => recordSecurityEvent(t.ctx.db, t.clock, "enroll_rate_limited", null, { scope: "id" });
+  pause();
+  await install();
+  t.ctx.db.run("UPDATE alerts SET acknowledged_at = ?", t.clock.now());
+  await later(DAY - 5 * MIN);
+  pause();
+  await minute(2);
+  expect(rows()).toEqual(["enroll_failures open"]);
+  await minute(5);
+  expect(rows()).toEqual(["enroll_failures cleared", "enroll_failures open"]);
+});
+
+test("PA-436: the alert names both causes when both hold, and a pause of every sign-in starts it again", async () => {
+  await install();
+  guess(20);
+  await minute();
+  recordSecurityEvent(t.ctx.db, t.clock, "enroll_rate_limited", null, { scope: "service" });
+  await minute(2);
+  expect(rows()).toEqual(["enroll_failures cleared", "enroll_failures open"]);
+  expect(listAlerts(t.ctx)[0]!.text).toMatch(/^Sign-ins were paused after repeated failures, most recently at 9:01 AM\. 20 sign-in attempts within 24 hours used a student ID that no account has, most recently at 9:00 AM\.$/);
+});
+
+test("PA-436: the alert ends 24 hours after the last attempt that made 20, and a rate near 20 a day does not repeat it", async () => {
+  guess(1);
+  await install();
+  for (let i = 0; i < 60; i++) {
+    await later(DAY / 20);
+    guess(1);
+  }
+  await minute();
+  expect(rows()).toEqual(["enroll_failures open"]);
+  await later(DAY - 5 * MIN);
+  expect(rows()).toEqual(["enroll_failures open"]);
+  await later(5 * MIN);
+  expect(rows()).toEqual(["enroll_failures cleared"]);
+});
+
+test("PA-436: attempts through the service raise the alert, and no student ID is in it, the log or the database", async () => {
+  seedUser(t.ctx, { studentId: "7777700" });
+  await install();
+  const enroll = (student_id: string) => call(t.app, "POST", "/api/device/enroll", { body: { student_id, device_name: "Laptop", platform: "macos", code: "ABCD-EFGH" } });
+  for (let i = 10; i < 30; i++) expect((await enroll(`77777${i}`)).status).toBeGreaterThanOrEqual(400);
+  expect((await enroll("7777700")).status).toBeGreaterThanOrEqual(400);
+  await minute();
+  expect(rows()).toEqual(["enroll_failures open"]);
+  const kept = JSON.stringify([events, t.logLines, listAlerts(t.ctx), ...["alerts", "audit_log", "security_events"].map((table) => t.ctx.db.all(`SELECT * FROM ${table}`))]);
+  expect(kept).not.toMatch(/77777\d\d/);
+});
+
 test("a channel that fails or hangs is logged once until it works, and stops neither the others nor the checks", async () => {
   await install();
   const ok = run;

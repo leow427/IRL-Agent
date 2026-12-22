@@ -190,14 +190,14 @@ $sid = Get-Credential -UserName "student-id" -Message "Type the student ID into 
 
 Expected: the account with `role : admin`, and the device with an empty `limited_until`, because a device enrolled with a code has full rights. The device key is in `$key` and is not shown. Admin routes accept only a device enrolled with a code (Phase 1 plan, OQ-7), which this one is. A wrong student ID or code gives `enrollment_failed`, with the same message for every cause. Each attempt counts towards the limit of 5 per student ID in 15 minutes.
 
-**If Step 13 fails twice with a code typed carefully,** the account may have been created in Step 12 under a mistyped student ID. The admin API cannot remove it at this point: with two admin accounts, neither may be disabled ("At least two admin accounts must remain", section 5.1). No other data exists yet, so start the database again:
+**If Step 13 fails twice with a code typed carefully,** the account may have been created in Step 12 under a mistyped student ID. No admin can sign in to correct it, and no other data exists yet, so start the database again:
 
 1. Stop the service with Ctrl+C in Window S.
 2. In Window A, run `Remove-Item "<data-dir>\irl.db*"`. Both key files stay, so Steps 6 to 9 need not be repeated.
 3. Run Step 5 again. Without it the service does not start, because its database is missing. Expected: the database `created`, and both key files `already present, left unchanged`.
 4. Run Steps 10, 12 and 13 again. Restarting the service also clears the in-memory limit per student ID.
 
-If a stray admin account is found only later, once a third admin account exists, disable it from Window A with `(Invoke-RestMethod -Method Post -Uri "$base/api/admin/users/<stray id>/disable" -Headers $h).user | Format-List id, status`. Expected: `status : disabled`. The account list is `(Invoke-RestMethod -Uri "$base/api/admin/users" -Headers $h).users | Format-Table id, display_name, role, status, created_at`.
+If a stray admin account is found only later, give it to the second admin: rename it and correct its student ID as "A mistyped student ID" in Part 6 describes. Two admin accounts cannot be disabled ("At least two admin accounts must remain", section 5.1). Once a third admin account exists, it can be disabled instead, from Window A with `(Invoke-RestMethod -Method Post -Uri "$base/api/admin/users/<stray id>/disable" -Headers $h).user | Format-List id, status`. Expected: `status : disabled`. The account list is `(Invoke-RestMethod -Uri "$base/api/admin/users" -Headers $h).users | Format-Table id, display_name, role, status, created_at`.
 
 **Step 14. Read the model list through the gateway.** Window A. Instant.
 
@@ -399,6 +399,8 @@ Set-Location "$repo\service"; bun run setup import-roster --config $cfg --dry-ru
 
 Expected: `Dry run: nothing was written.`, the number of rows read, and `would create: <n> staff, <n> admin`. Problems are listed by line number and reason only (`student_id`, `role`, `duplicate_in_file` and so on), never with a value. Fix the file and run the step again until it reports no problem.
 
+`name_in_use` means that an active account has this name but another student ID (PA-438 in `docs/plans/review-fixes.md`). If it is the same person, one of the two IDs is wrong: correct the file, or the account as described under "A mistyped student ID" below. If it is another person of the same name, take the row out and add them on the People screen.
+
 **Step 33. Import the roster.** Window A. A few seconds.
 
 ```powershell
@@ -418,6 +420,26 @@ Expected: `Account <id> is <display name> (admin).`, then `One-time code for acc
 **Without the number.** Leave out `--user <id>`, and the command asks for the student ID instead. Type it into the dialog of Step 12 and pass it to the command in the same way, so that it is not shown. In both cases the first line names the account: `Account <id> is <display name> (<role>).`
 
 **Promotion.** When no admin can promote a person who is on the roster as staff, `create-admin` does it, with the person's student ID and with `--name` as the roster has it. If the name differs, the command changes nothing and prints the name of the account. When a staff account is promoted to admin, its devices and unused codes are removed in the same step (Phase 1 plan, OQ-8). The person enrolls again with a code from `issue-code` or from another admin.
+
+**A mistyped student ID.** An account with a wrong student ID cannot sign in on a new laptop, while whoever has that ID can, unless the account needs a code. An admin corrects it (PA-437 in `docs/plans/review-fixes.md`): `/admin`, `1` for People, select the person, `i`, and type the right ID. Expected: `Saved. <name> signs in on a new laptop with this student ID.` The stored ID is never shown. The person's devices, bookings and history stay, and their unused codes are cancelled.
+
+1. Open the Devices screen and remove any device of the account that is not the person's.
+2. For an admin, press `c` on the People screen when the person is ready, because an admin enrolls with a code. This is also how a second admin who was created with a mistyped ID is repaired.
+3. Correct the roster file as well. A file with the old ID is refused with `name_in_use`.
+4. If the person tried the right ID several times before the correction, sign-in can stay refused for up to 15 minutes.
+
+`An active account already has this student ID.` means that the right ID is on another account. Find out whose account that is before changing anything:
+
+- **A second account of the same person,** because they were added twice. Keep the account that has the history: disable the other one on the People screen, then correct the ID. Disabling cannot be undone, and it deletes the profile and the devices of that account. An admin account can be disabled only while two others remain, so add another admin first if needed.
+- **The account of another person.** The two IDs were mixed up. Disable nobody. Give one account a number that nobody has, correct the ID of the other account, then correct the ID of the first.
+
+Without the admin screens, Window A does the same with the key of Step 13, and asks for the ID in a dialog:
+
+```powershell
+$sid = Get-Credential -UserName "student-id" -Message "Type the right student ID into the password field"; (Invoke-RestMethod -Method Patch -Uri "$base/api/admin/users/<id>" -Headers $h -ContentType "application/json; charset=utf-8" -Body (@{ student_id = $sid.GetNetworkCredential().Password } | ConvertTo-Json)).user | Format-List id, display_name, role; Remove-Variable sid
+```
+
+Expected: the account. To rename it too, use `@{ display_name = "<display name>" }` as the body of a second request.
 
 ## Part 7: V-14, part 1 (the service killed during a reply)
 

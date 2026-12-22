@@ -146,6 +146,27 @@ test("listUsers includes disabled accounts and counts devices", () => {
   expect(JSON.stringify(listUsers(ctx.db))).not.toContain("hash");
 });
 
+test("PA-437: a new student ID ends the account's unused codes only, and the same ID again changes nothing", () => {
+  const [u, other] = [seedUser(ctx, { studentId: "0000000" }), seedUser(ctx, { studentId: "0000001" })];
+  for (const x of [u, other]) issueCode(ctx, x.id, { kind: "setup", userId: null }, setupActor);
+  const codes = () => ctx.db.all<{ user_id: number }>("SELECT user_id FROM enrollment_codes WHERE used_at IS NULL").map((c) => c.user_id);
+  const audit = () => ctx.db.all<{ action: string; details: string }>("SELECT action, details FROM audit_log WHERE action LIKE 'user.%' AND action <> 'user.created'").map((e) => `${e.action} ${e.details}`);
+  updateUser(ctx, u.id, { studentId: "0000000" }, setupActor);
+  expect([codes(), audit()]).toEqual([[u.id, other.id], ["user.updated {}"]]);
+  // A refusal changes nothing, the new name included.
+  expect(apiError(() => updateUser(ctx, u.id, { displayName: "Changed", studentId: "0000001" }, setupActor)).code).toBe("student_id_in_use");
+  expect([codes(), getUser(ctx.db, u.id)]).toEqual([[u.id, other.id], u]);
+  updateUser(ctx, u.id, { displayName: "Changed", studentId: "0000002" }, setupActor);
+  expect(codes()).toEqual([other.id]);
+  expect(audit().slice(1)).toEqual(['user.updated {"name_changed":true}', 'user.student_id_changed {"codes_removed":1}']);
+  expect(findActiveUserByStudentId(ctx, "0000000")).toBeNull();
+  expect(findActiveUserByStudentId(ctx, "0000002")?.id).toBe(u.id);
+  // The ID of a disabled account is free, and a disabled account takes none.
+  disableUser(ctx, other.id, setupActor);
+  updateUser(ctx, u.id, { studentId: "0000001" }, setupActor);
+  expect(apiError(() => updateUser(ctx, other.id, { studentId: "0000003" }, setupActor)).code).toBe("not_found");
+});
+
 test("updateUser changes the name and role and audits without the name", () => {
   const u = seedUser(ctx);
   const updated = updateUser(ctx, u.id, { displayName: " Renamed Person ", role: "admin" }, setupActor);

@@ -3,7 +3,7 @@ import { mkdirSync, existsSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join, posix, resolve, win32 } from "node:path";
 import { createApp } from "../../src/http/app";
 import { ApiError } from "../../src/errors";
-import { getUser, listUsers } from "../../src/identity/users";
+import { disableUser, getUser, listUsers, updateUser } from "../../src/identity/users";
 import { importRoster, parseRoster, ROSTER_MAX_BYTES, ROSTER_MAX_ROWS } from "../../src/cli/roster";
 import { openContext, runSetup } from "../../src/cli/setup";
 import { isInside, loadConfig } from "../../src/config";
@@ -197,6 +197,38 @@ test("re-running the same file creates nothing and reports every row as already 
   expect(f.output()).toContain("already present: 2");
   expect(f.output()).not.toContain("issue-code");
   withContext(f.configPath, f.clock, (ctx) => expect(listUsers(ctx.db).length).toBe(2));
+});
+
+test("PA-438: after a corrected student ID, a file with the old one imports nothing and a file with the new one changes nothing", async () => {
+  const f = await initAndImport(TWO_PEOPLE);
+  withContext(f.configPath, f.clock, (ctx) => updateUser(ctx, listUsers(ctx.db).find((u) => u.role === "staff")!.id, { studentId: "0000005" }, { kind: "setup" }));
+  const state = () => withContext(f.configPath, f.clock, (ctx) => [listUsers(ctx.db), listAudit(ctx.db, { limit: 100 })]);
+  const before = state();
+  for (const extra of [["--dry-run"], []]) {
+    f.clearOutput();
+    expect(await runSetup(["import-roster", "--config", f.configPath, ...extra, f.file], f.io)).toBe(1);
+    expect(f.output()).toContain(
+      "line 2: name_in_use\nname_in_use: an active account has this name and another student ID. If it is the same person, correct the ID in the file or on the People screen. " +
+        "If not, take the row out and add them on the People screen. Do not change the name.\nNothing was imported: 1 problem found.",
+    );
+    expect(f.output()).not.toMatch(/000000\d|Person/);
+    expect(state()).toEqual(before);
+  }
+  // Another number of spaces, or another case, is still the same name.
+  writeFileSync(f.file, `${HEADER}person   a,0000000,staff\n`);
+  expect(await runSetup(["import-roster", "--config", f.configPath, f.file], f.io)).toBe(1);
+  writeFileSync(f.file, TWO_PEOPLE.replace("0000000", "0000005"));
+  f.clearOutput();
+  expect(await runSetup(["import-roster", "--config", f.configPath, f.file], f.io)).toBe(0);
+  expect(f.output()).toContain("already present: 2");
+  expect(state()[0]).toEqual(before[0]!);
+});
+
+test("PA-438: two new people of one name are both created, and the name of a disabled account is free", async () => {
+  const f = await initAndImport(`${HEADER}Person A,0000000,staff\nperson a,0000001,staff\n`);
+  expect(f.code).toBe(0);
+  withContext(f.configPath, f.clock, (ctx) => listUsers(ctx.db).forEach((u) => disableUser(ctx, u.id, { kind: "setup" })));
+  expect(await runSetup(["import-roster", "--config", f.configPath, f.file], f.io)).toBe(0);
 });
 
 test("an imported admin cannot enroll without a one-time code and can with one", async () => {

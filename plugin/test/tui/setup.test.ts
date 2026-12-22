@@ -2957,6 +2957,48 @@ test("People: n renames from the current name, and o and x ask first with the ha
   d.cleanup();
 });
 
+test("People: i sends a corrected student ID once, says that it was saved, and keeps it nowhere", async () => {
+  let refuse = false;
+  const { d, press, text } = await withPeople((op) =>
+    op !== "admin_update_user" ? undefined : refuse ? { ok: false, code: "student_id_in_use", message: "An active account already has this student ID." } : { ok: true, output: { user: PERSON(3, "Person C") } },
+  );
+  press("down", "down");
+  press("student_id", "i");
+  await until(() => d.shown.prompts.length === 1);
+  // The field starts empty: the client does not have the stored ID.
+  expect(d.shown.prompts[0] as unknown).toEqual({
+    title: "Correct the student ID",
+    description: "The right student ID of Person C, 5 to 12 digits. The stored one cannot be shown. Their devices stay, and their unused codes are cancelled.",
+  });
+  // While the prompt is open no key of the list acts.
+  press("disable", "x");
+  d.pick(" 0000001 ");
+  await until(() => d.shown.toasts.length === 1);
+  expect(inputs(d, "admin_update_user")).toEqual([{ user_id: 2, id: 3, student_id: "0000001" }]);
+  expect(d.shown.toasts[0]).toEqual({ message: "Saved. Person C signs in on a new laptop with this student ID.", variant: "success" });
+  expect(titles(d)).toEqual([]);
+  await settle();
+  refuse = true;
+  press("student_id", "i");
+  await until(() => d.shown.prompts.length === 2);
+  d.pick("0000001");
+  await until(() => d.shown.toasts.length === 2);
+  expect(d.shown.toasts[1]).toEqual({ message: "An active account already has this student ID.", variant: "error" });
+  await settle();
+  // An empty answer, and one given just before another account signs in, change nobody.
+  for (const answer of ["  ", "0000001"]) {
+    const n = d.shown.prompts.length;
+    press("student_id", "i");
+    await until(() => d.shown.prompts.length === n + 1);
+    d.pick(answer);
+    if (answer !== "  ") d.send(state({ account: OTHER_ADMIN }));
+    await settle();
+  }
+  expect(count(d, "admin_update_user")).toBe(2);
+  expect(text() + JSON.stringify(d.shown.toasts)).not.toContain("0000001");
+  d.cleanup();
+});
+
 test("People: an answer given just before another account signs in changes nobody", async () => {
   const { d, press } = await withPeople();
   for (const [id, key] of [["rename", "n"], ["role", "o"], ["disable", "x"]] as const) {
@@ -2983,10 +3025,10 @@ test("People: a disabled person takes no action, and the screen says to add them
   expect(marked(d, "admin_people")).toEqual(["> Person D staff disabled 0 - -"]);
   expect(text()).toContain("Disabled on 2026-12-14.");
   const before = d.shown.calls.length;
-  for (const [id, key] of [["rename", "n"], ["role", "o"], ["code", "c"], ["profile", "p"], ["disable", "x"]] as const) press(id, key);
+  for (const [id, key] of [["rename", "n"], ["student_id", "i"], ["role", "o"], ["code", "c"], ["profile", "p"], ["disable", "x"]] as const) press(id, key);
   await settle();
   const message = "This account is disabled, which cannot be undone. To give them access again, add them as a new person.";
-  expect(d.shown.toasts).toEqual(Array(5).fill({ message, variant: "error" }));
+  expect(d.shown.toasts).toEqual(Array(6).fill({ message, variant: "error" }));
   expect(d.shown.calls.length).toBe(before);
   expect(d.open()).toBe(false);
   expect(d.route()).toMatchObject({ name: "admin_people" });

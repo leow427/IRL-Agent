@@ -18,6 +18,8 @@ const MODEL_DOWN_AFTER_MS = 10 * MIN_MS;
 /** Below the percentage that raises the alert, so it does not flap. */
 const DISK_CLEAR_BELOW_PCT = 78;
 const ENROLL_WINDOW_MS = DAY_MS;
+/** Owner decision 10 (PA-436): this many attempts within the window whose student ID matched no account. */
+const ENROLL_UNMATCHED = 20;
 const CHANNEL_DEADLINE_MS = 30_000;
 const LISTED_CLEARED_MS = 30 * DAY_MS;
 const LISTED_MAX = 50;
@@ -30,8 +32,12 @@ interface Details {
   /** `since` is the last success for `overdue`, or the service's start when there is none. */
   backup: { error: Exclude<BackupReason, "overdue"> } | { error: "overdue"; since: number };
   disk_full: { used_pct: number };
-  /** `service` when a pause of every sign-in is among them, not only pauses of single student IDs. */
-  enroll_failures: { at: number; scope: "id" | "service" };
+  /**
+   * `at` is the newest pause or, without one, the newest unmatched attempt. `scope` is there when sign-ins were paused,
+   * `service` when a pause of every sign-in is among them, not only pauses of single student IDs. `unmatched` is there
+   * from ENROLL_UNMATCHED attempts on.
+   */
+  enroll_failures: { at: number; scope?: "id" | "service"; unmatched?: { count: number; at: number } };
   /** Every entry of the audit log at which its chain is broken. */
   audit_chain: { entries: number[] };
 }
@@ -54,7 +60,11 @@ const TEXTS: { [K in AlertKind]: (d: Details[K], tz: string) => string } = {
   backup: (d, tz) =>
     d.error === "overdue" ? `No backup has succeeded since ${localDayOf(d.since, tz)} ${formatLocalTime(d.since, tz)}.` : `Backups are failing: ${BACKUP_FAILED[d.error]}.`,
   disk_full: (d) => `The disk is ${d.used_pct} percent full.`,
-  enroll_failures: (d, tz) => `Sign-ins were paused after repeated failures, most recently at ${formatLocalTime(d.at, tz)}.`,
+  enroll_failures: ({ at, scope, unmatched }, tz) =>
+    [
+      ...(scope ? [`Sign-ins were paused after repeated failures, most recently at ${formatLocalTime(at, tz)}.`] : []),
+      ...(unmatched ? [`${unmatched.count} sign-in attempts within 24 hours used a student ID that no account has, most recently at ${formatLocalTime(unmatched.at, tz)}.`] : []),
+    ].join(" "),
   audit_chain: ({ entries: [first, ...more] }) => `The audit log was changed or damaged at entry ${first}${more.length > 0 ? ` and at ${more.length} more` : ""}.`,
 };
 const textOf = (kind: AlertKind, details: string, tz: string) => (TEXTS[kind] as (d: unknown, tz: string) => string)(JSON.parse(details), tz);
@@ -171,7 +181,7 @@ export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: Read
     sendStatus(ctx);
   }
 
-  const openAlert = (kind: AlertKind) => db.get<{ id: number; details: string }>("SELECT id, details FROM alerts WHERE kind = ? AND cleared_at IS NULL", kind);
+  const openAlert = (kind: AlertKind) => db.get<{ id: number; details: string; acknowledged_at: number | null }>("SELECT id, details, acknowledged_at FROM alerts WHERE kind = ? AND cleared_at IS NULL", kind);
 
   /**
    * Brings the alert in line with its condition: its details while it holds, or null. When `isOther` says that the open
@@ -238,13 +248,27 @@ export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: Read
   }
 
   function checkEnrollments(): void {
-    const { at, every } = db.get<{ at: number | null; every: number | null }>(
+    const since = clock.now() - ENROLL_WINDOW_MS;
+    const pauses = db.get<{ at: number | null; every: number | null }>(
       "SELECT MAX(at) AS at, MAX(json_extract(details, '$.scope') = 'service') AS every FROM security_events WHERE type = 'enroll_rate_limited' AND at > ?",
-      clock.now() - ENROLL_WINDOW_MS,
+      since,
     )!;
-    const scope = every ? "service" : "id";
-    // Not again for every pause: one person with a wrong code would raise alerts all day.
-    set("enroll_failures", at === null ? null : { at, scope }, (was) => was.scope === "id" && scope === "service");
+    const scope = pauses.at === null ? undefined : pauses.every ? "service" : "id";
+    // A wrong or missing code is not counted: its student ID matched, and the limit per ID pauses a run of them.
+    const unmatchedAfter = (after: number) => db.get<{ count: number; at: number }>("SELECT COUNT(*) AS count, MAX(at) AS at FROM security_events WHERE type = 'enroll_no_match' AND at > ?", after)!;
+    const open = openAlert("enroll_failures");
+    const known = open && (JSON.parse(open.details) as Details["enroll_failures"]).unmatched;
+    const counted = unmatchedAfter(since);
+    // It ends 24 hours after the last attempt that made 20, so a steady rate near 20 a day does not raise it again and again.
+    const unmatched = counted.count >= ENROLL_UNMATCHED ? counted : known && known.at > since ? known : undefined;
+    const at = pauses.at ?? unmatched?.at;
+    const readAt = open?.acknowledged_at ?? null;
+    set("enroll_failures", at === undefined ? null : { at, scope, unmatched }, (was) => {
+      if ((unmatched && !was.unmatched) || (scope === "service" && was.scope !== "service")) return true;
+      // Marked read, it comes back for 20 more unmatched attempts, or when sign-ins are still paused a day later. Not for
+      // every pause: one person with a wrong code would raise alerts all day.
+      return readAt !== null && (unmatchedAfter(Math.max(readAt, since)).count >= ENROLL_UNMATCHED || (scope !== undefined && readAt <= since));
+    });
   }
 
   // PA-418: at each start and after 3:00 AM, or an hour off in the night the clock changes. An alert stays open meanwhile.

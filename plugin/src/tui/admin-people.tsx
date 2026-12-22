@@ -20,8 +20,8 @@ type Ctx = ListCtx<Data, number>;
 const namesOf = (users: AdminUser[]) => accountNames(users.map((u) => [u.id, u.display_name]), QUESTION_NAME_WIDTH);
 
 /**
- * The People screen of `/admin` (section 10.2): `a` adds a person, and for the selected one `n` renames, `o` changes the
- * role, `c` issues a one-time code, `p` opens the profile and `x` disables. The student ID goes from its prompt to the
+ * The People screen of `/admin` (section 10.2): `a` adds a person, and for the selected one `n` renames, `i` corrects
+ * the student ID, `o` changes the role, `c` issues a one-time code, `p` opens the profile and `x` disables. The student ID goes from its prompt to the
  * service, and a code from the service to its dialog, and neither is kept. Call it from the top level of setup.
  */
 export function createAdminPeopleScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope, state: () => ClientState | null) {
@@ -54,6 +54,13 @@ export function createAdminPeopleScreen(ctx: Plugin.Context, irl: IrlClient, cho
   async function rename(c: Ctx, u: AdminUser): Promise<void> {
     const display_name = await name(c, { ...PEOPLE_COPY.rename, value: u.display_name });
     if (display_name !== undefined && display_name !== u.display_name) await change(c, "admin_update_user", { user_id: c.at, id: u.id, display_name });
+  }
+
+  async function correctStudentId(c: Ctx, _: AdminUser, p: Person): Promise<void> {
+    const student_id = await typed(c, PEOPLE_COPY.studentId(p.name));
+    if (student_id === undefined) return;
+    // The list shows no student ID, so only this says that it was saved.
+    if ((await change(c, "admin_update_user", { user_id: c.at, id: p.id, student_id })) !== null) ctx.ui.toast.show({ message: PEOPLE_COPY.studentIdSaved(p.name), variant: "success" });
   }
 
   async function changeRole(c: Ctx, u: AdminUser, p: Person): Promise<void> {
@@ -102,6 +109,7 @@ export function createAdminPeopleScreen(ctx: Plugin.Context, irl: IrlClient, cho
         run: (c) => once(() => add(c)),
       },
       onPerson("rename", "n", "rename", rename),
+      onPerson("student_id", "i", "correct the ID", correctStudentId),
       onPerson("role", "o", "change the role", changeRole),
       onPerson("code", "c", "issue a code", (c, _, p) => issueCode(c, p)),
       onPerson("profile", "p", "profile", async (_c, _u, p) => profile.open(p)),

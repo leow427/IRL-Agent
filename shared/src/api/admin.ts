@@ -29,9 +29,13 @@ export type AdminUserResponse = z.infer<typeof AdminUserResponse>;
 export const CreateUserRequest = z.object({ display_name: DisplayName, student_id: z.string().min(1).max(32), role: Role });
 export type CreateUserRequest = z.infer<typeof CreateUserRequest>;
 
+/**
+ * PA-437: a `student_id` replaces the stored one, and is in no reply. Of any length here, so that the service always
+ * answers a malformed one with a message of its own. A service from before it refuses it with the general message.
+ */
 export const UpdateUserRequest = z
-  .object({ display_name: DisplayName.optional(), role: Role.optional() })
-  .refine((u) => u.display_name !== undefined || u.role !== undefined);
+  .object({ display_name: DisplayName.optional(), role: Role.optional(), student_id: z.string().optional() })
+  .refine((u) => u.display_name !== undefined || u.role !== undefined || u.student_id !== undefined);
 export type UpdateUserRequest = z.infer<typeof UpdateUserRequest>;
 
 export const AdminDevice = DeviceInfo.extend({ user_id: z.number(), user_display_name: z.string() });
@@ -48,6 +52,7 @@ export const AUDIT_ACTIONS = [
   "setup.roster_imported",
   "user.created",
   "user.updated",
+  "user.student_id_changed",
   "user.disabled",
   "code.issued",
   "device.enrolled",

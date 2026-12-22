@@ -191,7 +191,7 @@ The copy brings back everything that was true when it was made. That includes vi
 1. On a laptop of an admin, open `/admin`.
 2. Compare these screens with the lab's current list, and correct what differs:
    - **Viewers:** remove every manager who should no longer have access.
-   - **People:** disable every account that should be disabled, and check each role.
+   - **People:** disable every account that should be disabled, and check each role. Correct again, with `i`, every student ID that was corrected after the copy was made. The screen cannot show which ones are wrong.
    - **Devices:** remove every device that is lost, returned or unknown.
    - **Settings:** check every value, the oldest client version allowed (`client.min_version`) included.
 3. Open the Audit log. Expected: `intact`, or after `--allow-broken-chain` the entry that `verify-backup` named, and `The setup tool replaced the database with an earlier copy.` as one of the newest entries. The entry before it has the time of the copy, and every change made after that time is missing.
