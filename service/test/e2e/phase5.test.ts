@@ -13,7 +13,7 @@ import { startService } from "../../src/main";
 import { keyId } from "../../src/ops/backup";
 import { type InstallDeps, installRelease } from "../../src/ops/install-release";
 import { restoreDatabase } from "../../src/ops/restore";
-import { readHealth, runWatchdog } from "../../src/ops/watchdog";
+import { answers, readHealth, runWatchdog } from "../../src/ops/watchdog";
 import { system32 } from "../../src/ops/windows";
 import { fakeInstaller, INSTALLER_PATH, missing, oneLiner } from "../support/bootstrap";
 import { decrypted, encrypted } from "../support/fake-age";
@@ -334,7 +334,7 @@ test("the watchdog leaves a crash to the service's wake, restarts an engine that
   const minutes = async (n: number) => {
     for (let i = 0; i < n; i++) {
       await seconds(60);
-      const watchdog = { run, now: () => f.clock.now(), uptimeMs: () => 24 * 60 * MINUTE, sleep: (ms: number) => seconds(ms / 1000), readHealth, error: (message: string) => void errors.push(message) };
+      const watchdog = { run, now: () => f.clock.now(), uptimeMs: () => 24 * 60 * MINUTE, sleep: (ms: number) => seconds(ms / 1000), readHealth, answers, error: (message: string) => void errors.push(message) };
       expect(await runWatchdog(f.configPath, watchdog), errors.join()).toBe(0);
     }
     return programs.splice(0);
@@ -357,7 +357,7 @@ test("the watchdog leaves a crash to the service's wake, restarts an engine that
   expect(watchdogState().seen).toBe("maintenance");
 
   await maintenance(false);
-  expect(await minutes(2)).toEqual(["schtasks /End /TN", "taskkill /F /T", "netstat -ano -p", "schtasks /Run /TN", "eventcreate /L APPLICATION"]);
+  expect(await minutes(2)).toEqual(["schtasks /Query /TN", "schtasks /End /TN", "taskkill /F /T", "netstat -ano -p", "schtasks /Run /TN", "eventcreate /L APPLICATION"]);
   expect(await minutes(5)).toEqual([]);
   expect([watchdogState().seen, basalt.loads, (await readHealth(service.healthPort))?.model]).toEqual(["loaded", 2, "available"]);
 }, SLOW);

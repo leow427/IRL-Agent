@@ -50,6 +50,13 @@ function backupLine(b: AdminBackupState, stamp: (iso: string) => string): string
   }
 }
 
+function watchdogLine({ watchdog, now }: AdminSystemResponse, stamp: (iso: string) => string): string {
+  if (!watchdog) return "Watchdog: not set up yet.";
+  const { last_run_at: last, warn } = watchdog;
+  if (warn) return `Warning: the watchdog has not run since ${last === null ? "the service started" : stamp(last)}. Check its scheduled task and the configuration file.`;
+  return last === null ? "Watchdog: no run yet since the service started." : `Watchdog: last run ${formatDuration(Date.parse(now) - Date.parse(last))} ago.`;
+}
+
 const CLEARED_SHOWN = 5;
 
 /** Every open alert and the newest cleared ones, so a history does not push the rest of the screen down. */
@@ -100,6 +107,7 @@ export function systemView(s: AdminSystemResponse, events: Events | string, name
     h.model_available ? "Model: available." : `Model: down${h.model_down_since === null ? "" : ` since ${stamp(h.model_down_since)}`}. Timers are paused.`,
     `Maintenance mode: ${h.maintenance ? "on" : "off"}.`,
     ...(silent.length > 0 ? silent : [`Engine reading: ${formatDuration(Date.parse(s.now) - Date.parse(h.engine_read_at!))} ago.`]),
+    ...(s.watchdog === undefined ? [] : wrap(watchdogLine(s, stamp))),
     "",
     "Disk",
     ...(disk === null

@@ -68,6 +68,20 @@ test("health reports model availability, maintenance and the age of the engine r
   expect(systemSummary(t.ctx).health).toMatchObject({ model_available: true, model_down_since: null });
 });
 
+test("PA-416: the watchdog's last run warns after 10 minutes, also when there was none since the start", () => {
+  const of = (o: object) => systemSummary({ ...t.ctx, ...o }).watchdog;
+  expect(of({})).toBeNull();
+  const config = { ...t.ctx.config, admin_dir: "C:\\admin", watchdog: { engine_task_name: "Basalt", engine_image: "basalt.exe" } };
+  const start = t.clock.now();
+  expect(of({ config })).toEqual({ last_run_at: null, warn: false });
+  t.clock.advance(10 * 60_000 - 1);
+  expect(of({ config })).toEqual({ last_run_at: null, warn: false });
+  expect(of({ config, watchdogRanAt: start - 1 })).toEqual({ last_run_at: iso(start - 1), warn: true });
+  expect(of({ config, watchdogRanAt: start })).toEqual({ last_run_at: iso(start), warn: false });
+  t.clock.advance(1);
+  expect(of({ config })).toEqual({ last_run_at: null, warn: true });
+});
+
 test("disk space comes from statfs of the data folder and warns at 80 percent", () => {
   const asked: string[] = [];
   systemSummary(t.ctx, { statfs: (path) => (asked.push(path), { bavail: 1, bsize: 1, blocks: 1 }) });

@@ -158,6 +158,8 @@ export const AdminSystemResponse = z.object({
     engine_read_at: iso.nullable(),
     engine_failing_since: iso.nullable(),
   }),
+  /** The watchdog's last run since the service started. Null when it is not set up. An older service sends none. */
+  watchdog: z.object({ last_run_at: iso.nullable(), warn: z.boolean() }).nullable().optional(),
   /** The disk of the data folder, or null when the service could not read it. `used_pct` is a whole number, cut and not rounded. */
   disk: z.object({ free_bytes: z.number(), total_bytes: z.number(), used_pct: z.number(), warn: z.boolean() }).nullable(),
   database_bytes: z.number(),

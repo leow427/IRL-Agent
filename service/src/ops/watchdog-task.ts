@@ -2,7 +2,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Run } from "@irl/shared";
 import { watchdogFolder } from "./watchdog";
-import { escapeXml, system32 } from "./windows";
+import { escapeXml, limited, system32 } from "./windows";
 
 export const WATCHDOG_TASK = "IRL Agent watchdog";
 
@@ -13,7 +13,7 @@ export const WATCHDOG_TASK = "IRL Agent watchdog";
 export const watchdogTaskXml = (program: string, configPath: string): string => `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Restarts Basalt when the model does not come back by itself.</Description>
+    <Description>Restarts Basalt when the model does not come back by itself, and the control service when it hangs.</Description>
   </RegistrationInfo>
   <Triggers>
     <BootTrigger>
@@ -57,6 +57,6 @@ export async function installWatchdogTask(run: Run, o: { program: string; config
   rmSync(file, { force: true });
   // schtasks reads UTF-16 with a byte order mark.
   writeFileSync(file, Buffer.from(`\uFEFF${watchdogTaskXml(o.program, o.configPath)}`, "utf16le"), { flag: "wx" });
-  const r = await run(system32("schtasks.exe"), ["/Create", "/F", "/TN", WATCHDOG_TASK, "/XML", file]);
+  const r = await limited(run)(system32("schtasks.exe"), ["/Create", "/F", "/TN", WATCHDOG_TASK, "/XML", file]);
   if (r.status !== 0) throw new Error(`The scheduled task "${WATCHDOG_TASK}" could not be installed. ${r.stderr.trim()}`);
 }

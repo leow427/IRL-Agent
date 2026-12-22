@@ -35,6 +35,19 @@ export async function queryService(run: Run, name = SERVICE_NAME): Promise<Servi
   return { state: state!, start: start!, account: account! };
 }
 
+/** The numbers of ServiceControllerStatus and ServiceStartMode, which no language of Windows changes. */
+export const SERVICE_CODES = { stopped: 1, startPending: 2, running: 4, automatic: 2 };
+export type ServiceCodes = { status: number; start: number };
+
+const CODES = "$s = Get-Service -Name $env:IRL_SERVICE; [int]$s.Status; [int]$s.StartType; 'end'";
+
+/** The service as numbers, or null when Windows does not say, which includes a service that is not installed. */
+export async function serviceCodes(run: Run, name = SERVICE_NAME): Promise<ServiceCodes | null> {
+  const lines = await powershell(run, CODES, { IRL_SERVICE: name }).catch(() => []);
+  if (lines.length !== 3 || lines[2] !== "end" || !/^\d+$/.test(lines[0]!) || !/^\d+$/.test(lines[1]!)) return null;
+  return { status: Number(lines[0]), start: Number(lines[1]) };
+}
+
 /** The exit status of sc.exe can be a false 0 (Run), so callers look at the service afterwards. */
 const sc = (run: Run, ...args: string[]) => run(system32("sc.exe"), args);
 

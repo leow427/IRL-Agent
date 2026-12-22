@@ -7,8 +7,9 @@ import { openDb } from "../../src/db/sqlite";
 import { windowsInstallDeps } from "../../src/ops/install-release";
 import { checkOwners, createFolder, EMPTY_RECORD, inspectFolders, isClosed, type ManagedFolder, setAccess, setUpFolders } from "../../src/ops/managed-folders";
 import { restoreDatabase } from "../../src/ops/restore";
+import { engineTaskProblem } from "../../src/ops/watchdog";
 import { powershell, system32 } from "../../src/ops/windows";
-import { queryService, serviceSid } from "../../src/ops/windows-service";
+import { queryService, serviceCodes, serviceSid } from "../../src/ops/windows-service";
 import { TEST_DB } from "../support/test-db";
 
 /**
@@ -204,6 +205,22 @@ describe.skipIf(process.platform !== "win32" || !process.env.GITHUB_ACTIONS)("re
     expect((await spawnRun(system32("sc.exe"), ["showsid", "irl-agent"])).stdout).toContain(SID);
     expect(await queryService(spawnRun, "EventLog")).toEqual({ state: "Running", start: "Auto", account: "NT AUTHORITY\\LocalService" });
     expect(await queryService(spawnRun)).toBeNull();
+    expect(await serviceCodes(spawnRun, "EventLog")).toEqual({ status: 4, start: 2 });
+    expect(await serviceCodes(spawnRun)).toBeNull();
+  }, LIMIT);
+
+  test("a scheduled task is found, and a missing or disabled one is refused", async () => {
+    const task = "IRL Agent test & task";
+    const schtasks = async (...args: string[]) => expect((await spawnRun(system32("schtasks.exe"), args)).status).toBe(0);
+    expect(await engineTaskProblem(spawnRun, task)).toContain("does not find");
+    await schtasks("/Create", "/F", "/TN", task, "/TR", system32("whoami.exe"), "/SC", "ONSTART");
+    try {
+      expect(await engineTaskProblem(spawnRun, task)).toBeNull();
+      await schtasks("/Change", "/TN", task, "/DISABLE");
+      expect(await engineTaskProblem(spawnRun, task)).toContain("is disabled");
+    } finally {
+      await schtasks("/Delete", "/F", "/TN", task);
+    }
   }, LIMIT);
 
   test("a module of the same name in the inherited module path is not loaded", async () => {

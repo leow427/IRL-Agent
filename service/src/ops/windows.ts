@@ -4,6 +4,17 @@ import type { Run } from "@irl/shared";
 /** A Windows program by its absolute path, so that no other folder can supply one of the same name. */
 export const system32 = (program: string): string => win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", program);
 
+/** How long one short command may take. */
+const COMMAND_TIMEOUT_MS = 30_000;
+
+/** The same `run` with a time limit for each command. One that is ended reports a failure. */
+export const limited =
+  (run: Run): Run =>
+  (cmd, args, o) => {
+    const limit = AbortSignal.timeout(COMMAND_TIMEOUT_MS);
+    return run(cmd, args, { ...o, signal: o?.signal ? AbortSignal.any([o.signal, limit]) : limit });
+  };
+
 export const EVENT_SOURCE = "IRL Agent";
 
 /** Writes to the Application log. `eventcreate` accepts IDs 1 to 1000. False when Windows refused. */

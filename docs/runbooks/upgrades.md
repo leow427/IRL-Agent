@@ -218,7 +218,7 @@ Basalt is upgraded by hand and outside lab hours, with the previous version kept
 1. Read the release notes. Unpack the new version into a **new** folder beside the old one, and build its virtual environment there. This changes nothing that runs.
 2. On a laptop of an admin, open `/admin`, press `3` for Bookings, then `m`, and choose `Turn it on`. Expected: `Maintenance mode: on.` Wait until the screen shows no current turn. **Bookings that start during maintenance are cancelled.**
 3. Stop Basalt. Window A: the first command of Step 24 in `docs/runbooks/phase-4-acceptance.md`. Expected: `Basalt is stopped`.
-4. Copy the start script that `<engine-task>` runs to a second name in the same folder. Then change the original to the new version's folder. If the name of the model changes too, change `engine.upstream_model` and the `model` section in the configuration, and apply them as in Part 5, item 3.
+4. Copy the start script that `<engine-task>` runs to a second name in the same folder. Then change the original to the new version's folder. If the name of the model changes too, change `engine.upstream_model` and the `model` section in the configuration, and apply them as in Part 5, item 3. **Do the same with `watchdog.engine_task_name` if the scheduled task gets a new name.** With a wrong name, or while the task is disabled, `install-release` refuses and the watchdog does not restart Basalt.
 5. Start Basalt. Window A.
 
    ```powershell
@@ -226,7 +226,7 @@ Basalt is upgraded by hand and outside lab hours, with the previous version kept
    ```
 
    Expected: `Running`. When the model is loaded, Steps 9 and 9a of `docs/runbooks/phase-1-acceptance.md` give their expected results: `loaded : True`, `keyless: 401` and one slot.
-6. Turn maintenance mode off: `m`, then `Turn it off`. **Do this only when `loaded` is `True`.** Outside maintenance, the watchdog restarts a Basalt that does not answer after about a minute.
+6. Turn maintenance mode off: `m`, then `Turn it off`. **Do this only when `loaded` is `True`.** Outside maintenance, the watchdog restarts a Basalt that does not answer after about a minute. Events 300 to 305 are explained in "What the watchdog does and reports" in `docs/runbooks/workstation-install.md`.
 7. Run the smoke check of section 7.3 before people return. Send a few real requests through a client, and note the time to the first token and the tokens per second. Check in the engine's log that the disk tier of the conversation cache is still off, because it would write conversations to the disk.
 
 **To go back:** turn maintenance mode on, stop Basalt, put the copy of the start script back, start Basalt, and turn maintenance mode off when the model is loaded. Delete the previous version only when the new one has proved itself.

@@ -1,7 +1,8 @@
 import { uptime } from "node:os";
 import { parseArgs } from "node:util";
 import { spawnRun } from "@irl/shared";
-import { readHealth, runWatchdog } from "../ops/watchdog";
+import { WATCHDOG_HEADER } from "../ops/health-detail";
+import { answers, readHealth, runWatchdog } from "../ops/watchdog";
 
 let config: string | undefined;
 try {
@@ -13,4 +14,14 @@ if (!config) {
   console.error("usage: irl-watchdog --config <path>");
   process.exit(2);
 }
-process.exit(await runWatchdog(config, { run: spawnRun, now: Date.now, uptimeMs: () => uptime() * 1000, sleep: Bun.sleep, readHealth, error: console.error }));
+process.exit(
+  await runWatchdog(config, {
+    run: spawnRun,
+    now: Date.now,
+    uptimeMs: () => uptime() * 1000,
+    sleep: Bun.sleep,
+    readHealth: (port) => readHealth(port, undefined, { [WATCHDOG_HEADER]: "1" }),
+    answers,
+    error: console.error,
+  }),
+);

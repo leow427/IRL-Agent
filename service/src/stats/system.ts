@@ -8,6 +8,9 @@ import { getMaintenanceMode } from "../scheduler/maintenance";
 /** Section 13.3. */
 export const DISK_WARN_USED_PCT = 80;
 
+/** PA-416. */
+const WATCHDOG_LATE_MS = 10 * 60_000;
+
 const DAY_MS = 86_400_000;
 
 type Statfs = (path: string) => { bavail: number; bsize: number; blocks: number };
@@ -63,6 +66,10 @@ export function systemSummary(ctx: ServiceContext, o: { statfs?: Statfs } = {}):
       engine_read_at: latest && iso(latest.at),
       engine_failing_since: failingSince === null ? null : iso(failingSince),
     },
+    watchdog:
+      config.watchdog && config.admin_dir
+        ? { last_run_at: ctx.watchdogRanAt === undefined ? null : iso(ctx.watchdogRanAt), warn: now - (ctx.watchdogRanAt ?? telemetry.startedAt) >= WATCHDOG_LATE_MS }
+        : null,
     disk: diskOf(config.data_dir, o.statfs ?? ((path) => statfsSync(path))),
     database_bytes: pragma("page_count") * pragma("page_size"),
     certificate: { state: "not_set_up" },

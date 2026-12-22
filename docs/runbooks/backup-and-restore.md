@@ -88,10 +88,10 @@ From then on the service makes a backup each night after 3:00 AM. The System scr
    ```
 
    Expected: `Backup check: schema`, then `integrity ok`, `audit chain ok`, and numbers of accounts and devices that fit the lab. The newest audit entry, in UTC, shows how old the copy is. **If it says `Backup check failed`, stop** and use the backup before it.
-5. Stop the service. Everyone loses the connection.
+5. Disable and stop the service. Everyone loses the connection.
 
    ```powershell
-   Stop-Service irl-agent; (Get-Service irl-agent).Status
+   sc.exe config irl-agent start= disabled; Stop-Service irl-agent; (Get-Service irl-agent).Status
    ```
 
    Expected: `Stopped`.

@@ -106,6 +106,16 @@ async function refused(version: string, text: string | RegExp, o: { older?: bool
 }
 const UPGRADE = ["config start= disabled", "stop", "config start= disabled obj= NT SERVICE\\irl-agent", "event source", "watchdog task", "config start= auto", "start"];
 
+test("a task of Basalt that is missing or disabled is refused before the service is stopped", async () => {
+  await install("0.5.0");
+  w.tasks.set("Basalt", "<Task><Settings><Enabled>false</Enabled></Settings></Task>");
+  expect(await refused("0.5.1", "is disabled or cannot be started on demand. Without it, the watchdog could not start Basalt again.")).toEqual([]);
+  w.tasks.clear();
+  expect(await refused("0.5.1", "Windows does not find the scheduled task that watchdog.engine_task_name names.")).toEqual([]);
+  expect(w.service!.state).toBe("Running");
+  expect(installedReleases()).toEqual(["0.5.0"]);
+});
+
 test("the service account's SID is the one Windows derives from the service's name", () => {
   expect(serviceSid("TrustedInstaller")).toBe("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
 });

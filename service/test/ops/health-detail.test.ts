@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { createHealthDetail, HealthDetail } from "../../src/ops/health-detail";
+import { createHealthDetail, HealthDetail, WATCHDOG_HEADER } from "../../src/ops/health-detail";
 import { insertBlock } from "../../src/scheduler/maintenance";
 import { MODEL_PROBE_INTERVAL_MS } from "../../src/scheduler/model-monitor";
 import { call } from "../support/harness";
@@ -67,6 +67,17 @@ test("maintenance mode and a block both show as maintenance and stop the wake", 
   await t.sharing.model.probeOnce();
   expect((await detail()).maintenance).toBe(false);
   expect(wakes).toBe(1);
+});
+
+test("PA-416: only the watchdog's own request counts as its run, also when the answer is 503", async () => {
+  get();
+  expect(t.ctx.watchdogRanAt).toBeUndefined();
+  get("/health/detail", { headers: { [WATCHDOG_HEADER]: "1" } });
+  expect(t.ctx.watchdogRanAt).toBe(t.clock.now());
+  t.clock.advance(60_000);
+  t.ctx.db.close();
+  expect(get("/health/detail", { headers: { [WATCHDOG_HEADER]: "1" } }).status).toBe(503);
+  expect(t.ctx.watchdogRanAt).toBe(t.clock.now());
 });
 
 test("a database that does not answer gives 503 with no details", async () => {

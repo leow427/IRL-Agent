@@ -29,6 +29,8 @@ export interface ServiceContext {
   telemetry?: Telemetry;
   /** Installed by the running service (installBackups). */
   backups?: Backups;
+  /** When the watchdog last asked for the detailed health check, kept in memory only. */
+  watchdogRanAt?: number;
 }
 
 /** For Phase 2 routes, which exist only where sharing is installed. */

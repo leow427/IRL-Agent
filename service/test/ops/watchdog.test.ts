@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Run, RunResult } from "@irl/shared";
-import type { HealthDetail } from "../../src/ops/health-detail";
-import { decide, FRESH_STATE, listenersOn, readHealth, restartEngine, runWatchdog, type WatchdogState } from "../../src/ops/watchdog";
+import { type HealthDetail, WATCHDOG_HEADER } from "../../src/ops/health-detail";
+import { answers, decide, decideService, type EngineState, FRESH_SERVICE, FRESH_STATE, listenersOn, readHealth, restartEngine, runWatchdog, type ServiceLook } from "../../src/ops/watchdog";
 import { installWatchdogTask, watchdogTaskXml } from "../../src/ops/watchdog-task";
 import { system32 } from "../../src/ops/windows";
 
@@ -26,7 +26,7 @@ const health = (engine: HealthDetail["engine"], o: Partial<HealthDetail> = {}): 
 function simulation(uptimeAtStart = UP_LONG) {
   let minute = 0;
   const sim = {
-    state: FRESH_STATE as WatchdogState,
+    state: FRESH_STATE as EngineState,
     run(minutes: number, answer: HealthDetail | null | ((minute: number) => HealthDetail | null)): string[] {
       return Array.from({ length: minutes }, () => {
         const r = decide(sim.state, typeof answer === "function" ? answer(minute) : answer, T0 + minute * MINUTE, uptimeAtStart + minute * MINUTE);
@@ -96,6 +96,29 @@ test("it gives up once after 3 restarts, and starts again when the engine has lo
     expect(sim.state).toMatchObject({ gave_up: false, restarts: 0, down_ms: 0 });
     expect(sim.run(2, health("unloaded"))).toEqual(["none", "restart"]);
   }
+});
+
+test("PA-414: after giving up, a restart follows every 2 hours without end, and a load in progress is let through", () => {
+  const sim = simulation();
+  sim.run(35, health("unloaded"));
+  expect(sim.state).toMatchObject({ gave_up: true, restarts: 3 });
+  const week = sim.run(7 * 24 * 60, health("unreachable"));
+  const at = week.flatMap((a, i) => (a === "none" ? [] : [i]));
+  expect(new Set(week)).toEqual(new Set(["none", "restart"]));
+  // 2 hours, and the minute that confirms the fault.
+  for (const [i, m] of at.entries()) if (i) expect(m - at[i - 1]!).toBe(121);
+  expect(at).toHaveLength(83);
+  expect(sim.state).toMatchObject({ gave_up: true, restarts: 3 + at.length });
+  // When the 2 hours end while the model loads, the load gets its usual 15 minutes.
+  const { restarted_at } = sim.state;
+  let s: EngineState = { ...sim.state, seen: "unloaded", counted_at: null, down_ms: 0, loading_ms: 0, unready_ms: 0 };
+  const actions: string[] = Array.from({ length: 16 }, (_, i) => {
+    const r = decide(s, health("loading"), restarted_at! + (120 + i) * MINUTE, UP_LONG);
+    s = r.state;
+    return r.action;
+  });
+  expect(actions).toEqual([...nones(15), "restart"]);
+  expect(decide(s, health("loaded"), restarted_at! + 200 * MINUTE, UP_LONG).state).toMatchObject({ gave_up: false, restarts: 0 });
 });
 
 test("maintenance prevents a restart and resets every count except the time of the last restart", () => {
@@ -181,11 +204,12 @@ Aktive Verbindungen
 
 const OK: RunResult = { status: 0, stdout: "", stderr: "" };
 /** Records each command, with the program's name in place of its path. */
-function fakeRun(answer: (line: string, nth: number) => Partial<RunResult> = () => ({})) {
+function fakeRun(answer: (line: string, nth: number) => Partial<RunResult> = () => ({}), signals = false) {
   const lines: string[] = [];
-  const run: Run = async (cmd, args) => {
+  const run: Run = async (cmd, args, o) => {
+    if (signals) expect(o?.signal).toBeInstanceOf(AbortSignal);
     const name = cmd.split("\\").at(-1)!;
-    expect(cmd).toBe(system32(name));
+    expect(cmd).toBe(system32(name === "powershell.exe" ? `WindowsPowerShell\\v1.0\\${name}` : name));
     const line = [name, ...args].join(" ");
     lines.push(line);
     return { ...OK, ...answer(line, lines.filter((l) => l === line).length) };
@@ -201,12 +225,29 @@ test("listeners are found by their addresses, whatever the language of the state
   expect(listenersOn(NETSTAT, 80)).toEqual([]);
 });
 
+const QUERY_LINE = "schtasks.exe /Query /TN Engine & task /XML";
+
+test("a task that Windows does not know, or cannot start, leaves Basalt running", async () => {
+  const settings = (inner: string) => `<?xml version="1.0" encoding="UTF-16"?><Task><Triggers><BootTrigger><Enabled>false</Enabled></BootTrigger></Triggers><Settings>\r\n${inner}\r\n</Settings></Task>`;
+  const refused: Partial<RunResult>[] = [{ status: 1 }, { stdout: settings("<Enabled>false</Enabled>") }, { stdout: settings("<AllowStartOnDemand>false</AllowStartOnDemand>") }, { stdout: settings("<Enabled>false</Enabled>").split("").join("\0") }];
+  for (const answer of refused) {
+    const { run, lines } = fakeRun((line) => (line === QUERY_LINE ? answer : {}));
+    expect(await restartEngine(run, ENGINE, async () => {})).toBe("task_unusable");
+    expect(lines).toEqual([QUERY_LINE]);
+  }
+  // A trigger that is off does not matter.
+  const { run, lines } = fakeRun((line) => (line === QUERY_LINE ? { stdout: settings("<Enabled>true</Enabled>") } : {}));
+  expect(await restartEngine(run, ENGINE, async () => {})).toBeNull();
+  expect(lines.at(-1)).toBe("schtasks.exe /Run /TN Engine & task");
+});
+
 test("the restart stops the task, the image and the listeners, waits for the port and starts the task", async () => {
   // 128 and 1 are what taskkill and schtasks return when there is nothing to stop.
   const { run, lines } = fakeRun((line, nth) => (line === NETSTAT_LINE ? { stdout: nth < 3 ? NETSTAT : "" } : line.startsWith("taskkill") ? { status: 128 } : line.includes("/End") ? { status: 1 } : {}));
   const slept: number[] = [];
   expect(await restartEngine(run, ENGINE, async (ms) => slept.push(ms))).toBeNull();
   expect(lines).toEqual([
+    QUERY_LINE,
     "schtasks.exe /End /TN Engine & task",
     "taskkill.exe /F /T /IM basalt.exe",
     NETSTAT_LINE,
@@ -271,16 +312,18 @@ const logged = () =>
 function runner(run: Run, answer: HealthDetail | null | (() => HealthDetail | null), slept: number[] = []) {
   const errors: string[] = [];
   let now = T0;
+  const clock = { uptime: UP_LONG };
   const once = async (path = configPath) => {
-    const code = await runWatchdog(path, { run, now: () => now, uptimeMs: () => UP_LONG, sleep: async (ms) => slept.push(ms), readHealth: async () => (typeof answer === "function" ? answer() : answer), error: (m) => errors.push(m) });
+    const code = await runWatchdog(path, { run, now: () => now, uptimeMs: () => clock.uptime, sleep: async (ms) => slept.push(ms), readHealth: async () => (typeof answer === "function" ? answer() : answer), answers: async () => true, error: (m) => errors.push(m) });
     now += MINUTE;
+    clock.uptime += MINUTE;
     return code;
   };
-  return { once, errors };
+  return { once, errors, clock };
 }
 
 test("runs keep their state, log each transition and action once, and write to the Event Log", async () => {
-  const { run, lines } = fakeRun();
+  const { run, lines } = fakeRun(undefined, true);
   const w = runner(run, health("unloaded"));
   for (let i = 0; i < 100; i++) expect(await w.once()).toBe(0);
   expect(logged().map((l) => l.event)).toEqual([
@@ -331,6 +374,15 @@ test("a failed restart is event 302, and an Event Log that refuses is logged", a
   ]);
 });
 
+test("PA-414: failed restarts are event 302 three times, and only in the log after giving up", async () => {
+  const { run, lines } = fakeRun((line) => ({ status: line === QUERY_LINE ? 1 : 0 }));
+  const w = runner(run, health("unloaded"));
+  for (let i = 0; i < 5 * 60; i++) await w.once();
+  expect(lines.flatMap((l) => /\/ID (\d+)/.exec(l)?.[1] ?? [])).toEqual(["302", "302", "302", "301"]);
+  expect(logged().filter((l) => l.event === "watchdog.restart_failed").map((l) => l.restart)).toEqual([1, 2, 3, 4, 5]);
+  expect(lines.some((l) => l.startsWith("taskkill"))).toBe(false);
+});
+
 test("the state is saved before the restart, so a run that is cut short is not repeated", async () => {
   const w = runner(async () => Promise.reject(new Error("cut short")), health("unloaded"));
   await w.once();
@@ -344,7 +396,7 @@ test("a malformed state file starts fresh, and old logs of the watchdog are dele
   writeFileSync(join(watchdogDir(), "state.json.tmp"), "left over");
   for (const day of ["20261127", "20261128"]) writeFileSync(join(watchdogDir(), `watchdog.${day}.log`), "{}\n");
   expect(await runner(fakeRun().run, health("loaded")).once()).toBe(0);
-  expect(JSON.parse(readFileSync(join(watchdogDir(), "state.json"), "utf8"))).toEqual({ ...FRESH_STATE, seen: "loaded" });
+  expect(JSON.parse(readFileSync(join(watchdogDir(), "state.json"), "utf8"))).toEqual({ ...FRESH_STATE, seen: "loaded", uptime_ms: UP_LONG, service: { ...FRESH_SERVICE, answered: true } });
   expect(readdirSync(watchdogDir()).sort()).toEqual(["state.json", "watchdog.20261128.log", "watchdog.20261212.log"]);
 });
 
@@ -369,6 +421,352 @@ test("a watchdog folder that is a link is refused, and its target stays untouche
   expect(await runner(fakeRun().run, health("unloaded")).once()).toBe(2);
   expect(readdirSync(join(root, "data"))).toEqual([]);
 });
+
+test("PA-414: weeks of failure keep the log short, and a restart of Windows brings the quick attempts back", async () => {
+  const { run, lines } = fakeRun();
+  let minute = 0;
+  // A load that starts and fails again and again.
+  const w = runner(run, () => health(minute % 4 === 3 ? "unloaded" : "loading"));
+  const runs = async (n: number) => {
+    for (let i = 0; i < n; i++, minute++) await w.once();
+  };
+  const events = () => lines.flatMap((l) => /\/ID (\d+)/.exec(l)?.[1] ?? []);
+  await runs(150);
+  expect(events()).toEqual(["300", "300", "300", "301"]);
+  const before = logged().length;
+  await runs(24 * 60);
+  // Ten attempts of two lines each, and no line for the states in between.
+  expect(logged().length - before).toBeLessThanOrEqual(22);
+  expect(events()).toHaveLength(4);
+  expect(JSON.parse(readFileSync(join(watchdogDir(), "state.json"), "utf8"))).toMatchObject({ gave_up: true });
+
+  w.clock.uptime = 30_000;
+  await runs(1);
+  expect(JSON.parse(readFileSync(join(watchdogDir(), "state.json"), "utf8"))).toMatchObject({ gave_up: false, restarts: 0, service: { answered: true } });
+  await runs(40);
+  expect(events().slice(4)).toEqual(["300"]);
+});
+
+// The control service
+
+const PID = 4321;
+/** Runs decideService each minute. */
+function serviceSim(state = { ...FRESH_SERVICE, answered: true }, uptime = UP_LONG) {
+  let last: number | null = null;
+  const sim = {
+    state,
+    skip: (minutes: number) => void (uptime += minutes * MINUTE),
+    run: (minutes: number, look: ServiceLook): string[] =>
+      Array.from({ length: minutes }, () => {
+        const r = decideService(sim.state, look, uptime, last);
+        last = uptime;
+        uptime += MINUTE;
+        sim.state = r.state;
+        return r.action;
+      }),
+  };
+  return sim;
+}
+
+test("PA-415: a service that listens and does not answer for 5 minutes is restarted, 3 times and then every 2 hours", () => {
+  expect(serviceSim().run(6, PID)).toEqual([...nones(5), "restart"]);
+  const sim = serviceSim();
+  const at = sim.run(258, PID).flatMap((a, i) => (a === "none" ? [] : [`${a} ${i}`]));
+  expect(at).toEqual(["restart 5", "restart 11", "restart 17", "give_up 23", "restart 137", "restart 257"]);
+  // An answer soon after a restart does not bring the quick attempts back. An hour does.
+  sim.run(5, "answers");
+  expect(sim.state).toMatchObject({ gave_up: true, pid: null, silent_ms: 0 });
+  sim.run(180, "answers");
+  expect(sim.state).toEqual({ ...FRESH_SERVICE, answered: true });
+});
+
+test("PA-415: nothing else counts as a hang", () => {
+  // Nothing listens: stopped, migrating at its start, or refusing to start.
+  expect(serviceSim().run(600, null)).toEqual(nones(600));
+  // One answer in 5 minutes, or another process.
+  const slow = serviceSim();
+  for (let i = 0; i < 20; i++) expect([...slow.run(5, PID), ...slow.run(1, "answers")]).toEqual(nones(6));
+  const crashing = serviceSim();
+  for (let i = 0; i < 20; i++) expect(crashing.run(5, PID + i)).toEqual(nones(5));
+  // A service that never answered this watchdog, and the first 10 minutes of Windows.
+  expect(serviceSim(FRESH_SERVICE).run(60, PID)).toEqual(nones(60));
+  expect(serviceSim(undefined, 0).run(15, PID)).toEqual(nones(15));
+  // A watchdog that did not run, such as during sleep.
+  const late = serviceSim();
+  late.run(5, PID);
+  late.skip(60);
+  expect(late.run(6, PID)).toEqual([...nones(5), "restart"]);
+  // Two watchdogs at once count the time once.
+  let s = { ...FRESH_SERVICE, answered: true };
+  for (let i = 0; i < 9; i++) s = decideService(s, PID, UP_LONG + i * 30_000, i ? UP_LONG + (i - 1) * 30_000 : null).state;
+  expect(s.silent_ms).toBe(4 * MINUTE);
+});
+
+/** Windows with a control service that can hang. */
+function serviceLab() {
+  const w = {
+    status: 4,
+    start: 2,
+    listens: true,
+    hung: true,
+    pid: PID,
+    refuses: [] as string[],
+    slept: 0,
+    /** Whether each restart is followed by the next hang. */
+    hangsAgain: false,
+    /** What netstat gives in place of the listener. */
+    netstat: null as Partial<RunResult> | null,
+    /** Whether the main listener still replies. */
+    mainReplies: false,
+    /** Runs each time PowerShell asks for the state. */
+    onQuery: () => {},
+    /** The clock on the wall, which can be set. */
+    wall: T0,
+    uptime: UP_LONG,
+    onStop: () => void (w.status = 1),
+  };
+  const { run, lines } = fakeRun((line) => {
+    if (line === NETSTAT_LINE && w.netstat) return w.netstat;
+    if (line === NETSTAT_LINE) return { stdout: w.listens && w.status === 4 ? `  TCP    127.0.0.1:8788         0.0.0.0:0              ABH\u00d6REN         ${w.pid}\r\n` : "" };
+    if (line.startsWith("powershell.exe")) w.onQuery();
+    if (line.startsWith("powershell.exe")) return { stdout: `${w.status}\r\n${w.start}\r\nend\r\n` };
+    if (w.refuses.some((r) => line.includes(r))) return { status: 1053 & 255 };
+    if (line === "sc.exe stop irl-agent") w.onStop();
+    if (line === "sc.exe start irl-agent") Object.assign(w, { status: 4, hung: w.hangsAgain, pid: w.pid + 1 });
+    return {};
+  }, true);
+  const asked = new Set<string>();
+  const minutes = async (n: number) => {
+    for (let i = 0; i < n; i++) {
+      const isUp = () => w.status === 4 && w.listens && !w.hung;
+      const deps = {
+        run,
+        now: () => w.wall,
+        uptimeMs: () => w.uptime,
+        sleep: async (ms: number) => void (w.slept += ms),
+        readHealth: async () => (isUp() ? health("loaded") : null),
+        answers: async (...a: unknown[]) => (asked.add(a.join()), isUp() || (w.mainReplies && String(a[0]).includes(":8787/"))),
+        error: () => {},
+      };
+      expect(await runWatchdog(configPath, deps)).toBe(0);
+      w.wall += MINUTE;
+      w.uptime += MINUTE;
+    }
+  };
+  /** The commands that change something, without the text of an event. */
+  const acts = () => lines.splice(0).filter((l) => !l.startsWith("netstat") && !l.startsWith("powershell")).map((l) => /\/ID \d+/.exec(l)?.[0] ?? l);
+  const answered = async () => {
+    w.hung = false;
+    await minutes(1);
+    w.hung = true;
+  };
+  return { w, lines, asked, minutes, acts, answered };
+}
+const RESTARTED = ["sc.exe stop irl-agent", "sc.exe start irl-agent", "/ID 303"];
+const savedService = () => JSON.parse(readFileSync(join(watchdogDir(), "state.json"), "utf8")).service;
+
+test("PA-415: a hung service is restarted after a second look, and whatever the clock says", async () => {
+  const lab = serviceLab();
+  await lab.answered();
+  await lab.minutes(3);
+  lab.w.wall -= 5 * 60 * MINUTE;
+  await lab.minutes(2);
+  expect(lab.acts()).toEqual([]);
+  lab.w.wall += 24 * 60 * MINUTE;
+  await lab.minutes(1);
+  expect(lab.lines.filter((l) => l.startsWith("powershell"))[0]).toEndWith("$s = Get-Service -Name $env:IRL_SERVICE; [int]$s.Status; [int]$s.StartType; 'end'");
+  expect(lab.acts()).toEqual(RESTARTED);
+  expect(lab.w.slept).toBe(10_000);
+  expect([...lab.asked].sort()).toEqual(["http://127.0.0.1:8787/healthz", "http://127.0.0.1:8788/"]);
+  await lab.minutes(30);
+  expect(lab.acts()).toEqual([]);
+  expect(savedService()).toMatchObject({ restarts: 1, start_due: "no" });
+  expect(logged().filter((l) => l.event.startsWith("watchdog.service")).map((l) => l.event)).toEqual(["watchdog.service_restarting", "watchdog.service_restarted"]);
+});
+
+test("PA-415: a service that is not running, or does not start automatically, is left alone and named once in the log", async () => {
+  for (const [status, start] of [[4, 4], [4, 3], [3, 2], [2, 2]] as const) {
+    rmSync(watchdogDir(), { recursive: true, force: true });
+    const lab = serviceLab();
+    await lab.answered();
+    await lab.minutes(5);
+    // The listener is still there, as while the service stops.
+    const listens = `  TCP    127.0.0.1:8788         0.0.0.0:0   X   ${PID}\r\n`;
+    const { run, lines } = fakeRun((line) => (line === NETSTAT_LINE ? { stdout: listens } : line.startsWith("powershell") ? { stdout: `${status}\r\n${start}\r\nend` } : {}));
+    for (let i = 0; i < 20; i++) {
+      await runWatchdog(configPath, { run, now: () => lab.w.wall, uptimeMs: () => lab.w.uptime, sleep: async () => {}, readHealth: async () => null, answers: async () => false, error: () => {} });
+      lab.w.uptime += MINUTE;
+    }
+    expect(lines.filter((l) => !/^(netstat|powershell)/.test(l))).toEqual([]);
+    expect(savedService().restarts).toBe(0);
+    expect(logged().filter((l) => l.event === "watchdog.service_left_alone")).toHaveLength(1);
+  }
+});
+
+test("PA-415: a service that refuses to start, or migrates for long, is never touched", async () => {
+  const lab = serviceLab();
+  await lab.answered();
+  lab.w.listens = false;
+  // Windows reports it as running for a moment, or all the time.
+  for (let i = 0; i < 120; i++) {
+    lab.w.status = i % 3 ? 4 : 1;
+    await lab.minutes(1);
+  }
+  expect(lab.acts()).toEqual([]);
+});
+
+test("PA-415: a restart that is cut short is finished by the next run, and a service that a person disabled is not started", async () => {
+  for (const [start, expected] of [[2, ["sc.exe start irl-agent"]], [4, []]] as const) {
+    rmSync(watchdogDir(), { recursive: true, force: true });
+    const lab = serviceLab();
+    await lab.answered();
+    lab.w.onStop = () => {
+      lab.w.status = 1;
+      throw new Error("cut short");
+    };
+    await lab.minutes(5);
+    await expect(lab.minutes(1)).rejects.toThrow("cut short");
+    expect(savedService()).toMatchObject({ start_due: "yes", restarts: 1 });
+    lab.acts();
+    lab.w.start = start;
+    await lab.minutes(3);
+    expect(lab.acts()).toEqual([...expected]);
+    expect(savedService().start_due).toBe("no");
+    // A later stop by a person stays.
+    lab.w.status = 1;
+    await lab.minutes(3);
+    expect(lab.acts()).toEqual([]);
+  }
+});
+
+test("PA-415: a start that Windows refuses is reported once and tried again every minute", async () => {
+  const lab = serviceLab();
+  await lab.answered();
+  lab.w.refuses = ["sc.exe start"];
+  await lab.minutes(6);
+  expect(lab.acts()).toEqual(["sc.exe stop irl-agent", "sc.exe start irl-agent", "/ID 304"]);
+  await lab.minutes(3);
+  expect(lab.acts()).toEqual(Array(3).fill("sc.exe start irl-agent"));
+  lab.w.refuses = [];
+  await lab.minutes(3);
+  expect(lab.acts()).toEqual(["sc.exe start irl-agent"]);
+});
+
+test("PA-415: a service that does not stop is reported, and started once it has stopped", async () => {
+  const lab = serviceLab();
+  await lab.answered();
+  lab.w.onStop = () => void (lab.w.status = 3);
+  await lab.minutes(6);
+  expect(lab.acts()).toEqual(["sc.exe stop irl-agent", "/ID 304"]);
+  await lab.minutes(5);
+  expect(lab.acts()).toEqual([]);
+  lab.w.status = 1;
+  await lab.minutes(2);
+  expect(lab.acts()).toEqual(["sc.exe start irl-agent"]);
+});
+
+test("PA-415: install-release that disables the service during a restart keeps it stopped", async () => {
+  const lab = serviceLab();
+  await lab.answered();
+  lab.w.onStop = () => void Object.assign(lab.w, { status: 1, start: 4 });
+  await lab.minutes(10);
+  expect(lab.acts()).toEqual(["sc.exe stop irl-agent"]);
+});
+
+test("PA-415: a reply of either listener, an unreadable list of listeners, and two listeners are no hang", async () => {
+  const two = [PID, PID + 1].map((pid, i) => `  TCP    ${i ? "0.0.0.0" : "127.0.0.1"}:8788         0.0.0.0:0   X   ${pid}\r\n`).join("");
+  const one = two.split("\r\n")[0]!;
+  for (const o of [{ mainReplies: true }, { netstat: { status: 1, stdout: one } }, { netstat: { stdout: two } }]) {
+    rmSync(watchdogDir(), { recursive: true, force: true });
+    const lab = serviceLab();
+    await lab.answered();
+    Object.assign(lab.w, o);
+    await lab.minutes(20);
+    expect(lab.acts()).toEqual([]);
+  }
+});
+
+test("PA-415: a service that takes 16 seconds to stop is still started", async () => {
+  const lab = serviceLab();
+  await lab.answered();
+  lab.w.onStop = () => {
+    lab.w.status = 3;
+    let looks = 0;
+    lab.w.onQuery = () => void (++looks === 16 && (lab.w.status = 1));
+  };
+  await lab.minutes(6);
+  expect(lab.acts()).toEqual(RESTARTED);
+});
+
+test("PA-415: a start that Windows refuses because the service already runs is no failure", async () => {
+  const lab = serviceLab();
+  await lab.answered();
+  lab.w.refuses = ["sc.exe start"];
+  // Windows was faster: stopped at the first look, and running at the next.
+  lab.w.onStop = () => {
+    lab.w.status = 1;
+    let looks = 0;
+    lab.w.onQuery = () => void (++looks === 2 && Object.assign(lab.w, { status: 4, hung: false }));
+  };
+  await lab.minutes(6);
+  expect(lab.acts()).toEqual(RESTARTED);
+});
+
+test("PA-415: a hang from the start of Windows on is restarted after 15 minutes", async () => {
+  const lab = serviceLab();
+  await lab.answered();
+  lab.w.uptime = 0;
+  await lab.minutes(15);
+  expect(lab.acts()).toEqual([]);
+  await lab.minutes(1);
+  expect(lab.acts()).toEqual(RESTARTED);
+});
+
+test("PA-415: a service that hangs after every restart gets 3 events, one that says so, and then silent attempts", async () => {
+  const lab = serviceLab();
+  await lab.answered();
+  lab.w.hangsAgain = true;
+  await lab.minutes(5 * 60);
+  const acts = lab.acts();
+  expect(acts.filter((l) => l.startsWith("/ID"))).toEqual(["/ID 303", "/ID 303", "/ID 303", "/ID 305"]);
+  expect(acts.filter((l) => l === "sc.exe start irl-agent")).toHaveLength(5);
+});
+
+test("PA-416: a state that cannot be written stops the run before the service hears of it", async () => {
+  mkdirSync(join(watchdogDir(), "state.json"), { recursive: true });
+  const { run, lines } = fakeRun();
+  let asked = 0;
+  await expect(runner(run, () => (asked++, health("loaded"))).once()).rejects.toThrow();
+  expect([asked, lines]).toEqual([0, []]);
+});
+
+test("PA-415: any reply counts as an answer, and silence does not", async () => {
+  let reply: () => Response | Promise<Response> = () => new Response("", { status: 503 });
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => reply() });
+  const url = `http://127.0.0.1:${server.port}/`;
+  try {
+    expect(await answers(url)).toBe(true);
+    reply = () => new Promise(() => {});
+    expect(await answers(url, 100)).toBe(false);
+  } finally {
+    server.stop(true);
+  }
+  expect(await answers(url)).toBe(false);
+});
+
+test("PA-416: the program names itself to the service, and keeps its state", async () => {
+  const seen: (string | null)[] = [];
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => (seen.push(req.headers.get(WATCHDOG_HEADER)), Response.json(health("loaded"))) });
+  try {
+    const path = writeConfig("config", { listen: { health_port: server.port } });
+    const program = Bun.spawn([process.execPath, "--no-install", join(import.meta.dir, "../../src/cli/watchdog.ts"), "--config", path], { stdout: "pipe", stderr: "pipe" });
+    expect(await program.exited, await new Response(program.stderr).text()).toBe(0);
+  } finally {
+    server.stop(true);
+  }
+  expect(seen).toEqual(["1"]);
+  expect(savedService()).toEqual({ ...FRESH_SERVICE, answered: true });
+}, 60_000);
 
 // The scheduled task
 

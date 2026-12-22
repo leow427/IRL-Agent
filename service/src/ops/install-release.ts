@@ -11,7 +11,7 @@ import { preUpgradeName } from "./admin-files";
 import type { HealthDetail } from "./health-detail";
 import { EMPTY_RECORD, type FolderRecord, inspectFolders, isOrdinaryFile, managedFolders, readRecord, recordFile, requireRealFolder, setUpFolders, writeRecord } from "./managed-folders";
 import { decode, publishClient, published } from "./publish";
-import { readHealth } from "./watchdog";
+import { engineTaskProblem, readHealth } from "./watchdog";
 import { installWatchdogTask } from "./watchdog-task";
 import { system32, writeEvent } from "./windows";
 import { checkServiceAccount, createService, hasOwnAccount, INSTALL_ROOT, queryService, readInstalled, SERVICE_NAME, setServiceAccount, setStartType, startWindowsService, stopService, writeWinsw } from "./windows-service";
@@ -65,7 +65,7 @@ function loadInstallConfig(configPath: string, installRoot: string) {
   if (!isInside(c.secrets_dir, c.engine.api_key_file)) throw new Error("engine.api_key_file must lie in secrets_dir, the only folder whose keys the service account can read.");
   for (const { name, dir } of managedFolders(c, configPath))
     if (isInside(installRoot, dir) || isInside(dir, installRoot)) throw new Error(`${name}: ${dir} must not overlap the program folder ${installRoot}.`);
-  return { config: c, admin_dir, logs_dir, install_dir, public_url, trustFile: release.allowed_signers_file };
+  return { config: c, admin_dir, logs_dir, install_dir, public_url, engineTask: watchdog.engine_task_name, trustFile: release.allowed_signers_file };
 }
 
 function readManifest(releaseDir: string): { bytes: Uint8Array; manifest: ReleaseManifest } {
@@ -225,8 +225,11 @@ export async function installRelease(o: { configPath: string; releaseDir: string
   let advice = o.allowOlder ? DO_NOT_START : "";
   try {
     const configPath = resolve(o.configPath);
-    const { config, admin_dir, logs_dir, install_dir, public_url, trustFile } = loadInstallConfig(configPath, d.installRoot);
+    const { config, admin_dir, logs_dir, install_dir, public_url, engineTask, trustFile } = loadInstallConfig(configPath, d.installRoot);
     const folders = managedFolders(config, configPath);
+
+    const problem = await engineTaskProblem(d.run, engineTask);
+    if (problem) throw new Error(`${problem} Without it, the watchdog could not start Basalt again.`);
 
     const service = await queryService(d.run);
     const installed = readInstalled(d.installRoot)?.version ?? null;

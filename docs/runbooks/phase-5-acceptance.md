@@ -335,6 +335,48 @@ Expected: `0`, then the same as in Step 20. The suspended process is gone.
 
 Turn maintenance mode off with `m`. Expected: the watchdog restarts Basalt within about 2 to 3 minutes, as in Step 20. **Do not leave maintenance mode on,** because it keeps everyone out.
 
+**Steps 22a to 22f check the changes PA-414 to PA-417 of `docs/plans/review-fixes.md`.** They need a release that holds them, installed with Step 9 of `workstation-install.md`. Nobody can use the model during Steps 22b, 22d, 22e and 22f.
+
+**Step 22a. Read the numbers of Windows.** Workstation Window A. The commands only read.
+
+```powershell
+$s = Get-Service irl-agent; [int]$s.Status; [int]$s.StartType; schtasks /Query /TN "<engine-task>" /XML | Select-String "<Settings>|Enabled|AllowStartOnDemand"; "exit $LASTEXITCODE"; schtasks /Query /TN "no such task" /XML; "exit $LASTEXITCODE"; netstat -ano -p TCP | Select-String ":8788 "; (Get-Process irl-service).Id
+```
+
+Expected: `4`, `2`, the settings of the task with `<Enabled>true</Enabled>` and without a `false` for `AllowStartOnDemand`, `exit 0`, an error with `exit 1`, and one line for port 8788 in the listening state whose last number is the process ID of `irl-service`. The System screen shows `Watchdog: last run less than a minute ago.` or `1 minute ago`.
+
+**Step 22b. Let the control service hang.** **Wait until Windows has been up for 10 minutes,** and until the watchdog's log shows an answer of the service. Start a long reply in Window A. Workstation Window A.
+
+```powershell
+Add-Type -Namespace Irl -Name Native -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);'; $old = (Get-Process irl-service).Id; Get-Date; [Irl.Native]::NtSuspendProcess((Get-Process -Id $old).Handle); $old
+```
+
+Expected: `0`, and after 5 to 8 minutes event 303. The watchdog's log shows `watchdog.service_restarting` and `watchdog.service_restarted` once. `(Get-Process irl-service).Id` is a new number, the old process is gone, `Get-Service irl-agent` shows `Running`, and the client continues by itself. Record the time from the command to event 303, and how long the stop took: the time between the two log lines. There is no event 300, because Basalt was not touched.
+
+**Way back:** `Restart-Service irl-agent`, or a restart of Windows.
+
+**Step 22c. Stop the service on purpose.** Workstation Window A. Wait 10 minutes after the first command.
+
+```powershell
+sc.exe config irl-agent start= disabled; Stop-Service irl-agent; Get-Service irl-agent | Format-List Status, StartType
+```
+
+```powershell
+Get-Service irl-agent | Format-List Status, StartType; sc.exe config irl-agent start= auto; Start-Service irl-agent
+```
+
+Expected: `Stopped` and `Disabled` both times, and no event 303, 304 or 305. Then repeat with `Stop-Service irl-agent` alone. Expected: the service stays stopped for 10 minutes. Start it again.
+
+Then let it refuse its start: stop the service, rename `<data-dir>\irl.db` **and every file whose name starts with `irl.db-`** by adding `.aside`, start the service, and wait 15 minutes. Expected: `service.start_failed` in the service's log about once a minute, and no event 303, 304 or 305. Give the files their names back while the service is disabled and stopped, set it to `auto` and start it.
+
+**Step 22d. A wrong and a disabled task.** Workstation Window A. Change `engine_task_name` in the configuration to a name that does not exist, and run Step 9 of `workstation-install.md` with the installed release. Expected: `Installation failed: Windows does not find the scheduled task that watchdog.engine_task_name names.`, and the service keeps running with the same process ID.
+
+Leave the wrong name in place, wait 2 minutes, and end Basalt as in Step 20. Expected: event 302, which says that Basalt was not stopped. Put the right name back. Then turn maintenance mode on, wait 2 minutes and turn it off. Expected: event 300 at the earliest 10 minutes after event 302, and a loaded model. Last, run `Disable-ScheduledTask -TaskName "<engine-task>"` and Step 9 again. Expected: a refusal that says `is disabled`. **Enable the task again.**
+
+**Step 22e. A refused configuration.** Workstation Window A. Add an unknown key such as `"typo": 1` to the configuration, and wait 11 minutes. Do not restart the service meanwhile. Expected: the System screen shows `Warning: the watchdog has not run since <time>.`, and the task's `LastTaskResult` is `2`. Remove the key. Expected: `Watchdog: last run` within a minute or two.
+
+**Step 22f. A failure that lasts.** Rename the start script that `<engine-task>` runs, and end Basalt as in Step 20. Expected within about 40 minutes: event 300 three times, then event 301 once. Leave it for 5 hours. Expected: two more pairs of `watchdog.restarting` and `watchdog.restarted` in the log, about 2 hours apart, no other new line for them, no new event 300, and one open alert on the System screen whose time has not changed. Restart Windows. Expected: event 300 again 10 to 15 minutes after the start. Then give the script its name back. Expected: the model loads after the next attempt without any other action, and the alert is cleared. Record the lines of the log.
+
 ## Part 6: Other laptops and VS Code (V-11, V-21)
 
 **Step 23. Install on Linux.** Add Person B first: Window A, `/admin`, `1`, `a`, `Person B`, `0000001`, `Staff`. Window L: the line of Step 13, then step 4 of "Install" in `client-install.md`, and `irl` in a new terminal. Sign in as Person B and send a message. Expected: as in Step 13, without a security warning, and a reply.
@@ -484,7 +526,7 @@ Then finish the drill with item 8.
 Disable-ScheduledTask "IRL Agent watchdog" | Format-List State
 ```
 
-Expected: `Disabled`. Then stop Basalt with the first command of Step 24 in the Phase 4 runbook, and wait 11 minutes.
+Expected: `Disabled`. After 10 minutes the System screen also warns that the watchdog has not run. Then stop Basalt with the first command of Step 24 in the Phase 4 runbook, and wait 11 minutes.
 
 Expected, in Window A on the Mac:
 

@@ -76,6 +76,21 @@ test("a model that is down, maintenance and a failing engine reading are each sa
   expect(shown).toContain("Engine 0.0.0-test at its last reading, model irl");
 });
 
+test("PA-416: the watchdog's last run, a warning when it is late, and nothing from an older service", () => {
+  const said = (watchdog?: AdminSystemResponse["watchdog"]) => {
+    const lines = view(watchdog === undefined ? {} : { watchdog });
+    for (const l of lines) expect(widthOf(l)).toBeLessThanOrEqual(75);
+    return lines.slice(lines.findIndex((l) => l.startsWith("Engine reading")) + 1, lines.indexOf("Disk") - 1).join(" ");
+  };
+  const at = "2020-12-20T21:03:00.000Z";
+  expect(said()).toBe("");
+  expect(said(null)).toBe("Watchdog: not set up yet.");
+  expect(said({ last_run_at: null, warn: false })).toBe("Watchdog: no run yet since the service started.");
+  expect(said({ last_run_at: at, warn: false })).toBe("Watchdog: last run 2 minutes ago.");
+  expect(said({ last_run_at: at, warn: true })).toBe("Warning: the watchdog has not run since 2020-12-20 3:03 PM. Check its scheduled task and the configuration file.");
+  expect(said({ last_run_at: null, warn: true })).toBe("Warning: the watchdog has not run since the service started. Check its scheduled task and the configuration file.");
+});
+
 test("before the first engine reading, the engine is unknown and no age is made up", () => {
   const shown = text({ health: { engine_read_at: null } as AdminSystemResponse["health"], versions: { engine: null } as AdminSystemResponse["versions"] });
   expect(shown).toContain("Engine unknown, model irl");

@@ -1,3 +1,4 @@
+import { expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { type Run, type RunResult, spawnRun } from "@irl/shared";
@@ -35,6 +36,8 @@ export function fakeWindows() {
     changes: [] as string[],
     clock: Date.UTC(2026, 11, 20, 15),
     startedAt: null as number | null,
+    /** Basalt's scheduled tasks, by name, with the XML that Windows gives for each. */
+    tasks: new Map([["Basalt", "<Task><Settings><Enabled>true</Enabled></Settings></Task>"]]),
     /** Whether a started service comes up. */
     healthy: true,
     /** How often the state stays pending after a stop. */
@@ -112,6 +115,11 @@ export function fakeWindows() {
         return result(status);
       }
       if (cmd === system32("eventcreate.exe")) return result(change("event source"));
+      if (cmd === system32("schtasks.exe") && args[0] === "/Query") {
+        expect(args).toEqual(["/Query", "/TN", args[2]!, "/XML"]);
+        const xml = w.tasks.get(args[2]!);
+        return xml === undefined ? result(1) : result(0, xml);
+      }
       if (cmd === system32("schtasks.exe")) return result(change("watchdog task"));
       if (cmd === system32("OpenSSH\\ssh-keygen.exe")) return spawnRun("ssh-keygen", args, o);
       throw new Error(`unexpected program ${cmd}`);

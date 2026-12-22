@@ -16,10 +16,14 @@ export const HealthDetail = z.strictObject({
 });
 export type HealthDetail = z.infer<typeof HealthDetail>;
 
+/** The watchdog sends it, so that its runs are told apart from other readers. The service only shows the time to people. */
+export const WATCHDOG_HEADER = "x-irl-watchdog";
+
 /** Serves GET /health/detail and nothing else, for the loopback health listener. */
 export function createHealthDetail(ctx: ServiceContext): (req: Request) => Response {
   return (req) => {
     if (req.method !== "GET" || new URL(req.url).pathname !== "/health/detail") return errorResponse("not_found", "Not found.");
+    if (req.headers.has(WATCHDOG_HEADER)) ctx.watchdogRanAt = ctx.clock.now();
     try {
       const { model, scheduler } = sharingOf(ctx);
       const body: HealthDetail = {

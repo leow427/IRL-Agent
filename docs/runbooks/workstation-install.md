@@ -132,6 +132,8 @@ The database from before is kept for 30 days in <admin-dir>\pre-upgrade\irl-none
 Laptops get release 0.5.0 of the client from <public-url>.
 ```
 
+The command first checks that Windows has the scheduled task named in `watchdog.engine_task_name`, that it is enabled, and that it can be started on demand. Otherwise it refuses, and the service keeps running.
+
 If it fails, it prints one sentence that starts with `Installation failed:` and says what to do. After the cause is corrected, the same command goes on where it stopped. Do not start the service by hand when the sentence says so.
 
 To apply a changed configuration later, run the same command again with the installed release. It stops the service for a moment and changes no permission of a folder that exists.
@@ -157,6 +159,29 @@ Get-ChildItem "<logs-dir>"; Get-WinEvent -FilterHashtable @{ LogName = "Applicat
 Expected: a file `irl-agent_<date>.out.log` that holds a `service.started` line, and an entry with ID 1 that names the release.
 
 **Step 11. Sign in on a laptop** and send one message. Then close Window S. Keep `<repo-dir>` and `service.config.json.pre-phase-5` until the new setup has proved itself.
+
+## What the watchdog does and reports
+
+The scheduled task `IRL Agent watchdog` runs every minute. It restarts Basalt when the model does not come back by itself, and the control service when it runs but has not answered for 5 minutes. After 3 restarts without success it tries once every 2 hours. A restart of Windows brings the quick attempts back, and so does a loaded model.
+
+The System screen (`/admin`, `9`) shows `Watchdog: last run <time> ago.` **After 10 minutes without a run it shows a warning.** Then look at the scheduled task, and start the watchdog by hand in Window A to read what is wrong:
+
+```powershell
+Get-ScheduledTaskInfo "IRL Agent watchdog" | Format-List LastRunTime, LastTaskResult; $i = (Get-ScheduledTask "IRL Agent watchdog").Actions[0]; Start-Process $i.Execute -ArgumentList $i.Arguments -NoNewWindow -Wait
+```
+
+`LastTaskResult` is `0` after a normal run `2` when the configuration is refused, and another number when the watchdog failed, for example because it cannot write its file `<admin-dir>\watchdog\state.json`. It does nothing then.
+
+| Event | Meaning | What to do |
+|---|---|---|
+| 300 | Basalt was restarted | Nothing, unless it repeats |
+| 301 | Basalt did not load after 3 restarts. One attempt every 2 hours follows, which only the watchdog's log names | Find the cause in Basalt's log. After the repair, turn maintenance mode on for 2 minutes and off again, or restart Windows, and the watchdog tries again, at the earliest 10 minutes after its last attempt |
+| 302 | Basalt could not be restarted. The sentence says why | If the scheduled task is named, Basalt was not stopped. Correct the task, or `engine_task_name` and run Step 9 again |
+| 303 | The control service was restarted because it did not answer | Nothing, unless it repeats. Replies that were running have ended |
+| 304 | The control service could not be restarted | The watchdog starts it as soon as Windows allows it. Look at the newest files in `<logs-dir>` |
+| 305 | The control service stopped answering again after 3 restarts. One attempt every 2 hours follows | Find the cause in `<logs-dir>`. Restarting Windows brings the quick attempts back |
+
+**To keep the control service stopped,** set it to disabled before you stop it, as the commands in the runbooks do. The watchdog never starts or stops a service whose start type is not automatic, and it leaves a stopped service alone unless its own restart stopped it.
 
 ## Repairing a folder that is already set up
 
