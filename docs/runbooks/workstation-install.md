@@ -6,7 +6,7 @@ Later releases need only Parts 1 and 3. The rollback of a later release is in `d
 
 ## How to use this runbook
 
-- **Window A** is a Windows PowerShell 5.1 window opened with "Run as administrator". **Window S** is the elevated window in which the Phase 4 service runs. Both can be used over a desktop connection such as RustDesk. Not in an SSH session: there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature, `install-release` included, can finish.
+- **Window A** is a Windows PowerShell 5.1 window opened with "Run as administrator". **Window S** is the elevated window in which the Phase 4 service runs. Both can be used over a desktop connection such as RustDesk. Not directly in an SSH session: there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature, `install-release` included, can finish. "When only SSH is available" below has the way around it.
 - Each command is one line. Replace every placeholder before pressing Enter.
 - Choose a time when nobody works or has a booking, because everyone loses the connection while the service is stopped.
 - Record the results in `docs/results/`, without paths inside a person's profile, keys or names.
@@ -24,6 +24,32 @@ Later releases need only Parts 1 and 3. The rollback of a later release is in `d
 Write each folder with its full name. A short name such as `PROGRA~1`, a drive letter made with `subst`, and a link are refused.
 
 Choose folders below `C:\ProgramData`. The command refuses a folder when another account could rename, delete or take over a folder above it, which is normal for folders on other drives. If the command names such a folder, choose a place directly below `C:\ProgramData`, such as `C:\ProgramData\irl-agent-config`. If `<data-dir>` or `<secrets-dir>` lies below it, move that folder there while the service is stopped, change its path in the configuration, and repeat Step 8. Do not close `C:\ProgramData\irl-agent` itself with the command in Step 8, because the start script of the engine lies there.
+
+### When only SSH is available
+
+If only SSH is available, start Step 4 and Step 9 through WMI. Such a process does not belong to the SSH session, so the signature check finishes (`docs/results/phase-5-acceptance.md`, F-2). Use an elevated session, and write the output into the closed folder of Step 1. `<parent>` is that folder, the one that holds `<release-dir>`. The other steps run in the session itself, but Notepad opens no window there, so edit the configuration of Step 7 in another way.
+
+**These commands have not yet been run in this exact form.** The acceptance run started the same programs through WMI. Record the first use in `docs/results/`.
+
+1. Prepare the command. For Step 4:
+
+   ```powershell
+   $out = "<parent>\out.txt"; $c = "cmd.exe /d /v:on /s /c `"`"%SystemRoot%\System32\OpenSSH\ssh-keygen.exe`" -Y verify -f `"<config-dir>\allowed_signers`" -I irl-release -n irl-release -s `"<release-dir>\release.txt.sig`" < `"<release-dir>\release.txt`" > `"$out`" 2>&1 & echo exit !errorlevel! >> `"$out`"`""
+   ```
+
+   For Step 9:
+
+   ```powershell
+   $out = "<parent>\out.txt"; $c = "cmd.exe /d /v:on /s /c `"`"<release-dir>\service\irl-setup.exe`" install-release --config `"<config-dir>\service.config.json`" --release-dir `"<release-dir>`" > `"$out`" 2>&1 & echo exit !errorlevel! >> `"$out`"`""
+   ```
+
+2. Start it, wait for it and read the output.
+
+   ```powershell
+   $p = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $c }; $p.ReturnValue; Wait-Process -Id $p.ProcessId -Timeout 600 -ErrorAction SilentlyContinue; Get-Content $out
+   ```
+
+   Expected: `0`, which means that the process started, then the output that the step names, and `exit 0` as the last line. If there is no `exit` line, the command is still running. Do not start it again. If the session drops, the process goes on: read the file again later with `Get-Content "<parent>\out.txt"`.
 
 ## Part 1: Check the release by hand
 

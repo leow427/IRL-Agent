@@ -15,7 +15,7 @@ This runbook is for the administrators of the workstation. It covers every later
 
 ## How to use this runbook
 
-- **Window A** is a Windows PowerShell 5.1 window on the workstation, opened with "Run as administrator". It can be used over a desktop connection such as RustDesk. **An SSH session is not enough for Part 1:** there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature can finish. `install-release` then stops after 30 seconds, says so, and changes nothing.
+- **Window A** is a Windows PowerShell 5.1 window on the workstation, opened with "Run as administrator". It can be used over a desktop connection such as RustDesk. **An SSH session is not enough for Part 1:** there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature can finish. `install-release` then stops after 30 seconds, says so, and changes nothing. If only SSH is available, "When only SSH is available" in `docs/runbooks/workstation-install.md` has the way around it.
 - **Part 2 and Part 5 should also work in an elevated SSH session.** They install a release that is already in `C:\Program Files\IRL Agent\releases\`. Its signature was checked when it was put there, so `install-release` compares only the hashes of its files and does not start `ssh-keygen`. In an SSH session, edit the configuration in another way than with `notepad`, which opens no window there. **This has not been tried.** Try Part 2 over SSH once on the workstation, with a test release and before it is needed, and record the result in `docs/results/`.
 - Each command is one line. Replace every placeholder before pressing Enter.
 - There is one machine and no copy of it for testing. Choose a time when nobody works or has a booking, because everyone loses the connection while the service is stopped. A fixed window for updates waits for Q-12.
@@ -198,7 +198,7 @@ This applies to every change of `public_url`, such as the move from the loopback
    ```
 
    Expected: `IRL Agent <new> is up to date.`, or an update. The command checks the release with the keys on the laptop and saves the new address. **Nobody runs the line for the first install again,** because that line trusts whatever the address sends.
-5. Issue a new link to each manager. A browser's sign-in belongs to the address at which it was made.
+5. Issue a new link to each manager. The admin who issues the links does item 4 first, because a link carries the address of the client that made it. A browser's sign-in belongs to the address at which it was made.
 
 To go back, put the old address in again and repeat items 3 and 4 with it. Keep the old address working until everyone has changed.
 

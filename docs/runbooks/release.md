@@ -14,13 +14,21 @@ The commands are for a terminal on macOS or Linux. On Windows, PowerShell runs t
 
 ## Create a key
 
-1. Create the key. Enter a passphrase when asked, and never leave it empty.
+1. Create the key. Enter a passphrase when asked, and never leave it empty. If `ssh-keygen` asks `Overwrite (y/n)?`, answer `n`: a release key exists already, and "Replace a key" applies.
 
    ```
    ssh-keygen -t ed25519 -C "" -f ~/.ssh/irl-release
    ```
 
 2. Copy the key file `~/.ssh/irl-release` to a USB drive that is kept offline, in a safe place away from this machine. There is no second key, so a lost key without a copy means work by hand on every computer ("When the only key is lost or exposed"). The passphrase protects the copy too. Do not keep it with the drive, and make sure that it cannot be forgotten, because the copy is of no use without it.
+
+   Test the copy once. Copy it back from the drive under another name, run `chmod 600 <file>`, then the command below. It asks for the passphrase and must print the fingerprint that item 5 prints. Then delete that file. On Windows, leave out `chmod`, which it does not have.
+
+   ```
+   ssh-keygen -y -f <file> | ssh-keygen -l -f -
+   ```
+
+   To use the copy later, put it at `~/.ssh/irl-release` and run `chmod 600` on it first. `ssh-keygen` refuses a key file that others can read.
 3. Apart from that copy, keep the key on this machine only. It never goes into the repository, a message, or a backup that others can read. If it is lost or may have been copied, follow "Replace a key".
 4. On a branch, add the public half to `release/allowed_signers`. The file holds one line for each key, without a name.
 
@@ -148,7 +156,7 @@ The seven compile targets could not all be checked while this guide was written,
 
 Copy the whole folder to a second machine. This shows a release that was changed on the way or on the first machine after it was signed. Check it there against the keys in that machine's own clone of the repository, never against `trust/allowed_signers` of the release itself. Use the commands for the machine's own system.
 
-If no other machine is at hand, the workstation can be the second one. Steps 1 to 5 of `workstation-install.md` then replace items 1 to 4 below. They check the signature and every file before anything of the release runs.
+If no other machine is at hand, the workstation can be the second one. Steps 1, 4 and 5 of `workstation-install.md` (for the first install also Steps 2 and 3, and for the first release after the acceptance run also Step 3) then replace items 1 to 4 below. They check the signature and every file before anything of the release runs.
 
 1. In the clone, run `git pull --ff-only`. Then go to the release folder with `cd`.
 2. Check the signature. The answer must be `Good "irl-release" signature for irl-release`, with the fingerprint of the release key.
@@ -214,12 +222,11 @@ The owner is the only holder of a release key (PA-461). What to do depends on wh
 
 This is for a planned change, such as a new machine or a new holder. The present key signs the change, and for a while both keys are trusted.
 
-1. The holder of the new key creates it as described above. A pull request adds its line to `release/allowed_signers` and leaves the line of the present key in place. Compare the fingerprint on a second machine.
+1. Create the new key as described above, but **under another file name**, `~/.ssh/irl-release-new`, in every command of that section, and give its offline copy that name too. If `ssh-keygen` asks `Overwrite (y/n)?`, answer `n` and correct the name: the present key still has to sign the next releases. A pull request adds the new line to `release/allowed_signers` and leaves the line of the present key in place. Compare the fingerprint on a second machine.
 2. Build a new release. **Sign it with the present key**, and compare the fingerprint that the checking command prints with that key's. The command also accepts the new key, so only the fingerprint shows a release that was signed with the wrong one. Laptops and the workstation do not know the new key yet.
-3. Install it on the workstation, and ask everyone to run `irl-update`. Each computer takes over the new list of keys with this release.
+3. Give staff both fingerprints for first installs, because from now on the installer prints both. After step 5 only the new one is valid. Install the release on the workstation, and ask everyone to run `irl-update`. Each computer takes over the new list of keys with this release.
 4. Raise `client.min_version` on the Settings screen to this release or a later one, when the laptops have it. **Sign every release with the present key until then.** A laptop that skipped the release of step 2 would refuse one that is signed by the new key. A laptop that was away for so long is repaired as `client-install.md` describes under "When the release keys were replaced".
-5. A second pull request removes the line of the old key. Build the next release, sign it with the new key, and install it in the same way. Until a computer has this release, it still accepts one that the old key signed, so keep the old key safe until then. Afterwards delete it and its offline copy.
-6. Give staff the fingerprint of the new key for later first installs.
+5. A second pull request removes the line of the old key. Build the next release, sign it with the new key, and install it in the same way. Until a computer has this release, it still accepts one that the old key signed, so keep the old key safe until then. Afterwards delete it and its offline copy. Then rename `irl-release-new` and `irl-release-new.pub` to `irl-release` and `irl-release.pub` on this machine, and the copy on the offline drive to `irl-release`.
 
 ### When the only key is lost or exposed
 
@@ -227,8 +234,8 @@ The key is lost when neither the key file nor its offline copy can be used, for 
 
 **Nobody can restore a lost key, and no update can reach a computer on the usual way without it.** What is installed goes on working. The workstation and every laptop refuse a release that another key signed, so the new key has to be brought to each of them by hand. After an exposure, they also accept a release that the other person signed until this is done, so do all steps at once.
 
-1. Create a new key as described above. One pull request removes the line of the old key from `release/allowed_signers` and adds the line of the new one. Compare the fingerprint on a second machine.
+1. Create a new key as described above. If a file `~/.ssh/irl-release` still exists, rename it and `irl-release.pub` first. One pull request removes the line of the old key from `release/allowed_signers` and adds the line of the new one. Compare the fingerprint on a second machine.
 2. Build a new release and sign it with the new key.
-3. Replace the trust file on the workstation by hand as an administrator, with Step 3 of `workstation-install.md`, and install the release.
-4. Give staff the new `irl-release ssh-ed25519` line of `release/allowed_signers` in person or in a message that does not come from the workstation, and have each person follow "When the release keys were replaced" in `client-install.md`. Nobody deletes the whole client folder, which holds the sign-in and the conversations.
-5. Give staff the new fingerprint for later first installs.
+3. Give staff the new fingerprint for later first installs.
+4. Replace the trust file on the workstation by hand as an administrator, with Step 3 of `workstation-install.md`, and install the release.
+5. Give staff the new `irl-release ssh-ed25519` line of `release/allowed_signers` in person or in a message that does not come from the workstation, and have each person follow "When the release keys were replaced" in `client-install.md`. Nobody deletes the whole client folder, which holds the sign-in and the conversations.
