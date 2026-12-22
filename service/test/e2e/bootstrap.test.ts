@@ -9,7 +9,8 @@ import { makeRelease, releaseRoot, sign, signerLine } from "../support/release";
 
 const run = test.skipIf(missing !== "");
 const title = (text: string) => `${windows ? "install.ps1" : "install.sh"}: ${text}${missing && ` (skipped: ${missing})`}`;
-const SLOW = 60_000;
+// One of the PowerShell tests took 50.9 s on Windows CI.
+const SLOW = 180_000;
 
 let root: string;
 let installer: Uint8Array | string;
