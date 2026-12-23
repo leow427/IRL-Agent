@@ -4,8 +4,8 @@ import type { CardText } from "./cards";
 import { MISMATCH } from "./greeting";
 import { choiceTextWidth, screenTextWidth } from "./profile";
 import { keyLines } from "./table";
-import { addDays, formatDay, formatHours, formatLabTime, formatLocalTime, labDay, labInstant, labMinuteOfDay } from "./time";
-import { fitLine, wrapText } from "./width";
+import { addDays, formatDay, formatDuration, formatLabTime, formatLocalTime, labDay, labInstant, labMinuteOfDay, plural } from "./time";
+import { cutName, fitLine, wrapText } from "./width";
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -13,6 +13,9 @@ const span = (x: { start_at: string; end_at: string }): [number, number] => [Dat
 
 /** A calendar read spans at most 14 days (PA-48), so no choice is offered beyond what was read. */
 export const CALENDAR_SPAN_DAYS = 14;
+
+/** The time of a booking or of a day's cap, in words. Rounded down, so that no one is promised a minute they do not have. */
+export const hoursText = (ms: number) => (ms === DAY ? "24 hours" : formatDuration(Math.floor(ms / MIN) * MIN));
 
 /** A booking in a state of a later release counts as one that takes its time, and nothing is done with it (PA-423). */
 const mayHold = (b: BookingInfo) => b.state === "scheduled" || b.state === "active" || b.state === "unknown";
@@ -82,9 +85,9 @@ const when = (start: number, end: number, tz: string) => `${formatDay(start, tz)
 
 /**
  * `/book`'s question before it books, with the part of each lab day it uses against that day's cap left (S-02).
- * "Book" is selected first: the booking can be cancelled.
+ * "Book" is selected first: the booking can be cancelled. `startWithin` is S-04's time in minutes, when the service names it.
  */
-export function bookConfirm(start: number, end: number, tz: string, project: string | null, left: (day: string) => number): CardText {
+export function bookConfirm(start: number, end: number, tz: string, project: string | null, left: (day: string) => number, startWithin?: number): CardText {
   const parts: Array<[string, number]> = [];
   for (let from = start; from < end; ) {
     const day = labDay(from, tz);
@@ -95,9 +98,11 @@ export function bookConfirm(start: number, end: number, tz: string, project: str
   }
   const uses =
     parts.length === 1
-      ? `This uses ${formatHours(end - start)} of your ${formatHours(left(parts[0]![0]))} left that day.`
-      : `This uses ${parts.map(([d, ms]) => `${formatHours(ms)} of your ${formatHours(left(d))} left on ${formatDay(labInstant(d, 12 * 60, tz), tz)}`).join(" and ")}.`;
-  const text = `Book ${when(start, end, tz)}${project === null ? "" : ` for ${project}`}? ${uses}`;
+      ? `This uses ${hoursText(end - start)} of your ${hoursText(left(parts[0]![0]))} left that day.`
+      : `This uses ${parts.map(([d, ms]) => `${hoursText(ms)} of your ${hoursText(left(d))} left on ${formatDay(labInstant(d, 12 * 60, tz), tz)}`).join(" and ")}.`;
+  const text = `Book ${when(start, end, tz)}${project === null ? "" : ` for ${project}`}? ${uses}${
+    startWithin === undefined ? "" : ` When it starts, send a prompt or press I'm here within ${plural(startWithin, "minute")}, or you lose it.`
+  }`;
   return { title: "Book the machine", lines: wrapText(text, choiceTextWidth()), buttons: ["Book", "Not now"] };
 }
 
@@ -143,7 +148,25 @@ export function releaseText(kind: NonNullable<StatusResponse["your_turn"]>["kind
 
 /** `/extend`'s end times (PA-98), each with the time it adds to the booking that ends at `currentEnd`. */
 export function extendOptions(ends: number[], tz: string, currentEnd: number) {
-  return ends.map((e) => ({ title: formatLabTime(e, tz, currentEnd), value: e, description: `${formatHours(e - currentEnd)} more` }));
+  return ends.map((e) => ({ title: formatLabTime(e, tz, currentEnd), value: e, description: `${hoursText(e - currentEnd)} more` }));
+}
+
+/** Why no later end can be offered for the booking that ends at `end`: what stands in its next step, as the service checks it. */
+export function cannotExtend(end: number, left: (day: string) => number, cal: CalendarResponse): string {
+  const next = end + cal.rules.step_minutes * MIN;
+  const inStep = (x: { start_at: string; end_at: string }) => Date.parse(x.start_at) < next && Date.parse(x.end_at) > end;
+  const b = cal.bookings.find((x) => mayHold(x) && inStep(x));
+  const day = labDay(end, cal.time_zone);
+  const why = b
+    ? b.yours
+      ? "your next booking comes right after it"
+      : `${cutName(b.owner.display_name)} has booked the time after it`
+    : cal.blocks.some(inStep)
+      ? "there is maintenance after it"
+      : left(day) < next - end
+        ? `you have ${left(day) > 0 ? `only ${hoursText(left(day))}` : "no time"} left to book on ${formatDay(end, cal.time_zone)}`
+        : "no later end can be booked";
+  return `Your booking cannot be extended: ${why}.`;
 }
 
 /** The copy of `/book`, `/extend` and `/release` that the plan does not pin. */
@@ -155,7 +178,6 @@ export const BOOKING_COPY = {
   noProject: "No project",
   extend: "Extend your booking until",
   noRunning: "You have no booking running to extend.",
-  cannotExtend: "Your booking cannot be extended: the time after it is taken, or your day's cap is used.",
   nothingToBook: "Nothing can be booked within the booking horizon.",
   nothingOnDay: "Nothing can be booked on that day.",
   notHolding: "You do not hold the machine.",
@@ -169,5 +191,5 @@ export const BOOKING_COPY = {
   busy: "Your last booking request is still under way. Try again in a moment.",
   notReady: "Your account is not known yet, so nothing was asked. Try again in a moment.",
   interrupted: "Another dialog opened, so your bookings are unchanged. Close it, then try again.",
-  dayLeft: (ms: number) => `${formatHours(ms)} of your cap left`,
+  dayLeft: (ms: number) => `${hoursText(ms)} left`,
 } as const;

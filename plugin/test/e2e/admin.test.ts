@@ -181,7 +181,7 @@ test("an admin runs the lab from the admin screens", async () => {
   expect(d.settings.settings["booking.daily_cap_minutes"]).toBe(240);
   expect(d.status.rules.daily_cap_minutes).toBe(240);
   const at = (h: number) => iso(Date.parse("2026-12-02T15:00:00Z") + h * HOUR);
-  await expect(b.call("book", { user_id: d.userB.id, start_at: at(0), end_at: at(4.25) })).rejects.toThrow("That would exceed 4 booked hours");
+  await expect(b.call("book", { user_id: d.userB.id, start_at: at(0), end_at: at(4.25) })).rejects.toThrow("You can book 4 hours a day");
   expect(d.profile).toMatchObject({ body: PROFILE, updated_by: "admin" });
   expect(await b.call("profile")).toMatchObject({ accepted: null, current: { body: PROFILE, updated_by: "admin" } });
 

@@ -1,5 +1,5 @@
-/** The dashboard's style sheet and script, as text. They hold no data, and the pages hold no inline copy of either (PA-235). */
-export const STYLE_CSS = `/* OpenCode's default theme, dark and light. Where its own value is too faint for text, the next step of its scale. */
+/** Colors, type and logo. The booking page uses them too, so that both pages read as one product. */
+export const THEME_CSS = `/* OpenCode's default theme, dark and light. Where its own value is too faint for text, the next step of its scale. */
 :root {
   color-scheme: light;
   --ground: #ffffff; --panel: #f5f5f5; --raised: #e9e9e9; --line: #bebebe; --ink: #1a1a1a; --soft: #4e4e4e; --quiet: #666666;
@@ -33,7 +33,18 @@ button:hover, .periods a:hover { background: var(--raised); color: var(--ink); }
 .logo { height: 2.25rem; width: auto; display: block; }
 .logo path { fill: var(--ink); }
 .logo .dim { fill: var(--rest); }
-.periods { display: flex; flex-wrap: wrap; margin: 1.5rem -0.75rem 0; }
+`;
+
+/** The centered start screen of a browser that is not signed in, on both pages. */
+export const GATE_CSS = `.gate { min-height: 100vh; min-height: 100svh; display: grid; align-content: center; justify-items: center; gap: 2rem; padding-block: 2rem; }
+.gate .logo { height: 3.5rem; }
+.gate .box { background: var(--panel); border-left: 0.25rem solid var(--ask); padding: 1.25rem; width: 100%; max-width: 34rem; }
+.gate form { margin-top: 1.25rem; }
+.gate button { background: var(--act); color: var(--on-act); font-weight: 600; padding: 0.625rem 1rem; }
+`;
+
+/** The dashboard's style sheet and script, as text. They hold no data, and the pages hold no inline copy of either (PA-235). */
+export const STYLE_CSS = `${THEME_CSS}.periods { display: flex; flex-wrap: wrap; margin: 1.5rem -0.75rem 0; }
 .periods a[aria-current] { background: var(--act); color: var(--on-act); font-weight: 600; }
 #print { margin-left: auto; }
 
@@ -98,12 +109,7 @@ dl > div + div { margin-top: 1.25rem; }
 dd { margin: 0; }
 dd.sum { font-size: 1.25rem; line-height: 1.4; }
 
-.gate { min-height: 100vh; min-height: 100svh; display: grid; align-content: center; justify-items: center; gap: 2rem; padding-block: 2rem; }
-.gate .logo { height: 3.5rem; }
-.gate .box { background: var(--panel); border-left: 0.25rem solid var(--ask); padding: 1.25rem; width: 100%; max-width: 34rem; }
-.gate form { margin-top: 1.25rem; }
-.gate button { background: var(--act); color: var(--on-act); font-weight: 600; padding: 0.625rem 1rem; }
-
+${GATE_CSS}
 @media screen and (max-width: 47.99rem) {
   .turns .who:has(+ :not(:empty))::after { content: ","; }
   .m { width: 28%; }

@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { THEME_CSS } from "../../service/src/dashboard/assets";
 import { seedBooking } from "../../service/test/support/sharing-harness";
+import { answerAsk } from "../../service/src/booking-site/answer";
+import { signInBrowser } from "../../service/src/identity/browsers";
 import { flush } from "../../service/test/support/wait";
 import { ASKS_PER_MINUTE } from "../src/app";
+import { PAGE_JS, STYLE_CSS } from "../src/assets";
 import { readEnv } from "../src/main";
+import { bookingPage } from "../src/page";
 import { createBrowser, createLab, KEY, KEY_SHA256, type Lab } from "./support";
 
 const HOUR = 3_600_000;
@@ -129,13 +134,13 @@ test("a booking that is running has no Cancel, and one that starts while the pag
   // The person starts it in the terminal, after the page was loaded.
   lab.t.sharing.scheduler.imHere(user.id);
   expect((await browser.submit("cancel")).status).toBe(409);
-  expect(browser.text()).toContain("type /release in IRL Agent");
+  expect(browser.text()).toContain("To keep it longer, type /extend in IRL Agent. To end it, type /release.");
   expect(browser.text()).toContain("9:00 AM to 10:00 AM, running now");
   expect(browser.html().match(/action="\/book\/cancel"/g)).toHaveLength(1);
   expect(lab.t.ctx.db.all("SELECT state FROM bookings ORDER BY start_at")).toEqual([{ state: "active" }, { state: "scheduled" }]);
 });
 
-test("a booking that was the last request of the minute is still confirmed", async () => {
+test("a booking that was the last request of the minute is not claimed, and Try again confirms it", async () => {
   const person = lab.t.user("Person A");
   const browser = createBrowser(lab);
   await browser.go("/book");
@@ -146,14 +151,25 @@ test("a booking that was the last request of the minute is still confirmed", asy
     if (i % 10 === 9) lab.t.clock.advance(3_000);
   }
   expect((await browser.submit("book")).status).toBe(429);
-  expect(browser.text()).toContain("Booked.");
-  // The machine can also go away between the booking and the page after it.
+  expect(browser.text()).toContain("Wait a minute. Check your bookings before you book again.");
+  expect(browser.text()).not.toContain("Booked");
+  const again = /class="again" href="([^"]+)"/.exec(browser.html())![1]!.replaceAll("&amp;", "&");
+  lab.t.clock.advance(60_000);
+  await flush();
+  await browser.go(again);
+  expect(browser.text()).toContain("Booked: Tue 1,");
+  expect(browser.html()).not.toContain('action="/book/book"');
+  // The machine can also go away between the booking and the page after it. Anyone can write that address, so it claims nothing.
   link!.stop();
   lab.t.clock.advance(60_000);
   await flush();
-  await browser.go("/book?done=booked");
-  expect(browser.text()).toContain("Booked.");
-  expect(browser.text()).not.toContain("nothing was changed");
+  await browser.go(again);
+  expect(browser.text()).toContain("machine cannot be reached right now. Check your bookings before you book again.");
+  expect(browser.text()).not.toMatch(/Booked|nothing was changed/);
+  expect(browser.html()).toContain(`href="${again.replaceAll("&", "&amp;")}">Try again`);
+  // A name that every object has is no message.
+  await browser.go("/book?done=constructor");
+  expect(browser.text()).toContain("nothing was changed");
 });
 
 test("signing out while the workstation is away says that the sign-in there still stands", async () => {
@@ -226,9 +242,254 @@ test("the days on which the clocks change have 23 and 25 hours on the rule", asy
     await browser.go(`/book?day=${day}`);
     expect(browser.html()).toContain(`data-rows="${hours * 4}"`);
     expect(browser.html().match(/class="tick hour/g)).toHaveLength(hours);
+    // Up to 7 AM on the wall clock, not 28 quarters after midnight.
+    expect(browser.html()).toContain(`data-night="${(hours - 17) * 4}"`);
     go.stop();
     l.t.cleanup();
   }
+});
+
+test("the night takes little room until something is in it", async () => {
+  const { browser, user } = await signedIn();
+  const night = Date.parse("2026-12-02T08:00:00Z"); // 2 AM in the lab.
+  // Today's rule begins at 9 AM.
+  expect(browser.html()).not.toContain("data-night");
+  await browser.go("/book?day=2026-12-02");
+  expect(browser.html()).toContain('data-night="28"');
+  // Every hour is still on the rule.
+  expect(browser.html().match(/class="tick hour/g)).toHaveLength(24);
+  await browser.go(`/book?day=2026-12-02&start=${new Date(night).toISOString()}`);
+  expect(browser.html()).not.toContain("data-night");
+  seedBooking(lab.t, user.id, night, night + HOUR);
+  await browser.go("/book?day=2026-12-02");
+  expect(browser.html()).not.toContain("data-night");
+  // One that only ends in the night counts too.
+  seedBooking(lab.t, user.id, Date.parse("2026-12-04T05:30:00Z"), Date.parse("2026-12-04T06:30:00Z"));
+  await browser.go("/book?day=2026-12-04");
+  expect(browser.html()).not.toContain("data-night");
+  await browser.go("/book?day=2026-12-03");
+  expect(browser.html()).toContain("data-night");
+});
+
+test("today before 7 AM, only the hours that are left of the night are low", async () => {
+  lab.t.clock.advance(Date.parse("2026-12-02T11:20:00Z") - lab.t.clock.now()); // 5:20 AM in the lab.
+  const { browser } = await signedIn();
+  await browser.go("/book?start=2026-12-02T15:00:00.000Z");
+  expect(browser.html()).toContain('data-night="8"');
+});
+
+test("the script is valid, and the browser does not restore the lists behind its back", async () => {
+  const { browser } = await signedIn();
+  expect(browser.html()).toContain('action="/book/book" autocomplete="off"');
+  expect(() => new Function(PAGE_JS)).not.toThrow();
+});
+
+test("the chosen time is written on the rule, as in the form", async () => {
+  const { browser } = await signedIn();
+  await browser.go("/book?day=2026-12-02");
+  expect(browser.html()).toMatch(/<div class="pick [^"]+"><b>9:00 AM to 10:00 AM<\/b> <span>not booked yet<\/span><\/div>/);
+});
+
+test("a person's own bookings come before the day, the first two open and the rest folded", async () => {
+  const { browser, user } = await signedIn();
+  const now = lab.t.clock.now();
+  const seed = (i: number) => seedBooking(lab.t, user.id, now + (i * 24 + 3) * HOUR, now + (i * 24 + 4) * HOUR);
+  for (const i of [1, 2]) seed(i);
+  await browser.go("/book");
+  const html = browser.html();
+  expect(html.indexOf("Your bookings")).toBeGreaterThan(0);
+  expect(html.indexOf("Your bookings")).toBeLessThan(html.indexOf('class="rule"'));
+  expect(html.indexOf('class="rule"')).toBeLessThan(html.indexOf('id="start"'));
+  expect(html).not.toContain('class="more"');
+  for (const i of [3, 4, 5]) seed(i);
+  await browser.go("/book");
+  expect(browser.html()).toMatch(/<details class="more"><summary>3 more<\/summary>/);
+  expect(browser.html().match(/action="\/book\/cancel"/g)).toHaveLength(5);
+  // Each one needs a second step.
+  expect(browser.html().match(/<details><summary>(?:(?!<\/details>)[\s\S])*action="\/book\/cancel"/g)).toHaveLength(5);
+  // The open fold is a <details> too. A rule for the open step of one booking must not reach every Cancel in it.
+  expect(STYLE_CSS).toContain(".mine li details[open] .shut");
+  expect(STYLE_CSS).not.toMatch(/\.mine details/);
+  // A person who cancels one may want to cancel another.
+  await browser.go("/book?done=cancelled");
+  expect(browser.html()).toContain('<details class="more" open>');
+});
+
+test("the page has the dashboard's look, and no inline style or script", async () => {
+  const { browser } = await signedIn();
+  const pages = [browser.html(), await (await lab.site.request("/book")).text(), await (await lab.site.request("/book/nothing")).text()];
+  for (const html of pages) {
+    expect(html).toMatch(/<h1><svg class="logo"[^>]* role="img" aria-label="IRL Agent"/);
+    expect(html).not.toMatch(/\sstyle=|<style|\son\w+=|<script(?! src="\/book\/page\.js" defer><\/script>)/);
+  }
+  expect(STYLE_CSS).toStartWith(THEME_CSS);
+  expect(STYLE_CSS).not.toMatch(/url\(|@import|@font-face/);
+});
+
+test("how to choose on the rule is said only where the script makes it true", async () => {
+  const { browser } = await signedIn();
+  expect(browser.html()).toMatch(/<p class="hint" aria-hidden="true" hidden>/);
+  expect(PAGE_JS).toContain('document.querySelector(".hint").hidden = false');
+});
+
+test("after a booking the page names it and has nothing that a second tap could book", async () => {
+  const { browser, user } = await signedIn();
+  const start = lab.t.clock.now() + 26 * HOUR;
+  await browser.go("/book?day=2026-12-02");
+  await browser.submit("book", { start: new Date(start).toISOString(), end: new Date(start + HOUR).toISOString() });
+  expect(browser.text()).toContain("Booked: Wed 2, 11:00 AM to 12:00 PM");
+  expect(browser.html()).not.toMatch(/action="\/book\/book"|class="pick|class="hint"/);
+  expect(browser.html()).toMatch(/<a class="again" href="\/book\?day=2026-12-02">Book another time<\/a>/);
+  // The rule's links still choose a time.
+  expect(browser.html()).toContain('href="/book?day=2026-12-02&amp;start=2026-12-02T18%3A00%3A00.000Z"');
+  // The address only picks among the person's own bookings, and says nothing of its own.
+  seedBooking(lab.t, lab.t.user("Person B").user.id, start + 2 * HOUR, start + 3 * HOUR);
+  for (const other of [new Date(start + 2 * HOUR).toISOString(), "<b>", ""]) {
+    await browser.go(`/book?day=2026-12-02&done=booked&start=${encodeURIComponent(other)}`);
+    expect(browser.text()).not.toContain("Booked");
+    expect(browser.html()).toContain('action="/book/book"');
+  }
+  expect(lab.t.ctx.db.all("SELECT 1 FROM bookings WHERE owner_user_id = ?", user.id)).toHaveLength(1);
+});
+
+test("a booking whose time has come says until when to start it, and one that was missed says so for a day", async () => {
+  const { browser, user } = await signedIn();
+  expect(browser.text()).toContain("When it starts, open IRL Agent and press I'm here within 5 minutes, or you lose it.");
+  const now = lab.t.clock.now();
+  for (const i of [1, 26, 50, 74]) seedBooking(lab.t, user.id, now + i * HOUR, now + (i + 1) * HOUR);
+  lab.t.clock.advance(HOUR + 60_000);
+  await flush();
+  await browser.go("/book");
+  expect(browser.text()).toContain("Tue 1 10:00 AM to 11:00 AM Started. Open IRL Agent and press I'm here by 10:05 AM, or you lose it. Cancel");
+  lab.t.clock.advance(5 * 60_000);
+  await flush();
+  await browser.go("/book");
+  expect(browser.text().match(/Tue 1 10:00 AM to 11:00 AM Missed\. It was not started in time\./g)).toHaveLength(1);
+  // It has no Cancel, and the fold hides only what lies ahead.
+  expect(browser.html().match(/action="\/book\/cancel"/g)).toHaveLength(3);
+  expect(browser.html().indexOf("Missed.")).toBeLessThan(browser.html().indexOf('class="more"'));
+});
+
+test("a day without a free time is full, and one where only the person's own hours are used is not", async () => {
+  const { browser, user } = await signedIn();
+  const midnight = Date.parse("2026-12-02T06:00:00Z");
+  seedBooking(lab.t, user.id, midnight, midnight + 5 * HOUR);
+  seedBooking(lab.t, lab.t.user("Person B").user.id, midnight + 24 * HOUR, midnight + 48 * HOUR);
+  await browser.go("/book?day=2026-12-02");
+  expect(browser.text()).toContain("Wed 2 0 h left Thu 3 full Fri 4 Sat 5");
+  expect(browser.text()).toContain("You have used all of your hours on this day. Choose another day.");
+  await browser.go("/book?day=2026-12-03");
+  expect(browser.text()).toContain("No free time is left on this day. Choose another day.");
+});
+
+test("the time that is too close to now is marked on the rule, and the rule is named on that day only", async () => {
+  const { browser } = await signedIn();
+  expect(browser.html()).toMatch(/<div class="gone s0 e2"><span>Too late to book<\/span><\/div>/);
+  expect(browser.text()).toContain("Bookings start at least 30 minutes from now.");
+  await browser.go("/book?day=2026-12-02");
+  expect(browser.html()).not.toContain('class="gone');
+  expect(browser.text()).not.toContain("at least 30 minutes");
+});
+
+test("an end on the next day is short enough for its field", async () => {
+  const { browser } = await signedIn();
+  await browser.go(`/book?day=2026-12-02&start=2026-12-03T05:00:00.000Z`);
+  expect(browser.html()).toMatch(/selected>Thu 12:00 AM<\/option>/);
+  expect(browser.html()).toContain("<b>11:00 PM to Thu 12:00 AM</b>");
+});
+
+test("Try again keeps the day and the choices, and nothing else of the address", async () => {
+  const { browser } = await signedIn();
+  link!.stop();
+  lab.t.clock.advance(60_000);
+  await flush();
+  await browser.go("/book?day=2026-12-03");
+  expect(browser.html()).toContain('href="/book?day=2026-12-03">Try again');
+  await browser.go("/book?day=2026-12-03&other=1");
+  expect(browser.html()).toContain('href="/book?day=2026-12-03">Try again');
+  await browser.go('/book?day=2026-12-03"><b>');
+  expect(browser.html()).toContain('href="/book">Try again');
+});
+
+test("an outage while a person books keeps the time and the project", async () => {
+  const { browser } = await signedIn();
+  lab.t.ctx.db.run("INSERT INTO projects (name, active, created_at) VALUES ('Robot arm', 1, 0)");
+  await browser.go("/book?day=2026-12-02");
+  link!.stop();
+  lab.t.clock.advance(60_000);
+  await flush();
+  expect((await browser.submit("book", { start: "2026-12-02T20:00:00.000Z", end: "2026-12-02T22:30:00.000Z", project: "1" })).status).toBe(503);
+  link = lab.connect();
+  await flush();
+  await browser.go(/class="again" href="([^"]+)"/.exec(browser.html())![1]!.replaceAll("&amp;", "&"));
+  expect(browser.html()).toContain("<b>2:00 PM to 4:30 PM</b>");
+  expect(browser.html()).toContain('<option value="1" selected>Robot arm');
+});
+
+test("a day with less than one step of the person's time left does not say that all of it is used", async () => {
+  const { browser, user } = await signedIn();
+  const now = lab.t.clock.now();
+  const b = seedBooking(lab.t, user.id, now - 6 * HOUR, now - HOUR, "completed");
+  lab.t.ctx.db.run("UPDATE bookings SET state = 'released', ended_at = end_at - 480000 WHERE id = ?", b.id);
+  await browser.go("/book?day=2026-12-01");
+  expect(browser.text()).toContain("You have 8 minutes left to book on this day.");
+  expect(browser.text()).toContain("Too little of your time is left on this day. Choose another day.");
+  expect(browser.text()).not.toContain("You have used all");
+});
+
+test("a confirmation says how to start the booking, and is not repeated once the booking was missed", async () => {
+  const { browser } = await signedIn();
+  const start = new Date(lab.t.clock.now() + HOUR).toISOString();
+  await browser.submit("book", { start, end: new Date(Date.parse(start) + HOUR).toISOString() });
+  expect(browser.text()).toMatch(/Booked: Tue 1, 10:00 AM to 11:00 AM When it starts, open IRL Agent and press I'm here within 5 minutes, or you lose it\. Book another time/);
+  lab.t.clock.advance(HOUR + 6 * 60_000);
+  await flush();
+  await browser.go(`/book?day=2026-12-01&start=${encodeURIComponent(start)}&done=booked`);
+  expect(browser.text()).toContain("Missed. It was not started in time.");
+  expect(browser.text()).not.toContain("Booked");
+});
+
+test("missed bookings take no place of the ones that are coming, and only the latest stands beside the fold", async () => {
+  const { browser, user } = await signedIn();
+  const now = lab.t.clock.now();
+  for (const i of [-3, -2]) seedBooking(lab.t, user.id, now + i * HOUR, now + (i + 1) * HOUR, "no_show");
+  lab.t.ctx.db.run("UPDATE bookings SET ended_at = start_at + 300000");
+  // The first waits to be started.
+  for (const i of [0, 24, 48]) seedBooking(lab.t, user.id, now + i * HOUR, now + (i + 1) * HOUR);
+  await browser.go("/book");
+  const list = browser.text().split("Your bookings")[1]!.split("Tue, Dec 1")[0]!;
+  const order = ["Tue 1 9:00 AM to 10:00 AM Started.", "Wed 2 9:00 AM", "Tue 1 7:00 AM to 8:00 AM Missed.", "2 more", "Thu 3 9:00 AM", "Tue 1 6:00 AM to 7:00 AM Missed."].map((x) => list.indexOf(x));
+  expect(order).not.toContain(-1);
+  expect(order).toEqual(order.toSorted((a, b) => a - b));
+});
+
+test("a page without the start rule and the deadline names neither", async () => {
+  const { user, device } = await signedIn();
+  const now = lab.t.clock.now();
+  seedBooking(lab.t, user.id, now, now + HOUR);
+  const view = answerAsk(lab.t.ctx, { type: "view", session: signInBrowser(lab.t.ctx, lab.code(device.id))! });
+  if (view.type !== "view") throw new Error(view.type);
+  const draw = async (v: typeof view) => String(await bookingPage("/book", v, { chosen: {} }));
+  expect(await draw(view)).toContain("by 9:05 AM, or you lose it.");
+  // While an outage holds the timer.
+  const held = await draw({ ...view, start_by: null });
+  expect(held).toContain("Started. Open IRL Agent and press I'm here to begin.");
+  expect(held).toContain("within 5 minutes");
+  const { start_by: _, ...old } = view;
+  const { no_show_minutes: __, ...rules } = view.calendar.rules;
+  expect(await draw({ ...old, calendar: { ...view.calendar, rules } })).not.toMatch(/lose it|undefined|NaN/);
+});
+
+test("steps that do not begin on a quarter hour are not covered by the time that is too late to book", async () => {
+  lab.t.ctx.settings.set("booking.step_minutes", 20, { kind: "setup" });
+  const { browser } = await signedIn();
+  // The first start is 9:40 AM.
+  expect(browser.html()).toMatch(/id="start"[^>]*><option[^>]*>9:40 AM/);
+  expect(browser.html()).toContain('class="gone s0 e2"');
+});
+
+test("on a phone the start rule is left out of the form only", () => {
+  expect(STYLE_CSS).toContain("@media (max-width: 47.99rem) { .book form + .note { display: none; } }");
 });
 
 test("the server's settings are checked at the start", () => {

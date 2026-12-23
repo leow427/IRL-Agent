@@ -94,8 +94,8 @@ test("a session books and cancels for its own person only, by the lab's rules", 
   const start = t.clock.now() + HOUR;
   const book = (s: string, from: number, to: number) => answerAsk(t.ctx, { type: "book", session: s, start_at: iso(from), end_at: iso(to) });
   expect(book(sa, start, start + HOUR)).toEqual({ type: "done" });
-  expect(book(sb, start, start + HOUR)).toEqual({ type: "refused", message: "That time overlaps another booking." });
-  expect(book(sb, start + HOUR, start + 7 * HOUR)).toMatchObject({ type: "refused", message: expect.stringContaining("5 booked hours") });
+  expect(book(sb, start, start + HOUR)).toEqual({ type: "refused", message: "That time overlaps another booking. Nothing was booked." });
+  expect(book(sb, start + HOUR, start + 7 * HOUR)).toMatchObject({ type: "refused", message: "You can book 5 hours a day, and you have 5 hours left on Tue 1. Nothing was booked." });
   const rows = t.ctx.db.all<{ id: number; owner_user_id: number }>("SELECT id, owner_user_id FROM bookings");
   expect(rows).toEqual([{ id: expect.any(Number), owner_user_id: a.user.id }]);
   expect(answerAsk(t.ctx, { type: "cancel", session: sb, id: rows[0]!.id })).toMatchObject({ type: "refused" });
@@ -119,6 +119,40 @@ test("a view holds the calendar with names, no history and no project of another
   expect(view.calendar.bookings.map((x) => [x.owner.display_name, x.yours, x.project])).toEqual([["Person A", true, null], ["Person B", false, null]]);
   expect(view.own.bookings.map((x) => x.state)).toEqual(["scheduled"]);
   expect(view.projects.map((p) => p.name)).toEqual(["Robot arm"]);
+});
+
+test("a view says until when a booking can be started, and names a missed one for a day", () => {
+  const [a, b] = [t.user("Person A"), t.user("Person B")];
+  const [sa, sb] = [session(a.device.id), session(b.device.id)];
+  const view = (s: string) => {
+    const v = answerAsk(t.ctx, { type: "view", session: s });
+    if (v.type !== "view") throw new Error(v.type);
+    return v;
+  };
+  const start = t.clock.now() + HOUR;
+  seedBooking(t, a.user.id, start, start + HOUR);
+  expect(view(sa)).toMatchObject({ start_by: null, calendar: { rules: { no_show_minutes: 5 } } });
+  t.clock.advance(HOUR + 60_000);
+  expect(view(sa).start_by).toBe(iso(start + 5 * 60_000));
+  // Only its owner is told.
+  expect(view(sb).start_by).toBeNull();
+  t.clock.advance(4 * 60_000);
+  expect(view(sa)).toMatchObject({ start_by: null, own: { bookings: [{ state: "no_show" }] } });
+  expect(view(sb).own.bookings).toEqual([]);
+  t.clock.advance(24 * HOUR - 1);
+  expect(view(sa).own.bookings).toHaveLength(1);
+  t.clock.advance(1);
+  expect(view(sa).own.bookings).toEqual([]);
+});
+
+test("a booking that is already cancelled is named so, and one that ended otherwise is not", () => {
+  const a = t.user("Person A");
+  const s = session(a.device.id);
+  const now = t.clock.now();
+  const cancel = (state: "cancelled" | "completed" | "no_show") => answerAsk(t.ctx, { type: "cancel", session: s, id: seedBooking(t, a.user.id, now - 2 * HOUR, now - HOUR, state).id });
+  expect(cancel("cancelled")).toEqual({ type: "refused", message: "This booking is already cancelled." });
+  expect(cancel("no_show")).toEqual({ type: "refused", message: "This booking was missed, so it can no longer be cancelled." });
+  expect(cancel("completed")).toEqual({ type: "refused", message: "This booking can no longer be cancelled." });
 });
 
 test("a failure inside the service reaches the site as one plain sentence, and the log without the session", () => {

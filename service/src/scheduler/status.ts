@@ -17,6 +17,7 @@ export const bookingRules = (s: Settings): BookingRules => ({
   daily_cap_minutes: s.get("booking.daily_cap_minutes"),
   quiet_release_minutes: s.get("booking.quiet_release_minutes"),
   still_there_lead_minutes: s.get("booking.still_there_lead_minutes"),
+  no_show_minutes: s.get("booking.no_show_minutes"),
 });
 
 /**

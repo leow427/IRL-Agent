@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin/tui";
 import type { BookingInfo, CalendarResponse, OwnBookingsResponse } from "../core/replies";
-import { BOOKING_COPY, CALENDAR_SPAN_DAYS, bookConfirm, bookingChoices, bookScreen, cancelText, extendOptions, runningBooking, upcoming } from "../view/booking";
+import { BOOKING_COPY, CALENDAR_SPAN_DAYS, bookConfirm, bookingChoices, bookScreen, cancelText, cannotExtend, extendOptions, runningBooking, upcoming } from "../view/booking";
 import type { CardText } from "../view/cards";
 import { formatDay, formatHours, formatLabTime, formatLocalTime, labInstant } from "../view/time";
 import type { Scope } from "./booking-scope";
@@ -123,7 +123,7 @@ export function createBookScreen(ctx: Plugin.Context, irl: IrlClient, choice: Ch
       if (picked === undefined) return;
       project = picked;
     }
-    const pressed = await answered(at, ask(ctx, choice, scope, bookConfirm(start, end, tz, project?.name ?? null, c.left), 0));
+    const pressed = await answered(at, ask(ctx, choice, scope, bookConfirm(start, end, tz, project?.name ?? null, c.left, cal.rules.no_show_minutes), 0));
     if (pressed !== 0) return;
     const done = await irl.call("book", { user_id: at, start_at: iso(start), end_at: iso(end), ...(project ? { project_id: project.id } : {}) });
     // A refusal is read again too: it usually means the calendar changed.
@@ -155,8 +155,9 @@ export function createBookScreen(ctx: Plugin.Context, irl: IrlClient, choice: Ch
     if (b === null) return toast(BOOKING_COPY.noRunning);
     if (b.state === "unknown") return toast(BOOKING_COPY.stateUnknown, "error");
     const currentEnd = Date.parse(b.end_at);
-    const ends = bookingChoices(r.now, cal.time_zone, cal.rules, own, cal).ends(currentEnd);
-    if (ends.length === 0) return toast(BOOKING_COPY.cannotExtend);
+    const c = bookingChoices(r.now, cal.time_zone, cal.rules, own, cal);
+    const ends = c.ends(currentEnd);
+    if (ends.length === 0) return toast(cannotExtend(currentEnd, c.left, cal));
     const end = await select(at, BOOKING_COPY.extend, extendOptions(ends, cal.time_zone, currentEnd));
     if (end === undefined) return;
     const done = await irl.call("extend", { user_id: at, id: b.id, end_at: iso(end) });

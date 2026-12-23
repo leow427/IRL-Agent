@@ -91,6 +91,7 @@ test("S-06: an extension may meet the next booking exactly and may not overlap i
   book(b, at(18, 0), at(19, 0));
   expect(extendBooking(t.ctx, a, x.id, at(18, 0)).end_at).toBe(at(18, 0));
   expect(() => extendBooking(t.ctx, a, x.id, at(18, 15))).toThrow(refused("conflict"));
+  expect(() => extendBooking(t.ctx, a, x.id, at(18, 15))).toThrow("That time overlaps another booking. Your booking was not extended.");
   expect(getBooking(t.ctx.db, x.id)!.end_at).toBe(at(18, 0));
 });
 

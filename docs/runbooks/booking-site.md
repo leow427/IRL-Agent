@@ -163,7 +163,7 @@ The service needs no firewall rule. It calls the page over https, and the page n
 
 1. In a client, type `/browser`. Expected: the address of the page and a code.
 2. Open the address on a phone that is not on the makerspace Wi-Fi, and enter the code. Expected: today's bookings, with your name at the top.
-3. Book a time. Expected: `Booked.`, and the same booking under `/book` in the client.
+3. Book a time. Expected: `Booked:` with the day and the times in place of the form, and the same booking under `/book` in the client.
 4. Cancel it on the phone.
 
 If the page says that the lab's machine cannot be reached, look for `booking_site` in the newest file of the service's log folder.
@@ -181,7 +181,7 @@ The service tries again every 10 seconds. No alert reports a lost connection.
 
 ## Part 5: Update the page
 
-The page changes only when `booking-site/` or the messages in `shared/src/api/booking-site.ts` change. When both sides change, install the release on the workstation first. Then repeat Steps 2 and 3, and restart the page.
+The page changes only when `booking-site/`, the messages in `shared/src/api/booking-site.ts`, or the look that it shares with the managers' dashboard (`service/src/dashboard/assets.ts` and `layout.ts`) change. When both sides change, install the release on the workstation first. Then repeat Steps 2 and 3, and restart the page.
 
 ```
 sudo systemctl restart irl-booking-site

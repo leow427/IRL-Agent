@@ -496,7 +496,9 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       const b = getBooking(db, bookingId);
       if (!b || (by.kind === "owner" && b.owner_user_id !== by.userId)) throw new ApiError("not_found", "Booking not found.");
       if (b.state !== "scheduled" && b.state !== "active") {
-        throw new ApiError("invalid_state", "This booking can no longer be cancelled.", { reason: "not_cancellable" });
+        const why =
+          b.state === "cancelled" ? "This booking is already cancelled." : b.state === "no_show" ? "This booking was missed, so it can no longer be cancelled." : "This booking can no longer be cancelled.";
+        throw new ApiError("invalid_state", why, { reason: "not_cancellable" });
       }
       const e = attached();
       // Every cancellation of a running booking ends its turn: a booked turn whose booking is gone has no end.

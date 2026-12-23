@@ -5,6 +5,10 @@ import { calendarFor, ownBookingsFor } from "../http/routes/sharing";
 import { browserUser, signInBrowser, signOutBrowser } from "../identity/browsers";
 import { listProjects, toProjectInfo } from "../records/projects";
 import { createBooking, getBooking } from "../scheduler/bookings";
+import { deadlines, reservedBooking } from "../scheduler/machine";
+
+/** How long the page tells a person that they missed a booking. */
+const MISSED_MS = 24 * 3_600_000;
 
 function decide(ctx: ServiceContext, ask: SiteAsk): SiteAnswer {
   if (ask.type === "sign_in") {
@@ -27,20 +31,25 @@ function decide(ctx: ServiceContext, ask: SiteAsk): SiteAnswer {
     scheduler.reconcile();
     const b = getBooking(ctx.db, ask.id);
     // This would end the person's turn, which only the terminal does (section 10.5). It may have started after the page was loaded.
-    if (b?.owner_user_id === user.id && b.state === "active") return { type: "refused", message: "This booking is running now. To end it, type /release in IRL Agent." };
+    if (b?.owner_user_id === user.id && b.state === "active") return { type: "refused", message: "This booking is running now. To keep it longer, type /extend in IRL Agent. To end it, type /release." };
     scheduler.cancelBooking(ask.id, { kind: "owner", userId: user.id });
     return { type: "done" };
   }
   // Transitions already due apply first (A-4), so a booking that was just released is not shown.
-  sharingOf(ctx).scheduler.reconcile();
+  const { scheduler } = sharingOf(ctx);
+  scheduler.reconcile();
+  const now = ctx.clock.now();
+  const machine = scheduler.view();
+  const startBy = reservedBooking(machine)?.ownerUserId === user.id ? deadlines(machine).noShowAt : null;
   const own = ownBookingsFor(ctx, user);
   return {
     type: "view",
     display_name: user.display_name,
-    now: new Date(ctx.clock.now()).toISOString(),
+    now: new Date(now).toISOString(),
     calendar: calendarFor(ctx, user.id),
-    // The page shows no history, so none leaves the workstation.
-    own: { ...own, bookings: own.bookings.filter((b) => b.state === "scheduled" || b.state === "active") },
+    // The page shows no other history, so none leaves the workstation.
+    own: { ...own, bookings: own.bookings.filter((b) => b.state === "scheduled" || b.state === "active" || (b.state === "no_show" && Date.parse(b.ended_at!) > now - MISSED_MS)) },
+    start_by: startBy === null ? null : new Date(startBy).toISOString(),
     projects: listProjects(ctx.db, { activeOnly: true }).map(toProjectInfo),
   };
 }
