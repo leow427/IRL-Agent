@@ -73,8 +73,11 @@ async function text(change: (d: DashboardData) => void = () => {}): Promise<stri
   const d = dashboardData(t.ctx, { period: "this-month", week: null });
   d.recordsFrom = null;
   change(d);
-  return textOf(String(await dashboardPage(d)));
+  return textOf(String(await dashboardPage(d, "Viewer")));
 }
+/** The rows of the page's tables as [label, figures...], without the meters. */
+const rowsOf = (html: string) =>
+  [...html.matchAll(/<tr><th scope="row">(.*?)<\/th><td class="m" aria-hidden="true">.*?<\/td>(.*?)<\/tr>/gs)].map((m) => [m[1], ...[...m[2]!.matchAll(/<td class="n">([^<]*)<\/td>/g)].map((n) => n[1])]);
 const use = (people: number, hours: number, before: number | null = null, days = 19) => (d: DashboardData) => {
   d.use = { ...d.use, people, heldMs: hours * HOUR, before: before === null ? null : { heldMs: before * HOUR, days } };
 };
@@ -84,7 +87,7 @@ test("each period shows its sections in order, with the current one marked", asy
   for (const day of ["2026-11-10", "2026-12-10"]) turn(a, `${day}T15:00Z`, `${day}T18:00Z`);
   for (const [query, label] of [["", "This month"], ["?period=this-month", "This month"], ["?period=last-month", "Last month"], ["?period=90d", "Last 90 days"], ["?period=365d", "Last year"]] as const) {
     const html = await get(query);
-    expect([...html.matchAll(/<h2>(.*?)<\/h2>/g)].map((m) => m[1])).toEqual([
+    expect([...html.matchAll(/<section><h2>(.*?)<\/h2>/g)].map((m) => m[1])).toEqual([
       "Is it being used?",
       "Who, when and for what?",
       "Is one machine enough?",
@@ -125,17 +128,17 @@ test("the top sentence reads correctly for one person, no one, more, less and th
 });
 
 test("the lines for now and next name the day only when it is not today", async () => {
-  expect(await text()).toContain("Now: nobody is using the machine. Next: nothing is booked.");
+  expect(await text()).toContain("Now Nobody is using the machine. Next Nothing is booked. Signed in as Viewer.");
   const full = await text((d) => {
     d.current = { name: "Person A", since: ms("2026-12-19T16:05Z"), projects: ["Robot arm", "Laser"] };
     d.next = { name: "Person B", startAt: ms("2026-12-19T21:00Z"), project: "Guide" };
   });
-  expect(full).toContain("Now: Person A since 10:05 AM, Robot arm, Laser Next: Person B, 3:00 PM, Guide");
+  expect(full).toContain("Now Person A since 10:05 AM Robot arm, Laser Next Person B 3:00 PM Guide Signed in as Viewer.");
   const other = await text((d) => {
     d.current = { name: "Person A", since: ms("2026-12-19T05:59Z"), projects: [] };
     d.next = { name: "Person B", startAt: ms("2027-01-01T21:00Z"), project: null };
   });
-  expect(other).toContain("Now: Person A since Fri, Dec 18, 11:59 PM Next: Person B, Fri, Jan 1, 2027, 3:00 PM ");
+  expect(other).toContain("Now Person A since Fri, Dec 18, 11:59 PM Next Person B Fri, Jan 1, 2027, 3:00 PM Signed in");
 });
 
 test("the turns of the week stand under the day they started, with their end and purpose", async () => {
@@ -190,7 +193,7 @@ test("names and projects with markup, quotes or direction marks stay text", asyn
   t.ctx.db.run("UPDATE bookings SET project_id = ? WHERE id = ?", project, booking);
   const d = dashboardData(t.ctx, { period: "this-month", week: null });
   d.current = { name: HOSTILE, since: d.now, projects: [HOSTILE] };
-  for (const html of [await get(), String(await dashboardPage(d))]) {
+  for (const html of [await get(), String(await dashboardPage(d, HOSTILE))]) {
     // Each name in its own <bdi>: next and its project, the turn and its project, the totals by person and by project.
     expect(html.split(HOSTILE_TEXT).length - 1).toBeGreaterThanOrEqual(7);
     const rest = html.replaceAll(HOSTILE_TEXT, "");
@@ -239,12 +242,12 @@ test("an estimate says so, and a figure without a price is left out", async () =
   expect(none).not.toContain("about $");
 
   const service = await worth({ serviceCost: 37.29 });
-  expect(service).toContain("The same work on a paid service: about $37 This is an estimate:");
+  expect(service).toContain("The same work on a paid service about $37 This is an estimate:");
   expect(service).toContain("12.4 million tokens");
   expect(service).not.toMatch(/Electricity|No prices/);
 
   const power = await worth({ electricityCost: 5.731, coveredPct: 94.99 });
-  expect(power).toContain("Electricity of the graphics card: about $5.73 This is an estimate:");
+  expect(power).toContain("Electricity of the graphics card about $5.73 This is an estimate:");
   expect(power).toContain("It counts all day, whether the machine is used or not.");
   expect(power).toContain("Power was recorded for 94 percent of this period. The rest of the period is not in this amount.");
   expect(power).not.toMatch(/paid service|No prices/);
@@ -252,9 +255,9 @@ test("an estimate says so, and a figure without a price is left out", async () =
   expect(await worth({ electricityCost: 5, coveredPct: 0.2 })).toContain("Power was recorded for less than 1 percent of this period.");
 
   // A price of zero is a price, a tiny cost is not zero, and unknown energy is not free.
-  expect(await worth({ serviceCost: 0, electricityCost: 0.001 })).toMatch(/paid service: about \$0\.00 .*graphics card: less than \$0\.01 /);
+  expect(await worth({ serviceCost: 0, electricityCost: 0.001 })).toMatch(/paid service about \$0\.00 .*graphics card less than \$0\.01 /);
   const unknown = await worth({ electricityCost: 0, kwh: 0, coveredPct: 0 });
-  expect(unknown).toContain("Electricity of the graphics card: No power readings in this period.");
+  expect(unknown).toContain("Electricity of the graphics card No power readings in this period.");
   expect(unknown).not.toMatch(/\$|No prices/);
 });
 
@@ -317,24 +320,85 @@ test("Review Focus 7: an empty service and a first day read as full sentences", 
 test("Review Focus 7: weeks from before the records are not shown as weeks without use", async () => {
   turn(person("Person A", "2026-12-09T15:00Z"), "2026-12-10T15:00Z", "2026-12-10T17:00Z");
   const html = await get("?period=365d");
-  expect([...html.matchAll(/<th scope="row">([^<]*)<\/th><td>([^<]*)<\/td><td>/g)].map((m) => [m[1], m[2]])).toEqual([["Dec 7 - 13", "2.0"], ["Dec 14 - 19", "0.0"]]);
+  expect(rowsOf(html).slice(0, 2)).toEqual([["Dec 7 - 13", "2.0", "1"], ["Dec 14 - 19", "0.0", "0"]]);
   // A turn kept longer than the shortest retention is still use.
   turn(person("Person B", "2026-12-09T15:00Z"), "2026-11-18T15:00Z", "2026-11-18T16:00Z");
-  expect(await get("?period=365d")).toContain('<th scope="row">Nov 16 - 22</th><td>1.0</td><td>1</td>');
+  expect(rowsOf(await get("?period=365d"))).toContainEqual(["Nov 16 - 22", "1.0", "1"]);
   expect(textOf(await get("?period=365d&week=2026-11-04"))).toContain("Week of Nov 2 - 8 Week before Week after There are no records of this week.");
   expect(textOf(html)).toContain("Records begin on December 9, 2026.");
 });
 
-test("both charts stand in their sections, and the weekly numbers are open for a few weeks and folded for many", async () => {
+test("a few weeks show as a table with meters, and many as two charts with the numbers folded", async () => {
   turn(person("Person A"), "2026-02-10T15:00Z", "2026-02-10T18:00Z");
   turn(person("Person B"), "2026-12-10T15:00Z", "2026-12-10T17:00Z");
-  for (const [period, open] of [["this-month", true], ["90d", true], ["365d", false]] as const) {
+  for (const [period, short] of [["this-month", true], ["90d", true], ["365d", false]] as const) {
     const [, use, , enough] = (await get(`?period=${period}`)).split("<section>");
-    expect(use).toContain('aria-label="Two bar charts by week. Most hours: ');
+    expect(rowsOf(use!)).toContainEqual(["Dec 7 - 13", "2.0", "1"]);
+    expect(use!.includes('aria-label="Two bar charts by week. Most hours: ')).toBe(!short);
+    expect(use!.includes("<details><summary>The numbers for each week</summary>")).toBe(!short);
+    expect(use).not.toContain("<details open");
     expect(enough).toContain('aria-label="Bar chart of the hours of use by time of day. Highest: ');
-    expect(use!.includes("<details open><summary>The numbers for each week</summary>")).toBe(open);
-    expect(use!.includes("<details><summary>The numbers for each week</summary>")).toBe(!open);
   }
+});
+
+test("the meters of the weekly table show its hours, not its people", async () => {
+  const d = dashboardData(t.ctx, { period: "this-month", week: null });
+  use(3, 5)(d);
+  d.use.weeks = [[1, 3], [4, 1]].map(([hours, people], i) => ({ from: d.now - (2 - i) * 7 * DAY, to: d.now - (1 - i) * 7 * DAY, heldMs: hours! * HOUR, people: people! }));
+  const [, first] = String(await dashboardPage(d, "Viewer")).split("<section>");
+  expect([...first!.matchAll(/<rect width="([^"]*)"/g)].map((m) => m[1])).toEqual(["25", "100"]);
+});
+
+test("up to 14 weeks with records show as the table alone, and more as charts", async () => {
+  const charts = async (weeks: number, unrecorded = 0) => {
+    const d = dashboardData(t.ctx, { period: "365d", week: null });
+    const from = d.now - (weeks + unrecorded) * 7 * DAY;
+    use(2, 30)(d);
+    d.use.weeks = Array.from({ length: weeks + unrecorded }, (_, i) => ({ from: from + i * 7 * DAY, to: from + (i + 1) * 7 * DAY, heldMs: i < unrecorded ? 0 : HOUR, people: 1 }));
+    d.recordsFrom = unrecorded > 0 ? from + unrecorded * 7 * DAY : null;
+    const [, first] = String(await dashboardPage(d, "Viewer")).split("<section>");
+    expect(rowsOf(first!)).toHaveLength(weeks);
+    return [first!.includes("<figure"), first!.includes("<details>")];
+  };
+  expect(await charts(14)).toEqual([false, false]);
+  expect(await charts(15)).toEqual([true, true]);
+  // Weeks from before the records do not count.
+  expect(await charts(14, 39)).toEqual([false, false]);
+  expect(await charts(15, 38)).toEqual([true, true]);
+});
+
+test("who has the machine stands beside the page, above the questions, with a green mark only while someone has it", async () => {
+  const html = async (change: (d: DashboardData) => void = () => {}) => {
+    const d = dashboardData(t.ctx, { period: "this-month", week: null });
+    change(d);
+    return String(await dashboardPage(d, "Viewer"));
+  };
+  const idle = await html();
+  expect(idle).toMatch(/<p class="top">.*<aside class="status" aria-label="[^"]+">.*<\/aside>\s*<section>/s);
+  expect(idle).not.toContain("live");
+  const booked = await html((d) => void (d.next = { name: "Person B", startAt: d.now + HOUR, project: null }));
+  expect(booked).toContain('<p class="name"><bdi>Person B</bdi></p>');
+  expect(booked).not.toContain("live");
+  expect(await html((d) => void (d.current = { name: "Person A", since: d.now, projects: [] }))).toContain('<p class="name live"><bdi>Person A</bdi></p>');
+});
+
+test("the tables of people and of projects have a caption, and each stands without the other", async () => {
+  const tables = async (change: (d: DashboardData) => void) => {
+    const d = dashboardData(t.ctx, { period: "this-month", week: null });
+    change(d);
+    const html = String(await dashboardPage(d, "Viewer"));
+    // The head has a cell for the meters too, or every heading would stand over the wrong column.
+    for (const [head] of html.matchAll(/<thead>.*?<\/thead>/gs)) expect(head).toMatch(/^<thead><tr><th scope="col">\w+<\/th><td class="m" aria-hidden="true"><\/td><th scope="col" class="n">Hours<\/th>/);
+    return { captions: [...html.matchAll(/<caption>(.*?)<\/caption>/g)].map((m) => m[1]), widths: [...html.matchAll(/<rect width="([^"]*)"/g)].map((m) => m[1]), note: html.includes("Machine time counts only while") };
+  };
+  const byPerson = [{ name: "Person A", heldMs: 4 * HOUR }, { name: "Person B", heldMs: HOUR }, { name: "Person C", heldMs: 1 }];
+  const byProject = [{ name: null, busyMs: HOUR }];
+  const [people, projects] = ["Hours by person this month", "Machine time by project this month"];
+  // Each meter is relative to the highest row, and a little never reads as none.
+  expect(await tables((d) => void Object.assign(d, { byPerson }))).toEqual({ captions: [people], widths: ["100", "25", "1"], note: false });
+  expect(await tables((d) => void Object.assign(d, { byProject }))).toEqual({ captions: [projects], widths: ["100"], note: true });
+  expect(await tables((d) => void Object.assign(d, { byPerson, byProject }))).toEqual({ captions: [people, projects], widths: ["100", "25", "1", "100"], note: true });
+  expect(await tables(() => {})).toEqual({ captions: [], widths: [], note: false });
 });
 
 test("what is known of a period without records is still shown", async () => {
@@ -352,7 +416,7 @@ test("a week of another year says so in its heading, and the table's weeks fit w
   turn(person("Person A"), "2026-12-30T15:00Z", "2026-12-30T16:00Z");
   const html = await get("?period=90d&week=2026-12-28");
   expect(html).toContain('<h3 id="week">Week of Dec 28, 2026 - Jan 3, 2027</h3>');
-  expect(html).toContain('<th scope="row">Dec 28 - Jan 3</th><td>1.0</td><td>1</td>');
+  expect(rowsOf(html)).toContainEqual(["Dec 28 - Jan 3", "1.0", "1"]);
   expect(await get("?period=90d&week=2026-12-10")).toContain('<h3 id="week">Week of Dec 7 - 13, 2026</h3>');
   expect(html).toContain("<h4>Wed, Dec 30, 2026</h4>");
 });
@@ -365,19 +429,35 @@ test("the page uses no inline style or script and loads nothing from elsewhere",
   set("dashboard.price_per_kwh", 0.2);
   for (const period of DASHBOARD_PERIODS) {
     const html = await get(`?period=${period}`);
-    expect(html).toContain("<svg");
+    expect(html).toContain("<figure");
     expect(html).not.toMatch(/\sstyle=|<style|\son\w+=|<script(?! src="\/dashboard\/page\.js" defer><\/script>)/);
     expect(html).not.toMatch(/https?:|\/\/\w|<img|<iframe|<use|url\(/);
   }
   expect(STYLE_CSS).not.toMatch(/url\(|@import|@font-face/);
 });
 
-test("O-7: in print, the section with the hours chart moves whole, so its heading and chart stay on one page", async () => {
+test("O-7: in print, a long table breaks between its rows, and no heading, caption or chart is left alone", async () => {
   const a = person("Person A");
   turn(a, "2026-12-14T16:00Z", "2026-12-14T18:00Z");
-  // The chart sits directly in the section's body, which the print rule keeps whole. Checked in Chrome's print to PDF.
-  expect(await get()).toMatch(/<section><h2>Is one machine enough\?<\/h2><div>(?:(?!<\/section>).)*<\/p>\s*<svg /s);
-  expect(STYLE_CSS).toContain("section:has(> div > svg) { break-inside: avoid; }");
+  // The last three sections are short and move whole. The first two can hold a long table, so they may break.
+  // WebKit ignores break-after: avoid here. Checked in the print output of Chrome and of WebKit.
+  const sections = (await get()).split("<section>").slice(1);
+  expect(sections.map((html) => html.includes("<table"))).toEqual([true, true, false, false, false]);
+  expect(sections[2]).toContain("<figure");
+  const print = STYLE_CSS.slice(STYLE_CSS.indexOf("@media print {"));
+  expect(print).toContain("h2, h3, thead, caption { break-after: avoid; }");
+  expect(print).toContain("section:nth-of-type(n + 3) { break-inside: avoid; }");
+  // Each table of totals moves whole, and one longer than a page breaks between its rows. In a grid, WebKit cuts rows in half.
+  expect(print).toContain(".pair { display: block; }");
+  expect(print).toContain(".pair > div { break-inside: avoid; }");
+  expect(STYLE_CSS).toContain("@media screen and (min-width: 60rem) { .pair { grid-template-columns:");
+  // Room for the first turn is part of the second heading's box, and that day may break.
+  expect(print).toContain("break-inside: avoid; border: 0; padding: 0.75rem 1.25rem 10.75rem; margin-bottom: -10rem;");
+  expect(print).toContain(".week + .day { display: block; break-inside: auto; }");
+  const whole = print.match(/^  (li, .*) \{ break-inside: avoid; \}/m)![1]!.split(", ");
+  // A day moves whole too, so its date needs no rule of its own, which would chain every day to the next.
+  for (const short of ["figure", "tr", ".day"]) expect(whole).toContain(short);
+  for (const long of ["section", "table", "tbody", "ul"]) expect(whole).not.toContain(long);
 });
 
 test("the script shows the Print button, which opens the browser's print dialog", () => {

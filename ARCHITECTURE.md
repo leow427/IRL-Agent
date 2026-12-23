@@ -665,7 +665,7 @@ One custom service runs the server side (D-09, Confirmed).
 | Records | Request records, projects, security events, the audit log, and retention jobs (section 11). |
 | Telemetry | Samples the GPU readings of Basalt's status endpoint every 15 seconds (section 10.3). |
 | Statistics | Works out the figures of the Usage, Hardware and System screens and of the dashboard. |
-| Dashboard | Draws the managers' web page (D-58). |
+| Dashboard | Draws the managers' web page (D-58), in the look of OpenCode's default theme. |
 | Booking site link | Asks the public booking site for people's requests and answers them (D-62, section 10.5). |
 | Operations | Alerts, backups, log files, and the detailed health check (sections 11.6 and 13). |
 

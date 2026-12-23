@@ -1,7 +1,7 @@
 # Managers' Web Dashboard: Design
 
 - **Status:** Approved by the owner on 2026-12-19. Items marked Confirmed were decided by the owner. Everything else is Proposed: it may be built, and the owner may change it later.
-- **Last updated:** 2026-12-19
+- **Last updated:** 2026-12-23
 - **Phase:** 4 (it was phase 6, see D-58 in `ARCHITECTURE.md`)
 
 ## Intent
@@ -38,30 +38,40 @@ The owner's managers fund and supervise the makerspace. They do not install the 
 A period control at the top offers this month, last month, the last 90 days and the last year. Times are in the lab's time zone (S-23). All names and figures below are invented.
 
 ```text
-IRL Agent                                        [ This month v ]  [ Print ]
-9 people used the machine for 64 hours this month, up from 41 last month.
+IRL Agent
+[This month]  Last month  Last 90 days  Last year          Print
 
-IS IT BEING USED?      Hours and active people for each week, as a bar chart
+9 people used the machine for 64 hours this month,         Now
+up from 41 in the 19 days before.                          Person A
+                                                           since 1:10 PM
+| Is it being used?                                        Robot arm
+  Hours and active people for each week
+                                                           Next
+| Who, when and for what?                                  Person B
+  Mon, Dec 14  10:05 AM - 12:40 PM  Person A  Robot arm    3:00 PM
+               1:00 PM - 2:15 PM    Person B  Laser guide  Laser guide
+  Tue, Dec 15  9:30 AM - 11:00 AM   Person C  No project given
+  Hours by person         Machine time by project
 
-WHO, WHEN AND FOR WHAT?
-  Now: Person A since 1:10 PM, Robot arm       Next: Person B, 3:00 PM
-  Mon 14   10:05 AM - 12:40 PM   Person A   Robot arm
-           1:00 PM  - 2:15 PM    Person B   Laser cutter guide
-  Tue 15   9:30 AM  - 11:00 AM   Person C   No project given
-  Hours by person        Machine time by project
+| Is one machine enough?
+  Typical wait, longest wait, busiest hours, no-shows
 
-IS ONE MACHINE ENOUGH? Typical wait, longest wait, busiest hours, no-shows
+| Is it worth it?
+  The same work on a paid service, about $X
+  Electricity of the graphics card, about $Y
 
-IS IT WORTH IT?        The same work on a paid service: about $X
-                       Electricity of the graphics card: about $Y
-
-DOES IT WORK?          Share of requests that failed, and time offline
+| Does it work?
+  Share of requests that failed, and time offline          Signed in as ...
 ```
+
+The look follows OpenCode's default theme, in dark and in light: its colors, a monospaced system font, and its message layout. Each question looks like a person's message, with the answer below it. The current turn, the next booking and the viewer's name are in a panel. The panel is fixed at the right of a wide screen, and stands under the opening sentence on a smaller one and in print. A browser that is not signed in sees a centered start screen, with the button of a link or the refusal.
+
+The weeks of the period that have records stand in a table, with a bar for the hours of each week. Weeks from before the records began do not count. With more than 14 weeks, two bar charts, of hours and of people, take the place of the table, which is then folded below them.
 
 | Section | Definition |
 |---|---|
 | Use | Held hours and the number of people with a turn, for each week of the period. The sentence at the top compares with the period of equal length before it. |
-| Who, when and for what | Every turn in the period: the person, the start, the end and the projects. The list shows one week at a time. The current turn and the next booking are above it. Totals by person and by project follow (Confirmed: names, times and purpose are shown). |
+| Who, when and for what | Every turn in the period: the person, the start, the end and the projects. The list shows one week at a time. The current turn and the next booking are in the panel, outside this section. Totals by person and by project follow (Confirmed: names, times and purpose are shown). |
 | Enough | The queue waits, busiest hours and no-shows that the Phase 4 plan defines (PA-206). |
 | Worth | Tokens of the period multiplied by a price per million that an admin sets, and the graphics card's energy from the power readings multiplied by a price per kilowatt-hour that an admin sets. Each is labeled as an estimate. A figure whose price is not set is left out. |
 | Reliability | Requests with outcome `error` as a share of all requests that were not refused, and the total length of the recorded outages. Request records are kept for 90 days, so the failed share of a longer period covers its last 90 days, and the page says so. |
@@ -111,6 +121,6 @@ The page is plain HTML and CSS rendered by the service, with no browser framewor
 
 ## Left to the builder
 
-- The visual design within the sketch above.
+- The details of the visual design within the sketch and the look described above.
 - The table and route names, and the exact text of each label.
 - How the turn list pages through a long period.

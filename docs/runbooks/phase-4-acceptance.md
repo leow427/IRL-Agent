@@ -275,7 +275,7 @@ Limit: the terminal's own selection, often with Shift or Option held while dragg
 
 **Step 19. Open it in three browsers.** On the Mac, with Window T running.
 
-1. Safari: open the newest link. Expected: `This link opens the dashboard in this browser. It works once.` and the button `Open the dashboard`. Reload the page twice. Expected: the same page, because only the button uses the link. Press the button. Expected: the dashboard, with the address ending in `/dashboard` and `Signed in as Viewer A.` at the end of the page. Quit Safari, start it again and open `http://127.0.0.1:8787/dashboard`. Expected: still signed in.
+1. Safari: open the newest link. Expected: `This link opens the dashboard in this browser. It works once.` and the button `Open the dashboard`. Reload the page twice. Expected: the same page, because only the button uses the link. Press the button. Expected: the dashboard, with the address ending in `/dashboard` and `Signed in as Viewer A.` in the panel with `Now` and `Next`, which is at the right of a wide window and under the opening sentence in a narrower one. Quit Safari, start it again and open `http://127.0.0.1:8787/dashboard`. Expected: still signed in.
 2. Repeat in Chrome with a new link from `c` on the Viewers screen. Put the link into Window K.
 3. Directly afterwards, while the clipboard still holds Chrome's link, open a private window in Chrome and paste the same link there. Expected: `This browser is not signed in, or the link has already been used or has expired. Ask the person who sent you the link for a new one.`
 4. Repeat item 2 in Firefox.
@@ -286,8 +286,8 @@ Record any browser that does not stay signed in (Gaps, item 18). The Viewers scr
 
 1. Compare the two. Expected: the held time, the people and their times, the waits and the missed bookings are the same. The Usage screen writes hours and minutes, `0:30`, and the page writes decimal hours, `0.5`.
 2. Expected under `Who, when and for what?`: Person B's turns of today, each with its times and `Greenhouse`. Person A's turn of Step 4 has `No project given`. `Week before` and `Week after` change the week. A week before the records begin says `There are no records of this week.`
-3. Expected under `Is it worth it?`: `No prices are set. An admin can set them on the Settings screen.` Window A: `/admin`, `7`. Set `Paid service, price per 1M tokens` to `3` and `Electricity, price per kilowatt-hour` to `0.15`. Both fields open empty. Reload the page. Expected: `The same work on a paid service:` and `Electricity of the graphics card:`, each followed by a note that starts with `This is an estimate:`.
-4. Use the keyboard alone: Tab reaches every link, the `Print` button and the folded numbers, and the focused one is visible. In Safari, Option+Tab reaches links.
+3. Expected under `Is it worth it?`: `No prices are set. An admin can set them on the Settings screen.` Window A: `/admin`, `7`. Set `Paid service, price per 1M tokens` to `3` and `Electricity, price per kilowatt-hour` to `0.15`. Both fields open empty. Reload the page. Expected: `The same work on a paid service` and `Electricity of the graphics card`, each with its amount below it, followed by a note that starts with `This is an estimate:`.
+4. Use the keyboard alone: Tab reaches every link and the `Print` button, and the focused one is visible. With `Last year` and more than 14 weeks of records, it also reaches `The numbers for each week`, and Enter opens them. In Safari, Option+Tab reaches links.
 5. Open the developer tools and set the page to 375 pixels wide. Expected: no sideways scrolling, and nothing cut off.
 6. Read the browser's console after a reload. Expected: no script error and no content security policy error. One exception is allowed: some browsers ask for `/favicon.ico` by themselves, so a 404 or one content security policy message for that address is not a failure. The page has no icon.
 
