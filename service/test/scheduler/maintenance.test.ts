@@ -120,9 +120,11 @@ test("S-20: bookings and extensions cannot overlap a block", () => {
   const refused = expect.objectContaining({ code: "booking_refused", details: expect.objectContaining({ reason: "maintenance" }) });
   expect(() => createBooking(t.ctx, a.user.id, { startAt: at(16), endAt: at(17, 15) })).toThrow(refused);
   expect(() => createBooking(t.ctx, a.user.id, { startAt: at(17, 45), endAt: at(18, 15) })).toThrow(refused);
+  expect(() => createBooking(t.ctx, a.user.id, { startAt: at(16), endAt: at(17, 15) })).toThrow("That time overlaps maintenance. Nothing was booked.");
   // Meeting the block exactly is allowed.
   const ok = createBooking(t.ctx, a.user.id, { startAt: at(16), endAt: at(17) });
   expect(() => extendBooking(t.ctx, a.user.id, ok.id, at(17, 15))).toThrow(refused);
+  expect(() => extendBooking(t.ctx, a.user.id, ok.id, at(17, 15))).toThrow("That time overlaps maintenance. Your booking was not extended.");
   // A removed block no longer holds its time.
   s().removeBlock(block.id, admin);
   expect(extendBooking(t.ctx, a.user.id, ok.id, at(17, 15)).end_at).toBe(at(17, 15));

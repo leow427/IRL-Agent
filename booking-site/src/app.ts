@@ -25,10 +25,12 @@ const HEADERS = {
 
 const OFFLINE = "The lab's machine cannot be reached right now, so nothing was changed. Try again in a few minutes.";
 const NO_ANSWER = "The lab's machine did not answer in time. Check your bookings before you try again.";
-const BAD_CODE = "That code does not work. It may have been used already, or be older than 10 minutes. Type /browser in IRL Agent for a new one.";
+const BAD_CODE = "That code does not work. Check it for a typing mistake. Only the newest code works, once and for 10 minutes. Type /browser in IRL Agent for a new one.";
 const TOO_MANY = "Too many requests came from your network. Wait a minute and try again.";
 const STILL_KNOWN = "This browser is signed out, but the lab's machine did not confirm it. To be sure, type /browser in IRL Agent and sign your browsers out there.";
-const DONE: Record<string, string> = { booked: "Booked. It is in the list of your bookings.", cancelled: "Your booking is cancelled." };
+/** After a change, on a page that cannot show the bookings: it claims nothing, because anyone can write that address. */
+const CHECK = "Check your bookings before you book again.";
+const DONE = { booked: "Booked.", cancelled: "Your booking is cancelled." };
 
 /** The public booking site (D-62). It has no data of its own: every page is what the workstation answers at that moment. */
 export function createSite(opts: { url: string; keySha256: string; relay: Relay; clock: Clock }): Hono {
@@ -62,17 +64,22 @@ export function createSite(opts: { url: string; keySha256: string; relay: Relay;
   const signOut = (c: Context) => void deleteCookie(c, COOKIE, cookie);
 
   /** The page as the workstation answers now, with a message, and the choices of a request that was refused. */
-  async function show(c: Context, session: string | undefined, over: { problem?: string; done?: string; chosen?: Chosen; status?: 409 | 503 } = {}) {
+  async function show(c: Context, session: string | undefined, over: { problem?: string; done?: string; booked?: boolean; chosen?: Chosen; status?: 409 | 503 } = {}) {
+    const chosen: Chosen = over.chosen ?? c.req.query();
     if (session === undefined) return c.html(signInPage(base));
-    if (tooMany(c)) return c.html(messagePage(base, over.problem ?? over.done ?? TOO_MANY), 429);
+    if (tooMany(c)) return c.html(messagePage(base, over.problem ?? (over.done ? `Too many requests came from your network. Wait a minute. ${CHECK}` : TOO_MANY), chosen), 429);
     const view = await askSession({ type: "view", session });
     if (view.type === "signed_out") {
       signOut(c);
       return c.html(signInPage(base, "This browser is no longer signed in."), 401);
     }
-    if (view.type !== "view") return c.html(messagePage(base, over.problem ?? over.done ?? (view.type === "refused" ? view.message : view.type === "no_answer" ? "The lab's machine did not answer in time. Try again in a moment." : OFFLINE)), 503);
+    if (view.type !== "view") {
+      const why = view.type === "refused" ? view.message : view.type === "no_answer" ? "The lab's machine did not answer in time." : "The lab's machine cannot be reached right now.";
+      const text = over.done ? `${why} ${CHECK}` : view.type === "refused" ? why : view.type === "no_answer" ? `${why} Try again in a moment.` : OFFLINE;
+      return c.html(messagePage(base, over.problem ?? text, chosen), 503);
+    }
     setCookie(c, COOKIE, session, { ...cookie, maxAge: COOKIE_SECONDS });
-    return c.html(bookingPage(base, view satisfies SiteView, { ...over, chosen: over.chosen ?? c.req.query() }), over.status ?? 200);
+    return c.html(bookingPage(base, view satisfies SiteView, { ...over, chosen }), over.status ?? 200);
   }
 
   /** Asks only what the shared schema allows. A cookie or a form that nobody's browser made counts as signed out or refused. */
@@ -94,7 +101,10 @@ export function createSite(opts: { url: string; keySha256: string; relay: Relay;
 
   // A refused form leaves its own address in the browser, which a person may open again.
   app.get("/:form{sign-in|sign-out|book|cancel}", (c) => c.redirect(home, 303));
-  app.get("/", (c) => show(c, getCookie(c, COOKIE), { done: DONE[c.req.query("done") ?? ""] }));
+  app.get("/", (c) => {
+    const done = c.req.query("done") ?? "";
+    return show(c, getCookie(c, COOKIE), { done: Object.hasOwn(DONE, done) ? DONE[done as keyof typeof DONE] : undefined, booked: done === "booked" });
+  });
 
   app.post("/sign-in", ...form, async (c) => {
     if (tooMany(c)) return c.html(signInPage(base, TOO_MANY), 429);
@@ -121,9 +131,9 @@ export function createSite(opts: { url: string; keySha256: string; relay: Relay;
   async function change(c: Context, ask: (session: string) => SiteAsk, done: string, chosen: Chosen) {
     const session = getCookie(c, COOKIE);
     if (session === undefined) return show(c, session);
-    if (tooMany(c)) return c.html(messagePage(base, TOO_MANY), 429);
+    if (tooMany(c)) return c.html(messagePage(base, TOO_MANY, chosen), 429);
     const answer = await askSession(ask(session));
-    if (answer.type === "done") return c.redirect(`${home}?${new URLSearchParams({ ...(chosen.day ? { day: chosen.day } : {}), done })}`, 303);
+    if (answer.type === "done") return c.redirect(`${home}?${new URLSearchParams({ ...(chosen.day ? { day: chosen.day } : {}), ...(chosen.start ? { start: chosen.start } : {}), done })}`, 303);
     if (answer.type === "offline" || answer.type === "no_answer") return show(c, session, { problem: answer.type === "offline" ? OFFLINE : NO_ANSWER, chosen, status: 503 });
     return show(c, session, { problem: answer.type === "refused" ? answer.message : undefined, chosen, status: 409 });
   }

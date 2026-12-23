@@ -298,7 +298,7 @@ test("Review Focus 3: cancelling a booking that already ended shows the service'
   expect(await w.call("admin_cancel_booking", { user_id: admin.id, id: b.id })).toEqual({
     ok: false,
     code: "invalid_state",
-    message: "This booking can no longer be cancelled.",
+    message: "This booking is already cancelled.",
     details: { reason: "not_cancellable" },
   });
   expect(await list()).toMatchObject([{ state: "cancelled" }]);

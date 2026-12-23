@@ -61,7 +61,7 @@ test("the calendar and the status carry the rules from settings", async () => {
     expect(calendar).toEqual(status);
     return status;
   };
-  const defaults = { step_minutes: 15, lead_minutes: 30, horizon_days: 7, daily_cap_minutes: 300, quiet_release_minutes: 30, still_there_lead_minutes: 5 };
+  const defaults = { step_minutes: 15, lead_minutes: 30, horizon_days: 7, daily_cap_minutes: 300, quiet_release_minutes: 30, still_there_lead_minutes: 5, no_show_minutes: 5 };
   expect(await rules()).toEqual(defaults);
   const changes = [
     ["booking.step_minutes", 30, "step_minutes"],
@@ -69,6 +69,7 @@ test("the calendar and the status carry the rules from settings", async () => {
     ["booking.horizon_days", 14, "horizon_days"],
     ["booking.daily_cap_minutes", 240, "daily_cap_minutes"],
     ["booking.quiet_release_minutes", 45, "quiet_release_minutes"],
+    ["booking.no_show_minutes", 10, "no_show_minutes"],
     ["booking.still_there_lead_minutes", 10, "still_there_lead_minutes"],
   ] as const;
   for (const [k, value] of changes) t.ctx.settings.set(k, value, { kind: "setup" });

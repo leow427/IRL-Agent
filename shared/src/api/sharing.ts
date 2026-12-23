@@ -67,7 +67,7 @@ export type OwnBookingsResponse = z.infer<typeof OwnBookingsResponse>;
 export const CalendarQuery = z.object({ from: z.iso.datetime().optional(), to: z.iso.datetime().optional() });
 export type CalendarQuery = z.infer<typeof CalendarQuery>;
 
-/** The booking and quiet-release settings the client needs to offer only choices the service accepts (PA-98). */
+/** The booking settings the client needs to offer only choices the service accepts, and to say what follows (PA-98). */
 export const BookingRules = z.object({
   step_minutes: z.number().int(),
   lead_minutes: z.number().int(),
@@ -75,6 +75,8 @@ export const BookingRules = z.object({
   daily_cap_minutes: z.number().int(),
   quiet_release_minutes: z.number().int(),
   still_there_lead_minutes: z.number().int(),
+  /** How long the owner has to start a booking (S-04). A service before 0.6.0 does not send it. */
+  no_show_minutes: z.number().int().optional(),
 });
 export type BookingRules = z.infer<typeof BookingRules>;
 

@@ -30,7 +30,7 @@ test("the booking operations act for the signed-in account through the service",
   expect(await w.call("book", { user_id: userId, start_at: iso(start + 30 * 60_000), end_at: iso(start + HOUR) })).toMatchObject({
     ok: false,
     code: "booking_refused",
-    message: "That time overlaps another booking.",
+    message: "That time overlaps another booking. Nothing was booked.",
   });
   expect(await w.call("cancel_booking", { user_id: userId, id })).toEqual({ ok: true, output: {} });
   expect((await w.call("calendar", {})).output.bookings).toEqual([]);

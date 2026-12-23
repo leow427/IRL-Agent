@@ -1311,7 +1311,7 @@ async function until(cond: () => boolean): Promise<void> {
   while (!cond()) await Bun.sleep(1);
 }
 const LAB = "America/Chicago";
-const RULES = { step_minutes: 15, lead_minutes: 30, horizon_days: 7, daily_cap_minutes: 300, quiet_release_minutes: 30, still_there_lead_minutes: 5 };
+const RULES = { step_minutes: 15, lead_minutes: 30, horizon_days: 7, daily_cap_minutes: 300, quiet_release_minutes: 30, still_there_lead_minutes: 5, no_show_minutes: 7 };
 afterEach(() => void setSystemTime());
 /** A second passes for the text editor, which ignores a save right after a refusal. */
 let passed = 0;
@@ -1371,7 +1371,9 @@ test("/book: the day, start, end and project are chosen, the confirmation books 
   expect(d.shown.selects[3]!.title).toBe("For which project?");
   d.pick({ id: 1, name: "Robot arm", active: true });
   await until(() => titles(d).at(-1) === "Book the machine");
-  expect(d.shown.renders.at(-1)!().props.text().lines.join(" ")).toContain("for Robot arm? This uses 0:30 of your 5:00 left that day.");
+  expect(d.shown.renders.at(-1)!().props.text().lines.join(" ")).toContain(
+    "for Robot arm? This uses 30 minutes of your 5 hours left that day. When it starts, send a prompt or press I'm here within 7 minutes, or you lose it.",
+  );
   // Book is selected first: the booking can be cancelled.
   d.key("irl.choice.press", "return");
   await until(() => inputs(d, "book").length === 1);
@@ -1513,6 +1515,16 @@ test("/book and /release open no question over a dialog that opened while they r
   await until(() => d.shown.selects.length === 1);
   d.cleanup();
   expect(d.open()).toBe(false);
+});
+
+test("/extend names the person who has the time after the booking", async () => {
+  const mine = booking(5, "Person B", new Date(NOW - 45 * MIN).toISOString(), new Date(NOW + 15 * MIN).toISOString(), { yours: true, state: "active" });
+  const { d, data } = await withBookings([mine]);
+  data.cal.bookings = [mine, booking(6, "Person A", mine.end_at, new Date(NOW + 75 * MIN).toISOString())];
+  d.command("irl.extend");
+  await until(() => d.shown.toasts.length === 1);
+  expect(d.shown.toasts[0]).toEqual({ message: "Your booking cannot be extended: Person A has booked the time after it.", variant: "info" });
+  d.cleanup();
 });
 
 test("/book reads the list again after a refusal, and /extend shows the service's refusal while signed out", async () => {

@@ -42,7 +42,19 @@ test("S-02 and S-23: a booking across local midnight counts on both days", () =>
   expect(() => book(at(21, 0), at(21, 15))).toThrow(
     refused("cap", { day: "2026-12-01", charged_ms: 5 * HOUR, requested_ms: 15 * MIN, cap_ms: 5 * HOUR }),
   );
-  expect(() => book(at(21, 0), at(21, 15))).toThrow("That would exceed 5 booked hours on 2026-12-01.");
+  expect(() => book(at(21, 0), at(21, 15))).toThrow("You can book 5 hours a day, and you have no time left on Tue 1. Nothing was booked.");
+});
+
+test("the refusal over the cap names a full day as 24 hours, and rounds the time left down", () => {
+  const used = book(at(16, 0), at(20, 0));
+  finishBooking(t.ctx.db, used.id, "released", at(19, 0) + 30_000, "early_end");
+  expect(() => book(at(20, 0), at(22, 15))).toThrow("you have 1 hour 59 minutes left on Tue 1.");
+  // Only the 25-hour day has more than a cap of a whole day.
+  t.cleanup();
+  t = createSharingTestContext({ start: Date.UTC(2027, 10, 5, 15) });
+  a = t.user("Person A").user.id;
+  t.ctx.settings.set("booking.daily_cap_minutes", 1440, { kind: "setup" });
+  expect(() => book(Date.UTC(2027, 10, 7, 5), Date.UTC(2027, 10, 8, 6))).toThrow("You can book 24 hours a day, and you have 24 hours left on Sun 7.");
 });
 
 test("S-23: on a 25-hour fall-back day the cap counts real hours", () => {
@@ -68,6 +80,7 @@ test("S-06: an extension is bounded by the cap, including on the next local day"
   const z = book(at(16, 0), at(19, 0)); // 3 h on 2026-12-01
   const y = book(dec2(4), dec2(5)); // local 22:00 to 23:00 on 2026-12-01
   book(dec2(16), dec2(20)); // 4 h on 2026-12-02
+  expect(() => extendBooking(t.ctx, a, z.id, at(20, 15))).toThrow("and you have 1 hour left on Tue 1. Your booking was not extended.");
   expect(() => extendBooking(t.ctx, a, z.id, at(20, 15))).toThrow(refused("cap", { day: "2026-12-01", charged_ms: 4 * HOUR, requested_ms: 75 * MIN }));
   // To local 01:15: one more hour on 2026-12-01 fits, 1 h 15 min on 2026-12-02 does not.
   expect(() => extendBooking(t.ctx, a, y.id, dec2(7, 15))).toThrow(refused("cap", { day: "2026-12-02", charged_ms: 4 * HOUR, requested_ms: 75 * MIN }));

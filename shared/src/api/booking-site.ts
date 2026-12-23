@@ -24,8 +24,10 @@ export const SiteView = z.object({
   display_name: z.string(),
   now: z.iso.datetime(),
   calendar: CalendarResponse,
-  /** The person's bookings that have not ended, and their cap. */
+  /** The person's bookings that have not ended, those missed in the last 24 hours, and their cap. */
   own: OwnBookingsResponse,
+  /** Until when the person can start the booking whose time has come. Null when there is none, or while an outage holds the timer. */
+  start_by: z.iso.datetime().nullable().optional(),
   projects: z.array(ProjectInfo),
 });
 export type SiteView = z.infer<typeof SiteView>;

@@ -979,13 +979,14 @@ flowchart LR
 ```
 
 - **What it does.** A signed-in person sees one day at a time with everyone's bookings and names, as in `/calendar`, books a free time, and cancels a booking of their own that is not running. Everything else stays in the terminal interface: extending or releasing a booking, the queue, records and the admin screens.
+- **After a booking.** The page names the booking in place of the form, so a second tap books nothing. It says within how many minutes a booking must be started (S-04). A booking whose time has come shows until when it can be started, and one that was not started in time shows as missed for 24 hours, after those that are coming (PA-463).
 - **The connection.** The control service sends a request to the page and the page holds it for up to 25 seconds. When a person does something, the page answers that request with the question, and the service's next request carries the answer. The service checks the page's certificate, follows no redirect, and identifies itself with a key of its own. The page's server holds only the SHA-256 of that key.
 - **Authority.** The workstation decides every request by the same rules as a request from the terminal, in the same code. The page offers only times that look free, as `/book` does. The page stores nothing. Each view is what the workstation answers at that moment.
 - **The questions.** There are five: sign in, sign out, show, book and cancel. They are a closed schema in `shared/`. The service answers about 50 a second, and up to 100 at once after a quiet time.
 - **Signing in.** `/browser` in the terminal shows a code that works once within 10 minutes. The student ID is not used, because it is not a secret and the page is public. The session is a random value in a cookie that scripts cannot read. The workstation stores its hash. It ends 30 days after its last use, when the person signs out, and when the device that made the code is removed or expires. A device under first-day limits cannot make a code (section 5.6).
-- **Without the workstation.** The page says that the machine cannot be reached and that nothing was changed. When the workstation had already received the request and no answer came back, the page asks the person to check their bookings before trying again.
+- **Without the workstation.** The page says that the machine cannot be reached and that nothing was changed. When the workstation had already received the request and no answer came back, the page asks the person to check their bookings before trying again. "Try again" keeps the day and the choices.
 
-The page is the workspace `booking-site/`. Its installation is described in `docs/runbooks/booking-site.md`. Releases do not contain it.
+The page is the workspace `booking-site/`. It takes its colors, type, logo and start screen from the managers' dashboard (`service/src/dashboard/`), so that both read as one product. Its installation is described in `docs/runbooks/booking-site.md`. Releases do not contain it.
 
 ## 11. Data and privacy
 

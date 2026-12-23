@@ -1,6 +1,6 @@
 import { html } from "hono/html";
 import { dateFormat } from "../clock";
-import { formatLocalTime, localDayOf } from "../scheduler/lab-time";
+import { formatDuration as duration, formatLocalTime, localDayOf } from "../scheduler/lab-time";
 import type { DashboardData, DashboardPeriod } from "../stats/dashboard";
 import { busiestTimes, dayRange, hourChart, hoursCell, hoursOf, hoursText, meter, weekChart, weekLabel } from "./charts";
 import { nameText } from "./layout";
@@ -22,16 +22,6 @@ const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString(
 const key = (text: string) => html`<strong>${text}</strong>`;
 const keyList = (items: string[]) => items.map((item, i) => html`${i === 0 ? "" : i === items.length - 1 ? " and " : ", "}${key(item)}`);
 const names = (list: string[]) => list.map((name, i) => html`${i > 0 ? ", " : ""}${nameText(name)}`);
-
-/** "1 hour 5 minutes", and from a day on "1 day 3 hours". */
-function duration(ms: number): string {
-  if (ms < 60_000) return "less than a minute";
-  const minutes = Math.round(ms / 60_000);
-  const [big, small, size] = minutes < 1440 ? ["hour", "minute", 60] : ["day", "hour", 24];
-  const total = size === 60 ? minutes : Math.round(minutes / 60);
-  const parts = [[Math.floor(total / size), big], [total % size, small]] as Array<[number, string]>;
-  return parts.filter(([n]) => n > 0).map(([n, word]) => count(n, word)).join(" ");
-}
 
 /** Never "0 percent" of some, nor "100 percent" of not all. */
 function percent(part: number, whole: number): string {

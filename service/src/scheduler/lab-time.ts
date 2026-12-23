@@ -74,3 +74,20 @@ export function formatLocalTime(ms: number, tz: string): string {
   // Newer ICU puts a narrow no-break space before AM/PM.
   return dateFormat(tz, { hour: "numeric", minute: "2-digit" }).format(ms).replace(/\u202f/g, " ");
 }
+
+/** "Fri 25" for a local day, as the client and the booking page write it. */
+export function formatDay(day: string, tz: string): string {
+  const parts = dateFormat(tz, { weekday: "short", day: "numeric" }).formatToParts(localMidnight(day, tz));
+  const part = (type: string) => parts.find((p) => p.type === type)!.value;
+  return `${part("weekday")} ${part("day")}`;
+}
+
+/** "1 hour 5 minutes", and from a day on "1 day 3 hours". */
+export function formatDuration(ms: number): string {
+  if (ms < 60_000) return "less than a minute";
+  const minutes = Math.round(ms / 60_000);
+  const [big, small, size] = minutes < 1440 ? ["hour", "minute", 60] : ["day", "hour", 24];
+  const total = size === 60 ? minutes : Math.round(minutes / 60);
+  const parts = [[Math.floor(total / size), big], [total % size, small]] as Array<[number, string]>;
+  return parts.filter(([n]) => n > 0).map(([n, word]) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`).join(" ");
+}

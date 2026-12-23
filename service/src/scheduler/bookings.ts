@@ -3,7 +3,7 @@ import { sharingOf, type ServiceContext } from "../context";
 import type { Db } from "../db/sqlite";
 import { ApiError } from "../errors";
 import { getProject } from "../records/projects";
-import { isOnStep, localDaySpans, localMidnight, nextDay } from "./lab-time";
+import { formatDay, formatDuration, isOnStep, localDaySpans, localMidnight, nextDay } from "./lab-time";
 import type { PauseLedger } from "./pause";
 import { readDurations, type SharingDurations } from "./setting-constraints";
 import type { Turn, TurnEndReason } from "./types";
@@ -160,35 +160,44 @@ function checkHorizon(d: SharingDurations, now: number, end: number) {
   if (end > now + d.horizonMs) throw refuse("horizon", `A booking must end within ${d.horizonMs / DAY} days.`);
 }
 
+/** Each refusal over the calendar or the cap ends by saying what became of the request. */
+const NOT_BOOKED = " Nothing was booked.";
+const NOT_EXTENDED = " Your booking was not extended.";
+
 /** Half-open intervals, so a booking may meet another exactly. Ended bookings no longer hold their time. */
-function checkFree(db: Db, from: number, to: number) {
+function checkFree(db: Db, from: number, to: number, outcome: string) {
   const other = db.get<{ start_at: number; end_at: number }>(
     "SELECT start_at, end_at FROM bookings WHERE state IN ('scheduled', 'active') AND start_at < ? AND end_at > ? ORDER BY start_at LIMIT 1",
     to,
     from,
   );
-  if (other) throw refuse("conflict", "That time overlaps another booking.", { conflict_with: { start_at: iso(other.start_at), end_at: iso(other.end_at) } });
+  if (other) throw refuse("conflict", `That time overlaps another booking.${outcome}`, { conflict_with: { start_at: iso(other.start_at), end_at: iso(other.end_at) } });
 }
 
 /** OQ-2, PA-41: an unremoved maintenance block holds its time; a booking may meet it exactly. */
-function checkBlocks(db: Db, from: number, to: number) {
+function checkBlocks(db: Db, from: number, to: number, outcome: string) {
   const block = db.get<{ start_at: number; end_at: number }>(
     "SELECT start_at, end_at FROM maintenance_blocks WHERE removed_at IS NULL AND start_at < ? AND end_at > ? ORDER BY start_at LIMIT 1",
     to,
     from,
   );
-  if (block) throw refuse("maintenance", "That time overlaps maintenance.", { conflict_with: { start_at: iso(block.start_at), end_at: iso(block.end_at) } });
+  if (block) throw refuse("maintenance", `That time overlaps maintenance.${outcome}`, { conflict_with: { start_at: iso(block.start_at), end_at: iso(block.end_at) } });
 }
 
+/** Time against the cap, which is at most a day. Rounded down, so that no one is promised a minute they do not have. */
+const hoursText = (ms: number) => (ms === DAY ? "24 hours" : formatDuration(Math.floor(ms / MIN) * MIN));
+
 /** Each local day the added time [from, to) touches must stay within the cap. */
-function checkCap(ctx: ServiceContext, d: SharingDurations, ownerId: number, from: number, to: number) {
-  const spans = localDaySpans(from, to, ctx.config.lab_time_zone);
+function checkCap(ctx: ServiceContext, d: SharingDurations, ownerId: number, from: number, to: number, outcome: string) {
+  const tz = ctx.config.lab_time_zone;
+  const spans = localDaySpans(from, to, tz);
   const charged = chargedForOwner(ctx, ownerId, spans.map((s) => s.day));
   for (const s of spans) {
     const used = charged.get(s.day)!;
     const requested = s.end - s.start;
     if (used + requested > d.dailyCapMs) {
-      throw refuse("cap", `That would exceed ${d.dailyCapMs / HOUR} booked hours on ${s.day}.`, {
+      const left = used < d.dailyCapMs ? hoursText(d.dailyCapMs - used) : "no time";
+      throw refuse("cap", `You can book ${hoursText(d.dailyCapMs)} a day, and you have ${left} left on ${formatDay(s.day, tz)}.${outcome}`, {
         day: s.day,
         charged_ms: used,
         requested_ms: requested,
@@ -213,9 +222,9 @@ export function createBooking(ctx: ServiceContext, ownerId: number, input: { sta
     checkStep(ctx, d, startAt, endAt);
     if (startAt < now + d.leadMs) throw refuse("lead_time", `A booking must start at least ${d.leadMs / MIN} minutes from now.`);
     checkHorizon(d, now, endAt);
-    checkFree(ctx.db, startAt, endAt);
-    checkBlocks(ctx.db, startAt, endAt);
-    checkCap(ctx, d, ownerId, startAt, endAt);
+    checkFree(ctx.db, startAt, endAt, NOT_BOOKED);
+    checkBlocks(ctx.db, startAt, endAt, NOT_BOOKED);
+    checkCap(ctx, d, ownerId, startAt, endAt, NOT_BOOKED);
     return ctx.db.get<BookingRow>(
       "INSERT INTO bookings (owner_user_id, start_at, end_at, state, created_at, project_id) VALUES (?, ?, ?, 'scheduled', ?, ?) RETURNING *",
       ownerId,
@@ -242,9 +251,9 @@ export function extendBooking(ctx: ServiceContext, ownerId: number, bookingId: n
     if (newEndAt <= b.end_at) throw refuse("invalid_range", "The end must be after the start.");
     checkStep(ctx, d, newEndAt);
     checkHorizon(d, now, newEndAt);
-    checkFree(ctx.db, b.end_at, newEndAt);
-    checkBlocks(ctx.db, b.end_at, newEndAt);
-    checkCap(ctx, d, ownerId, b.end_at, newEndAt);
+    checkFree(ctx.db, b.end_at, newEndAt, NOT_EXTENDED);
+    checkBlocks(ctx.db, b.end_at, newEndAt, NOT_EXTENDED);
+    checkCap(ctx, d, ownerId, b.end_at, newEndAt, NOT_EXTENDED);
     return ctx.db.get<BookingRow>("UPDATE bookings SET end_at = ? WHERE id = ? RETURNING *", newEndAt, bookingId)!;
   });
   scheduler.reconcile({ changed: true });

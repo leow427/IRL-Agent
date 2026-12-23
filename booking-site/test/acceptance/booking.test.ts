@@ -33,7 +33,7 @@ test("a person signs in with a code, books a time, sees it, cancels it and signs
   const start = lab.t.clock.now() + 2 * HOUR;
   await browser.submit("book", { start: new Date(start).toISOString(), end: new Date(start + HOUR).toISOString() });
   expect(bookings()).toEqual([{ owner_user_id: user.id, start_at: start, end_at: start + HOUR, state: "scheduled" }]);
-  expect(browser.text()).toContain("Booked. It is in the list of your bookings.");
+  expect(browser.text()).toContain("Booked: Tue 1, 11:00 AM to 12:00 PM");
   // The clock of the tests starts at 9:00 AM in the lab.
   expect(browser.text()).toContain("You 11:00 AM to 12:00 PM");
   await browser.submit("cancel");
@@ -51,7 +51,7 @@ test("two people cannot book the same time: the second sees who has it, and keep
   await a.browser.submit("book", time);
   const refused = await b.browser.submit("book", time);
   expect(refused.status).toBe(409);
-  expect(b.browser.text()).toContain("That time overlaps another booking.");
+  expect(b.browser.text()).toContain("That time overlaps another booking. Nothing was booked.");
   expect(b.browser.text()).toContain("Person A 11:00 AM to 12:00 PM");
   expect(bookings()).toHaveLength(1);
 });

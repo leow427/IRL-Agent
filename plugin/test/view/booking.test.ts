@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { CalendarResponse, OwnBookingsResponse } from "../../src/core/replies";
 import { choiceTextWidth } from "../../src/view/profile";
-import { BOOK_KEYS, bookConfirm, bookingChoices, bookScreen, cancelText, extendOptions, releaseText, runningBooking, upcoming } from "../../src/view/booking";
+import { BOOK_KEYS, BOOKING_COPY, bookConfirm, bookingChoices, bookScreen, cancelText, cannotExtend, extendOptions, releaseText, runningBooking, upcoming } from "../../src/view/booking";
 import { isOnStep, localMidnight, nextDay } from "../../../service/src/scheduler/lab-time";
 import { formatLocalTime } from "../../src/view/time";
 import { widthOf } from "../../src/view/width";
@@ -60,15 +60,19 @@ test("S-02: ends stop at the day's remaining cap and at the next booking", () =>
 test("the confirmation names the day, the times, the project and the cap left", () => {
   const start = Date.parse("2026-12-14T22:00:00Z");
   expect(bookConfirm(start, start + HOUR, TZ, "Robot arm", () => HOUR).lines.join(" ")).toBe(
-    "Book Mon 14 4:00 PM to 5:00 PM for Robot arm? This uses 1:00 of your 1:00 left that day.",
+    "Book Mon 14 4:00 PM to 5:00 PM for Robot arm? This uses 1 hour of your 1 hour left that day.",
   );
-  expect(bookConfirm(start, start + 90 * MIN, TZ, null, () => 5 * HOUR).lines.join(" ")).toBe("Book Mon 14 4:00 PM to 5:30 PM? This uses 1:30 of your 5:00 left that day.");
+  expect(bookConfirm(start, start + 90 * MIN, TZ, null, () => 5 * HOUR).lines.join(" ")).toBe("Book Mon 14 4:00 PM to 5:30 PM? This uses 1 hour 30 minutes of your 5 hours left that day.");
+  // What the service says about starting it (S-04).
+  expect(bookConfirm(start, start + HOUR, TZ, null, () => HOUR, 5).lines.join(" ")).toEndWith("left that day. When it starts, send a prompt or press I'm here within 5 minutes, or you lose it.");
+  expect(bookConfirm(start, start + HOUR, TZ, null, () => HOUR, 1).lines.join(" ")).toContain("within 1 minute,");
+  expect(BOOKING_COPY.dayLeft(90 * MIN)).toBe("1 hour 30 minutes left");
   expect(bookConfirm(start, start + HOUR, TZ, null, () => HOUR).buttons).toEqual(["Book", "Not now"]);
   // Across midnight, each day's use and cap left are named.
   const late = Date.parse("2026-12-15T05:00:00Z");
   const left = (day: string) => (day === "2026-12-14" ? HOUR : 3 * HOUR);
   expect(bookConfirm(late, late + 3 * HOUR, TZ, "Robot arm", left).lines.join(" ")).toBe(
-    "Book Mon 14 11:00 PM to Tue 15, 2:00 AM for Robot arm? This uses 1:00 of your 1:00 left on Mon 14 and 2:00 of your 3:00 left on Tue 15.",
+    "Book Mon 14 11:00 PM to Tue 15, 2:00 AM for Robot arm? This uses 1 hour of your 1 hour left on Mon 14 and 2 hours of your 3 hours left on Tue 15.",
   );
 });
 
@@ -78,7 +82,7 @@ test("a day whose clock change skips midnight starts at its first minute, as the
   const start = Date.parse("2026-09-06T03:00:00Z");
   const left = (day: string) => (day === "2026-09-05" ? 2 * HOUR : HOUR);
   expect(bookConfirm(start, start + 90 * MIN, SCL, null, left).lines.join(" ")).toBe(
-    "Book Sat 5 11:00 PM to Sun 6, 1:30 AM? This uses 1:00 of your 2:00 left on Sat 5 and 0:30 of your 1:00 left on Sun 6.",
+    "Book Sat 5 11:00 PM to Sun 6, 1:30 AM? This uses 1 hour of your 2 hours left on Sat 5 and 30 minutes of your 1 hour left on Sun 6.",
   );
   // With 2-hour steps, 10:00 PM to 2:00 AM is one step of three hours: two on Saturday and one on Sunday.
   const rules = { ...RULES, step_minutes: 120, daily_cap_minutes: 1440 };
@@ -165,11 +169,26 @@ test("/release and /extend say what they do, and /extend offers the ends after t
   // From 2:00 PM, up to Person A's booking at 3:00 PM, within the hour of cap left.
   const ends = bookingChoices(NOW, TZ, RULES, own, CAL).ends(Date.parse(running.end_at));
   expect(extendOptions(ends, TZ, Date.parse(running.end_at))).toEqual([
-    { title: "2:15 PM", value: Date.parse("2026-12-14T20:15:00Z"), description: "0:15 more" },
-    { title: "2:30 PM", value: Date.parse("2026-12-14T20:30:00Z"), description: "0:30 more" },
-    { title: "2:45 PM", value: Date.parse("2026-12-14T20:45:00Z"), description: "0:45 more" },
-    { title: "3:00 PM", value: Date.parse("2026-12-14T21:00:00Z"), description: "1:00 more" },
+    { title: "2:15 PM", value: Date.parse("2026-12-14T20:15:00Z"), description: "15 minutes more" },
+    { title: "2:30 PM", value: Date.parse("2026-12-14T20:30:00Z"), description: "30 minutes more" },
+    { title: "2:45 PM", value: Date.parse("2026-12-14T20:45:00Z"), description: "45 minutes more" },
+    { title: "3:00 PM", value: Date.parse("2026-12-14T21:00:00Z"), description: "1 hour more" },
   ]);
+});
+
+test("/extend says which thing stands in the way", () => {
+  const end = Date.parse("2026-12-14T20:00:00Z");
+  const why = (cal: Partial<CalendarResponse>, left = HOUR) => cannotExtend(end, () => left, { ...CAL, bookings: [], blocks: [], ...cal });
+  const next = booking(1, "Person A", "2026-12-14T20:00:00Z", "2026-12-14T21:00:00Z");
+  expect(why({ bookings: [next] }, 0)).toBe("Your booking cannot be extended: Person A has booked the time after it.");
+  expect(why({ bookings: [{ ...next, yours: true }] })).toBe("Your booking cannot be extended: your next booking comes right after it.");
+  expect(why({ blocks: [{ id: 1, start_at: "2026-12-14T20:10:00Z", end_at: "2026-12-14T21:00:00Z" }] })).toBe("Your booking cannot be extended: there is maintenance after it.");
+  expect(why({ bookings: CAL.bookings }, 0)).toBe("Your booking cannot be extended: you have no time left to book on Mon 14.");
+  expect(why({}, 8.6 * MIN)).toBe("Your booking cannot be extended: you have only 8 minutes left to book on Mon 14.");
+  // The end of what can be booked at all.
+  expect(why({})).toBe("Your booking cannot be extended: no later end can be booked.");
+  // A cap of a whole day.
+  expect(BOOKING_COPY.dayLeft(24 * HOUR)).toBe("24 hours left");
 });
 
 test("the person's upcoming bookings are listed in order, with the selected one marked", () => {
