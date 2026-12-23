@@ -1,6 +1,6 @@
 # Phase 5 acceptance runbook
 
-- **Status:** Run on 2026-12-21, see `docs/results/phase-5-acceptance.md`. Passed for every step that was run, with three findings. Step 18, Steps 23 and 24 and the laptop parts of Step 29 are open, and the week of Step 47 has started.
+- **Status:** Run on 2026-12-21, see `docs/results/phase-5-acceptance.md`. Passed for every step that was run, with three findings. Step 18, Steps 23 and 24 and the laptop parts of Step 29 are open, and the week of Step 47 started on 2026-12-21, was interrupted by the installation of release 0.5.0 and is to be started again. The owner decides when.
 - **Purpose:** Show that the engineering half of Phase 5 works on the real workstation and on real laptops: the Windows service, the watchdog, signed releases, the installer, backups, alerts, and the way back from each.
 - **References:** D-nn, Q-nn, V-nn and section numbers refer to ARCHITECTURE.md. PA-nn and "Gaps" refer to `docs/plans/phase-5-rollout-engineering.md`. The runbooks named here lie in this folder. "Phase 1 runbook", "Phase 2 runbook", "Phase 3 runbook" and "Phase 4 runbook" are the earlier acceptance runbooks.
 - **Pass:** This part of Phase 5 is complete when every step gives its expected result. Any step that does not becomes a follow-up task.
@@ -73,7 +73,7 @@ Get-WinEvent -FilterHashtable @{ LogName = "Application"; ProviderName = "IRL Ag
 
 ## What this run cannot test
 
-Until the network path, the hostname and the certificate exist (Q-01, Q-04, Q-05), a laptop reaches the service through the port forward of Step 3 in the Phase 3 runbook, and `public_url` is that loopback address, `http://127.0.0.1:8787`. These remain untested: the installation over https, a dashboard link on a manager's computer, the `Secure` attribute of the dashboard's cookie, the button that opens the dashboard behind a reverse proxy, and the certificate line on the System screen. They are checked once https exists, before the first manager gets a link (Part 4 of `upgrades.md`).
+Until the network path, the hostname and the certificate exist (Q-01, Q-04, Q-05), a laptop reaches the service through the port forward of Step 3 in the Phase 3 runbook, and `public_url` is that loopback address, `http://127.0.0.1:8787`. These remain untested: the installation over https, a dashboard link on a manager's computer, the `Secure` attribute of the dashboard's cookie, the button that opens the dashboard behind a reverse proxy, and the certificate line on the System screen. They are checked once https exists, before the first manager gets a link (Part 4 of `upgrades.md`). Since this run, release 0.5.0 was installed over https on a Mac, through an address that is reachable only inside the owner's private network (`docs/results/release-0.5.0-install.md`). The owner also opened the dashboard there with a one-time link. A dashboard link on a manager's computer, the `Secure` attribute and the certificate line are still untested.
 
 ## Part 1: Build two test releases
 

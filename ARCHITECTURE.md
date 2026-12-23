@@ -1,7 +1,7 @@
 # IRL Agent: Architecture
 
-- **Status:** Phases 0 to 4 and the engineering half of phase 5 are built. Phases 1 to 5 have passed their acceptance runs on the workstation, except for the steps that each results file in `docs/results/` lists as not run. The network path, the hostname and certificate, the reverse proxy, the first signed release, the pilot and the penetration test are not built or done. They wait for open questions (section 18).
-- **Last updated:** 2026-12-22
+- **Status:** Phases 0 to 4 and the engineering half of phase 5 are built. Phases 1 to 5 have passed their acceptance runs on the workstation, except for the steps that each results file in `docs/results/` lists as not run. Release 0.5.0, the first one signed with the release key, was installed on the workstation on 2026-12-23, and only the owner uses it. The network path for staff, its hostname and certificate, the reverse proxy, the pilot and the penetration test are not built or done. They wait for open questions (section 18).
+- **Last updated:** 2026-12-23
 - **Name:** The client is called "IRL Agent", and its command is `irl` (D-56, Proposed).
 
 IRL Agent is a self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University. One workstation with an RTX 5090 runs a language model. Staff run the agent in a terminal on their own laptops and take turns on that one model.
@@ -475,6 +475,8 @@ Section 15.4 records the alternatives that were considered for sign-in.
 
 The network path belongs to staff rollout (section 19, phase 5). Until then the owner alone uses the service, from the workstation itself or over the owner's existing administrative access (D-42).
 
+Since 2026-12-23 this access has an https address. `tailscale serve` on the workstation holds a Let's Encrypt certificate and passes requests on to `127.0.0.1:8787`. The address is reachable only inside the owner's private Tailscale network (`docs/results/release-0.5.0-install.md`). It is not the network path for staff, which uses no outside tunnel service (N-02, D-04), and it settles none of Q-01, Q-04 and Q-05.
+
 ### 6.1 Requirements for any path
 
 | ID | Requirement | Status |
@@ -535,7 +537,8 @@ The hostname will appear in public certificate logs. That is acceptable. The des
 | Process | Listens on | Reachable from |
 |---|---|---|
 | Reverse proxy (not built, waits for Q-04) | TCP 443 on the workstation | The entry point only |
-| Control service | Loopback (`127.0.0.1:8787`) | The reverse proxy |
+| `tailscale serve`, until rollout | An https address in the owner's Tailscale network | Devices in that network |
+| Control service | Loopback (`127.0.0.1:8787`) | The reverse proxy, and `tailscale serve` until rollout |
 | Detailed health check of the control service | Loopback (`127.0.0.1:8788`) | Programs on the workstation |
 | Basalt | Loopback (`127.0.0.1:8080`) | The control service, with an API key |
 | Database | A file | The control service |
@@ -804,13 +807,13 @@ Test V-17 lists everything the client contacts on the network, so that nothing l
 
 ### 9.4 Installation and updates
 
-Proposed (D-26). Everything in this section is built. No release for staff has been made yet.
+Proposed (D-26). Everything in this section is built. Release 0.5.0 is the first one signed with the release key. It is installed on the workstation and on one Mac, and has not been given to staff yet.
 
 - The service publishes the client part of a release at `/install/`. A short script for each operating system checks the release's signature and starts its installer. That installs the pinned OpenCode from its official source, checked against a checksum recorded in this repository, with the plugin, the configuration, the launcher and, after a question, the VS Code extension copy.
 - The first installation trusts the address it came from, so the script shows the fingerprints of its keys for comparison. On Windows the installer adds `irl` to the `PATH`. On macOS and Linux it asks once before it does (Confirmed).
 - The launcher is the command staff run. It is `irl` (D-56, Proposed). It starts the pinned OpenCode with the client's own configuration, data folders and service settings, so a personal OpenCode installation is untouched, and it turns off outside contacts the person did not choose. It also sets `OPENCODE_DISABLE_PROJECT_CONFIG=1` and `OPENCODE_DISABLE_CLAUDE_CODE=1`, so a repository's configuration and the person's Claude Code files stay out of the client (section 9.7). It records the person's own `OPENCODE_CONFIG_PROJECT_DISABLE` in `IRL_ORIGINAL_OPENCODE_CONFIG_PROJECT_DISABLE` and unsets it, because a value of `0` would override the first variable. The other variables of the person that it replaces are recorded in the same way, and the plugin gives commands that the agent runs the person's own values back. It runs OpenCode with a private server, and passes `irl mcp add` on with `--global`, so the server is added to the person's own configuration and not to the current folder. Before it opens the full client, it checks for a repository's OpenCode plugins and asks first (section 9.7).
 - The project's own parts are built from tagged commits and signed. The signing key is kept off shared machines.
-- The owner is the only holder of a release key (Confirmed, 2026-12-22). A laptop takes over a new list of keys only from a newer release that a key it already trusts has signed. The list may hold two keys, so the key can be replaced without breaking old installers while it is still safe. If the only key is lost or exposed, no update can bring a new one: it is written into the trust file of the workstation and of every laptop by hand (`docs/runbooks/release.md`). An offline copy of the key file, protected by its passphrase, is therefore recommended.
+- The owner is the only holder of a release key (Confirmed, 2026-12-22). A laptop takes over a new list of keys only from a newer release that a key it already trusts has signed. The list may hold two keys, so the key can be replaced without breaking old installers while it is still safe. If the only key is lost or exposed, no update can bring a new one: it is written into the trust file of the workstation and of every laptop by hand (`docs/runbooks/release.md`). An offline copy of the key file, protected by its passphrase, is therefore kept. The owner has tested it.
 - The client's version is the IRL release version, which the plugin sends with each request. The service publishes a recommended and a minimum client version. A client below the minimum receives `client_too_old`.
 - Updating means running `irl-update`, the installer kept on the laptop. It trusts the keys on the laptop and not the server, refuses an older release, and keeps the person's `opencode.json`, `cli.json` and sign-in. It asks first when an `irl` is open, because an update stops a request that waits or runs there. `irl-update --previous` goes back to the version before, without the network.
 
@@ -1291,7 +1294,7 @@ The design targets fewer than 15 accounts and one holder. It would stop fitting 
 
 **Rationale for TypeScript.** OpenCode and the plugin are written in TypeScript. One language means shared types between the plugin and the service, and one toolchain for the next maintainer. Go would be a sturdier fit for a long-running Windows service, at the cost of a second language.
 
-**Rationale for Bun.** OpenCode already uses it, it builds a single-file executable, and it has SQLite built in. The routes are written against standard web requests, and one file holds the SQLite driver. The server and a few helpers use Bun's own APIs, which a move to Node.js would have to replace. Test V-13 runs it for a week on Windows before the choice is final. The run has started and is not finished.
+**Rationale for Bun.** OpenCode already uses it, it builds a single-file executable, and it has SQLite built in. The routes are written against standard web requests, and one file holds the SQLite driver. The server and a few helpers use Bun's own APIs, which a move to Node.js would have to replace. Test V-13 runs it for a week on Windows before the choice is final. The run started on 2026-12-21, was interrupted by the installation of release 0.5.0 and is to be started again. The owner decides when.
 
 **Rationale for the plugin API.** Screens built with the plugin API stay out of OpenCode's source, so the client moves to a new OpenCode version by moving the pin (section 9.1).
 
@@ -1423,8 +1426,8 @@ Each test is small. Together they remove the largest unknowns before the work th
 | V-16 | The web page half passed. The second device was not available. |
 | V-21 | Passed in the phase 5 run. In phase 3 the status line, one card and the screens were seen, but `/calendar` was unreadable in a side pane (F-2, fixed since). |
 | V-22 | Met for Anthropic, not established for OpenAI (section 9.8). |
-| V-11 | Run on macOS only, with a test release. Linux and Windows laptops are still to do. |
-| V-13 | Started on 2026-12-21, not finished. |
+| V-11 | Run on macOS only, with a test release and, over https, with release 0.5.0. Linux and Windows laptops are still to do. |
+| V-13 | Not finished. The week started on 2026-12-21, was interrupted by the installation of release 0.5.0 and is to be started again. The owner decides when. |
 | V-27 | Partly answered by the acceptance runs (section 7.1). |
 | V-01, V-09, V-18, V-23 to V-26, and V-03 and V-04 on Basalt | Not run. |
 

@@ -18,7 +18,7 @@ Later releases need only Parts 1 and 3. The rollback of a later release is in `d
 | `<admin-dir>`, `<logs-dir>`, `<install-dir>` | Three folders that do **not** exist yet, such as `C:\ProgramData\irl-agent\admin`, `...\logs` and `...\install`. The command creates them |
 | `<release-dir>` | The folder of the release on the workstation, such as `C:\ProgramData\irl-agent-release\0.5.0` |
 | `<engine-task>` | The name of the scheduled task that runs Basalt |
-| `<public-url>` | The address that laptops use, `https://<host>`. Until the network path exists, the loopback address of the port forward, such as `http://127.0.0.1:8787` |
+| `<public-url>` | The address that laptops use, `https://<host>`. Until the network path exists, an https address that is reachable only inside the owner's private network, or the loopback address of a port forward, such as `http://127.0.0.1:8787` |
 | `<repo-dir>` | The repository copy that the Phase 4 service runs from. It is kept, because going back needs it |
 
 Write each folder with its full name. A short name such as `PROGRA~1`, a drive letter made with `subst`, and a link are refused.
@@ -29,7 +29,7 @@ Choose folders below `C:\ProgramData`. The command refuses a folder when another
 
 If only SSH is available, start Step 4 and Step 9 through WMI. Such a process does not belong to the SSH session, so the signature check finishes (`docs/results/phase-5-acceptance.md`, F-2). Use an elevated session, and write the output into the closed folder of Step 1. `<parent>` is that folder, the one that holds `<release-dir>`. The other steps run in the session itself, but Notepad opens no window there, so edit the configuration of Step 7 in another way.
 
-**These commands have not yet been run in this exact form.** The acceptance run started the same programs through WMI. Record the first use in `docs/results/`.
+The commands of items 1 and 2 were run in this form on 2026-12-23, for release 0.5.0 (`docs/results/release-0.5.0-install.md`).
 
 1. Prepare the command. For Step 4:
 
@@ -50,6 +50,14 @@ If only SSH is available, start Step 4 and Step 9 through WMI. Such a process do
    ```
 
    Expected: `0`, which means that the process started, then the output that the step names, and `exit 0` as the last line. If there is no `exit` line, the command is still running. Do not start it again. If the session drops, the process goes on: read the file again later with `Get-Content "<parent>\out.txt"`.
+
+`create-admin` checks no signature, so it runs in an SSH session. It asks for the student ID, and `-t` opens a terminal for the answer. From a terminal on macOS or Linux, when the default shell of SSH on the workstation is PowerShell:
+
+```
+ssh -t <ssh-target> "& 'C:\Program Files\IRL Agent\releases\<version>\service\irl-setup.exe' create-admin --config '<config-dir>\service.config.json' --name '<display name>'"
+```
+
+`<ssh-target>` is the workstation's account and name for SSH, and `<version>` is the installed release. Keep the single quotes around the path: with double quotes, PowerShell splits it at the space. An apostrophe in the name is doubled (`''`). The student ID is visible while it is typed. Expected: `Student ID: `, then the number of the account and a one-time code, which is valid for 10 minutes.
 
 ## Part 1: Check the release by hand
 
@@ -162,7 +170,7 @@ The command first checks that Windows has the scheduled task named in `watchdog.
 
 If it fails, it prints one sentence that starts with `Installation failed:` and says what to do. After the cause is corrected, the same command goes on where it stopped. Do not start the service by hand when the sentence says so.
 
-To apply a changed configuration later, run the same command again with the installed release. It stops the service for a moment and changes no permission of a folder that exists.
+To apply a changed configuration later, run the same command again with the installed release. It stops the service for a moment and changes no permission of a folder that exists. The stop ends replies and client downloads that are in progress. An installation or update that was downloading then stops with an error, such as `The lab service did not send ... (HTTP 502)`. It has changed nothing, and the person repeats the command.
 
 **Step 10. Check the result.** Window A.
 
