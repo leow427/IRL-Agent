@@ -205,7 +205,7 @@ If a stray admin account is found only later, give it to the second admin: renam
 (Invoke-RestMethod -Uri "$base/v1/models" -Headers $h).data | Format-List id, limits
 ```
 
-Expected: `id : irl` and limits with `context=262144` and `output=32768`. The service answers this itself, without asking Basalt.
+Expected: `id : irl` and limits with `context=262144` and `output=32768`. The first number is the configured `model.context_tokens`, so it differs when that value was changed. The service answers this itself, without asking Basalt.
 
 **Step 15. Send a plain chat request: this confirms that Basalt accepts the gateway's key.** Window A. Usually under 30 s. Up to about 4 minutes if Basalt is still loading the model; silence until then is normal.
 
