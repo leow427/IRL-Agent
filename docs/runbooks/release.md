@@ -145,18 +145,18 @@ Never change a file of a signed release, and never build the same version again 
 4. A scenario that fails once and then passes is also a failure. Find the cause before the release.
 5. After the correction is merged, start again at step 3 of "Build and sign" and run the whole check. Never leave a scenario out to make a release possible.
 
-### The first run
+### The compile targets
 
-The seven compile targets could not all be checked while this guide was written, because Bun downloads the runtime of another platform (Gaps item 21). On the first run, also do this:
+The build of 0.5.0 on a Mac with Apple silicon compiled every target (`docs/results/release-0.5.0-install.md`, Gaps item 21). A new version of Bun can change that:
 
 - If Bun does not compile a platform, the build names it and stops. Record it in Gaps item 21. A client platform is then left out of `client/pin.json` by a reviewed change, because the build compiles an installer for each platform listed there.
-- Start `irl-install` on at least one machine of each platform that is available. Without options, outside an installation, it answers `This installation was made from the repository. Update it with the setup script.` and changes nothing.
+- Start `irl-install` on at least one machine of each platform that is available. For 0.5.0 this was done on macOS with Apple silicon only, by installing the client. Without options, outside an installation, it answers `This installation was made from the repository. Update it with the setup script.` and changes nothing.
 
 ## Check a release on another machine
 
 Copy the whole folder to a second machine. This shows a release that was changed on the way or on the first machine after it was signed. Check it there against the keys in that machine's own clone of the repository, never against `trust/allowed_signers` of the release itself. Use the commands for the machine's own system.
 
-If no other machine is at hand, the workstation can be the second one. Steps 1, 4 and 5 of `workstation-install.md` (for the first install also Steps 2 and 3, and for the first release after the acceptance run also Step 3) then replace items 1 to 4 below. They check the signature and every file before anything of the release runs.
+If no other machine is at hand, the workstation can be the second one. Steps 1, 4 and 5 of `workstation-install.md` (for the first install also Steps 2 and 3) then replace items 1 to 4 below. They check the signature and every file before anything of the release runs.
 
 1. In the clone, run `git pull --ff-only`. Then go to the release folder with `cd`.
 2. Check the signature. The answer must be `Good "irl-release" signature for irl-release`, with the fingerprint of the release key.

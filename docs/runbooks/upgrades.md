@@ -33,7 +33,7 @@ The current release and the one before it are kept in `C:\Program Files\IRL Agen
 ## Part 1: Upgrade the service
 
 1. Build, sign and check the release as `docs/runbooks/release.md` describes.
-2. Copy it to the workstation and check it there by hand. Window A: `docs/runbooks/workstation-install.md`, Part 1, Steps 1, 4 and 5. Steps 2 and 3 belong to the first install only. The trust file already holds the keys, and `install-release` replaces them when a newer release brings new ones. For the first release after the acceptance run, do Step 3 too, because the trust file was renamed.
+2. Copy it to the workstation and check it there by hand. Window A: `docs/runbooks/workstation-install.md`, Part 1, Steps 1, 4 and 5. Steps 2 and 3 belong to the first install only. The trust file already holds the keys, and `install-release` replaces them when a newer release brings new ones.
 3. Install it. Window A.
 
    ```powershell
@@ -169,7 +169,7 @@ A manager sees who used the machine, when and for which project. The staff must 
 
 1. Install release 0.5.0 or a later one on every staff laptop. The clients of Phases 3 and 4 both call themselves `0.3.0`, so the service cannot tell them apart, and only the newer one shows the notice about the managers.
 2. Set `Oldest client version allowed` to `0.5.0` (Part 3, item 3).
-3. Make sure that the network path and https work: the dashboard opens at `https://<host>` on a computer in the makerspace network that is not the workstation. The network path, the hostname and the certificate wait for Q-01, Q-04 and Q-05.
+3. Make sure that the network path and https work: the dashboard opens at `https://<host>` on a computer in the makerspace network that is not the workstation. The network path, the hostname and the certificate for staff wait for Q-01, Q-04 and Q-05. The https address in use since 2026-12-23 is reachable only inside the owner's private network, so it does not meet this condition.
 4. Open `/notice` in a client. Expected: the default text, or a text of the lab that names the managers as people who can see these records. The Viewers screen warns when the text is not the default.
 5. Open `/admin`, press `0` for Viewers, and press `a` to add the manager. The dialog shows the link once.
 
@@ -184,7 +184,7 @@ This applies to every change of `public_url`, such as the move from the loopback
    notepad "<config-dir>\service.config.json"
    ```
 
-3. Apply it with the installed release. Window A. The service stops for a moment.
+3. Apply it with the installed release. Window A. The service stops for a moment, which also ends client downloads in progress.
 
    ```powershell
    & "C:\Program Files\IRL Agent\releases\<new>\service\irl-setup.exe" install-release --config "<config-dir>\service.config.json" --release-dir "C:\Program Files\IRL Agent\releases\<new>"

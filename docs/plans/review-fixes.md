@@ -1,9 +1,8 @@
 # Review Fixes Plan
 
-- **Status:** Approved by the owner on 2026-12-21, with every recommendation under "Owner decisions" accepted. All tasks are built on the branch `claude/review-fixes`. These steps are open:
-  - `docs/runbooks/phase-5-acceptance.md`, Step 13 on the Mac (the offer to add `irl` to the `PATH`), and the steps below. They need a release that holds these changes.
-    - Step 26a (the signature check runs out of time): before the next release is installed, because it needs a release that is not yet in `releases\`. Its text names 0.4.91: read the new version.
-    - Step 27a (an upgrade across a change of the schema): at the first upgrade to this branch, which takes the schema from 10 to 12.
+- **Status:** Approved by the owner on 2026-12-21, with every recommendation under "Owner decisions" accepted. All tasks are built on the branch `claude/review-fixes`. Release 0.5.0 holds these changes and was installed on the workstation on 2026-12-23. Step 26a of `docs/runbooks/phase-5-acceptance.md` passed with it, and so did the offer of Step 13 to add `irl` to the `PATH`, on a Mac with zsh, and Step 27a except for one check (`docs/results/release-0.5.0-install.md`). These steps are open:
+  - `docs/runbooks/phase-5-acceptance.md`:
+    - Step 27a (an upgrade across a change of the schema): only the check that the System screen shows schema 12.
     - Steps 22a to 22g (the watchdog, and the raw end of a reply).
     - Steps 40a (a broken audit chain) and 40b (unmatched sign-ins): once the backup keys exist (Q-08).
   - `docs/runbooks/phase-4-acceptance.md`, Step 16: the two People rows that correct a student ID, and the Bookings row that ends a turn.
