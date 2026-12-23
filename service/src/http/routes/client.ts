@@ -1,7 +1,8 @@
-import { AckNoticesRequest, PutProfileRequest, RequireCodeRequest, type CodeResponse, type DeviceListResponse, type MeResponse, type NoticeResponse, type ProfileResponse, type ProjectListResponse, type ReleaseResponse, type RequireCodeResponse, type StatusResponse, type UsageResponse } from "@irl/shared";
+import { AckNoticesRequest, PutProfileRequest, RequireCodeRequest, type BrowsersResponse, type CodeResponse, type DeviceListResponse, type MeResponse, type NoticeResponse, type ProfileResponse, type ProjectListResponse, type ReleaseResponse, type RequireCodeResponse, type SignOutBrowsersResponse, type StatusResponse, type UsageResponse } from "@irl/shared";
 import type { Context, Hono } from "hono";
 import { sharingOf, type ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
+import { countBrowsers, issueBrowserCode, signOutBrowsers } from "../../identity/browsers";
 import { issueCode } from "../../identity/codes";
 import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevice, toDeviceInfo } from "../../identity/devices";
 import { getProfile, putProfile, toProfileResponse } from "../../identity/profiles";
@@ -68,6 +69,19 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
     return c.json({ code, expires_at: iso(expiresAt) } satisfies CodeResponse);
   });
 
+  // D-62: the booking page. A code and signing out need full rights, as a code for a new laptop and removing one do.
+  app.get("/api/client/browsers", (c) =>
+    c.json({ url: ctx.config.booking_site_url ?? null, signed_in: countBrowsers(ctx, c.var.user.id) } satisfies BrowsersResponse),
+  );
+
+  app.post("/api/client/browsers/code", requireFullRights, (c) => {
+    if (ctx.config.booking_site_url === undefined) throw new ApiError("not_found", "The booking page is not set up.");
+    const { code, expiresAt } = issueBrowserCode(ctx, c.var.device.id);
+    return c.json({ code, expires_at: iso(expiresAt) } satisfies CodeResponse);
+  });
+
+  app.delete("/api/client/browsers", requireFullRights, (c) => c.json({ signed_out: signOutBrowsers(ctx, c.var.device) } satisfies SignOutBrowsersResponse));
+
   app.get("/api/client/device-notices", (c) => c.json({ notices: pendingDeviceNotices(ctx.db, c.var.device).map(toDeviceInfo) }));
 
   app.post("/api/client/device-notices/ack", async (c) => {
@@ -94,6 +108,7 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
     return c.json({
       account: { ...toAccountInfo(user), created_at: iso(user.created_at), student_id_stored: hasStudentIdHash(ctx.db, user.id) },
       devices: listDevicesForUser(ctx.db, user.id).map(toDeviceInfo),
+      browsers: countBrowsers(ctx, user.id),
       daily,
       turns: turns.map((x) => ({
         kind: x.kind,

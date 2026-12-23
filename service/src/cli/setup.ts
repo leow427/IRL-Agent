@@ -14,6 +14,7 @@ import { createUpstreamSlot } from "../gateway/upstream";
 import { issueCode } from "../identity/codes";
 import { createEnrollmentLimiter } from "../identity/enrollment";
 import { normalizeStudentId } from "../identity/student-id";
+import { hashToken } from "../identity/tokens";
 import { createUser, findActiveUserByStudentId, requireActiveUser, updateUser } from "../identity/users";
 import { createLogger } from "../log";
 import { DB_FILE } from "../main";
@@ -22,7 +23,7 @@ import { requireRealFolder } from "../ops/managed-folders";
 import { restoreDatabase, verifyBackup } from "../ops/restore";
 import { appendAudit } from "../records/audit";
 import { installTurns } from "../scheduler/turns";
-import { createEngineKeyFile, createStudentIdKeyFile, readStudentIdKey, STUDENT_ID_KEY_FILE } from "../secrets";
+import { BOOKING_SITE_KEY_FILE, createBookingSiteKeyFile, createEngineKeyFile, createStudentIdKeyFile, readBookingSiteKey, readStudentIdKey, STUDENT_ID_KEY_FILE } from "../secrets";
 import { createSettings } from "../settings";
 import { isElevated } from "./elevation";
 import { formatRosterReport, importRoster, parseRoster, ROSTER_MAX_BYTES, type RosterReport, sameName } from "./roster";
@@ -42,6 +43,7 @@ const USAGE = `usage:
   bun run setup init --config <path>
   bun run setup create-admin --config <path> --name <display name>
   bun run setup issue-code --config <path> [--user <account id>]
+  bun run setup booking-site-key --config <path>
   bun run setup import-roster --config <path> [--dry-run] <file>
   irl-setup install-release --config <path> --release-dir <dir> [--allow-older]
   irl-setup restore --config <path> --from <file> [--keys <file>] [--allow-broken-chain]
@@ -67,6 +69,7 @@ const COMMANDS: Record<string, { required: Flag[]; optional: Flag[]; files: numb
   init: { required: ["config"], optional: [], files: 0 },
   "create-admin": { required: ["config", "name"], optional: [], files: 0 },
   "issue-code": { required: ["config"], optional: ["user"], files: 0 },
+  "booking-site-key": { required: ["config"], optional: [], files: 0 },
   "import-roster": { required: ["config"], optional: ["dry-run"], files: 1 },
   "install-release": { required: ["config", "release-dir"], optional: ["allow-older"], files: 0 },
   restore: { required: ["config", "from"], optional: ["keys", "allow-broken-chain"], files: 0 },
@@ -199,6 +202,18 @@ function init(config: ServiceConfig, io: SetupIo): number {
   return 0;
 }
 
+/** The site gets the hash only, so a copy of its configuration cannot pose as the workstation (D-62). */
+function bookingSiteKey(config: ServiceConfig, io: SetupIo): number {
+  const file = join(config.secrets_dir, BOOKING_SITE_KEY_FILE);
+  const created = createBookingSiteKeyFile(file) === "created";
+  io.write(
+    `Booking site key file: ${file} (${created ? "created" : "already present, left unchanged"})\n` +
+      `Set this on the server of the booking site:\nIRL_SITE_KEY_SHA256=${hashToken(readBookingSiteKey(file))}\n` +
+      (created ? "Restart the service, so that it reads the key.\n" : "For a new key, delete the file, run this command again and restart the service.\n"),
+  );
+  return 0;
+}
+
 /** Creates the admin account, or makes the admin of a person who is on the roster as staff. */
 async function createAdmin(config: ServiceConfig, name: string, io: SetupIo): Promise<number> {
   const ctx = openContext(config, io.clock);
@@ -325,6 +340,7 @@ export async function runSetup(argv: string[], io: SetupIo): Promise<number> {
     if (process.platform === "win32") refuseLinkedDataDir(config.data_dir);
     if (sub === "init") return init(config, io);
     if (sub === "create-admin") return await createAdmin(config, values.name!, io);
+    if (sub === "booking-site-key") return bookingSiteKey(config, io);
     if (sub === "issue-code") return await issueCodeCommand(config, values.user, io);
     return importRosterCommand(config, resolve(positionals[0]!), values["dry-run"] ?? false, io);
   } catch (e) {

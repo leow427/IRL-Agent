@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configPathFromArgs, startService } from "../src/main";
 import { HealthDetail } from "../src/ops/health-detail";
-import { createEngineKeyFile, createStudentIdKeyFile, STUDENT_ID_KEY_FILE } from "../src/secrets";
+import { BOOKING_SITE_KEY_FILE, createBookingSiteKeyFile, createEngineKeyFile, createStudentIdKeyFile, readBookingSiteKey, STUDENT_ID_KEY_FILE } from "../src/secrets";
 import * as sqlite from "../src/db/sqlite";
 import { MIGRATIONS } from "../src/db/migrations";
 import { openDb, type Db } from "../src/db/sqlite";
@@ -57,6 +57,26 @@ test("startService refuses to start without the engine key file and opens no dat
   createStudentIdKeyFile(join(dir, STUDENT_ID_KEY_FILE));
   await expect(start(configPath)).rejects.toThrow();
   expect(await Bun.file(join(dir, "irl.db")).exists()).toBe(false);
+});
+
+test("with a booking site in the configuration the service needs its key, calls the site with it, and stops calling", async () => {
+  const configPath = setUp();
+  const calls: Array<{ path: string; key: string | null; signal: AbortSignal }> = [];
+  const site = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (req) => (calls.push({ path: new URL(req.url).pathname, key: req.headers.get("authorization"), signal: req.signal }), new Promise<Response>(() => {})),
+  });
+  writeFileSync(configPath, JSON.stringify({ ...JSON.parse(readFileSync(configPath, "utf8")), booking_site_url: `http://127.0.0.1:${site.port}/book` }));
+  await expect(start(configPath)).rejects.toThrow(BOOKING_SITE_KEY_FILE);
+  const keyFile = join(dir, BOOKING_SITE_KEY_FILE);
+  createBookingSiteKeyFile(keyFile);
+  const service = await start(configPath);
+  await until(() => calls.length === 1);
+  expect(calls[0]).toMatchObject({ path: "/book/workstation", key: `Bearer ${readBookingSiteKey(keyFile)}` });
+  service.stop();
+  await until(() => calls[0]!.signal.aborted);
+  await site.stop(true);
 });
 
 test("startService refuses to start without a database, or with an empty one, and creates nothing", async () => {

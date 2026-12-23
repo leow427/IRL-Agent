@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { version } from "../package.json" with { type: "json" };
 import { parseArgs } from "node:util";
 import { spawnRun, type Run } from "@irl/shared";
+import { startBookingSiteLink } from "./booking-site/link";
 import { systemClock, type Clock } from "./clock";
 import { loadConfig } from "./config";
 import type { ServiceContext } from "./context";
@@ -20,7 +21,7 @@ import { scheduleRetention } from "./records/retention";
 import { installSharing } from "./scheduler/index";
 import { createEngineProbe, createEngineWake, type Probe } from "./scheduler/model-monitor";
 import { installTurns } from "./scheduler/turns";
-import { readEngineApiKey, readStudentIdKey, STUDENT_ID_KEY_FILE } from "./secrets";
+import { BOOKING_SITE_KEY_FILE, readBookingSiteKey, readEngineApiKey, readStudentIdKey, STUDENT_ID_KEY_FILE } from "./secrets";
 import { createSettings } from "./settings";
 import { createEngineStatusReader, type EngineStatusReader } from "./telemetry/engine-status";
 import { installTelemetry } from "./telemetry/index";
@@ -37,6 +38,7 @@ export async function startService(
   // Before the database opens, so a missing key (setup init not run) leaves nothing open.
   const studentIdKey = readStudentIdKey(join(config.secrets_dir, STUDENT_ID_KEY_FILE));
   const engineApiKey = readEngineApiKey(config.engine.api_key_file);
+  const bookingSite = config.booking_site_url === undefined ? null : { url: config.booking_site_url, key: readBookingSiteKey(join(config.secrets_dir, BOOKING_SITE_KEY_FILE)) };
   const db = openExistingDb(join(config.data_dir, DB_FILE), opts?.db);
   const log = createLogger((line) => console.log(line), clock);
   const settings = createSettings(db, clock);
@@ -106,6 +108,7 @@ export async function startService(
   const stopRetention = scheduleRetention(ctx);
   backups.start();
   alerts.start();
+  const bookingSiteLink = bookingSite && startBookingSiteLink(ctx, bookingSite);
   // A second stop would write the final heartbeat to a closed database.
   let stopped = false;
   return {
@@ -116,6 +119,7 @@ export async function startService(
       if (stopped) return;
       stopped = true;
       stopRetention();
+      bookingSiteLink?.stop();
       alerts.stop();
       backups.stop();
       telemetry.stop();

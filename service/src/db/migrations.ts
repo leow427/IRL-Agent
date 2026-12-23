@@ -297,6 +297,20 @@ CREATE UNIQUE INDEX alerts_open_kind ON alerts(kind) WHERE cleared_at IS NULL;
 CREATE INDEX turns_holder_ended_at ON turns (holder_user_id, ended_at);
 CREATE INDEX bookings_live_start_at ON bookings (start_at) WHERE state IN ('scheduled', 'active');
 `,
+  // 0013: sign-in to the booking site (D-62). A browser belongs to the device whose code signed it in, and goes with it.
+  `
+CREATE TABLE browser_codes (
+  device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL UNIQUE,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE browser_sessions (
+  token_hash TEXT PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  last_used_at INTEGER NOT NULL
+);
+CREATE INDEX browser_sessions_device_id ON browser_sessions (device_id);
+`,
 ];
 
 /**

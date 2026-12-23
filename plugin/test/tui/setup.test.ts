@@ -563,7 +563,7 @@ test("the slash and palette commands are global, so the palette and the slash li
   const d = await drive();
   const commands = d.layers().find((l) => l.commands?.some((c) => c.id === "irl.profile"))!;
   expect(commands.mode).toBe("global");
-  expect(commands.commands!.map((c) => c.id)).toEqual(["irl.profile", "irl.memory", "irl.book", "irl.calendar", "irl.queue", "irl.release", "irl.extend", "irl.records", "irl.devices", "irl.notice", "irl.admin", "irl.project"]);
+  expect(commands.commands!.map((c) => c.id)).toEqual(["irl.profile", "irl.memory", "irl.book", "irl.browser", "irl.calendar", "irl.queue", "irl.release", "irl.extend", "irl.records", "irl.devices", "irl.notice", "irl.admin", "irl.project"]);
   d.cleanup();
 });
 
@@ -1791,6 +1791,63 @@ test("/devices: d asks with Keep it selected and removes for the account shown, 
   d.key("irl.devices.generate", "g");
   await settle();
   expect(inputs(d, "issue_code")).toEqual([{ user_id: 2 }]);
+  d.cleanup();
+});
+
+const BROWSERS = { url: "https://book.example.org", signed_in: 0 };
+const browserAnswers = (page: { url: string | null; signed_in: number }) => (op: string) => {
+  if (op === "browsers") return { ok: true, output: page };
+  if (op === "browser_code") return { ok: true, output: { code: "ABCD-1234", expires_at: at(10 * MIN) } };
+  if (op === "sign_out_browsers") return { ok: true, output: { signed_out: page.signed_in } };
+  return undefined;
+};
+
+test("/browser shows the page's address with a code, once", async () => {
+  const { d } = await withRecords("staff", browserAnswers(BROWSERS));
+  d.command("irl.browser");
+  await until(() => d.shown.alerts.length === 1);
+  expect(d.shown.alerts[0]).toEqual({
+    title: "Book in a browser",
+    message: "Open https://book.example.org on your phone or a computer and enter the code ABCD-1234. It works once, until 1:55 PM.",
+  });
+  expect(inputs(d, "browser_code")).toEqual([{ user_id: 2 }]);
+  d.cleanup();
+});
+
+test("/browser asks first when browsers are signed in, and can sign them out", async () => {
+  const { d } = await withRecords("staff", browserAnswers({ ...BROWSERS, signed_in: 2 }));
+  d.command("irl.browser");
+  await until(() => titles(d).length === 1);
+  expect(d.shown.renders.at(-1)!().props.text()).toMatchObject({ title: "Book in a browser", buttons: ["Sign in another", "Sign them out"] });
+  expect(chosen(d)).toBe("Sign in another");
+  d.key("irl.choice.right", "right");
+  d.key("irl.choice.press", "return");
+  await until(() => d.shown.toasts.length === 1);
+  expect(d.shown.toasts[0]).toEqual({ message: "2 browsers signed out.", variant: "success" });
+  expect(inputs(d, "sign_out_browsers")).toEqual([{ user_id: 2 }]);
+  expect(d.shown.calls).not.toContain("browser_code");
+  // The first button makes a code for one more.
+  d.command("irl.browser");
+  await until(() => titles(d).length === 2);
+  d.key("irl.choice.press", "return");
+  await until(() => d.shown.alerts.length === 1);
+  expect((d.shown.alerts[0] as { message: string }).message).toContain("ABCD-1234");
+  d.cleanup();
+});
+
+test("/browser says so when the page is not set up, and shows a refusal in the service's words", async () => {
+  const none = await withRecords("staff", browserAnswers({ url: null, signed_in: 0 }));
+  none.d.command("irl.browser");
+  await until(() => none.d.shown.toasts.length === 1);
+  expect(none.d.shown.toasts[0]).toEqual({ message: "The booking page is not set up yet. Use /book here.", variant: "error" });
+  expect(none.d.shown.calls).not.toContain("browser_code");
+  none.d.cleanup();
+  const limited = { ok: false, code: "restricted_device", message: "This device has limited rights for its first 24 hours." };
+  const { d } = await withRecords("staff", (op) => (op === "browser_code" ? limited : browserAnswers(BROWSERS)(op)));
+  d.command("irl.browser");
+  await until(() => d.shown.toasts.length === 1);
+  expect(d.shown.toasts[0]).toEqual({ message: limited.message, variant: "error" });
+  expect(d.shown.alerts).toEqual([]);
   d.cleanup();
 });
 

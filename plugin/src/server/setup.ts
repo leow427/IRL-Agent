@@ -366,6 +366,9 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     ops.set_require_code = { input: z.object({ user_id: userId, enabled: z.boolean() }), run: forRecords((i) => api.setRequireCode(i.enabled)) };
     // The code goes to the screen that shows it and nowhere else.
     ops.issue_code = { input: z.object({ user_id: userId }), run: forRecords(() => api.issueCode()) };
+    ops.browsers = { input: z.object({}), run: forRecords(() => api.browsers()) };
+    ops.browser_code = { input: z.object({ user_id: userId }), run: forRecords(() => api.browserCode()) };
+    ops.sign_out_browsers = { input: z.object({ user_id: userId }), run: forRecords(() => api.signOutBrowsers()) };
     // PA-85: a staff account reaches no admin route. The service checks the role on every call anyway (section 8.2).
     const forAdmin = <I, O>(run: (input: I) => Promise<O>) =>
       scoped(ADMIN_SIGNED_OUT)(async (input: I) => {

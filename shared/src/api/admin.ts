@@ -72,6 +72,8 @@ export const AUDIT_ACTIONS = [
   "viewer.link_issued",
   "viewer.link_used",
   "viewer.removed",
+  "browser.signed_in",
+  "browser.signed_out",
   "backup.requested",
   "database.restored",
   "alert.acknowledged",

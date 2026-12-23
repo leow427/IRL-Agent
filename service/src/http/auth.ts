@@ -33,7 +33,7 @@ export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-/** Runs after requireDevice. Section 5.6 and the owner: a device under first-day limits cannot remove devices, change the code setting, edit the profile or issue codes. */
+/** Runs after requireDevice. Section 5.6 and the owner: a device under first-day limits cannot remove devices, sign browsers out of the booking page, change the code setting, edit the profile or issue codes. */
 export const requireFullRights: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!hasFullRights(c.var.device, c.var.ctx.clock.now())) {
     throw new ApiError("restricted_device", "This device has limited rights for its first 24 hours.");

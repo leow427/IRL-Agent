@@ -232,6 +232,12 @@ test("backup recipients are one to four age post-quantum public keys, and a priv
   expect(() => win({ backup: { recipients: [PQ_KEY] } })).toThrow();
 });
 
+test("booking_site_url follows the same rule and may have a path", () => {
+  expect(win({ booking_site_url: "https://lab.example.org/book/" }).booking_site_url).toBe("https://lab.example.org/book");
+  expect(win({ booking_site_url: "https://book.example.org" }).booking_site_url).toBe("https://book.example.org");
+  for (const bad of ["http://book.example.org", "https://book.example.org/?a=1", "https://u:p@book.example.org", "x"]) expect(() => win({ booking_site_url: bad })).toThrow("The address of the booking site");
+});
+
 test("public_url follows parseServiceUrl and is kept as an origin", () => {
   expect(win({ public_url: "https://agent.example.org/" }).public_url).toBe("https://agent.example.org");
   for (const bad of ["http://agent.example.org", "https://agent.example.org/x", "x"]) expect(() => win({ public_url: bad })).toThrow("The IRL service address");

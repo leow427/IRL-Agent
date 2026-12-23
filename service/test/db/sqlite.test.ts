@@ -33,10 +33,12 @@ test("migration 0001 creates every Phase 1 table", () => {
   const phase3 = ["daily_project_totals", "profiles", "projects"];
   const phase4 = ["hardware_hourly", "hardware_samples", "turn_projects", "viewer_links", "viewer_sessions", "viewers"];
   const phase5 = ["alerts", "backup_runs"];
-  expect(names.filter((n) => !phase2.includes(n) && !phase3.includes(n) && !phase4.includes(n) && !phase5.includes(n))).toEqual(["audit_log", "daily_totals", "devices", "enrollment_codes", "requests", "security_events", "settings", "sqlite_sequence", "turns", "users"]);
+  const bookingSite = ["browser_codes", "browser_sessions"];
+  expect(names.filter((n) => !phase2.includes(n) && !phase3.includes(n) && !phase4.includes(n) && !phase5.includes(n) && !bookingSite.includes(n))).toEqual(["audit_log", "daily_totals", "devices", "enrollment_codes", "requests", "security_events", "settings", "sqlite_sequence", "turns", "users"]);
   expect(names.filter((n) => phase2.includes(n))).toEqual(phase2);
   expect(names.filter((n) => phase3.includes(n))).toEqual(phase3);
   expect(names.filter((n) => phase4.includes(n))).toEqual(phase4);
+  expect(names.filter((n) => bookingSite.includes(n))).toEqual(bookingSite);
   cleanup();
 });
 
