@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { platformName } from "../../client/src/home";
 import { formatManifest } from "../../shared/src/release/manifest";
+import { parseAllowedSigners } from "../../shared/src/release/verify";
 import { spawnRun } from "../../shared/src/run";
 import { compile, INSTALLER, SERVICE_PROGRAMS } from "../src/build";
 
@@ -110,8 +111,9 @@ test("the compiled irl-setup and irl-watchdog run their own command line and not
 
 test.skipIf(!Bun.which("ssh-keygen"))("the compiled installer holds the pin and the release keys", async () => {
   const installer = await program(join(ROOT, INSTALLER), "irl-install");
-  const signers = readFileSync(join(ROOT, "release/allowed_signers"), "utf8");
-  expect(readFileSync(installer).includes(signers.slice(0, signers.indexOf("\n")).trim())).toBe(true);
+  const keys = parseAllowedSigners(readFileSync(join(ROOT, "release/allowed_signers"), "utf8"));
+  const compiled = readFileSync(installer);
+  for (const key of keys) expect(compiled.includes(key)).toBe(true);
 
   const keygen = async (...args: string[]) => expect((await spawnRun("ssh-keygen", args)).status).toBe(0);
   const [key, manifest, home] = [join(dir, "key"), join(dir, "release.txt"), join(dir, "home")];
