@@ -11,6 +11,7 @@ export const COMMANDS: Command[] = [
   { id: "profile", slash: "profile", title: "IRL: Your profile" },
   { id: "memory", slash: "memory", title: "IRL: Your memory notes" },
   { id: "book", slash: "book", title: "IRL: Book the machine" },
+  { id: "browser", slash: "browser", title: "IRL: Book in a browser" },
   { id: "calendar", slash: "calendar", title: "IRL: The week's calendar" },
   { id: "queue", slash: "queue", title: "IRL: The queue" },
   { id: "release", slash: "release", title: "IRL: End your turn" },

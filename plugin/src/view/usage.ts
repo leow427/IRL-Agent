@@ -68,6 +68,8 @@ export function usageView(u: UsageResponse, zone: string | null, now: number): s
     "",
     "Devices",
     ...(u.devices.length > 0 ? u.devices.flatMap((d) => deviceLines(d, tz, now)) : ["  No devices are signed in."]),
+    // Most people have none, and a service from before the booking page sends no number.
+    ...(u.browsers ? wrapText(`  ${plural(u.browsers, "browser")} signed in to the booking page. Type /browser to sign out.`, screenTextWidth()) : []),
     "",
     "Profile",
     ...(change === null ? [] : [`  ${change}`]),

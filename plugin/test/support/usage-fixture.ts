@@ -17,6 +17,7 @@ export function usage(over: Partial<UsageResponse> = {}): UsageResponse {
   return {
     account: { id: 2, display_name: "Person B", role: "staff", require_code: { enabled: false, enforced_by_role: false }, created_at: "2026-12-01T15:00:00Z", student_id_stored: true },
     devices: [device],
+    browsers: 0,
     daily: [{ day: "2026-12-14", request_count: 12, refused_count: 0, error_count: 0, prompt_tokens: 10230, completion_tokens: 4100, busy_ms: 42 * MIN }],
     turns: [
       turn(at(-60 * MIN), at(-30 * MIN)),

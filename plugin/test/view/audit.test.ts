@@ -69,6 +69,8 @@ const CASES: Record<AuditAction, [Partial<AuditEntry>, string]> = {
   "viewer.link_issued": [{ target_kind: "viewer", target_id: "3" }, "Person A made a dashboard link for Person C."],
   "viewer.link_used": [{ actor_kind: "system", actor_user_id: null, target_kind: "viewer", target_id: "3" }, "A browser signed in to the web dashboard with the link of Person C."],
   "viewer.removed": [{ target_kind: "viewer", target_id: "3" }, "Person A removed Person C from the viewers of the web dashboard."],
+  "browser.signed_in": [{ target_kind: "user", target_id: "1" }, "Person A signed in a browser to the booking page."],
+  "browser.signed_out": [{ target_kind: "user", target_id: "1", details: { count: 2 } }, "Person A signed 2 browsers out of the booking page."],
   "backup.requested": [{ target_kind: null, target_id: null }, "Person A started a backup."],
   "database.restored": [{ actor_kind: "setup", actor_user_id: null, target_kind: null, target_id: null }, "The setup tool replaced the database with an earlier copy."],
   "alert.acknowledged": [{ target_kind: "alert", target_id: "3", details: { kind: "disk_full" } }, "Person A marked alert 3 as read."],

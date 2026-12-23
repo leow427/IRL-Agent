@@ -263,5 +263,6 @@ Basalt is upgraded by hand and outside lab hours, with the previous version kept
 | npm packages | `bun.lock` | `bun audit` must pass, because the build refuses a release without it. CI also runs it every Monday, and GitHub sends an e-mail to the person who last changed the schedule when it fails. |
 | OpenCode | `client/pin.json` | Part 6 |
 | Basalt | The start script of `<engine-task>` on the workstation | Part 7 |
+| The booking page | The file on its server, built from this repository | `docs/runbooks/booking-site.md`, Part 5 |
 
 A new version of age must still read the backups that exist. Decrypt one with it before the release is made.

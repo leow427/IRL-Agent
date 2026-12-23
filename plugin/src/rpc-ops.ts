@@ -21,6 +21,7 @@ import type {
   AuditListResponse,
   AuditVerifyResponse,
   BookingResponse,
+  BrowsersResponse,
   CalendarQuery,
   CalendarResponse,
   CodeResponse,
@@ -41,6 +42,7 @@ import type {
   QueueLeaveResponse,
   ReleaseResponse,
   RequireCodeResponse,
+  SignOutBrowsersResponse,
   RunBackupResponse,
   SecurityEventListResponse,
   SettingsResponse,
@@ -122,6 +124,10 @@ type Ops = {
   set_require_code: { input: { user_id: number; enabled: boolean }; output: RequireCodeResponse };
   /** Section 5.3: a one-time code for a new laptop. */
   issue_code: { input: { user_id: number }; output: CodeResponse };
+  /** `/browser` (D-62): where the booking page is, a code that signs in one browser, and signing them all out. */
+  browsers: { input: Record<string, never>; output: BrowsersResponse };
+  browser_code: { input: { user_id: number }; output: CodeResponse };
+  sign_out_browsers: { input: { user_id: number }; output: SignOutBrowsersResponse };
   /** PA-85: the Projects screen of `/admin`, for an admin account only. */
   admin_projects: { input: Record<string, never>; output: ProjectListResponse };
   admin_create_project: { input: { user_id: number; name: string }; output: ProjectResponse };

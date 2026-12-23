@@ -15,6 +15,7 @@ import type { Hono } from "hono";
 import { sharingOf, type ServiceContext } from "../../context";
 import type { Db } from "../../db/sqlite";
 import { ApiError } from "../../errors";
+import type { UserRow } from "../../identity/users";
 import { projectRef } from "../../records/projects";
 import { chargedForOwner, createBooking, extendBooking, listCalendar, listOwnBookings, type BookingRow } from "../../scheduler/bookings";
 import { localDaySpans } from "../../scheduler/lab-time";
@@ -40,6 +41,38 @@ export const toBookingInfo = (db: Db, b: BookingRow, ownerName: string, viewerId
   project: admin || b.owner_user_id === viewerId ? projectRef(db, b.project_id) : null,
 });
 
+/** The default stays within the 14-day span when the horizon is longer. */
+const defaultCalendarEnd = (ctx: ServiceContext, from: number) => from + Math.min(readDurations(ctx.settings).horizonMs, MAX_CALENDAR_SPAN_MS);
+
+/** S-19, PA-48: current and upcoming bookings of everyone, with names, as `viewerId` sees them. */
+export function calendarFor(ctx: ServiceContext, viewerId: number, span?: { from: number; to: number }): CalendarResponse {
+  const from = span?.from ?? ctx.clock.now();
+  const to = span?.to ?? defaultCalendarEnd(ctx, from);
+  const blocks = ctx.db.all<{ id: number; start_at: number; end_at: number }>(
+    "SELECT id, start_at, end_at FROM maintenance_blocks WHERE removed_at IS NULL AND start_at < ? AND end_at > ? ORDER BY start_at, id",
+    to,
+    from,
+  );
+  return {
+    bookings: listCalendar(ctx.db, from, to).map((b) => toBookingInfo(ctx.db, b, b.owner_display_name, viewerId)),
+    blocks: blocks.map((b) => ({ id: b.id, start_at: iso(b.start_at), end_at: iso(b.end_at) })),
+    time_zone: ctx.config.lab_time_zone,
+    rules: bookingRules(ctx.settings),
+  };
+}
+
+/** The person's history, and the cap use of each local day from today to the horizon's last day. */
+export function ownBookingsFor(ctx: ServiceContext, user: UserRow): OwnBookingsResponse {
+  const now = ctx.clock.now();
+  const d = readDurations(ctx.settings);
+  const days = localDaySpans(now, now + d.horizonMs, ctx.config.lab_time_zone).map((s) => s.day);
+  const charged = chargedForOwner(ctx, user.id, days);
+  return {
+    bookings: listOwnBookings(ctx.db, user.id, 500).map((b) => toBookingInfo(ctx.db, b, user.display_name, user.id)),
+    cap: days.map((day) => ({ day, charged_ms: charged.get(day)!, cap_ms: d.dailyCapMs })),
+  };
+}
+
 /** The client sharing routes. requireDevice runs group-wide (app.ts). */
 export function registerSharingRoutes(app: Hono<AppEnv>, ctx: ServiceContext): void {
   // Every call is queue contact (PA-39), made before the change.
@@ -55,38 +88,15 @@ export function registerSharingRoutes(app: Hono<AppEnv>, ctx: ServiceContext): v
     return c.json({ left: scheduler.leaveQueue(c.var.user.id) } satisfies QueueLeaveResponse);
   });
 
-  // S-19, PA-48: current and upcoming bookings of everyone, with names.
   app.get("/api/client/calendar", (c) => {
     const q = parseQuery(c, CalendarQuery);
     const from = q.from ? Date.parse(q.from) : ctx.clock.now();
-    // The default stays within the 14-day span when the horizon is longer.
-    const to = q.to ? Date.parse(q.to) : from + Math.min(readDurations(ctx.settings).horizonMs, MAX_CALENDAR_SPAN_MS);
+    const to = q.to ? Date.parse(q.to) : defaultCalendarEnd(ctx, from);
     if (to <= from || to - from > MAX_CALENDAR_SPAN_MS) throw new ApiError("invalid_request", "The calendar spans more than 0 and at most 14 days.");
-    const blocks = ctx.db.all<{ id: number; start_at: number; end_at: number }>(
-      "SELECT id, start_at, end_at FROM maintenance_blocks WHERE removed_at IS NULL AND start_at < ? AND end_at > ? ORDER BY start_at, id",
-      to,
-      from,
-    );
-    return c.json({
-      bookings: listCalendar(ctx.db, from, to).map((b) => toBookingInfo(ctx.db, b, b.owner_display_name, c.var.user.id)),
-      blocks: blocks.map((b) => ({ id: b.id, start_at: iso(b.start_at), end_at: iso(b.end_at) })),
-      time_zone: ctx.config.lab_time_zone,
-      rules: bookingRules(ctx.settings),
-    } satisfies CalendarResponse);
+    return c.json(calendarFor(ctx, c.var.user.id, { from, to }) satisfies CalendarResponse);
   });
 
-  // The caller's history, and the cap use of each local day from today to the horizon's last day.
-  app.get("/api/client/bookings", (c) => {
-    const user = c.var.user;
-    const now = ctx.clock.now();
-    const d = readDurations(ctx.settings);
-    const days = localDaySpans(now, now + d.horizonMs, ctx.config.lab_time_zone).map((s) => s.day);
-    const charged = chargedForOwner(ctx, user.id, days);
-    return c.json({
-      bookings: listOwnBookings(ctx.db, user.id, 500).map((b) => toBookingInfo(ctx.db, b, user.display_name, user.id)),
-      cap: days.map((day) => ({ day, charged_ms: charged.get(day)!, cap_ms: d.dailyCapMs })),
-    } satisfies OwnBookingsResponse);
-  });
+  app.get("/api/client/bookings", (c) => c.json(ownBookingsFor(ctx, c.var.user) satisfies OwnBookingsResponse));
 
   app.post("/api/client/bookings", async (c) => {
     const body = await parseBody(c, CreateBookingRequest);

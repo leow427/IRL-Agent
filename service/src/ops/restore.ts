@@ -204,8 +204,8 @@ export async function restoreDatabase(o: { configPath: string; from: string; key
     }
 
     db.transaction(() => {
-      // PA-333. Databases from before the dashboard have neither table.
-      for (const table of ["viewer_links", "viewer_sessions"])
+      // PA-333. Databases from before the dashboard or the booking site lack these tables.
+      for (const table of ["viewer_links", "viewer_sessions", "browser_codes", "browser_sessions"])
         if (db.get("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", table)) db.run(`DELETE FROM ${table}`);
       appendAudit(db, d, { actor: { kind: "setup" }, action: "database.restored", details: brokenAt === undefined ? {} : { allowed_broken_chain_at: brokenAt } });
     });

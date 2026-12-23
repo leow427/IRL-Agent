@@ -30,7 +30,7 @@ flowchart LR
 - **The lab's model works only on makerspace Wi-Fi.**
 - **Other models stay available.** The client keeps most of what OpenCode offers, and you can connect a Codex or Claude Code subscription of your own. Turns and bookings apply to the lab's model only.
 
-You use the agent in a terminal, including the terminal inside VS Code. Booking, the calendar, the queue, your usage records and the admin screens are in the same terminal interface. The lab's managers get a read-only web dashboard. The client is [OpenCode](https://github.com/anomalyco/opencode) at a pinned version, with an IRL plugin. It is not built by the OpenCode team.
+You use the agent in a terminal, including the terminal inside VS Code. Booking, the calendar, the queue, your usage records and the admin screens are in the same terminal interface. You can also book from your phone or any other browser: type `/browser` in the client to sign it in. The lab's managers get a read-only web dashboard. The client is [OpenCode](https://github.com/anomalyco/opencode) at a pinned version, with an IRL plugin. It is not built by the OpenCode team.
 
 ## Sharing the machine
 
@@ -117,7 +117,7 @@ The details behind those decisions, such as timers, enrollment details, the prof
 
 **Open**
 
-Twelve questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
+Eleven questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
 
 ## Roadmap
 
@@ -129,7 +129,7 @@ The core is built first and used by the owner alone. Decisions about how staff g
 - [x] Phase 3: the client (the `irl` launcher and setup, the IRL plugin with sign-in and greeting, the status line, cards, the calendar, booking and queue screens, profile, memory, notice and records, and the VS Code extension). The acceptance run on the workstation passed on 2026-12-16, except Part 10, a probe from a second laptop. The agent red team (V-23), signed requests (V-25) and the memory check on the real model (V-26) are follow-ups and are not done.
 - [x] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log), and a read-only web dashboard for the lab's managers (D-58). The acceptance run on the workstation passed on 2026-12-21.
 - [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test). The installer, signed releases, the Windows service, the watchdog, backups and alerts are built, and passed their acceptance run on 2026-12-21, except the restart of the workstation, the parts that need a Linux or Windows laptop, and a week in use. That week started on 2026-12-21, was interrupted by the installation of release 0.5.0 and is to be started again. The owner decides when. Release 0.5.0, the first one signed with the release key, was installed on 2026-12-23. The rest waits for open questions.
-- [ ] Later, if staff ask: booking from a phone or from off campus
+- [ ] Booking from a phone or any other browser, on a public page (D-62). It is built and tested offline. It has not been installed on a server or tried with the workstation ([docs/runbooks/booking-site.md](docs/runbooks/booking-site.md)).
 
 ## Repository layout
 
@@ -143,12 +143,13 @@ IRL-Agent/
 ├── docs/
 │   ├── plans/        Build plans and the Phase 1 progress record
 │   ├── results/      Workstation test results and their data
-│   ├── runbooks/     Acceptance runs, installation, releases, upgrades, backups and client settings
+│   ├── runbooks/     Acceptance runs, installation, releases, upgrades, backups, the booking page and client settings
 │   ├── security/     Security reports, starting with the privacy verification
 │   └── superpowers/  Design specs and plans for changes to the architecture
 ├── service/          The control service, with the managers' dashboard, the setup command and the watchdog (Phases 1, 2, 4 and 5)
-├── shared/           Schemas and helpers used by the service, the bench, the plugin, the client and the release build
+├── shared/           Schemas and helpers used by the service, the booking page, the bench, the plugin, the client and the release build
 ├── bench/            Test toolkit: fake model server, probes, disk scanner (Phase 0)
+├── booking-site/     The public page where staff book in a browser, for a server outside the campus network
 ├── client/           The irl launcher, its installer and install scripts, the shipped configuration and the VS Code extension (Phases 3 and 5)
 ├── plugin/           The IRL plugin for the client, with its server and TUI parts (Phases 3 and 4)
 └── release/          The build of a signed release, the release keys and the pins of its tools (Phase 5)

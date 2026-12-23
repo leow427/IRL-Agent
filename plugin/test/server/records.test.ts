@@ -31,6 +31,17 @@ test("/devices lists the account's devices with the code setting, and its change
   expect(await w.call("remove_device", { user_id: userId, id: 999 })).toEqual({ ok: false, code: "not_found", message: "Device not found." });
 });
 
+test("/browser reads the page's address, gets a code and signs the browsers out through the service", async () => {
+  const s = await pluginService(cleanups);
+  const w = await pluginWindow(s, cleanups);
+  const userId = s.b.user.id;
+  expect(await w.call("browsers", {})).toEqual({ ok: true, output: { url: null, signed_in: 0 } });
+  s.t.ctx.config.booking_site_url = "https://book.example.org";
+  expect(await w.call("browser_code", { user_id: userId })).toMatchObject({ ok: true, output: { code: expect.any(String) } });
+  expect(await w.call("browsers", {})).toEqual({ ok: true, output: { url: "https://book.example.org", signed_in: 0 } });
+  expect(await w.call("sign_out_browsers", { user_id: userId })).toEqual({ ok: true, output: { signed_out: 0 } });
+});
+
 test("a change on /devices names the account the screen showed, and signed out nothing reaches the service", async () => {
   const s = await pluginService(cleanups);
   const w = await pluginWindow(s, cleanups);
@@ -39,6 +50,8 @@ test("a change on /devices names the account the screen showed, and signed out n
     ["remove_device", { user_id: other, id: s.b.device.id }],
     ["set_require_code", { user_id: other, enabled: true }],
     ["issue_code", { user_id: other }],
+    ["browser_code", { user_id: other }],
+    ["sign_out_browsers", { user_id: other }],
   ] as const) {
     expect(await w.call(op, input)).toEqual({ ok: false, code: "invalid_state", message: OTHER_ACCOUNT });
   }

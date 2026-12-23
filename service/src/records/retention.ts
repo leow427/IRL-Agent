@@ -1,4 +1,5 @@
 import type { ServiceContext } from "../context";
+import { BROWSER_SESSION_TTL_MS } from "../identity/browsers";
 import { DEVICE_IDLE_EXPIRY_MS } from "../identity/devices";
 import { VIEWER_SESSION_TTL_MS } from "../identity/viewers";
 import { pruneLogs } from "../ops/logs";
@@ -34,13 +35,15 @@ export interface RetentionReport {
   hardwareHours: number;
   viewerLinks: number;
   viewerSessions: number;
+  browserCodes: number;
+  browserSessions: number;
   alerts: number;
 }
 
 /**
  * Rolls up the complete hours of hardware samples and deletes rows past their retention period (section 11.5) in one
- * transaction, then truncates the WAL so deleted pages do not linger in it. Nothing references devices or codes by
- * foreign key, and the open turn has ended_at NULL, so no deletion here can fail on a reference or touch the turn
+ * transaction, then truncates the WAL so deleted pages do not linger in it. Only the browsers of the booking site refer to
+ * a device, and they go with it, and the open turn has ended_at NULL, so no deletion here can fail on a reference or touch the turn
  * engine's state.
  */
 export function runRetention(ctx: ServiceContext): RetentionReport {
@@ -87,6 +90,8 @@ export function runRetention(ctx: ServiceContext): RetentionReport {
       // The same tests linkWorks and visit use, so only what no longer works is removed.
       viewerLinks: db.run("DELETE FROM viewer_links WHERE expires_at <= ?", now).changes,
       viewerSessions: db.run("DELETE FROM viewer_sessions WHERE last_visit_at <= ?", now - VIEWER_SESSION_TTL_MS).changes,
+      browserCodes: db.run("DELETE FROM browser_codes WHERE expires_at <= ?", now).changes,
+      browserSessions: db.run("DELETE FROM browser_sessions WHERE last_used_at <= ?", now - BROWSER_SESSION_TTL_MS).changes,
       alerts: db.run("DELETE FROM alerts WHERE cleared_at < ?", now - ALERTS_KEPT_MS).changes,
     };
   });

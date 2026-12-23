@@ -9,6 +9,7 @@ import { followColumns } from "../view/width";
 import { createAdminScreens } from "./admin";
 import { createBookScreen } from "./book";
 import { createScope } from "./booking-scope";
+import { createBrowserCommand } from "./browser";
 import { createCalendarScreen } from "./calendar";
 import { showCards } from "./card";
 import { cardKeyLayer } from "./card-keys";
@@ -152,6 +153,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   run.memory = () => memory.open();
   run.records = () => usage.open();
   run.devices = () => devices.open();
+  run.browser = createBrowserCommand(ctx, irl, choice, records, state, clock);
   run.notice = () => noticeScreen.open();
   run.admin = () => admin.open();
   // One question at a time, and none over another dialog: a dialog the host opens closes the one on screen.
