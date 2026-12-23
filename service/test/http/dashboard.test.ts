@@ -67,6 +67,8 @@ test("Review Focus 6: fetching a link any number of times does not use it up", a
     expect(page.status).toBe(200);
     expect(page.headers.get("set-cookie")).toBeNull();
     const html = await page.text();
+    expect(html).toContain('<main class="gate">');
+    expect(html).toMatch(/<h1><svg class="logo"[^>]* role="img" aria-label="IRL Agent"/);
     expect(html).toContain("This link opens the dashboard in this browser. It works once.");
     expect(html.match(/<button[^>]*>.*?<\/button>/g)).toEqual(['<button type="submit">Open the dashboard</button>']);
     expect((await call(t.app, "HEAD", path)).status).toBe(200);
@@ -197,6 +199,7 @@ test("unknown, used, expired and cancelled links give the same page and status",
   expect(headers.size).toBe(1);
   const [body] = bodies;
   expect(body).toContain(PLAIN);
+  expect(body).toContain('<main class="gate">');
   // A visit without a session reads the same.
   expect(await (await get("/dashboard")).text()).toBe(body!);
 });

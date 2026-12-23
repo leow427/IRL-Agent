@@ -3,8 +3,6 @@ import { dateFormat } from "../clock";
 import type { DashboardData } from "../stats/dashboard";
 
 const HOUR_MS = 3_600_000;
-/** The drawing is as wide as a small phone, so its text stays readable there, and the style sheet caps its growth. */
-const WIDTH = 320;
 
 /** Hours without the word: whole from 10 up, one decimal below. A little use never reads as none. */
 export function hoursText(ms: number): string {
@@ -43,32 +41,32 @@ export function busiestTimes(hours: number[]): string[] {
   return spans.map(([from, to]) => `${clock(from)} to ${clock(to)}`);
 }
 
-/** One row of bars between `top` and `base`, with the highest value above its bar. */
-function bars(values: number[], top: number, base: number, format: (v: number) => string) {
-  const slot = WIDTH / values.length;
-  const width = Math.min(24, slot - 2);
-  const most = Math.max(...values);
-  const peak = values.indexOf(most);
-  const marks = values.map((v, i) => {
-    if (v <= 0) return "";
-    // Nothing small disappears.
-    const height = Math.max(2, (v / most) * (base - top));
-    const r = Math.min(4, width / 2, height);
-    const n = (x: number) => Number(x.toFixed(2));
-    const [x, y] = [i * slot, base - height];
-    return html`<path class="bar" d="M${n(x)} ${base}V${n(y + r)}Q${n(x)} ${n(y)} ${n(x + r)} ${n(y)}H${n(x + width - r)}Q${n(x + width)} ${n(y)} ${n(x + width)} ${n(y + r)}V${base}Z"/>`;
-  });
-  // At an edge the number starts or ends with its bar, so that it is neither cut off nor over another bar.
-  const left = peak * slot;
-  const [at, anchor] = left + width / 2 < 20 ? [left, "start"] : left + width / 2 > WIDTH - 20 ? [left + width, "end"] : [left + width / 2, "middle"];
-  return html`<line class="axis" x1="0" x2="${WIDTH}" y1="${base}" y2="${base}"/>${marks}${
-    most > 0 ? html`<text x="${at}" y="${top - 5}" text-anchor="${anchor}">${format(most)}</text>` : ""
-  }`;
+/** The length of a row's figure against the table's highest. The figure stands beside it, so a screen reader skips the drawing. */
+export function meter(v: number, most: number) {
+  const width = v > 0 ? Math.max(1, (v / most) * 100) : 0;
+  return html`<svg class="meter" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="${Number(width.toFixed(1))}" height="1"/></svg>`;
 }
 
-/** What the pointer shows for each slot, over the whole height, because a bar can be thin. */
-const tips = (texts: string[], height: number) =>
-  texts.map((text, i) => html`<rect class="tip" x="${(i * WIDTH) / texts.length}" y="0" width="${WIDTH / texts.length}" height="${height}"><title>${text}</title></rect>`);
+/**
+ * A caption with the highest value, and a bar for each value. The drawing is `slots` wide and stretches to the page, so
+ * it holds no text. `tips` are what the pointer shows, over the whole height, because a bar can be thin.
+ */
+function bars(title: string, values: number[], format: (v: number) => string, tips: string[], { slots = values.length, low = false, accent = (_: number): boolean => true } = {}) {
+  const most = Math.max(...values);
+  return html`<p>${title}${most > 0 ? `, highest ${format(most)}` : ""}</p>
+<svg${low ? html` class="low"` : ""} viewBox="0 0 ${slots} 100" preserveAspectRatio="none"><line class="axis" x2="${values.length}" y1="100" y2="100"/>${values.map((v, i) => {
+    if (v <= 0) return "";
+    // Nothing small disappears.
+    const height = Number(Math.max(2, (v / most) * 100).toFixed(2));
+    return html`<rect class="bar${accent(v) ? "" : " rest"}" x="${(i + 0.06).toFixed(2)}" y="${Number((100 - height).toFixed(2))}" width="0.88" height="${height}"/>`;
+  })}${tips.map((text, i) => html`<rect class="tip" x="${i}" y="0" width="1" height="100"><title>${text}</title></rect>`)}</svg>`;
+}
+
+/** The label says in words what the drawing and its captions show, so a screen reader reads it alone. */
+const chart = (label: string, body: unknown, scale: string[]) => html`<figure class="chart" role="img" aria-label="${label}">
+${body}
+<div class="scale">${scale.map((text) => html`<span>${text}</span>`)}</div>
+</figure>`;
 
 /** Two rows of bars over the same weeks, hours and people, because the two have no common scale. */
 export function weekChart(weeks: DashboardData["use"]["weeks"], tz: string) {
@@ -85,25 +83,27 @@ export function weekChart(weeks: DashboardData["use"]["weeks"], tz: string) {
   const highest = held.some((ms) => ms > 0)
     ? `Most hours: ${most(held.map(hoursText), peakOf(held))} Most people: ${most(people.map(String), peakOf(people))}`
     : "The machine was not used.";
+  const tips = weeks.map((w, i) => `${days[i]}: ${hoursOf(w.heldMs)}, ${w.people} ${w.people === 1 ? "person" : "people"}`);
+  // The dates share the width equally, so the drawing is a whole number of steps wide. Its base line ends at the last week.
   const step = Math.ceil(weeks.length / 6);
-  return html`<svg viewBox="0 0 ${WIDTH} 236" role="img" aria-label="Two bar charts by week. ${highest}">
-<text class="title" x="0" y="12">Hours each week</text>${bars(held, 38, 128, hoursText)}
-<text class="title" x="0" y="156">People each week</text>${bars(people, 180, 216, String)}
-${weeks.map((w, i) => {
-  const x = (i * WIDTH) / weeks.length;
-  return i % step === 0 && x < WIDTH - 40 ? html`<text x="${x}" y="232">${weekLabel(w.from, w.from, tz)}</text>` : "";
-})}
-${tips(weeks.map((w, i) => `${days[i]}: ${hoursOf(w.heldMs)}, ${w.people} ${w.people === 1 ? "person" : "people"}`), 236)}</svg>`;
+  const dated = weeks.filter((_, i) => i % step === 0);
+  const slots = dated.length * step;
+  return chart(
+    `Two bar charts by week. ${highest}`,
+    html`${bars("Hours each week", held, hoursText, tips, { slots })}
+${bars("People each week", people, String, tips, { slots, low: true })}`,
+    dated.map((w) => weekLabel(w.from, w.from, tz)),
+  );
 }
 
 /** Held time by hour of the day, from midnight to midnight. */
 export function hourChart(hours: number[]) {
   const times = busiestTimes(hours);
   const most = Math.max(...hours);
-  const tied = hours.filter((ms) => Math.round(ms / 60_000) === Math.round(most / 60_000)).length > 1;
+  /** The same tie, to the minute, as in busiestTimes. */
+  const busiest = (ms: number) => Math.round(ms / 60_000) === Math.round(most / 60_000);
+  const tied = hours.filter(busiest).length > 1;
   const highest = times.length > 0 ? `Highest: ${hoursOf(most)}${tied ? " in each hour" : ","} from ${times.join(" and ")}.` : "The machine was not used.";
-  return html`<svg viewBox="0 0 ${WIDTH} 148" role="img" aria-label="Bar chart of the hours of use by time of day. ${highest}">
-<text class="title" x="0" y="12">Hours of use by time of day</text>${bars(hours, 38, 128, hoursText)}
-${[0, 6, 12, 18].map((h) => html`<text x="${(h * WIDTH) / 24}" y="144">${clock(h)}</text>`)}
-${tips(hours.map((ms, h) => `${clock(h)} to ${clock(h + 1)}: ${hoursOf(ms)}`), 148)}</svg>`;
+  const tips = hours.map((ms, h) => `${clock(h)} to ${clock(h + 1)}: ${hoursOf(ms)}`);
+  return chart(`Bar chart of the hours of use by time of day. ${highest}`, bars("Hours of use by time of day", hours, hoursText, tips, { accent: busiest }), [0, 6, 12, 18].map(clock));
 }

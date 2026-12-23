@@ -2,7 +2,7 @@ import { html } from "hono/html";
 import { dateFormat } from "../clock";
 import { formatLocalTime, localDayOf } from "../scheduler/lab-time";
 import type { DashboardData, DashboardPeriod } from "../stats/dashboard";
-import { busiestTimes, dayRange, hourChart, hoursCell, hoursOf, hoursText, weekChart, weekLabel } from "./charts";
+import { busiestTimes, dayRange, hourChart, hoursCell, hoursOf, hoursText, meter, weekChart, weekLabel } from "./charts";
 import { nameText } from "./layout";
 
 /** The control's label, and the period inside a sentence. */
@@ -12,13 +12,15 @@ const PERIODS: Record<DashboardPeriod, { label: string; words: string }> = {
   "90d": { label: "Last 90 days", words: "in the last 90 days" },
   "365d": { label: "Last year", words: "in the last year" },
 };
-/** The most weeks whose numbers stand open beside the chart. A year's stay folded. */
+/** The most weeks that show as a table alone. More of them show as charts, with the table folded. */
 const OPEN_WEEKS = 14;
 const LONG_DAY = { month: "long", day: "numeric", year: "numeric" } as const;
 const NO_RECORDS = html`<p>There are no records of this period.</p>`;
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
-const andList = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+/** A key figure of an answer. */
+const key = (text: string) => html`<strong>${text}</strong>`;
+const keyList = (items: string[]) => items.map((item, i) => html`${i === 0 ? "" : i === items.length - 1 ? " and " : ", "}${key(item)}`);
 const names = (list: string[]) => list.map((name, i) => html`${i > 0 ? ", " : ""}${nameText(name)}`);
 
 /** "1 hour 5 minutes", and from a day on "1 day 3 hours". */
@@ -44,13 +46,20 @@ const dollars = (v: number) =>
 
 const section = (title: string, body: unknown) => html`<section><h2>${title}</h2><div>${body}</div></section>`;
 
-const table = (head: string[], rows: unknown[][]) => html`<table>
-<thead><tr>${head.map((h) => html`<th scope="col">${h}</th>`)}</tr></thead>
-<tbody>${rows.map(([first, ...rest]) => html`<tr><th scope="row">${first}</th>${rest.map((v) => html`<td>${v}</td>`)}</tr>`)}</tbody>
+/** Hours for each row, with a meter against the highest one. `people` adds a column of its own. */
+function hoursTable(first: string, rows: Array<{ label: unknown; ms: number; people?: number }>, { caption = "", kind = "" } = {}) {
+  const most = Math.max(...rows.map((r) => r.ms));
+  const people = rows[0]?.people !== undefined;
+  return html`<table${kind && html` class="${kind}"`}>${caption && html`<caption>${caption}</caption>`}
+<thead><tr><th scope="col">${first}</th><td class="m" aria-hidden="true"></td><th scope="col" class="n">Hours</th>${people ? html`<th scope="col" class="n">People</th>` : ""}</tr></thead>
+<tbody>${rows.map(
+    (r) => html`<tr><th scope="row">${r.label}</th><td class="m" aria-hidden="true">${meter(r.ms, most)}</td><td class="n">${hoursCell(r.ms)}</td>${people ? html`<td class="n">${r.people}</td>` : ""}</tr>`,
+  )}</tbody>
 </table>`;
+}
 
 /** The managers' dashboard inside the shell of layout.ts: the five questions of the design, in its order (PA-239). */
-export function dashboardPage(d: DashboardData) {
+export function dashboardPage(d: DashboardData, viewer: string) {
   const tz = d.timeZone;
   const { words } = PERIODS[d.period.id];
   const used = d.use.heldMs > 0;
@@ -80,13 +89,26 @@ export function dashboardPage(d: DashboardData) {
     if (!used) return html`<p>Nobody used the machine in this period.</p>`;
     // A week from before the records is unknown, not a week without use.
     const weeks = d.use.weeks.filter((w) => w.heldMs > 0 || d.recordsFrom === null || w.to > d.recordsFrom);
-    return html`<div class="pair">
-${weekChart(weeks, tz)}
-<details${weeks.length <= OPEN_WEEKS ? " open" : ""}><summary>The numbers for each week</summary>
-${table(["Week", "Hours", "People"], weeks.map((w) => [weekLabel(w.from, w.to, tz), hoursCell(w.heldMs), w.people]))}
-</details>
-</div>`;
+    const numbers = hoursTable("Week", weeks.map((w) => ({ label: weekLabel(w.from, w.to, tz), ms: w.heldMs, people: w.people })), { kind: "weeks" });
+    return weeks.length <= OPEN_WEEKS ? numbers : html`${weekChart(weeks, tz)}
+<details><summary>The numbers for each week</summary>
+${numbers}
+</details>`;
   };
+
+  const status = () => html`<aside class="status" aria-label="The machine now">
+<div><h2>Now</h2>${
+    d.current
+      ? html`<p class="name live">${nameText(d.current.name)}</p><p>since ${timeToday(d.current.since)}</p>${d.current.projects.length > 0 ? html`<p>${names(d.current.projects)}</p>` : ""}`
+      : html`<p>Nobody is using the machine.</p>`
+  }</div>
+<div><h2>Next</h2>${
+    d.next
+      ? html`<p class="name">${nameText(d.next.name)}</p><p>${timeToday(d.next.startAt)}</p>${d.next.project === null ? "" : html`<p>${nameText(d.next.project)}</p>`}`
+      : html`<p>Nothing is booked.</p>`
+  }</div>
+<p class="viewer">Signed in as ${nameText(viewer)}.</p>
+</aside>`;
 
   const weekTurns = () => {
     const { turns, from, to } = d.week;
@@ -98,48 +120,43 @@ ${table(["Week", "Hours", "People"], weeks.map((w) => [weekLabel(w.from, w.to, t
     const purpose = (t: (typeof turns)[number]) =>
       t.purpose === "projects" ? names(t.projects) : { none_given: "No project given", not_used: "Not used", under_way: "" }[t.purpose];
     const end = (t: (typeof turns)[number]) => {
-      if (t.endedAt === null) return "now";
+      if (t.endedAt === null) return html`<span class="open">now</span>`;
       return localDayOf(t.endedAt, tz) === localDayOf(t.startedAt, tz) ? time(t.endedAt) : `${time(t.endedAt)} ${dayText(t.endedAt)}`;
     };
     return [...Map.groupBy(turns, (t) => localDayOf(t.startedAt, tz)).values()].map(
-      (day) => html`<h4>${dayText(day[0]!.startedAt)}</h4>
-<ul class="turns">${day.map((t) => html`<li><span class="time">${time(t.startedAt)} - ${end(t)}</span> <span>${nameText(t.name)}</span> <span>${purpose(t)}</span></li>`)}</ul>`,
+      (day) => html`<div class="day"><h4>${dayText(day[0]!.startedAt)}</h4>
+<ul class="turns">${day.map((t) => html`<li><span class="time">${time(t.startedAt)} - ${end(t)}</span> <span class="who">${nameText(t.name)}</span> <span class="for${t.purpose === "projects" ? "" : " none"}">${purpose(t)}</span></li>`)}</ul></div>`,
     );
   };
 
   const who = () => {
     const { from, to, previous, next } = d.week;
     const link = (week: string | null, label: string) => week && html`<a href="/dashboard?period=${d.period.id}&amp;week=${week}#week">${label}</a> `;
-    return html`<p><strong>Now:</strong> ${
-      d.current ? html`${nameText(d.current.name)} since ${timeToday(d.current.since)}${d.current.projects.length > 0 ? html`, ${names(d.current.projects)}` : ""}` : "nobody is using the machine."
-    }</p>
-<p><strong>Next:</strong> ${
-      d.next ? html`${nameText(d.next.name)}, ${timeToday(d.next.startAt)}${d.next.project === null ? "" : html`, ${nameText(d.next.project)}`}` : "nothing is booked."
-    }</p>
-<h3 id="week">Week of ${dayRange(from, to, tz, { month: "short", day: "numeric", year: sameYear(from) ? undefined : "numeric" })}</h3>
-${previous || next ? html`<nav aria-label="Week">${link(previous, "Week before")}${link(next, "Week after")}</nav>` : ""}
+    const totals = [
+      d.byPerson.length > 0 ? hoursTable("Person", d.byPerson.map((p) => ({ label: nameText(p.name), ms: p.heldMs })), { caption: `Hours by person ${words}` }) : "",
+      d.byProject.length > 0
+        ? hoursTable("Project", d.byProject.map((p) => ({ label: p.name === null ? html`<span class="none">No project given</span>` : nameText(p.name), ms: p.busyMs })), { caption: `Machine time by project ${words}`, kind: "busy" })
+        : "",
+    ].filter((t) => t !== "");
+    return html`<div class="week"><h3 id="week">Week of ${dayRange(from, to, tz, { month: "short", day: "numeric", year: sameYear(from) ? undefined : "numeric" })}</h3>
+${previous || next ? html`<nav aria-label="Week">${link(previous, "Week before")}${link(next, "Week after")}</nav>` : ""}</div>
 ${weekTurns()}
-<div class="pair">
-${d.byPerson.length > 0 ? html`<div><h3>Hours by person ${words}</h3>${table(["Person", "Hours"], d.byPerson.map((p) => [nameText(p.name), hoursCell(p.heldMs)]))}</div>` : ""}
-${d.byProject.length > 0
-  ? html`<div><h3>Machine time by project ${words}</h3>${table(["Project", "Hours"], d.byProject.map((p) => [p.name === null ? "No project given" : nameText(p.name), hoursCell(p.busyMs)]))}
-<p class="note">Machine time counts only while the model was working on an answer. Hours by person count the whole time that a person had the machine.</p></div>`
-  : ""}
-</div>`;
+${totals.length > 0 ? html`<div class="pair">${totals.map((t) => html`<div>${t}</div>`)}</div>` : ""}
+${d.byProject.length > 0 ? html`<p class="note">Machine time counts only while the model was working on an answer. Hours by person count the whole time that a person had the machine.</p>` : ""}`;
   };
 
   const enough = () => {
     if (unrecorded) return NO_RECORDS;
     const { waits, medianMs, longestMs, noShows, hours } = d.enough;
     const waited = () => {
-      if (waits === 1) return `Someone waited in line once before they got the machine, for ${duration(longestMs!)}.`;
-      if (waits > 1) return `People waited in line ${waits} times before they got the machine. The typical wait was ${duration(medianMs!)}, and the longest was ${duration(longestMs!)}.`;
+      if (waits === 1) return html`Someone waited in line ${key("once")} before they got the machine, for ${key(duration(longestMs!))}.`;
+      if (waits > 1) return html`People waited in line ${key(`${waits} times`)} before they got the machine. The typical wait was ${key(duration(medianMs!))}, and the longest was ${key(duration(longestMs!))}.`;
       return used ? "Nobody who used the machine had to wait in line for it." : "Nobody used the machine, so there are no waits to show.";
     };
     const times = busiestTimes(hours);
-    const busiest = times[0] === "midnight to midnight" ? "The machine was used equally at every hour of the day." : `The busiest ${times.length === 1 ? "time of day was" : "times of day were"} ${andList(times)}.`;
+    const busiest = times[0] === "midnight to midnight" ? "The machine was used equally at every hour of the day." : html`The busiest ${times.length === 1 ? "time of day was" : "times of day were"} ${keyList(times)}.`;
     return html`<p>${waited()}</p>
-<p>${noShows === 0 ? "No booking was missed." : `${count(noShows, "booking was", "bookings were")} missed: the person did not come.`}</p>
+<p>${noShows === 0 ? "No booking was missed." : html`${key(count(noShows, "booking"))} ${noShows === 1 ? "was" : "were"} missed: the person did not come.`}</p>
 ${times.length > 0 ? html`<p>${busiest}</p>${hourChart(hours)}` : ""}`;
   };
 
@@ -149,35 +166,36 @@ ${times.length > 0 ? html`<p>${busiest}</p>${hourChart(hours)}` : ""}`;
     const amount = tokens.toLocaleString("en-US", { notation: "compact", compactDisplay: "long", maximumFractionDigits: 1 });
     const unknownWork = unrecorded && tokens === 0;
     const unknownPower = coveredPct === 0;
-    return html`${
+    const sum = (amount: number) => html`<dd class="sum">${key(dollars(amount))}</dd>`;
+    return html`<dl>${
       serviceCost === null
         ? ""
-        : html`<p><strong>The same work on a paid service:</strong> ${unknownWork ? "There are no records of this period." : dollars(serviceCost)}</p>
-${unknownWork ? "" : html`<p class="note">This is an estimate: the amount of text that the model read and wrote (${amount} ${tokens === 1 ? "token" : "tokens"}), at the price that an admin set.</p>`}`
+        : html`<div><dt>The same work on a paid service</dt>${unknownWork ? html`<dd>There are no records of this period.</dd>` : sum(serviceCost)}
+${unknownWork ? "" : html`<dd class="note">This is an estimate: the amount of text that the model read and wrote (${amount} ${tokens === 1 ? "token" : "tokens"}), at the price that an admin set.</dd>`}</div>`
     }${
       electricityCost === null
         ? ""
-        : html`<p><strong>Electricity of the graphics card:</strong> ${unknownPower ? "No power readings in this period." : dollars(electricityCost)}</p>
+        : html`<div><dt>Electricity of the graphics card</dt>${unknownPower ? html`<dd>No power readings in this period.</dd>` : sum(electricityCost)}
 ${unknownPower
   ? ""
-  : html`<p class="note">This is an estimate: the power that the card drew, at the price that an admin set. It counts all day, whether the machine is used or not. The rest of the computer is not counted.${
+  : html`<dd class="note">This is an estimate: the power that the card drew, at the price that an admin set. It counts all day, whether the machine is used or not. The rest of the computer is not counted.${
       coveredPct < 95 ? ` Power was recorded for ${coveredPct < 1 ? "less than 1" : Math.floor(coveredPct)} percent of this period. The rest of the period is not in this amount.` : ""
-    }</p>`}`
-    }`;
+    }</dd>`}</div>`
+    }</dl>`;
   };
 
   const reliability = () => {
     const { requests, errors, countedFrom, offlineMs } = d.reliability;
     if (unrecorded && requests === 0 && offlineMs === 0) return NO_RECORDS;
-    const share = requests === 1 ? `The only request ${errors === 1 ? "failed" : "did not fail"}.` : `${percent(errors, requests)} of ${count(requests, "request")} failed.`;
+    const share = requests === 1 ? `The only request ${errors === 1 ? "failed" : "did not fail"}.` : html`${key(percent(errors, requests))} of ${count(requests, "request")} failed.`;
     const failed = () => {
       if (countedFrom === null) return requests === 0 ? "No requests in this period." : share;
       if (countedFrom >= d.period.to) return "Requests are kept for a limited time, and none from this period are left.";
       if (requests === 0) return `No requests since ${longDay(countedFrom)}. Requests are kept for a limited time, so earlier ones are not counted.`;
-      return `${share} Requests are kept for a limited time. This counts those since ${longDay(countedFrom)}.`;
+      return html`${share} Requests are kept for a limited time. This counts those since ${longDay(countedFrom)}.`;
     };
     return html`<p>${failed()}</p>
-<p>${offlineMs === 0 ? "The machine was not offline." : `The machine was offline for ${duration(offlineMs)}.`}</p>`;
+<p>${offlineMs === 0 ? "The machine was not offline." : html`The machine was offline for ${key(duration(offlineMs))}.`}</p>`;
   };
 
   return html`<nav class="periods" aria-label="Period">${Object.entries(PERIODS).map(
@@ -185,6 +203,7 @@ ${unknownPower
   )}<button type="button" id="print" hidden>Print</button></nav>
 <p class="top">${top()}</p>
 <p class="note">${dayRange(d.period.from, d.period.to, tz, LONG_DAY)}. Times are in the lab's time zone.${d.recordsFrom === null ? "" : ` Records begin on ${longDay(d.recordsFrom)}.`}</p>
+${status()}
 ${section("Is it being used?", use())}
 ${section("Who, when and for what?", who())}
 ${section("Is one machine enough?", enough())}

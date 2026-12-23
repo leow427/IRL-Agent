@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hourChart, hoursCell, hoursText, weekChart, weekLabel } from "../../src/dashboard/charts";
+import { hourChart, hoursCell, hoursText, meter, weekChart, weekLabel } from "../../src/dashboard/charts";
 
 const TZ = "America/Chicago";
 const HOUR = 3_600_000;
@@ -8,15 +8,21 @@ const week = (monday: string, hours: number, people: number) => {
   const from = ms(`${monday}T06:00Z`);
   return { from, to: from + 7 * 24 * HOUR, heldMs: hours * HOUR, people };
 };
-const label = (svg: string) => svg.match(/<svg[^>]* role="img" aria-label="([^"]*)"/)![1]!;
+const label = (svg: string) => svg.match(/<figure[^>]* role="img" aria-label="([^"]*)"/)![1]!;
 const hours = (at: Record<number, number>) => Array.from({ length: 24 }, (_, h) => (at[h] ?? 0) * HOUR);
-const bars = (svg: string) => svg.match(/<path class="bar"/g)?.length ?? 0;
-/** Each bar as [left, height], from its path: it starts at the base, and the Q names the top. */
+const bars = (svg: string) => svg.match(/<rect class="bar/g)?.length ?? 0;
+/** Each bar as [slot, height], with "rest" for a gray one. Every bar stands on the base, at 100. */
 const shapes = (svg: string) =>
-  [...svg.matchAll(/<path class="bar" d="M([\d.]+) ([\d.]+)V[\d.]+Q[\d.]+ ([\d.]+) /g)].map((m) => [Number(m[1]), Number((Number(m[2]) - Number(m[3])).toFixed(2))]);
-/** Every text of the drawing as [x, y, anchor, words]. */
-const texts = (svg: string) =>
-  [...svg.matchAll(/<text (?:class="title" )?x="([\d.]+)" y="(\d+)"(?: text-anchor="(\w+)")?>([^<]*)</g)].map((m) => [Number(Number(m[1]).toFixed(1)), Number(m[2]), m[3] ?? "", m[4]]);
+  [...svg.matchAll(/<rect class="bar( rest)?" x="([\d.]+)" y="([\d.]+)" width="0.88" height="([\d.]+)"/g)].map((m) => {
+    expect(Number(m[3]) + Number(m[4])).toBeCloseTo(100);
+    return [Math.floor(Number(m[2])), Number(m[4]), ...(m[1] ? ["rest"] : [])];
+  });
+const captions = (svg: string) => [...svg.matchAll(/<p>([^<]*)<\/p>/g)].map((m) => m[1]);
+const scale = (svg: string) => [...svg.matchAll(/<span>([^<]*)<\/span>/g)].map((m) => m[1]);
+/** The slots that each drawing is wide. */
+const slots = (svg: string) => [...svg.matchAll(/viewBox="0 0 (\d+) 100"/g)].map((m) => Number(m[1]));
+/** The slots that the pointer finds in each drawing, over its whole height. */
+const hovers = (svg: string) => svg.split("<svg").slice(1).map((one) => [...one.matchAll(/<rect class="tip" x="(\d+)" y="0" width="1" height="100">/g)].map((m) => Number(m[1])));
 const weeks = (n: number, hours: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ ...week("2026-01-05", hours(i), 1), from: ms("2026-01-05T18:00Z") + i * 7 * 24 * HOUR }));
 
 test("a chart of zeros or of one week draws no broken shape", async () => {
@@ -66,41 +72,53 @@ test("a week's label has no year, also over New Year", () => {
 
 test("the week chart draws hours above people, each to its own scale, with its highest number and the weeks' dates", async () => {
   const svg = String(await weekChart([week("2026-12-21", 5, 3), week("2026-12-28", 20, 1), week("2027-01-04", 10, 4), week("2027-01-11", 0, 0)], TZ));
-  expect(shapes(svg)).toEqual([[0, 22.5], [80, 90], [160, 45], [0, 27], [80, 9], [160, 36]]);
-  expect(texts(svg)).toEqual([
-    [0, 12, "", "Hours each week"],
-    [92, 33, "middle", "20"],
-    [0, 156, "", "People each week"],
-    [172, 175, "middle", "4"],
-    [0, 232, "", "Dec 21"],
-    [80, 232, "", "Dec 28"],
-    [160, 232, "", "Jan 4"],
-    [240, 232, "", "Jan 11"],
-  ]);
-  expect([...svg.matchAll(/<title>([^<]*)</g)].map((m) => m[1])).toEqual(["Dec 21 - 27: 5 hours, 3 people", "Dec 28 - Jan 3: 20 hours, 1 person", "Jan 4 - 10: 10 hours, 4 people", "Jan 11 - 17: 0 hours, 0 people"]);
+  expect(shapes(svg)).toEqual([[0, 25], [1, 100], [2, 50], [0, 75], [1, 25], [2, 100]]);
+  expect(captions(svg)).toEqual(["Hours each week, highest 20", "People each week, highest 4"]);
+  expect(scale(svg)).toEqual(["Dec 21", "Dec 28", "Jan 4", "Jan 11"]);
+  const tips = ["Dec 21 - 27: 5 hours, 3 people", "Dec 28 - Jan 3: 20 hours, 1 person", "Jan 4 - 10: 10 hours, 4 people", "Jan 11 - 17: 0 hours, 0 people"];
+  expect([...svg.matchAll(/<title>([^<]*)</g)].map((m) => m[1])).toEqual([...tips, ...tips]);
+  expect(hovers(svg)).toEqual([[0, 1, 2, 3], [0, 1, 2, 3]]);
 });
 
-test("many weeks have few dates, and a peak at an edge keeps its number on its own bar", async () => {
-  const peakAt = async (at: number) => {
-    const all = texts(String(await weekChart(weeks(52, (i) => (i === at ? 100 : 1)), TZ)));
-    return { number: all.find((x) => x[1] === 33), dates: all.filter((x) => x[1] === 232).map((x) => x[3]) };
-  };
-  // 52 slots of 6.15 and bars of 4.15: the first starts at 0, the last ends at 318.
-  expect(await peakAt(0)).toEqual({ number: [0, 33, "start", "100"], dates: ["Jan 5", "Mar 9", "May 11", "Jul 13", "Sep 14", "Nov 16"] });
-  expect((await peakAt(51)).number).toEqual([318, 33, "end", "100"]);
-  expect((await peakAt(26)).number).toEqual([162.1, 33, "middle", "100"]);
+test("the base line ends at the last week, where the dates' steps leave room after it", async () => {
+  const lines = (svg: string) => [...svg.matchAll(/<line class="axis" x2="(\d+)" y1="100" y2="100"\/>/g)].map((m) => Number(m[1]));
+  const svg = String(await weekChart(weeks(31, () => 1), TZ));
+  expect([slots(svg), lines(svg)]).toEqual([[36, 36], [31, 31]]);
+  expect(lines(String(await hourChart(hours({ 14: 1 }))))).toEqual([24]);
 });
 
-test("the hour chart draws each hour in its place, with the times below and nothing too small to see", async () => {
-  const svg = String(await hourChart(hours({ 0: 3, 12: 6, 23: 0.001 })));
-  expect(shapes(svg)).toEqual([[0, 45], [160, 90], [306.67, 2]]);
-  expect(texts(svg)).toEqual([
-    [0, 12, "", "Hours of use by time of day"],
-    [165.7, 33, "middle", "6"],
-    [0, 144, "", "midnight"],
-    [80, 144, "", "6 AM"],
-    [160, 144, "", "noon"],
-    [240, 144, "", "6 PM"],
-  ]);
+test("hours that tie to the minute are all highlighted, as the sentence names them", async () => {
+  const all = hours({ 9: 1, 14: 2, 15: 2 });
+  all[15]! -= 20_000;
+  const svg = String(await hourChart(all));
+  expect(shapes(svg).map((bar) => [bar[0], bar[2]])).toEqual([[9, "rest"], [14, undefined], [15, undefined]]);
+  expect(label(svg)).toEndWith("from 2 PM to 4 PM.");
+});
+
+test("many weeks have few dates, each below its own week", async () => {
+  // The dates share the width equally, so the drawing is as many whole steps wide.
+  for (const [n, wide, dates] of [
+    [15, 15, ["Jan 5", "Jan 26", "Feb 16", "Mar 9", "Mar 30"]],
+    [52, 54, ["Jan 5", "Mar 9", "May 11", "Jul 13", "Sep 14", "Nov 16"]],
+    [53, 54, ["Jan 5", "Mar 9", "May 11", "Jul 13", "Sep 14", "Nov 16"]],
+  ] as const) {
+    const svg = String(await weekChart(weeks(n, () => 1), TZ));
+    expect(slots(svg)).toEqual([wide, wide]);
+    expect(scale(svg)).toEqual([...dates]);
+  }
+});
+
+test("the hour chart draws each hour in its place, the busiest in the accent color, and nothing too small to see", async () => {
+  const svg = String(await hourChart(hours({ 0: 3, 12: 6, 13: 6, 23: 0.001 })));
+  expect(shapes(svg)).toEqual([[0, 50, "rest"], [12, 100], [13, 100], [23, 2, "rest"]]);
+  expect(captions(svg)).toEqual(["Hours of use by time of day, highest 6"]);
+  expect(scale(svg)).toEqual(["midnight", "6 AM", "noon", "6 PM"]);
   expect(svg).toContain("<title>noon to 1 PM: 6 hours</title>");
+  expect(hovers(svg)).toEqual([Array.from({ length: 24 }, (_, h) => h)]);
+  expect(captions(String(await hourChart(hours({}))))).toEqual(["Hours of use by time of day"]);
+});
+
+test("a meter is hidden from screen readers, and never empty for a little nor broken without use", async () => {
+  const width = async (v: number, most: number) => String(await meter(v, most)).match(/^<svg class="meter"[^>]* aria-hidden="true"><rect width="([^"]*)"/)?.[1];
+  expect([await width(5, 5), await width(1, 3), await width(1, 1e6), await width(0, 5), await width(0, 0)]).toEqual(["100", "33.3", "1", "0", "0"]);
 });

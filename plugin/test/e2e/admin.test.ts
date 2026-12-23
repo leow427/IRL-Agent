@@ -232,7 +232,7 @@ test("a manager reads the dashboard from the link the admin made", async () => {
 
   const get = (url: string, cookie = "") => fetch(url, { headers: { cookie }, redirect: "manual" });
   const press = () => fetch(link, { method: "POST", headers: { "sec-fetch-site": "same-origin" }, redirect: "manual" });
-  const textOf = async (res: Response) => (await res.text()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const textOf = async (res: Response) => (await res.text()).replace(/<\/?strong>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
   // A mail program or a preview may read the link first, and it still works.
   for (let i = 0; i < 2; i++) {
