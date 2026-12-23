@@ -14,7 +14,7 @@ import { listDevicesForUser, removeDevice } from "../../src/identity/devices";
 import { createUser, listUsers } from "../../src/identity/users";
 import { startService } from "../../src/main";
 import { listAudit, verifyAuditChain } from "../../src/records/audit";
-import { readEngineApiKey, readStudentIdKey, STUDENT_ID_KEY_FILE } from "../../src/secrets";
+import { BOOKING_SITE_KEY_FILE, readBookingSiteKey, readEngineApiKey, readStudentIdKey, STUDENT_ID_KEY_FILE } from "../../src/secrets";
 import { call, cleanupSetupFixtures, createFakeProbe, createSetupFixture } from "../support/harness";
 
 afterEach(cleanupSetupFixtures);
@@ -86,6 +86,19 @@ test("init creates the key files once and never prints their contents", async ()
   expect([readFileSync(p.studentIdKey, "utf8"), readFileSync(p.engineKey, "utf8")]).toEqual(before);
   for (const secret of before) expect(first + f.output()).not.toContain(secret.trim());
   if (process.platform !== "win32") expect(statSync(loadConfig(f.configPath).secrets_dir).mode & 0o777).toBe(0o700);
+});
+
+test("booking-site-key creates the key once and prints only its hash", async () => {
+  const f = await initialized();
+  const run = async () => (f.clearOutput(), expect(await runSetup(["booking-site-key", "--config", f.configPath], f.io)).toBe(0), f.output());
+  const first = await run();
+  const key = readBookingSiteKey(join(loadConfig(f.configPath).secrets_dir, BOOKING_SITE_KEY_FILE));
+  const line = `IRL_SITE_KEY_SHA256=${new Bun.CryptoHasher("sha256").update(key).digest("hex")}\n`;
+  expect(first).toContain(line);
+  const second = await run();
+  expect(second).toContain(line);
+  expect(second).toContain("already present, left unchanged");
+  expect(first + second).not.toContain(key);
 });
 
 test("create-admin reads the ID from stdin, creates an admin, audits and prints a code", async () => {

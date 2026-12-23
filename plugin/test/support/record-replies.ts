@@ -231,7 +231,7 @@ async function maintenance(): Promise<void> {
 /** The account, its records and every admin screen. */
 async function records(): Promise<void> {
   mkdirSync(backup.destination_dir);
-  const l = lab({ "booking.lead_minutes": 0, "client.recommended_version": "0.4.0" }, { backup });
+  const l = lab({ "booking.lead_minutes": 0, "client.recommended_version": "0.4.0" }, { backup, booking_site_url: "https://book.example.org" });
   const { t } = l;
   const [a, admin] = [l.person("Person A"), l.admin()];
   await l.listen(a.api);
@@ -256,6 +256,9 @@ async function records(): Promise<void> {
   await a.api.ackDeviceNotices(l.iso(0));
   await a.api.setRequireCode(true);
   await a.api.issueCode();
+  await a.api.browserCode();
+  await a.api.browsers();
+  await a.api.signOutBrowsers();
   await a.api.devices();
   await a.api.profile();
   await a.api.putProfile({ body: "I print in PLA.", base_digest: null } as never);

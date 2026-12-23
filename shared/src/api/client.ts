@@ -103,6 +103,8 @@ export type ReleaseResponse = z.infer<typeof ReleaseResponse>;
 export const UsageResponse = z.object({
   account: AccountInfo.extend({ created_at: z.iso.datetime(), student_id_stored: z.boolean() }),
   devices: z.array(DeviceInfo),
+  /** The browsers signed in to the booking page (D-62). A service from before it sends none. */
+  browsers: z.number().int().default(0),
   daily: z.array(
     z.object({
       day: z.string(),

@@ -94,6 +94,18 @@ const ServiceConfigSchema = z.strictObject({
       }
     })
     .optional(),
+  // The public page where staff book in a browser (D-62). The service calls it; it never calls the service.
+  booking_site_url: z
+    .string()
+    .transform((s, ctx) => {
+      try {
+        return parseServiceUrl(s, { path: true }).href.replace(/\/+$/, "");
+      } catch (e) {
+        ctx.addIssue((e as Error).message.replace("The IRL service address", "The address of the booking site"));
+        return z.NEVER;
+      }
+    })
+    .optional(),
   watchdog: z
     .strictObject({
       engine_task_name: z.string().min(1),

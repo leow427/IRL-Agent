@@ -50,12 +50,14 @@ test("devices lists only the account's devices and marks the current one, with n
   ]);
 });
 
-test("a limited device cannot remove devices, change require-code, or issue a code", async () => {
+test("a limited device cannot remove devices, change require-code, issue a code, or sign browsers out", async () => {
   const { user, trusted, limited } = accountWithLimitedDevice();
   const attempts = [
     await call(t.app, "DELETE", `/api/client/devices/${trusted.device.id}`, { key: limited.key }),
     await call(t.app, "PUT", "/api/client/require-code", { key: limited.key, body: { enabled: true } }),
     await call(t.app, "POST", "/api/client/codes", { key: limited.key }),
+    await call(t.app, "POST", "/api/client/browsers/code", { key: limited.key }),
+    await call(t.app, "DELETE", "/api/client/browsers", { key: limited.key }),
   ];
   for (const res of attempts) {
     expect(res.status).toBe(403);

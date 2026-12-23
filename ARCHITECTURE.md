@@ -71,7 +71,7 @@ Facts about other projects were checked against these versions. The projects shi
 - Hold staff code or run staff commands on the workstation.
 - Guarantee uptime. It is one machine, operated on a best-effort basis.
 - Match the quality of paid frontier models.
-- Offer a web interface to staff or admins. Every staff and admin function is in the terminal interface (D-37). The one web page is the managers' read-only dashboard (D-58). Booking from a phone or from off campus is deferred until staff ask for it (D-43).
+- Offer a web interface to staff or admins. Every staff and admin function is in the terminal interface (D-37). There are two web pages with one purpose each: the managers' read-only dashboard (D-58), and the booking page for staff (D-62).
 
 ### Failure conditions
 
@@ -165,6 +165,7 @@ flowchart LR
 | Entry point | Makerspace Wi-Fi | Passes port 443 to the workstation. It cannot read the traffic. With the direct method it is the makerspace router. Once the workstation joins the makerspace network, traffic no longer crosses between networks. | Configuration only |
 | Reverse proxy | Workstation | Terminates TLS and renews the certificate. Not built, waits for Q-04. | Caddy |
 | Control service | Workstation | Accounts, turns, bookings, the model gateway, records, alerts, backups, and the managers' read-only web dashboard (D-58). | Built here |
+| Booking page | A server that the lab rents | Lets staff book from any browser. It stores nothing, and the control service calls it (section 10.5). | Built here |
 | Watchdog | Workstation | Restarts Basalt, or a control service that hangs (section 13.1). | Built here |
 | Database | Workstation | One SQLite file with all service data. | SQLite |
 | Basalt | Workstation | Runs the model. | Basalt, pinned |
@@ -447,7 +448,7 @@ Proposed (D-40).
 
 **Rate limits.** Enrollment attempts are limited for each account and across the whole service. All staff traffic reaches the service from one address, so the limits are never keyed on a network address alone (D-32). Failures are recorded as security events. The admins are alerted when a limit pauses sign-ins, and when 20 attempts within 24 hours used a student ID that no account has, which finds slow guessing that stays under the limits (Confirmed). Section 13.5 says how an alert reaches them. Every attempt that the limits let through counts toward them, whether it succeeds or fails. An attempt refused by a limit does not count. The limit for each account is applied to each submitted student ID, whether or not it belongs to an account, so the limit itself does not reveal which IDs exist (phase 1 plan, PA-05). When the service-wide limit is reached, new enrollments pause for everyone until it resets. Devices that are already enrolled keep working, because they use their own keys.
 
-**First-day limits.** A device that is enrolled without a code, on an account that already has another device, has limited rights for its first 24 hours. It cannot remove devices, change the one-time code setting, issue one-time codes, or edit the profile file. The person's other devices show the notice during that time, so a device that is not theirs can be removed before it can lock them out or change what their agent is told. An admin can still remove any device immediately.
+**First-day limits.** A device that is enrolled without a code, on an account that already has another device, has limited rights for its first 24 hours. It cannot remove devices, sign browsers out of the booking page, change the one-time code setting, issue one-time codes, or edit the profile file. The person's other devices show the notice during that time, so a device that is not theirs can be removed before it can lock them out or change what their agent is told. An admin can still remove any device immediately.
 
 ### 5.7 Departures, lost devices, and lockouts
 
@@ -538,6 +539,8 @@ The hostname will appear in public certificate logs. That is acceptable. The des
 | Detailed health check of the control service | Loopback (`127.0.0.1:8788`) | Programs on the workstation |
 | Basalt | Loopback (`127.0.0.1:8080`) | The control service, with an API key |
 | Database | A file | The control service |
+
+The booking page needs no further interface here. It runs on a server outside the campus network, and the control service calls it (section 10.5).
 
 ### 6.6 Firewall
 
@@ -663,6 +666,7 @@ One custom service runs the server side (D-09, Confirmed).
 | Telemetry | Samples the GPU readings of Basalt's status endpoint every 15 seconds (section 10.3). |
 | Statistics | Works out the figures of the Usage, Hardware and System screens and of the dashboard. |
 | Dashboard | Draws the managers' web page (D-58). |
+| Booking site link | Asks the public booking site for people's requests and answers them (D-62, section 10.5). |
 | Operations | Alerts, backups, log files, and the detailed health check (sections 11.6 and 13). |
 
 One process contains them all. They share one database and one in-memory view of who holds the machine. The process has one thread, so a statistics page over a whole year can hold back a running reply for about a tenth of a second.
@@ -676,7 +680,7 @@ Proposed. Every staff and admin function in the TUI goes through this API. Besid
 | Group | Caller | Credential | Examples |
 |---|---|---|---|
 | `/v1/*` | The client | Device key | Chat completions, model list |
-| `/api/client/*` | The plugin | Device key | Status, queue, calendar, bookings, "I'm here", "still here", release, extend, declared project, own usage records, own devices, one-time codes, own profile file, the usage rules and the notice |
+| `/api/client/*` | The plugin | Device key | Status, queue, calendar, bookings, "I'm here", "still here", release, extend, declared project, own usage records, own devices, one-time codes, the browsers signed in to the booking page, own profile file, the usage rules and the notice |
 | `/api/device/*` | The client, before it has a key | A student ID, and a one-time code where one is required. Rate limited. | Enrollment |
 | `/api/admin/*` | The plugin, for an admin | Device key of an account with the admin role. The role is checked on every call. | People, roles, one-time codes, devices, profile files, projects, bookings, the current turn, maintenance, settings, usage statistics, hardware readings, system state, alerts, backups, security events, the dashboard's viewers, audit log |
 | `/dashboard/*` | A manager's browser | A personal link that works once within 7 days, then a session cookie that ends 180 days after the last visit | The managers' page (D-58) |
@@ -716,6 +720,7 @@ Proposed.
 | `hardware_samples`, `hardware_hourly` | GPU readings, and their hourly averages and highest values |
 | `daily_totals`, `daily_project_totals` | Totals per person and day, and per project, kept after request rows expire |
 | `viewers`, `viewer_links`, `viewer_sessions` | The dashboard's viewers, with hashes of their unused links and of their browser sessions |
+| `browser_codes`, `browser_sessions` | Sign-in to the booking page (D-62): hashes of the unused codes and of the sessions, each with the device whose code it was |
 | `backup_runs`, `alerts` | The result of each backup, and each alert with who marked it as read |
 | `security_events` | Failed enrollment attempts, rate-limit hits and similar events |
 | `audit_log` | Admin actions and device enrollments: who did what, to what, and when |
@@ -904,6 +909,7 @@ The TUI is the only interface (D-37, Confirmed). Every staff and admin function 
 | `/release` | Ends the person's turn, or ends a booked turn early (S-05). |
 | `/extend` | Extends the person's current booking (S-06). |
 | `/records` | Shows the person's own records: hours held, sessions and token counts by project, and everything else the service holds about the person. The records can be saved to a file. |
+| `/browser` | Shows the address of the booking page and a code that signs in one browser. Signs the person's browsers out (section 10.5). |
 | `/devices` | Lists the person's devices with their last-used times. Removes a device, turns the one-time code on or off, and generates a code (section 5.3). |
 | `/profile` | Shows the person's profile file and opens it for editing (section 5.1). |
 | `/memory` | Shows the agent's notes about the person, kept on this laptop. Edits or deletes them, or turns memory off (section 9.2). |
@@ -959,6 +965,25 @@ Proposed.
 - A screen shows what the service reports and sends requests to it. It enforces no rule itself (section 4.5).
 - The plugin carries no analytics or tracking code, and it contacts only the IRL service (V-17).
 
+### 10.5 The booking page
+
+Staff can book from a phone or any other browser, on campus or off it (D-62). That the page exists, that it runs on a server the lab already rents, and that the workstation only makes outgoing requests are Confirmed. The other details in this section are Proposed.
+
+```mermaid
+flowchart LR
+  browser["A person's browser"] -->|"https"| site["Booking page<br/>on the rented server"]
+  svc["Control service<br/>on the workstation"] -->|"asks for requests,<br/>sends answers"| site
+```
+
+- **What it does.** A signed-in person sees one day at a time with everyone's bookings and names, as in `/calendar`, books a free time, and cancels a booking of their own that is not running. Everything else stays in the terminal interface: extending or releasing a booking, the queue, records and the admin screens.
+- **The connection.** The control service sends a request to the page and the page holds it for up to 25 seconds. When a person does something, the page answers that request with the question, and the service's next request carries the answer. The service checks the page's certificate, follows no redirect, and identifies itself with a key of its own. The page's server holds only the SHA-256 of that key.
+- **Authority.** The workstation decides every request by the same rules as a request from the terminal, in the same code. The page offers only times that look free, as `/book` does. The page stores nothing. Each view is what the workstation answers at that moment.
+- **The questions.** There are five: sign in, sign out, show, book and cancel. They are a closed schema in `shared/`. The service answers about 50 a second, and up to 100 at once after a quiet time.
+- **Signing in.** `/browser` in the terminal shows a code that works once within 10 minutes. The student ID is not used, because it is not a secret and the page is public. The session is a random value in a cookie that scripts cannot read. The workstation stores its hash. It ends 30 days after its last use, when the person signs out, and when the device that made the code is removed or expires. A device under first-day limits cannot make a code (section 5.6).
+- **Without the workstation.** The page says that the machine cannot be reached and that nothing was changed. When the workstation had already received the request and no answer came back, the page asks the person to check their bookings before trying again.
+
+The page is the workspace `booking-site/`. Its installation is described in `docs/runbooks/booking-site.md`. Releases do not contain it.
+
 ## 11. Data and privacy
 
 ### 11.1 The principle
@@ -983,6 +1008,7 @@ Retention periods are Proposed (D-21).
 | Outages of the service or the model | Held time, charges and the Hardware screen | As long as the records that need them | Admins |
 | Alerts | Telling admins of failures | 90 days after they clear | Admins |
 | Dashboard viewers: name, last visit, hashes of links and sessions | Access to the dashboard | The name until an admin removes the viewer, a link 7 days, a session 180 days after the last visit | Admins |
+| Browsers signed in to the booking page: hashes of codes and sessions, last use | Access to the booking page | A code 10 minutes, a session 30 days after the last use, and both at once when the device is removed | The person sees how many |
 
 The keyed hash limits casual exposure of the student ID only (section 5.2). The profile file is stored as account data. Inside a model request it is request content, which the gateway does not record (section 9.2).
 
@@ -1032,7 +1058,7 @@ Proposed (D-27). Built and tried in the phase 5 acceptance run. Nightly backups 
 - The matching private key is held by admins, away from the workstation. The workstation cannot read its own backups.
 - 14 daily and 8 weekly copies are kept. Only the nightly run deletes old copies, so a backup that an admin makes by hand leaves that morning's in place until the next night's run (Confirmed). That run keeps the newest copy of each day.
 - A broken audit chain raises an alert, and the backup is written all the same. Such a copy is restored only with an explicit option (Confirmed).
-- A restore ends every dashboard link and browser session. People and devices that were removed after the copy was made come back with it, so the runbook compares them with the lab's list.
+- A restore ends every dashboard link and every browser session, of the dashboard and of the booking page. People and devices that were removed after the copy was made come back with it, so the runbook compares them with the lab's list.
 - A restore is practiced before launch and once a term. The service does not remind anyone. The procedure is in `docs/runbooks/backup-and-restore.md`.
 
 Where the copies are stored, and who holds the key, is open (Q-08).
@@ -1091,6 +1117,8 @@ This design collects no conversation content in normal operation, keeps all code
 | An upstream project or a dependency ships malicious code. | Versions are pinned and checksums recorded. Nothing updates itself. Release notes and diffs are read before an upgrade. Dependencies are kept few. | A harmful release that passes review. |
 | A tampered client build reaches staff laptops. | Releases are built from tagged commits and signed. The installer checks the signature. Protection of the main branch and two-factor sign-in for the maintainer's account belong to the design; the branch protection is not set yet. | Theft of the signing key or the maintainer's account. One person holds the only key, so nobody else has to approve a release. |
 | Someone else opens the managers' dashboard with a link, a copied cookie or another site. | The page is read-only and shows no conversation content. A link works once and only for 7 days, the service stores only hashes of links and sessions, and the sign-in refuses a press that comes from another site. Removing a viewer ends every session at once. | Whoever uses a link before its owner is signed in until the viewer is removed, and so is the holder of a copied cookie. There is no sign-out, so access on a shared computer lasts as long. |
+| The server of the booking page is compromised, or someone attacks the page (D-62). | Nothing on campus accepts a connection from it: the workstation calls the page. The page can ask only the five questions of a closed schema, for a person whose browser is signed in, and never for an admin function, a record or the model. The workstation answers a limited number of questions a second. The page stores nothing, and its server holds only a hash of the workstation's key. | Whoever controls the server sees the names and bookings that pass through it and the sessions of people who use the page meanwhile, and can book and cancel for them. The remedy is to stop the service's use of the page and sign every browser out (`docs/runbooks/booking-site.md`). |
+| A phone that is signed in to the booking page is lost. | Its session can only read the calendar, book and cancel. `/browser` signs the person's browsers out at once, and a session ends after 30 days without use. | Bookings made or cancelled in the person's name until then. |
 | An admin misuses their access. | Admins see records and profile files only. Every admin action is logged where all admins can read it. No feature shows conversations. | Section 11.8. |
 | Someone edits a person's profile file to steer that person's agent. The editor may be an admin, or an impostor enrolled on the person's account. | An admin's edit is written to the audit log, and an impostor's enrollment raises a new-device notice. A device under first-day limits cannot edit the profile (section 5.6). The client shows a changed profile and asks the person to accept it before the agent receives it (section 9.7). The client asks before shell commands and other risky actions. | A person who accepts a changed profile without reading it and then approves a harmful command. |
 | Someone on the Wi-Fi intercepts traffic. | TLS with a publicly trusted certificate. The client never skips certificate checks. | None known. |
@@ -1349,7 +1377,7 @@ More monitoring can be added later if a real problem appears. Collection of cont
 
 ### 15.8 Interface
 
-**Chosen:** the TUI as the only interface for staff and admins (D-37, Confirmed), and a read-only web dashboard for the owner's managers, built in phase 4 (D-58, Confirmed).
+**Chosen:** the TUI as the only interface for staff and admins (D-37, Confirmed), and a read-only web dashboard for the owner's managers, built in phase 4 (D-58, Confirmed). D-62 adds a page where staff book in a browser (section 15.9).
 
 | Option | Trade-off |
 |---|---|
@@ -1361,26 +1389,15 @@ The owner wants everything controlled from the terminal interface.
 
 A web dashboard for the owner's managers was an original goal of the project, which the move to the TUI alone left out. D-58 restores it as a read-only view. The design is in `docs/superpowers/specs/2026-12-19-managers-dashboard-design.md`. Managers can reach the page only once phase 5 has built the network path. Whether they also reach it from the office network is open (Q-05).
 
-### 15.9 Deferred: booking away from the terminal
+### 15.9 Booking away from the terminal
 
-Booking from a phone and booking from off campus are deferred until staff ask for them (D-43, Confirmed). Question Q-20 stays open until then. The owner chose a direction on 2026-11-29 before deferring the work, and it is recorded here.
+**Chosen:** a separate public booking page on a server that the lab already rents, which the workstation calls (D-62). The design is in section 10.5. The work was deferred on 2026-11-29 until there was a need (D-43), and the owner asked for it on 2026-12-23.
 
-- **Direction.** A separate public booking site that the workstation checks in with. The workstation makes outgoing requests only, so nothing on the campus network becomes reachable from the internet.
-- **Authority.** The workstation stays the single authority and applies the rules to every request. The site holds a copy of the calendar that can be rebuilt from the workstation.
-- **Hosting.** The site would start on Vercel and move later to a server that the lab already rents.
-
-Facts checked on 2026-11-29 for Vercel's free plan:
-
-- 1 million function invocations a month.
-- 4 hours of active CPU.
-- A maximum function duration of 300 seconds.
-- At the cap, usage stops until the 30-day window resets. Nothing is billed.
-- Custom domains are allowed.
-- One developer seat.
-- No connection to repositories that a Git organization owns.
-- No first-party database. Marketplace providers such as Neon, Upstash and Supabase offer one.
-
-Whether the free plan's terms allow a lab tool was not verified.
+| Option | Trade-off |
+|---|---|
+| A page that asks the workstation for everything (chosen) | It stores nothing, so a copy of the server holds no names or bookings, and the calendar is never out of date. While the workstation is off, the page shows only a message. |
+| A page with its own copy of the calendar | The direction recorded on 2026-11-29. The calendar stays readable while the workstation is off, when nobody can book or use the machine anyway. It needs a store on a public server and rules for keeping the copy current. |
+| Vercel's free plan | The first step in the direction of 2026-11-29. The workstation's waiting request would keep a function running without end, and the plan allows 4 hours of active CPU a month and one function run of at most 300 seconds. The server that the lab rents has no such limit. |
 
 **Rejected:** serving booking pages from the workstation and relaying them through an outside server. It would make a campus machine reachable from the internet.
 
@@ -1483,13 +1500,13 @@ V-07, V-08 and V-10 are withdrawn and keep their rows.
 | D-34 | A waiting queue does not limit extensions. Only another booking does. | Confirmed | 4.2 |
 | D-35 | The direct method is the chosen network path, subject to V-01. No equipment is added, so the two-network box is rejected. The dial-out tunnel is the only fallback, and it is not used without campus IT's approval (Q-15). | Confirmed | 6.2 |
 | D-36 | BitLocker stays off on the workstation. Exposure of the database and the stored secrets through theft is an accepted risk. | Confirmed | 11.7, 12.5 |
-| D-37 | The TUI is the only interface. All staff and admin functions are in it. There is no portal and no supported browser interface. D-58 adds a read-only web dashboard for the owner's managers. | Confirmed | 9, 10 |
+| D-37 | The TUI is the only interface. All staff and admin functions are in it. There is no portal and no supported browser interface. D-58 adds a read-only web dashboard for the owner's managers, and D-62 a booking page for staff. | Confirmed | 9, 10 |
 | D-38 | The project releases a copy of OpenCode's VS Code extension that runs the launcher. Other editors are deferred. | Proposed | 9.5 |
 | D-39 | Staff sign in from the TUI with their student ID. A one-time code for new devices is optional for each person and off by default. The exposure this leaves is an accepted risk. | Confirmed | 5.2, 12.5 |
 | D-40 | Enrollment details: each device is remembered through its own key, admin accounts always require a code, a person's other devices are notified of a new enrollment, a device enrolled without a code has limited rights for its first day, and student IDs are stored as a keyed hash. 20 attempts within 24 hours that match no account alert the admins, and an admin can correct a student ID. | Proposed. The alert and the correction are Confirmed. | 5 |
 | D-41 | Each account has a profile file in Markdown that the client adds to the agent's instructions. The client asks before it uses a changed profile. A save over a profile changed elsewhere is refused once, and a second save replaces it. | Proposed. The rule for a second save is Confirmed. | 5, 9.2, 9.7 |
 | D-42 | Access and rollout decisions are deferred until the core works for the owner. The build order reflects this. | Confirmed | 19 |
-| D-43 | Booking from a phone or from off campus is deferred until staff ask for it. The direction chosen for it is recorded in section 15. | Confirmed | 15 |
+| D-43 | Booking from a phone or from off campus is deferred until staff ask for it. The direction chosen for it is recorded in section 15. Superseded by D-62. | Superseded | 15.9 |
 | D-44 | The client keeps most of upstream OpenCode's features, including other model providers. The IRL model is the default, and the sharing rules apply to it alone. | Confirmed | 9.3, 9.8 |
 | D-45 | Staff can connect their own Claude Code and ChatGPT (Codex) subscriptions through OpenCode's built-in sign-ins. The installer provides the `claude` command-line tool, in the way D-57 describes. | Confirmed | 9.8 |
 | D-46 | The values that the phase plans chose where this document gives none are accepted as Proposed defaults. Each is labelled in its plan (P0-nn, PA-nn) and may change with test results. | Confirmed | 19 |
@@ -1508,6 +1525,7 @@ V-07, V-08 and V-10 are withdrawn and keep their rows.
 | D-59 | A short connection failure does not end an agent's run. The client answers a request that cannot reach the service with status 503, which OpenCode retries. | Confirmed | 9.2 |
 | D-60 | The watchdog does not give up for good. After its limit of attempts it tries once every 2 hours, and it begins again after a restart of Windows. | Confirmed | 13.1 |
 | D-61 | The watchdog restarts a control service that hangs, after 5 minutes without an answer and with a limit on attempts. | Confirmed | 13.1 |
+| D-62 | Staff can book and cancel in any browser, on a public page that runs on a server the lab already rents. The workstation calls the page and accepts no connection from it, and it decides every request. Decided by the owner on 2026-12-23. The details are Proposed. | Confirmed | 10.5, 15.9 |
 
 ## 18. Open questions
 
@@ -1527,7 +1545,6 @@ The last column states when each answer is needed (D-42). No open question held 
 | Q-15 | Does campus IT's approval cover linking the two networks with a tunnel the project runs? | It matters only if the direct method fails. The dial-out tunnel is not used without it. | The owner, with campus IT | Before rollout, and only if the direct method fails |
 | Q-17 | Which accounts own the domain, the DNS zone and the repositories after the author leaves, and who takes over the release key then? Answered in part on 2026-12-22: until then the owner is the only holder of the release key (section 9.4). | Every client is configured with the hostname, and every installer trusts the release key. The key can be handed over in the usual way only while the present one is available. | The owner | Before rollout |
 | Q-18 | Who writes the usage rules that the client shows at first sign-in? | Staff rollout cannot start without the text. | The owner and supervisors | Before rollout |
-| Q-20 | Should staff be able to book from a phone or from off campus? | It adds a public component. | The owner, once the core is in use. The direction chosen for it is recorded in section 15. | Later |
 | Q-24 | Which Basalt pack of Qwen3.8-Flash-Next replaces IQ3_S? | Basalt has no IQ3_S pack. The nearest is `UD-IQ3_XXS`, and Basalt's default is `NVFP4-DQ6_K`. The workstation serves an IQ3_S pack that was converted locally (section 7.3). The choice sets the model's quality, speed and memory use, and the latency baseline. | The owner | At the Basalt session |
 
 ### 18.2 Resolved
@@ -1543,6 +1560,7 @@ The last column states when each answer is needed (D-42). No open question held 
 | Q-13 | Do any staff use devices that cannot hold a passkey? | No longer applies. Sign-in does not use passkeys. | D-39 |
 | Q-14 | Should an agent left running, with no one at the laptop, keep taking turns? | No. An agent never joins the queue by itself. It goes on by itself only when the machine has been free with nobody waiting for 5 minutes. | D-33 and S-27 |
 | Q-16 | Is the workstation managed by campus IT, which Windows edition does it run, and are its address and the makerspace router's campus-side address fixed? | The owner administers the workstation, and campus IT does not manage it. It runs Windows 11 Pro. Whether the two addresses are fixed is not known, so V-01 records it and section 13.3 treats a change as a failure mode. | Sections 2, 6.6 and 13.3 |
+| Q-20 | Should staff be able to book from a phone or from off campus? | Yes, on a public booking page that runs on a server the lab already rents. Decided by the owner on 2026-12-23. | D-62 and section 10.5 |
 | Q-22 | Should the Strata Terminal, the model, pack and draft files and the desktop application's control folder move out of the owner's profile into a shared folder? | No longer applies. Basalt and its packs are installed in a shared folder from the start (section 13.1, Proposed). | D-55 and section 13.1 |
 | Q-23 | What does the agent remember about a person over time, and where is it kept? | Coding style, conversation style and current projects, saved by the agent as short notes and kept in a file on the person's laptop. Admins cannot see them, and they do not follow the person to another laptop. | D-53, D-54 and section 9.2 |
 | Q-25 | What does the managers' web dashboard show, who are its viewers, where is it reached, and how do they sign in? | It shows who uses the machine, when and for which project, with totals on use, waits, cost and reliability. Its viewers are the owner's managers, each with a personal link. It is reached on the service's own address once phase 5 has built the network path. Decided by the owner on 2026-12-19. | D-58 and section 15.8 |
@@ -1559,7 +1577,7 @@ Each of phases 0 to 5 has a plan under `docs/plans/`. The values the plans chose
 | 3 | The plugin and the launcher: sign-in and the greeting, the status line, the cards, the calendar and booking screens, the profile, memory, the notice, and the VS Code extension copy. Q-06 and Q-21 are settled (D-56, D-57). The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. The agent red team follows (V-23), then signed requests (D-48). V-26 checks memory on the real model. |
 | 4 | The admin screens: accounts, usage, hardware, settings, the audit log. The read-only web dashboard for the owner's managers (D-58). | The service is run from the admin screens. The dashboard works on the workstation, and managers reach it after phase 5. |
 | 5 | Staff rollout: the network path (V-01), the hostname and certificate (Q-04, V-09), the installer and signed releases, backups and a restore drill, alerts, runbooks, the usage rules, and a pilot with two or three staff. The penetration test runs during the pilot (V-24). The deferred questions are answered at the start of this phase. | Ready for all staff, with the three security reports published. |
-| Later | If staff ask for it: booking from a phone or from off campus (section 15.9, Q-20). | Decided when staff ask. |
+| After 5 | The booking page for staff (D-62, section 10.5). | Staff book from any browser. |
 
 ## 20. Glossary
 
@@ -1592,7 +1610,7 @@ Each of phases 0 to 5 has a plan under `docs/plans/`. The values the plans chose
 | Rejoin | The action a person selects, after a turn of theirs has ended, to join the queue again (S-18). The Rejoin card offers it when an agent pauses (S-27). |
 | Strata | The engine used before Basalt, and the project Basalt forks. The first workstation session ran on it. |
 | Student ID | The number on a person's university ID card. A person enters it to sign in, and the service stores it as a keyed hash (section 5.2). |
-| TUI | Terminal user interface. The client's interface inside a terminal window, including the terminal inside VS Code. It is the only interface for staff and admins (D-37). |
+| TUI | Terminal user interface. The client's interface inside a terminal window, including the terminal inside VS Code. It is the interface for staff and admins (D-37). Staff can also book on a web page (D-62). |
 | Turn | A holder's period of time on the machine. |
 | Viewer | A manager who can open the read-only web dashboard with a personal link (D-58). |
 | Walk-up | A turn taken without a booking. |

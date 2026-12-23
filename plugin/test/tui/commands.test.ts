@@ -11,7 +11,7 @@ test("10.1: the booking commands are registered with their slash names", () => {
 
 test("10.1: every staff command is registered with its slash name", () => {
   const slashes = COMMANDS.map((c) => c.slash).filter((s) => s !== undefined);
-  const staff = ["book", "calendar", "queue", "release", "extend", "records", "devices", "profile", "memory", "notice", "admin"];
+  const staff = ["book", "browser", "calendar", "queue", "release", "extend", "records", "devices", "profile", "memory", "notice", "admin"];
   expect(slashes.toSorted()).toEqual(staff.toSorted());
   // Each slash command runs the screen of the same name.
   for (const c of COMMANDS) if (c.slash !== undefined) expect(c.id).toBe(c.slash);

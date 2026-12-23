@@ -34,6 +34,10 @@ function makeCopy(file: string, version = MIGRATIONS.length, id = parseInt(idOf(
     raw.run("INSERT INTO viewer_links VALUES (3, 'HASH-OF-A-LINK', 99999999999999)");
     raw.run("INSERT INTO viewer_sessions VALUES ('HASH-OF-A-SESSION', 3, 1)");
   }
+  if (version >= 13) {
+    raw.run("INSERT INTO browser_codes VALUES (1, 'HASH-OF-A-BROWSER-CODE', 99999999999999)");
+    raw.run("INSERT INTO browser_sessions VALUES ('HASH-OF-A-BROWSER', 1, 99999999999999)");
+  }
   const db = { get: (q: string) => raw.query(q).get() ?? undefined, run: (q: string, ...p: string[]) => raw.query(q).run(...p), transaction: (fn: () => unknown) => fn() } as unknown as Db;
   for (const action of ["setup.admin_created", "setup.code_issued"] as const) appendAudit(db, { now: () => at0 }, { actor: { kind: "setup" }, action });
   raw.run(`PRAGMA application_id = ${id}`);
@@ -142,7 +146,7 @@ test("a restore replaces a damaged database, keeps it aside with its log, and le
   expect(text(at("data", "irl.db"))).not.toMatch(/HASH-OF-A/);
   withDb((db) => {
     expect(db.all("SELECT id, name FROM viewers")).toEqual([{ id: 3, name: "Person C" }]);
-    expect(db.all("SELECT viewer_id FROM viewer_links UNION ALL SELECT viewer_id FROM viewer_sessions")).toEqual([]);
+    expect(db.all("SELECT viewer_id FROM viewer_links UNION ALL SELECT viewer_id FROM viewer_sessions UNION ALL SELECT device_id FROM browser_codes UNION ALL SELECT device_id FROM browser_sessions")).toEqual([]);
     expect(listAudit(db, { limit: 10 }).map((e) => [e.actor_kind, e.action])).toEqual([["setup", "setup.admin_created"], ["setup", "setup.code_issued"], ["setup", "database.restored"]]);
     expect(verifyAuditChain(db)).toEqual({ ok: true, checked: 3 });
   });

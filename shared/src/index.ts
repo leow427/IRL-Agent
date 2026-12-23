@@ -7,6 +7,7 @@ export * from "./api/client";
 export * from "./api/admin";
 export * from "./api/events";
 export * from "./api/sharing";
+export * from "./api/booking-site";
 export * from "./api/profile";
 export * from "./api/projects";
 export * from "./api/admin-stats";
