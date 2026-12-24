@@ -3,8 +3,8 @@
 - **Date:** 2026-12-24. All times are in UTC.
 - **Procedure:** `docs/runbooks/release.md`, then `docs/runbooks/workstation-install.md` with "When only SSH is available", as for release 0.5.0 (`docs/results/release-0.5.0-install.md`).
 - **Versions:** tag `v0.6.0` on commit `d914d79`, database schema 13, OpenCode 2.5.1. The release before it was 0.5.0, schema 12.
-- **Result:** Installed and running. The managers' dashboard has its new look. The booking page runs on the workstation, but no other device can open it yet. The model engine is now Basalt 0.11.0 with Muse Glimmer 1.5, in place of Basalt 0.7.2 with Qwen3.8-Flash-Next.
-- **Later state:** Release 0.6.1 replaced this release later on 2026-12-24 (`docs/results/release-0.6.1-install.md`). The engine, the model and the settings below are still in use.
+- **Result:** Installed and running. The managers' dashboard has its new look. The booking page runs on the workstation, but no other device could open it at that time. The model engine is now Basalt 0.11.0 with Muse Glimmer 1.5, in place of Basalt 0.7.2 with Qwen3.8-Flash-Next.
+- **Later state:** Release 0.6.1 replaced this release later on 2026-12-24 (`docs/results/release-0.6.1-install.md`). The engine, the model and the settings below are still in use. That record also has the opening of the booking page and the first start of Basalt with the new rights of its folder.
 - **Sources:** the workstation was read over SSH between 10:05 and 10:20, without changing anything. What was not checked in that session is marked as reported.
 
 `<public-url>` stands for the https address of the service.
@@ -64,7 +64,7 @@ The booking page (D-62) is planned for a public server. Until then, the owner ha
 | Start | The scheduled task "IRL Booking Page" at startup, as `LOCAL SERVICE`, without elevated rights |
 | Listener | `127.0.0.1:8790` only, about 33 MB of memory |
 | On the workstation | `/book` answers 200. |
-| Through `<public-url>` | `/book` answers 404, because `tailscale serve` has no path to it yet. The service logs `booking_site.unreachable` with `status 404`. |
+| Through `<public-url>` | At the time of this record, `/book` answered 404, because `tailscale serve` had no path to it, and the service logged `booking_site.unreachable` with `status 404`. Since 13:50 it works (`docs/results/release-0.6.1-install.md`). |
 
 No booking has been made through the page.
 
@@ -83,15 +83,15 @@ No booking has been made through the page.
 
 ## Observations
 
-- **O-1.** Basalt and its model packs lie in a folder at the root of the drive. It had the rights that Windows gives such a folder, so every local account, the engine's own account included, could change the engine and the model files. The design gives that account read and execute access only (section 13.1 of `ARCHITECTURE.md`). **Corrected later on the same day:** the entry for "Authenticated Users" was removed from the folder, and the rights that it inherited from the drive were made its own. A test without administrator rights could write a file there before the change and was refused after it, and could still read the configuration. Basalt kept running with the model loaded. It has not been started again since, so a start with the new rights is still to be seen. The old rights are saved in `C:\Basalt\rights-before-2026-12-24.txt`.
+- **O-1.** Basalt and its model packs lie in a folder at the root of the drive. It had the rights that Windows gives such a folder, so every local account, the engine's own account included, could change the engine and the model files. The design gives that account read and execute access only (section 13.1 of `ARCHITECTURE.md`). **Corrected later on the same day:** the entry for "Authenticated Users" was removed from the folder, and the rights that it inherited from the drive were made its own. A test without administrator rights could write a file there before the change and was refused after it, and could still read the configuration. Basalt kept running with the model loaded. It was started again at 13:51 with the new rights, without a problem (`docs/results/release-0.6.1-install.md`). The old rights are saved in `C:\Basalt\rights-before-2026-12-24.txt`.
 - **O-2.** The restarts on this day interrupted the week in use again (Step 47 of `docs/runbooks/phase-5-acceptance.md`, V-13). The owner accepted this. The week has to start again.
 - **O-3.** The program that listens on port 8080 appears as `python`, because Basalt's server is a Python program that `basalt.exe` starts. The engine is a second `basalt.exe`.
 - **O-4.** An SSH session held a connection to the engine's port, which is the direct access of O-5 in `docs/results/release-0.5.0-install.md`. Requests that come this way do not pass the control service, so they need no turn and leave no usage record.
 
 ## Not done
 
-- The path of the booking page in `tailscale serve`, and the first booking through it.
+- The first booking through the booking page.
 - The checks of the engine on Basalt 0.11.0 with Muse Glimmer 1.5: the latency baseline, V-02, V-03, V-04, V-15 and V-26.
 - A reply near the output cap, and a conversation near the compaction point, in a real client.
-- The restart of Windows with the installed service (Step 18 of `docs/runbooks/phase-5-acceptance.md`), and a start of Basalt with the new rights of its folder (O-1).
+- The restart of Windows with the installed service (Step 18 of `docs/runbooks/phase-5-acceptance.md`).
 - The other open steps at the top of `docs/plans/review-fixes.md`.

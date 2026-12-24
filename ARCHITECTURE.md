@@ -1,6 +1,6 @@
 # IRL Agent: Architecture
 
-- **Status:** Phases 0 to 4 and the engineering half of phase 5 are built. Phases 1 to 5 have passed their acceptance runs on the workstation, except for the steps that each results file in `docs/results/` lists as not run. Release 0.6.1 was installed on the workstation on 2026-12-24 (`docs/results/release-0.6.1-install.md`), and only the owner uses it. The booking page is built and runs on the workstation, but no other device can open it yet. The network path for staff, its hostname and certificate, the reverse proxy, the pilot and the penetration test are not built or done. They wait for open questions (section 18).
+- **Status:** Phases 0 to 4 and the engineering half of phase 5 are built. Phases 1 to 5 have passed their acceptance runs on the workstation, except for the steps that each results file in `docs/results/` lists as not run. Release 0.6.1 was installed on the workstation on 2026-12-24 (`docs/results/release-0.6.1-install.md`), and only the owner uses it. The booking page is built and runs on the workstation for now. Only devices in the owner's private network can open it. The network path for staff, its hostname and certificate, the reverse proxy, the pilot and the penetration test are not built or done. They wait for open questions (section 18).
 - **Last updated:** 2026-12-24
 - **Name:** The client is called "IRL Agent", and its command is `irl` (D-56, Proposed).
 
@@ -542,7 +542,7 @@ The hostname will appear in public certificate logs. That is acceptable. The des
 | `tailscale serve`, until rollout | An https address in the owner's Tailscale network | Devices in that network |
 | Control service | Loopback (`127.0.0.1:8787`) | The reverse proxy, and `tailscale serve` until rollout |
 | Detailed health check of the control service | Loopback (`127.0.0.1:8788`) | Programs on the workstation |
-| Booking page, until it moves to the rented server | Loopback (`127.0.0.1:8790`) | Programs on the workstation. `tailscale serve` has no path to it yet. |
+| Booking page, until it moves to the rented server | Loopback (`127.0.0.1:8790`) | `tailscale serve`, which passes `/book` on to it |
 | Basalt | Loopback (`127.0.0.1:8080`) | The control service, with an API key. One computer of the owner, through an SSH tunnel (section 12.5). |
 | Database | A file | The control service |
 
@@ -980,7 +980,7 @@ Proposed.
 
 Staff can book from a phone or any other browser, on campus or off it (D-62). That the page exists, that it runs on a server the lab already rents, and that the workstation only makes outgoing requests are Confirmed. The other details in this section are Proposed.
 
-**Where it runs today.** The page is built, and it is not on a public server yet. On 2026-12-23 the owner decided to run it on the workstation for now, for the owner's private network only. It listens on loopback there. No other device can open it yet, because `tailscale serve` has no path to it, and no booking has been made through it (`docs/results/release-0.6.0-install.md`). The diagram shows the plan.
+**Where it runs today.** The page is built, and it is not on a public server yet. On 2026-12-23 the owner decided to run it on the workstation for now, for the owner's private network only. It listens on loopback there. Since 2026-12-24, `tailscale serve` passes `/book` on to it, so the devices in that network can open it. No booking has been made through it yet (`docs/results/release-0.6.1-install.md`). The diagram shows the plan.
 
 ```mermaid
 flowchart LR
@@ -1216,7 +1216,7 @@ Everything on the workstation runs as a native Windows service or task. No conta
 
 **The Basalt account** is a standard local account, a member of Users only. It holds the right "Log on as a batch job". It can read the API key file. It can change its own run folder, which holds the console log, and its own profile, where Basalt writes the engine log in the model's cache folder. Only administrators and SYSTEM can change the start script. The scheduled task, the account, the start script and the key file still carry the names they had under Strata.
 
-By design, the account has only read and execute access to the Basalt folder, its virtual environment, its configuration and the model packs, which lie in a shared folder under `%ProgramData%` (Proposed). The rights are in place since 2026-12-24. The folder is another one, at the root of the system drive and outside the owner's profile. The Basalt account can change only its subfolder `state` and a few Python cache files that it made there earlier. Other local accounts can read the folder. Basalt has not been started again since the change (`docs/results/release-0.6.0-install.md`, O-1).
+By design, the account has only read and execute access to the Basalt folder, its virtual environment, its configuration and the model packs, which lie in a shared folder under `%ProgramData%` (Proposed). The rights are in place since 2026-12-24. The folder is another one, at the root of the system drive and outside the owner's profile. The Basalt account can change only its subfolder `state` and a few Python cache files that it made there earlier. Other local accounts can read the folder. Basalt was started again with these rights on the same day, without a problem (`docs/results/release-0.6.1-install.md`).
 
 The task runs with "Run with highest privileges", as Strata's task did, because Strata's documentation measures a model load about 30 times slower under the defaults. For a standard account this adds no administrator rights. Whether Basalt needs the setting has not been checked.
 
