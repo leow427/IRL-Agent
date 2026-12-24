@@ -242,6 +242,15 @@ test("PA-436: 20 unmatched attempts within 24 hours raise the sign-in alert once
   expect(listAlerts(t.ctx)[0]!.text).toStartWith("23 sign-in attempts within 24 hours");
 });
 
+test("attempts on the booking page with a student ID that no account has count toward the same alert", async () => {
+  await install();
+  guess(10);
+  for (let i = 0; i < 10; i++) recordSecurityEvent(t.ctx.db, t.clock, "browser_no_match", null);
+  await minute();
+  expect(rows()).toEqual(["enroll_failures open"]);
+  expect(listAlerts(t.ctx)[0]!.text).toStartWith("20 sign-in attempts within 24 hours");
+});
+
 test("PA-436: marked read, the alert stays quiet for the same attempts and comes back for 20 more", async () => {
   guess(25);
   await install();

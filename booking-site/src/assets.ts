@@ -117,7 +117,9 @@ ${GATE_CSS}
 .gate h2 { margin-bottom: 0.5rem; }
 .gate form { display: grid; gap: 0.5rem; }
 .gate label { color: var(--soft); }
-.gate #code { height: 3.25rem; padding: 0 0.75rem; font-size: 1.5rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.gate input { height: 3.25rem; padding: 0 0.75rem; font-size: 1.5rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.gate details { margin-top: 1.25rem; }
+.gate summary { padding: 0.625rem 0; color: var(--act); }
 .gate form button { justify-self: start; margin-top: 0.5rem; }
 kbd { font: inherit; font-weight: 600; color: var(--figure); }
 

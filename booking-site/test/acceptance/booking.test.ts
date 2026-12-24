@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { removeDevice } from "../../../service/src/identity/devices";
+import { seedDevice, seedUser } from "../../../service/test/support/harness";
 import { seedBooking } from "../../../service/test/support/sharing-harness";
 import { flush } from "../../../service/test/support/wait";
 import { ANSWER_WAIT_MS } from "../../src/relay";
@@ -42,6 +43,47 @@ test("a person signs in with a code, books a time, sees it, cancels it and signs
   await browser.submit("sign-out");
   expect(browser.cookie()).toBe("");
   expect(browser.text()).toContain("type /browser");
+});
+
+test("a person signs in with only a student ID, without any laptop, and books", async () => {
+  const user = seedUser(lab.t.ctx, { displayName: "Person A", studentId: "0000001" });
+  const browser = createBrowser(lab);
+  await browser.go("/book");
+  expect((await browser.submit("sign-in", { student_id: " 0000001 " })).status).toBe(200);
+  expect(browser.text()).toContain("Person A");
+  const start = lab.t.clock.now() + 2 * HOUR;
+  await browser.submit("book", { start: new Date(start).toISOString(), end: new Date(start + HOUR).toISOString() });
+  expect(bookings()).toEqual([{ owner_user_id: user.id, start_at: start, end_at: start + HOUR, state: "scheduled" }]);
+  await browser.submit("sign-out");
+  expect(browser.cookie()).toBe("");
+});
+
+test("an admin's student ID is enough too, because the page has no admin functions", async () => {
+  seedUser(lab.t.ctx, { displayName: "Person A", studentId: "0000001", role: "admin" });
+  const browser = createBrowser(lab);
+  await browser.go("/book");
+  expect((await browser.submit("sign-in", { student_id: "0000001" })).status).toBe(200);
+  expect(browser.text()).toContain("Person A");
+});
+
+test("a student ID that nobody has, and that of a person who wants codes, get the same page and sign nobody in", async () => {
+  const user = seedUser(lab.t.ctx, { displayName: "Person A", studentId: "7000001", requireCode: true });
+  const { device } = seedDevice(lab.t.ctx, user.id);
+  const pages = [];
+  for (const student_id of ["7000001", "7000002"]) {
+    const browser = createBrowser(lab);
+    await browser.go("/book");
+    expect((await browser.submit("sign-in", { student_id })).status).toBe(401);
+    expect(browser.cookie()).toBe("");
+    expect(browser.text()).toContain("That student ID does not work here.");
+    expect(browser.html()).not.toContain(student_id);
+    pages.push(browser.html());
+  }
+  expect(pages[0]).toBe(pages[1]!);
+  // A code still signs in.
+  const browser = createBrowser(lab);
+  await browser.go("/book");
+  expect((await browser.submit("sign-in", { code: lab.code(device.id) })).status).toBe(200);
 });
 
 test("two people cannot book the same time: the second sees who has it, and keeps the page", async () => {

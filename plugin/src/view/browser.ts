@@ -10,5 +10,5 @@ export const BROWSER_COPY = {
   buttons: (n: number) => ["Sign in another", n === 1 ? "Sign it out" : "Sign them out"] as const,
   signedOut: (n: number) => `${browsers(n)} signed out.`,
   code: (url: string, code: string, expires: number, tz: string | null, now: number) =>
-    `Open ${url} on your phone or a computer and enter the code ${code}. It works once, until ${formatLabTime(expires, tz ?? "UTC", now)}${tz === null ? " UTC" : ""}.`,
+    `Open ${url} on your phone or a computer and sign in with your student ID or the code ${code}. The code works once, until ${formatLabTime(expires, tz ?? "UTC", now)}${tz === null ? " UTC" : ""}.`,
 } as const;

@@ -33,12 +33,11 @@ export function createBrowser(lab: Pick<Lab, "site" | "url">) {
   }
   /** Sends the form with this action as the page filled it in, with `over` typed or chosen. */
   function submit(action: string, over: Record<string, string> = {}, from?: string): Promise<Response> {
-    const form = [...html.matchAll(/<form method="post" action="([^"]+)"[^>]*>([\s\S]*?)<\/form>/g)].find((m) => m[1]!.endsWith(`/${action}`));
-    if (!form) throw new Error(`The page has no form for ${action}: ${html}`);
+    const form = [...html.matchAll(/<form method="post" action="([^"]+)"[^>]*>([\s\S]*?)<\/form>/g)].find((m) => m[1]!.endsWith(`/${action}`) && Object.keys(over).every((name) => m[2]!.includes(`name="${name}"`)));
+    if (!form) throw new Error(`The page has no form for ${action} with ${Object.keys(over).join(", ") || "any field"}: ${html}`);
     const fields: Record<string, string> = {};
     for (const m of form[2]!.matchAll(/<input ([^>]*)>/g)) fields[/name="([^"]+)"/.exec(m[1]!)![1]!] = /value="([^"]*)"/.exec(m[1]!)?.[1] ?? "";
     for (const m of form[2]!.matchAll(/<select [^>]*name="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g)) fields[m[1]!] = /<option value="([^"]*)" selected/.exec(m[2]!)?.[1] ?? "";
-    for (const name of Object.keys(over)) if (!(name in fields)) throw new Error(`The form for ${action} has no field ${name}`);
     return go(form[1]!, { method: "POST", body: new URLSearchParams({ ...fields, ...over }), origin: from });
   }
   return { go, submit, html: () => html, cookie: () => cookie, setCookie: (c: string) => void (cookie = c), text: () => html.replace(/<(head|select)[\s\S]*?<\/\1>/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") };

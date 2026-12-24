@@ -40,18 +40,27 @@ const gate = (body: Html) => html`<main class="gate">
 <div class="box">${body}</div>
 </main>`;
 
-export const signInPage = (base: string, problem?: string) =>
+/** `withCode` opens the second form, for a person who has just used it. */
+export const signInPage = (base: string, problem?: string, withCode = false) =>
   page(
     base,
     "Sign in to book the lab's machine",
     gate(html`${problemText(problem)}
 <h2>Book the lab's machine</h2>
+<form method="post" action="${base}/sign-in">
+<label for="student-id">Student ID</label>
+<input id="student-id" name="student_id" required maxlength="40" inputmode="numeric" pattern="\\s*[0-9]{5,12}\\s*" title="5 to 12 digits" autocomplete="off">
+<button type="submit">Sign in</button>
+</form>
+<details${withCode ? html` open` : ""}>
+<summary>Use a code instead</summary>
 <p>In IRL Agent on your laptop, type <kbd>/browser</kbd>. It shows a code that signs in this browser.</p>
-<form method="post" action="${base}/sign-in" class="code">
+<form method="post" action="${base}/sign-in">
 <label for="code">Code</label>
 <input id="code" name="code" required maxlength="40" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false">
 <button type="submit">Sign in</button>
-</form>`),
+</form>
+</details>`),
   );
 
 /** "Try again" opens the day and the choices that the person had. Nothing but plain values goes into its address. */

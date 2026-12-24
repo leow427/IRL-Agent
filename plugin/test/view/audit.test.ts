@@ -107,6 +107,7 @@ test("the other values of an action's details have words too", () => {
     ["maintenance.mode_changed", { details: { on: false } }, "Person A turned maintenance mode off."],
     ["project.updated", { target_id: "3", details: { active: true } }, "Person A restored project 3."],
     ["project.updated", { target_id: "3" }, "Person A saved project 3 with no change."],
+    ["browser.signed_in", { target_kind: "user", target_id: "1", details: { with_code: false } }, "Person A signed in a browser to the booking page with the student ID."],
   ];
   for (const [action, over, sentence] of rest) expect(say(entry(action, over))).toBe(sentence);
 });
