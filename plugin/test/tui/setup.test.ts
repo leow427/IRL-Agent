@@ -3037,7 +3037,7 @@ test("People: i sends a corrected student ID once, says that it was saved, and k
   // The field starts empty: the client does not have the stored ID.
   expect(d.shown.prompts[0] as unknown).toEqual({
     title: "Correct the student ID",
-    description: "The right student ID of Person C, 5 to 12 digits. The stored one cannot be shown. Their devices stay, and their unused codes are cancelled.",
+    description: "The right student ID of Person C, 5 to 12 digits. The stored one cannot be shown. Their devices stay. Their unused codes are cancelled, and browsers that signed in with a student ID are signed out.",
   });
   // While the prompt is open no key of the list acts.
   press("disable", "x");
