@@ -37,16 +37,43 @@ Settings use the format of OpenCode's `opencode.json`. The client reads `opencod
 
 - A setting that only `opencode.json` holds applies.
 - `model`, `websearch` and `experimental` keep the shipped values, because the shipped file sets them too. The model for a session is chosen in the client.
-- For `permissions`, the last matching rule applies, and the shipped rules come last. To change a shipped rule, set it for an agent. This example lets the Build agent run `git status` without a question:
+- For `permissions`, the last matching rule applies, and the shipped rules come last. To change a shipped rule, set it for an agent. This example lets the Build agent run `git push` without a question:
 
   ```json
   {
     "agents": {
       "build": {
-        "permissions": [{ "action": "shell", "resource": "git status", "effect": "allow" }]
+        "permissions": [{ "action": "shell", "resource": "git push *", "effect": "allow" }]
       }
     }
   }
   ```
 
-Such a rule removes a question that protects the laptop it is set on. The limits of the IRL service do not change, because the service enforces them itself.
+Such a rule for "allow" removes a question that protects the laptop it is set on. The limits of the IRL service do not change, because the service enforces them itself.
+
+## Choose which commands ask first
+
+From release 0.6.2 on, the agent runs commands in the project without a question. It still asks before a command that does one of these:
+
+- deletes files or discards changes, such as `rm`, `del` or `git reset --hard`
+- runs `git push`
+- uses administrator rights, such as `sudo`
+- names a web address, a folder outside the project, or `.opencode`
+
+In a question, "Always allow" settles later questions of the same kind for that project. Up to release 0.6.1, every command asks.
+
+The questions guard against mistakes. A script that a command starts can still do any of these things without a question, so read what the agent runs in a project from an unknown source.
+
+- **A question before every command.** Add this rule to `opencode.json`, and repeat it for each other agent in use, such as `general` or `plan`:
+
+  ```json
+  {
+    "agents": {
+      "build": {
+        "permissions": [{ "action": "shell", "resource": "*", "effect": "ask" }]
+      }
+    }
+  }
+  ```
+
+- **No questions at all.** Start the client with `irl --auto` for one session, or open `/settings` in the client and set `Permissions` to `auto accept`, which `irl-update` keeps. It then answers every question with yes, including those before deleting files.

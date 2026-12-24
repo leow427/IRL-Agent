@@ -1,6 +1,6 @@
-import { appendFile, realpath, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { appendFile, realpath, stat, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import nodePath, { isAbsolute, join, parse } from "node:path";
 import { AckAlertsRequest, AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest, HARDWARE_WINDOWS, USAGE_DAYS, type ViewerLinkResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { z } from "zod";
@@ -17,6 +17,7 @@ import { createMemory, TOOL_NAME } from "../core/memory/tool";
 import { entersOpencodeFolder, leavesWorktreeFolder } from "../core/session-move";
 import { createAccount, type Refusal } from "../core/sign-in";
 import { notifyToToast } from "../core/notify";
+import { outsideFolders } from "../core/outside-folders";
 import { createProfile } from "../core/profile";
 import { createProjectChoice } from "../core/project";
 import { projectInstructions } from "../core/project-instructions";
@@ -33,7 +34,7 @@ import { callOp, type RpcOpTable } from "./ops";
 import { readOptions } from "./options";
 
 /** The parts of OpenCode's server context the plugin uses, which the fake host implements. */
-export type HostContext = Pick<Plugin.Context, "session" | "tool" | "model" | "shell" | "rpc" | "options" | "location" | "app" | "event">;
+export type HostContext = Pick<Plugin.Context, "session" | "tool" | "model" | "shell" | "permission" | "rpc" | "options" | "location" | "app" | "event">;
 
 export interface ServerDeps {
   clock: Clock;
@@ -614,6 +615,17 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       const claude = event.options.claudeCodeInstructions;
       if (typeof claude === "string") event.options.claudeCodeInstructions = [claude, text].filter(Boolean).join("\n\n");
     };
+    /**
+     * The folders a command may use: the session's, its project's, and OpenCode's own scratch folder, which plain
+     * OpenCode allows too. A project outside any repository has the root of the drive as its folder.
+     */
+    const commandRoots = async () => {
+      const { directory, project } = ctx.location;
+      const own = [directory, ...(parse(project.directory).root === project.directory ? [] : [project.directory])];
+      const scratch = [join(tmpdir(), "opencode"), ...(deps.platform === "win32" ? [] : ["/tmp/opencode"])];
+      const roots = [...own, ...scratch];
+      return [...new Set([...roots, ...(await Promise.all(roots.map((root) => realpath(root).catch(() => root))))])];
+    };
     const hooks = await Promise.all([
       // The kinds of request that can carry OpenCode's own instructions. Registered before the profile's hook.
       ctx.session.hook("context", addProjectInstructions),
@@ -691,6 +703,11 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       // PA-77: no title request reaches the service.
       ctx.session.hook("title", (event) => void (event.result = titleFor(event.messages)), { providerID: IRL_PROVIDER }),
       ctx.shell.hook("create.before", (event) => restoreShellEnv(event.env)),
+      // An automation keeps its command and runs it later with nobody present, and OpenCode asks only when it is made.
+      // The rule that lets commands run must not answer that question.
+      ctx.permission.hook("evaluate", (event) => {
+        if (event.action === "shell" && event.metadata?.unattended === true && event.effect === "allow") event.effect = "ask";
+      }),
       // Owner decision of 2026-12-16: from inside .opencode/, a write there matches none of the shipped edit rules. A
       // thrown error refuses the call, and its message reaches the model. A direct call can carry the dotted name.
       ctx.tool.hook("execute.before", async (event) => {
@@ -698,6 +715,33 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         // PA-181: a worktree outside its folder could put a repository's plugin where OpenCode loads it.
         if (tool === "opencode_worktree_create" && leavesWorktreeFolder(event.input))
           throw new Error("IRL Agent does not create a worktree outside OpenCode's worktree folder. Use a name without `..`.");
+        // Owner decision of 2026-12-24: commands run without a question inside the project. For a path outside it,
+        // OpenCode's own question comes first, with its "Allow always". A refusal is thrown on and stops the call.
+        const command = (event.input as { command?: unknown } | null | undefined)?.command;
+        if (tool === "shell" && typeof command === "string") {
+          const workdir = (event.input as { workdir?: unknown }).workdir;
+          const folders = await outsideFolders(
+            { command, workdir: typeof workdir === "string" ? workdir : undefined },
+            {
+              directory: ctx.location.directory,
+              roots: await commandRoots(),
+              home: homedir(),
+              env: deps.env,
+              rules: nodePath,
+              look: (path) => stat(path).then((s) => (s.isDirectory() ? "folder" : "file"), () => null),
+            },
+          );
+          if (folders.length > 0)
+            await ctx.permission.assert({
+              sessionID: event.sessionID,
+              agent: event.agent,
+              action: "external_directory",
+              resources: folders,
+              save: folders,
+              source: { type: "tool", messageID: event.messageID, id: event.id },
+            });
+          return;
+        }
         if (tool !== "opencode_session_move") return;
         const other = (event.input as { sessionID?: unknown } | null | undefined)?.sessionID;
         const sessionID = typeof other === "string" ? other : event.sessionID;

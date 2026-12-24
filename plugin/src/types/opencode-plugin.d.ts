@@ -252,6 +252,25 @@ declare module "@opencode/plugin" {
       remove(providerID: string, modelID: string): void;
     }
 
+    interface PermissionAssert {
+      readonly sessionID: string;
+      readonly agent?: string;
+      readonly action: string;
+      readonly resources: readonly string[];
+      /** What "Allow always" saves. */
+      readonly save?: readonly string[];
+      readonly source?: { readonly type: "tool"; readonly messageID: string; readonly id: string };
+    }
+
+    interface PermissionEvaluation {
+      readonly sessionID: string;
+      readonly agent?: string;
+      readonly action: string;
+      readonly resources: readonly string[];
+      readonly metadata?: Readonly<Record<string, unknown>>;
+      effect: "allow" | "ask" | "deny";
+    }
+
     interface ShellCreateBefore {
       command: string;
       cwd: string;
@@ -347,6 +366,15 @@ declare module "@opencode/plugin" {
         readonly reload: () => Promise<void>;
       };
       readonly shell: { readonly hook: Hooks<{ readonly "create.before": ShellCreateBefore }> };
+      readonly permission: {
+        /** Runs after the rules and the saved answers are read, and can change their effect. */
+        readonly hook: Hooks<{ readonly evaluate: PermissionEvaluation }>;
+        /**
+         * Checks the session's permission rules, and asks the person when they say so. It rejects when the call must not
+         * run. The error of a plain refusal ends the agent's step, so it must be thrown on.
+         */
+        readonly assert: (input: PermissionAssert) => Promise<void>;
+      };
       readonly rpc: {
         readonly register: <const D extends Rpc.PortableDefinition>(definition: D, handlers: RpcHandlers<NoInfer<D>>) => Promise<RpcRegistration<D>>;
       };

@@ -224,7 +224,7 @@ Type `0000001` and press Enter twice. Expected: `Hello, Person B`, the welcome d
 
 **Step 23. Wait, take over and rejoin.**
 
-1. Window A: send `Run the shell command sleep 90, then tell me that it is done.` and choose `Allow once`.
+1. Window A: send `Run the shell command sleep 90, then tell me that it is done.` Up to release 0.6.1, choose `Allow once`. Later releases run it without a question.
 2. Window B: send `Reply with the single word ready.` Expected: the message waits with no question over it, and the status line reads `IRL · in use until <time> or later · you're 1st in line`. Window A reads `IRL · yours · 1 person waiting, <m:ss> left`.
 3. Expected when the minute ends: Window B's message is answered without a key press, and Window B reads `IRL · yours · nobody waiting`. The project question then opens in Window B. Press Escape.
 4. Expected when the shell command ends: Window A shows the card `Your turn has ended`, `Your agent paused. Its next request is waiting.` and `It resumes once the machine is free for 5 minutes.`, and the status line `IRL · paused · your turn ended · press Enter to rejoin`.
@@ -239,7 +239,7 @@ Type `0000001` and press Enter twice. Expected: `Hello, Person B`, the welcome d
 
 **Step 23a. Let a paused agent resume by itself.** Nobody may join the queue or send a message during the wait, because each starts the 5 minutes again.
 
-1. Window A: send `Run the shell command sleep 90, then tell me that it is done.` and choose `Allow once`. Window B: send a short message at once. Expected: Window B's message is answered when Window A's turn ends, and Window A then shows the card `Your turn has ended`.
+1. Window A: send `Run the shell command sleep 90, then tell me that it is done.` Up to release 0.6.1, choose `Allow once`. Later releases run it without a question. Window B: send a short message at once. Expected: Window B's message is answered when Window A's turn ends, and Window A then shows the card `Your turn has ended`.
 2. Window B: `/release`, then `End my turn`. Note the time. Expected: Window B reads `IRL · free · nothing booked`, and Window A keeps its card.
 3. Press nothing in either window. Expected 5 minutes after the release: the card closes, Window A's agent finishes its answer, and Window A reads `IRL · yours · nobody waiting`.
 

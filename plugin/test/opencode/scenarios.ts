@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OPEN_QUESTION } from "../../../client/src/install";
 import { chunk, type Lab, reply, startLab } from "./lab";
@@ -316,6 +316,72 @@ export const scenarios: Record<string, Scenario> = {
     },
     { admin: true },
   ),
+
+  /**
+   * The shipped rules on the agent's commands. One in the project runs at once. One that deletes, pushes, names a folder
+   * outside the project or is stored for later asks first, and a refusal stops it. "Always allow" for a folder lasts.
+   */
+  commands: scenario(async (x) => {
+    const { lab } = x;
+    const { one, two } = x.laptop;
+    const w = x.open();
+    await w.lineShows("free");
+    let calls = 0;
+    /** The agent calls a tool, and `then` waits for what comes of it. */
+    const agent = async (name: string, args: object, then: (answered: () => boolean) => Promise<unknown>) => {
+      const before = lab.toolResults;
+      const call = { index: 0, id: `call_command_${++calls}`, type: "function", function: { name, arguments: JSON.stringify(args) } };
+      lab.engineOnce = () =>
+        new Response(chunk({ role: "assistant", tool_calls: [call] }) + chunk({}, "tool_calls") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+      await w.send(`prompt number ${calls}`);
+      await then(() => lab.toolResults === before + 1);
+    };
+    const shell = (command: string) => ["shell", { command, description: "a command of the check" }] as const;
+    const asks = () => w.text().includes("Permission required");
+    const runs = (answered: () => boolean) =>
+      until("the end of a command that asks nothing", () => {
+        expect(!asks(), "no question");
+        return answered();
+      });
+    const refuse = async () => {
+      await until("a question", asks);
+      if (process.env.SHOW) console.log(w.screen());
+      w.keys("Escape");
+      await until("the end of the question", () => !asks());
+    };
+    const refused = async (answered: () => boolean) => {
+      await refuse();
+      expect(!answered(), "that the agent stops after a refusal");
+    };
+    const allowedAlways = async (answered: () => boolean) => {
+      await until("a question", asks);
+      w.keys("Right", "Enter");
+      await until("the end of the command", answered);
+    };
+    writeFileSync(join(one, "keep.txt"), "keep");
+    writeFileSync(join(two, "other.txt"), "other");
+
+    await agent(...shell("echo made > made.txt && cat made.txt 2>/dev/null"), runs);
+    expect(readFileSync(join(one, "made.txt"), "utf8") === "made\n", "the file that the command wrote");
+    await agent(...shell("ls && rm keep.txt"), refused);
+    expect(existsSync(join(one, "keep.txt")), "the file that the refused command would delete");
+    await agent(...shell("git push"), refused);
+
+    const copy = shell("cp ../two/other.txt copy.txt");
+    await agent(...copy, refused);
+    expect(!existsSync(join(one, "copy.txt")), "no copy of the file outside the project");
+    await agent(...copy, allowedAlways);
+    expect(existsSync(join(one, "copy.txt")), "the copy, once the folder is allowed");
+    await agent(...shell("cat ../two/other.txt"), runs);
+
+    const later = { name: "later", trigger: { type: "every", every: "1 hour" }, action: { type: "shell", command: "echo later" } };
+    // The refusal goes to the script, and the agent reads it as the script's result.
+    await agent("execute", { code: `return await tools.automation.create(${JSON.stringify(later)})` }, async (answered) => {
+      await refuse();
+      await until("the script's result", answered);
+      expect(JSON.stringify(lab.asked.at(-1)!.messages.at(-1)).includes("Permission.DeclinedError"), "that nothing was stored");
+    });
+  }),
 
   /** The installer put the client there. `irl-update` asks while a request waits in an open window. */
   update: scenario(async (x) => {
