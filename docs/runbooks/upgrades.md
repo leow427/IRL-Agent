@@ -247,7 +247,7 @@ The version, the model and the settings in use are in `docs/results/release-0.6.
 | `<start-script>` | The script that `<engine-task>` runs. It names `<engine-dir>`, `<engine-config>` and the file with the API key | `C:\ProgramData\irl-agent\start-strata.ps1` |
 | `<engine-run-dir>` | The folder of the console log `serve-console.log` | `C:\ProgramData\irl-agent\run` |
 
-Every local account can change the files in `C:\Basalt`. Section 13.1 asks for a folder that the Basalt account can only read and execute, and this is still to be done.
+Only administrators and SYSTEM can change the files in `C:\Basalt`, so the steps on them need an elevated window. The Basalt account can read and execute them, and can change only the subfolder `state`. A new folder inside `C:\Basalt` inherits these rights. A folder that is moved there from another place on the same drive keeps its old rights, so unpack or copy a new version there and do not move it.
 
 1. Read the release notes. Download `basalt-v<X.Y.Z>-windows-x64.zip`, record its SHA-256, and unpack it into a **new** `<engine-dir>` beside the old one. Build its virtual environment there with `uv`, and check it. This changes nothing that runs.
 
