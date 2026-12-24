@@ -140,6 +140,7 @@ IRL-Agent/
 ├── WORKFLOW.md       How each task is built and reviewed
 ├── package.json      Bun workspaces and the root scripts
 ├── .github/          CI on Linux and Windows: typecheck, tests and dependency audit, also every Monday
+├── demos/            Results of coding tasks given to the agent, with how each was checked
 ├── docs/
 │   ├── plans/        Build plans and the Phase 1 progress record
 │   ├── results/      Workstation test results and their data
