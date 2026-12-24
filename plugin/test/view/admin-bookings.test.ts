@@ -268,7 +268,7 @@ test("a name with a newline or a tab forges no line of the list or of a question
 });
 
 test("PA-423: a phase, a turn or a booking of a later release is not called free, named wrongly or over", () => {
-  const MISMATCH = "The versions of this client and the lab service do not match. Run irl-update in a terminal.";
+  const MISMATCH = "The versions of this client and the lab service do not match. Start irl again, or run irl-update.";
   const now = (s: Parameters<typeof nowLine>[0], mismatch = false) => nowLine(s, TZ, NOW, [], null, mismatch);
   expect(now(status({ machine: { phase: "unknown" } }))).toBe(`Now: not known. ${MISMATCH}`);
   expect(now(null)).toBe("Now: not known.");

@@ -2,7 +2,7 @@
 
 This guide is for staff. It covers macOS, Linux and Windows. `https://<host>` stands for the address of the lab's service, which the admins give out.
 
-**One rule:** the line under "Install" is for the first install only. After that, update with `irl-update` and never run the line again. The first install trusts the service that sends it. `irl-update` trusts only the release keys that are already on the laptop, so it also protects the laptop when the workstation itself has been tampered with (PA-318).
+**One rule:** the line under "Install" is for the first install only. After that, the client updates itself, or with `irl-update`. Never run the line again. The first install trusts the service that sends it. An update trusts only the release keys that are already on the laptop, so it also protects the laptop when the workstation itself has been tampered with (PA-318).
 
 ## Before the install
 
@@ -54,6 +54,18 @@ The client lies in `~/.irl-agent`, or in `%LOCALAPPDATA%\irl-agent` on Windows.
 
 ## Update
 
+`irl` updates itself. Each time it starts, it looks for a newer release of the lab, installs it and opens the new version. It asks nothing. The sign-in, the conversations and the personal settings stay.
+
+**A laptop on release 0.6.2 or older needs one last update by hand.** Close `irl` and run `irl-update` once, as described below. Later releases update by themselves.
+
+- During an update, `irl` shows `Updating IRL Agent to <version>. Press Ctrl+C to skip it this time.` The download can take a minute or longer. After Ctrl+C the installed version opens, and the next start tries again. On Windows, answer `N` to `Terminate batch job (Y/N)?` to open it.
+- While another `irl` is open on the laptop, nothing is installed. Close every `irl`, also those in VS Code, and start it again.
+- Commands such as `irl run` and `irl mini` never update.
+- If the service does not answer, the installed version opens after 4 seconds at most.
+- If an update fails, one line says why, and the installed version opens.
+
+To update by hand, for example when starting `irl` again did not help:
+
 ```
 irl-update
 ```
@@ -66,7 +78,7 @@ To go back to the version before the last update, which needs no network:
 irl-update --previous
 ```
 
-`irl-update` then returns to the newest release.
+The laptop then stays on that version, also when `irl` starts, until the lab publishes a newer release than the one it left. `irl-update` returns to the newest release at once. After going back to release 0.6.2 or older, `irl` no longer updates itself, and only `irl-update` does.
 
 When the lab's service has moved to a new address, run this once with the address from an admin (PA-341):
 
@@ -97,6 +109,8 @@ Do this only when an admin asks for it, in person or in a message that does not 
 
 ## When something fails
 
+An automatic update shows the same messages after `IRL Agent was not updated.`, and the installed version then opens. Do what the table says for the message.
+
 | Message | What to do |
 |---|---|
 | `The release signature did not verify.` | **Stop and tell an admin.** Do not try another way to install. The admin knows whether the release keys were replaced. |
@@ -106,9 +120,11 @@ Do this only when an admin asks for it, in person or in a message that does not 
 | `ssh-keygen did not finish the signature check in time.` | Run `irl-update` in a terminal on the laptop itself, not over SSH. If it comes back, tell an admin. |
 | `The downloaded OpenCode archive does not match the checksum in pin.json.` | **Stop and tell an admin.** |
 | `The lab's release ... is older than this installation` | Tell an admin. The installed client stays as it is. |
+| `IRL Agent was opened in another window, so it was not updated.` | Nothing. The next start tries again when no other `irl` is open. |
+| `Another window is updating IRL Agent. This one waits for it.` | Wait. `irl` opens when the other update has ended. |
 | The service cannot be reached, or an answer of `404`, which Windows shows as `Not found.` | Check the address and the network. If both are right, tell an admin. |
 
-After each of these messages nothing has been installed or changed. An admin who is told about a signature or checksum failure treats the workstation as possibly tampered with until the cause is known.
+After each of these messages this command has installed or changed nothing. An admin who is told about a signature or checksum failure treats the workstation as possibly tampered with until the cause is known.
 
 ### When `irl` cannot reach the lab
 

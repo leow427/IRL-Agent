@@ -389,7 +389,7 @@ test("PA-423: a status that cannot be read, from the stream or a poll, says that
   s.t.sharing.hub.closeAll();
   s.t.clock.advance(40_000);
   await advanceUntil(s.t.clock, async () => (push({ type: "status", status: { machine: "of another shape" } }), (await snapshot()).service === "mismatch"));
-  expect(await line()).toBe("IRL · client and service versions do not match · run irl-update");
+  expect(await line()).toBe("IRL · client and service versions do not match · start irl again");
 
   // An event of an unknown type changes nothing, and a status that can be read ends it.
   const good = (await (await s.t.app.request("/api/client/status", { headers: { authorization: `Bearer ${s.a.key}` } })).json()) as object;

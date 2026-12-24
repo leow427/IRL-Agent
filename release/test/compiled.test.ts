@@ -1,14 +1,16 @@
 /** The programs of a release, compiled for this computer. Inside them every path of their own source is virtual. */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { platformName } from "../../client/src/home";
+import { launcherName, opencodeName, platformName } from "../../client/src/home";
+import { type Pin, zip } from "../../client/src/setup";
 import { formatManifest } from "../../shared/src/release/manifest";
 import { parseAllowedSigners } from "../../shared/src/release/verify";
 import { spawnRun } from "../../shared/src/run";
 import { compile, INSTALLER, SERVICE_PROGRAMS } from "../src/build";
+import { missing } from "./support";
 
 const ROOT = join(import.meta.dir, "../..");
 const SLOW = 60_000;
@@ -47,8 +49,8 @@ async function program(entry: string, name: string): Promise<string> {
   await compile(quiet, { entry, outfile, target: "bun", work: join(dir, "work") });
   return outfile;
 }
-async function start(cmd: string[]) {
-  const child = Bun.spawn(cmd, { cwd: dir, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+async function start(cmd: string[], windowsVerbatimArguments = false) {
+  const child = Bun.spawn(cmd, { cwd: dir, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsVerbatimArguments });
   const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   expect(existsSync(join(dir, "preloaded"))).toBe(false);
   return { code, out, err };
@@ -138,3 +140,82 @@ test.skipIf(!Bun.which("ssh-keygen"))("the compiled installer holds the pin and 
     await server.stop(true);
   }
 }, SLOW);
+
+test.skipIf(!Bun.which("ssh-keygen") || missing !== "")("D-64: a real launcher updates the client of one compiled installer with that of the next, and opens it with the same arguments", async () => {
+  const lab = join(dir, "lab");
+  mkdirSync(lab);
+  const key = join(lab, "key");
+  const keygen = async (...args: string[]) => expect((await spawnRun("ssh-keygen", args)).status).toBe(0);
+  await keygen("-q", "-t", "ed25519", "-N", "", "-C", "", "-f", key);
+  const signers = `irl-release ${readFileSync(`${key}.pub`, "utf8").trim()}\n`;
+  const platform = platformName(process.platform, process.arch);
+  const served = new Map<string, Uint8Array>();
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (req) => {
+      const body = served.get(new URL(req.url).pathname);
+      return new Response(body as BodyInit | undefined, { status: body ? 200 : 404 });
+    },
+  });
+  try {
+    // In OpenCode's place: a program that prints its version and arguments.
+    const opencode = async (version: string) => {
+      if (process.platform !== "win32") return new TextEncoder().encode(`#!/bin/sh\necho "OpenCode ${version}"\nfor a in "$@"; do echo "[$a]"; done\n`);
+      const entry = join(lab, `opencode-${version}.ts`);
+      writeFileSync(entry, `console.log(["OpenCode ${version}", ...process.argv.slice(2).map((a) => "[" + a + "]")].join("\\n"));`);
+      return readFileSync(await program(entry, `opencode-${version}`));
+    };
+    // The repository's own installer, with another version, key and pin, and with this server in the place of GitHub.
+    const publish = async (version: string, opencodeVersion: string) => {
+      const source = join(lab, version);
+      for (const path of ["client/src", "client/config", "client/launcher", "client/pin.json", "shared", "release/allowed_signers"]) cpSync(join(ROOT, path), join(source, path), { recursive: true, filter: (from) => !from.includes("node_modules") });
+      const archive = zip({ [opencodeName(process.platform)]: await opencode(opencodeVersion) });
+      served.set(`/opencode/v${opencodeVersion}/opencode.zip`, archive);
+      const pin: Pin = { irl_version: version, opencode: { version: opencodeVersion, assets: { [platform]: { file: "opencode.zip", sha256: createHash("sha256").update(archive).digest("hex") } } } };
+      writeFileSync(join(source, "client/pin.json"), JSON.stringify(pin));
+      writeFileSync(join(source, "release/allowed_signers"), signers);
+      const setup = readFileSync(join(source, "client/src/setup.ts"), "utf8");
+      const github = "https://github.com/anomalyco/opencode/releases/download";
+      expect(setup).toContain(github);
+      writeFileSync(join(source, "client/src/setup.ts"), setup.replace(github, `http://127.0.0.1:${server.port}/opencode`));
+      const installer = await program(join(source, INSTALLER), `irl-install-${version}`);
+      const files = new Map<string, Uint8Array>([[`client/${platform}/irl-install${exe}`, readFileSync(installer)], ["client/plugin/server.js", new TextEncoder().encode(`// ${version}`)], ["trust/allowed_signers", new TextEncoder().encode(signers)]]);
+      for (const path of ["client/config/opencode.jsonc.template", "client/config/cli.json", "client/launcher/irl", "client/launcher/irl.cmd"]) files.set(path, readFileSync(join(source, path)));
+      const manifest = join(source, "release.txt");
+      const listed = [...files].map(([path, data]) => ({ path, sha256: createHash("sha256").update(data).digest("hex") }));
+      writeFileSync(manifest, formatManifest({ version, commit: "0".repeat(40), opencode: opencodeVersion, schema: 1, files: listed }));
+      await keygen("-Y", "sign", "-f", key, "-n", "irl-release", manifest);
+      for (const [path, data] of files) served.set(`/install/releases/${version}/${path}`, data);
+      served.set(`/install/releases/${version}/release.txt.sig`, readFileSync(`${manifest}.sig`));
+      served.set("/install/release.txt", readFileSync(manifest));
+      return { installer, manifest };
+    };
+
+    const home = join(lab, "Person A", "irl-agent");
+    mkdirSync(home, { recursive: true });
+    // As after the questions of a first install, which would change the PATH of the person who runs this test on Windows.
+    writeFileSync(join(home, "install.json"), JSON.stringify({ version: "0.0.1", opencode: "0.0.1", service_url: "http://127.0.0.1:1", platform, vscode: false, previous: null }));
+    const first = await publish("1.0.0", "2.0.0");
+    chmodSync(first.installer, 0o755);
+    expect(await start([first.installer, "--service", `http://127.0.0.1:${server.port}`, "--manifest", first.manifest, "--signature", `${first.manifest}.sig`, "--home", home])).toMatchObject({ code: 0, err: "" });
+
+    const irl = async () => {
+      const launcher = join(home, "bin", launcherName(process.platform));
+      const typed = [`${process.env.SystemRoot}\\System32\\cmd.exe`, "/d", "/s", "/c", `""${launcher}" --continue "two words""`];
+      const r = await start(process.platform === "win32" ? typed : [launcher, "--continue", "two words"], process.platform === "win32");
+      return { ...r, out: r.out.trim().split(/\r?\n/) };
+    };
+    const opened = (version: string) => [`OpenCode ${version}`, "[--standalone]", "[--continue]", "[two words]"];
+    expect(await irl()).toEqual({ code: 0, out: opened("2.0.0"), err: "" });
+    await publish("1.1.0", "2.1.0");
+    const updated = await irl();
+    expect(updated).toMatchObject({ code: 0, out: opened("2.1.0") });
+    expect(updated.err.trim().split(/\r?\n/)).toEqual(["Updating IRL Agent to 1.1.0. Press Ctrl+C to skip it this time.", "IRL Agent 1.1.0 is installed."]);
+    expect(JSON.parse(readFileSync(join(home, "install.json"), "utf8"))).toMatchObject({ version: "1.1.0", previous: { version: "1.0.0" } });
+    expect(readFileSync(join(home, "bin", `irl-update${exe}`)).equals(served.get(`/install/releases/1.1.0/client/${platform}/irl-install${exe}`)!)).toBe(true);
+    expect(await irl()).toEqual({ code: 0, out: opened("2.1.0"), err: "" });
+  } finally {
+    await server.stop(true);
+  }
+}, 2 * SLOW);

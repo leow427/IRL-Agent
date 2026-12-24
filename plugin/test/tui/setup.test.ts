@@ -5145,7 +5145,7 @@ test("PA-402: the answer about a folder's project goes to that folder's instance
 });
 
 test("PA-423: with values of a later release no key joins the queue, cancels a booking, changes an account or edits a setting", async () => {
-  const MISMATCH = "The versions of this client and the lab service do not match. Run irl-update in a terminal.";
+  const MISMATCH = "The versions of this client and the lab service do not match. Start irl again, or run irl-update.";
   const { d } = await withBookings([booking(1, "Person B", at(-HOUR), at(2 * HOUR), { yours: true, state: "unknown" })]);
   const LEFT = { message: `This client does not know the state of this booking, so it was left as it is. ${MISMATCH}`, variant: "error" };
   d.command("irl.queue");
@@ -5190,9 +5190,9 @@ test("PA-423: with values of a later release no key joins the queue, cancels a b
   b.press("cancel", "x");
   expect(b.d.shown.toasts).toEqual([{ message: `This client does not know the state of this booking. ${MISMATCH}`, variant: "error" }]);
   expect(b.changes()).toEqual([]);
-  expect(b.text()).not.toContain("Run irl-update");
+  expect(b.text()).not.toContain("run irl-update");
   b.d.send(state({ service: "mismatch", status: null, account: { userId: 2, displayName: "Person B", role: "admin", limitedUntil: null } }));
-  expect(b.text()).toContain("Run irl-update");
+  expect(b.text()).toContain("run irl-update");
   b.d.cleanup();
 
   const odd = { key: "lab.days", label: "Lab days", value: { days: [1] }, default: { days: [] }, unit: null, schema: { type: "object" } };

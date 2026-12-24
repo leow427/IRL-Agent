@@ -48,7 +48,7 @@ test("every row of the status line table, first match wins", () => {
     [line(state({ service: "not_started", status: null, account: null })), "IRL · not started by the irl command"],
     [line(state({ service: "connecting", status: null })), "IRL · connecting to the lab service"],
     [line(state({ service: "signed_out", status: null, account: null })), "IRL · not signed in · send a message to sign in"],
-    [line(state({ service: "client_too_old", status: null })), "IRL · update needed · run irl-update"],
+    [line(state({ service: "client_too_old", status: null })), "IRL · update needed · start irl again"],
     [line(state({ service: "certificate", status: null })), "IRL · the lab's certificate was not accepted · retrying"],
     [line(state({ service: "unreachable", status: null, hold: { mode: "paused", count: 1 } })), "IRL · cannot reach the lab service · retrying"],
     [line(state({ hold: { mode: "paused", count: 1 }, status: status({ machine: { phase: "maintenance" } }) })), "IRL · paused · your turn ended · press Enter to rejoin"],
@@ -263,7 +263,7 @@ test("the line of `irl run` names who has the machine and the place in line, and
   ])
     expect(waitLine(s, NOW)).toBeNull();
   // PA-423: a request that waits without a status that can be read.
-  expect(waitLine(state({ hold, service: "mismatch", status: null }), NOW)).toBe("IRL · client and service versions do not match · run irl-update");
+  expect(waitLine(state({ hold, service: "mismatch", status: null }), NOW)).toBe("IRL · client and service versions do not match · start irl again");
   expect(waitLine(state({ service: "mismatch", status: null }), NOW)).toBeNull();
 });
 
@@ -286,7 +286,7 @@ test("PA-330: an admin's line ends with the unread alerts when all of it fits in
 });
 
 test("PA-423: in a phase of a later release the line says who has the machine, or that the versions do not match", () => {
-  const MISMATCH = "IRL · client and service versions do not match · run irl-update";
+  const MISMATCH = "IRL · client and service versions do not match · start irl again";
   const drawn = (over: Parameters<typeof state>[0]) => statusLine(state(over), { modelIsIrl: true, modelLabel: "IRL" }, NOW);
   expect(widthOf(MISMATCH)).toBeLessThanOrEqual(STATUS_LINE_WIDTH);
   expect(drawn({ service: "mismatch", status: null })).toBe(MISMATCH);

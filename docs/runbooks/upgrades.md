@@ -143,11 +143,20 @@ To leave the old release again, install a fixed release with a higher version, a
 
 ## Part 3: Update the client on the laptops
 
-`install-release` publishes the client, so there is nothing to copy. People update with `irl-update`, as `docs/runbooks/client-install.md` describes.
+`install-release` publishes the client, so there is nothing to copy. **From that moment on, every laptop installs the release by itself the next time `irl` starts there** (D-64). Nobody can hold it back for some laptops. A laptop on release 0.6.2 or older does not do this yet: its person runs `irl-update` once, as `docs/runbooks/client-install.md` describes.
 
-1. Update one laptop first. Close `irl`, run `irl-update`, start `irl` and send a message. Expected: `IRL Agent <new> is installed.`
-2. On a laptop of an admin, open `/admin`, press `7` for Settings, and set `Recommended client version` to `<new>`. From then on an older client says at its start: `IRL Agent <new> is available. Run irl-update to update.`
-3. Once the staff have updated, set `Oldest client version allowed` to `<new>` on the same screen, if older clients should stop working. The dialog asks for confirmation. An older client then shows `IRL · update needed · run irl-update`, and the lab's model is paused for that person until the update. The admin screens keep working in an older client, so an admin can lower the value again there.
+1. **Before `install-release`,** try the new client on one computer with macOS or Linux and a clone of the repository at the tag `v<new>`. It goes into a test folder and leaves the installed client alone.
+
+   ```
+   bun install --frozen-lockfile
+   bun client/src/setup.ts --service <public-url> --home <test folder>
+   <test folder>/bin/irl
+   ```
+
+   Send a message. This tries the client with the service that runs now, but not the update itself.
+2. **Directly after `install-release`,** update one laptop. Close every `irl` there, start `irl` and send a message. Expected: `Updating IRL Agent to <new>. Press Ctrl+C to skip it this time.`, then `IRL Agent <new> is installed.`, and the client opens. Other laptops may update at the same time. If the client does not work, go to "A client release that does not work" at once.
+3. On a laptop of an admin, open `/admin`, press `7` for Settings, and set `Recommended client version` to `<new>`. From then on an older client says at its start: `IRL Agent <new> is available. Start irl again to update.` Clients of release 0.6.2 or older name `irl-update` instead, here and in item 4.
+4. Once the staff have updated, set `Oldest client version allowed` to `<new>` on the same screen, if older clients should stop working. The dialog asks for confirmation. An older client then shows `IRL · update needed · start irl again`, and the lab's model is paused for that person until the update. The admin screens keep working in an older client, so an admin can lower the value again there.
 
    Do this soon after a release that replaces a signing key, or that corrects a security fault.
 
@@ -160,15 +169,17 @@ To leave the old release again, install a fixed release with a higher version, a
    irl-update --previous
    ```
 
-   Expected: `IRL Agent is back on <old>. Run irl-update to return to the newest release.` Ask them not to run `irl-update` until the next release, because it would install `<new>` again.
-3. Publish a fixed release with a higher version, with Part 1 of this runbook. The workstation never offers an older client than it has already offered, so going back with Part 2 does not withdraw a client.
+   Expected: `IRL Agent is back on <old>. Run irl-update to return to the newest release.` The laptop then stays on `<old>` when `irl` starts, because an automatic update never installs a release that a person left. Ask them not to run `irl-update` until the next release, because it would install `<new>` again.
+
+   A laptop that has not installed `<new>` yet still gets it at its next start, because the workstation goes on offering it. Tell those people too: start `irl` once, close it, and run the same command. Ctrl+C during an update skips it for that start only.
+3. Publish a fixed release with a higher version, with Part 1 of this runbook. The workstation never offers an older client than it has already offered, so going back with Part 2 does not withdraw a client. Every laptop, also one on `<old>`, installs the fixed release by itself at its next start. The exception is a laptop whose `<old>` is 0.6.2 or older, which needs `irl-update` by hand. The update runs before the client opens, so this also works when `<new>` itself does not open.
 
 ## Part 4: Before the first manager gets a link
 
 A manager sees who used the machine, when and for which project. The staff must have been told so first (PA-340). Do these in order, and do not issue a link before the last one.
 
 1. Install release 0.5.0 or a later one on every staff laptop. The clients of Phases 3 and 4 both call themselves `0.3.0`, so the service cannot tell them apart, and only the newer one shows the notice about the managers.
-2. Set `Oldest client version allowed` to `0.5.0` (Part 3, item 3).
+2. Set `Oldest client version allowed` to `0.5.0` (Part 3, item 4).
 3. Make sure that the network path and https work: the dashboard opens at `https://<host>` on a computer in the makerspace network that is not the workstation. The network path, the hostname and the certificate for staff wait for Q-01, Q-04 and Q-05. The https address in use since 2026-12-23 is reachable only inside the owner's private network, so it does not meet this condition.
 4. Open `/notice` in a client. Expected: the default text, or a text of the lab that names the managers as people who can see these records. The Viewers screen warns when the text is not the default.
 5. Open `/admin`, press `0` for Viewers, and press `a` to add the manager. The dialog shows the link once.

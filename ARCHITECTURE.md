@@ -799,7 +799,7 @@ Proposed (D-25).
 | OpenCode's hosted services | Available as other providers (D-44) | Its Zen and Go subscriptions and its free models are providers like any other. |
 | OpenCode's own memory | Off (`experimental.home_memory` is `false`) | The IRL plugin keeps its own notes, for the IRL model only (section 9.2). |
 | Model for titles and other helper calls | The model of the provider in use. For the IRL model, the plugin makes the title from the first prompt, without a request. | A helper call never goes to a provider the person did not choose. |
-| Built-in updater | Off | The launcher turns it off. Staff run the version the project pinned. |
+| Built-in updater | Off | The launcher turns OpenCode's own updater off. Staff run the version the project pinned, and the lab's signed releases bring a new one (section 9.4). |
 | Web search | On, without a question (`websearch.provider` is `random`) | The agent looks things up without interrupting the work. The search moves to another provider on a rate limit, a used-up quota or an error that the search service reports. |
 | Fetching a web page | Without a question. A web request of a script that sends data asks first. | Same reason. The risks are described below. |
 | Pairing OpenCode's server with another device | Refused | It would open the local server to others (section 9.5). |
@@ -842,7 +842,14 @@ Proposed (D-26). Everything in this section is built. Release 0.5.0 was the firs
 - The project's own parts are built from tagged commits and signed. The signing key is kept off shared machines.
 - The owner is the only holder of a release key (Confirmed, 2026-12-22). A laptop takes over a new list of keys only from a newer release that a key it already trusts has signed. The list may hold two keys, so the key can be replaced without breaking old installers while it is still safe. If the only key is lost or exposed, no update can bring a new one: it is written into the trust file of the workstation and of every laptop by hand (`docs/runbooks/release.md`). An offline copy of the key file, protected by its passphrase, is therefore kept. The owner has tested it.
 - The client's version is the IRL release version, which the plugin sends with each request. The service publishes a recommended and a minimum client version. A client below the minimum receives `client_too_old`.
-- Updating means running `irl-update`, the installer kept on the laptop. It trusts the keys on the laptop and not the server, refuses an older release, and keeps the person's `opencode.json`, `cli.json` and sign-in. It asks first when an `irl` is open, because an update stops a request that waits or runs there. `irl-update --previous` goes back to the version before, without the network.
+- `irl-update` is the installer kept on the laptop. It installs the lab's current release when that is newer. It trusts the keys on the laptop and not the server, refuses an older release, and keeps the person's `opencode.json`, `cli.json` and sign-in. It asks first when an `irl` is open, because an update stops a request that waits or runs there. `irl-update --previous` goes back to the version before, without the network.
+- **Automatic updates (D-64).** From the next release on, the launcher runs `irl-update --auto` each time the full client starts, and then opens the installed version with the same arguments. Subcommands such as `irl run` never update.
+  - The check trusts the same keys and refuses the same releases as `irl-update`. It installs only a release that is newer than every one installed on the laptop so far, so a release that a person left with `irl-update --previous` does not come back by itself.
+  - The check ends after 4 seconds at most. The limit does not cover the download of a newer release, which holds up the start. Ctrl+C skips the update.
+  - It asks nothing. While another `irl` is open, or when the laptop cannot tell, nothing is installed, and the next start tries again.
+  - After a failure the installed version starts, and one line names the cause. A laptop that cannot reach the service gets no message.
+  - Of two starts at the same moment, one updates and the other waits for it.
+  - An installation from the repository, and a first installation whose questions are still open, are left alone.
 
 ### 9.5 Editor integration
 
@@ -1174,7 +1181,7 @@ The client runs commands on staff laptops, so a harmful release is the most dama
 
 - Exact versions of OpenCode, Basalt and its Python packages, Caddy and every package are pinned. The lockfile is committed.
 - A checksum is recorded for every binary that is installed by hand or by the installer. Caddy is not built yet. It is to be built from pinned source, because its DNS module is not in the standard build.
-- Every self-updater is turned off. The exception is the `claude` command-line tool, which Anthropic's own updater keeps current where a person has installed it (D-57).
+- The self-updaters of the programs that the project takes from others are turned off, so new code comes only with a release that the lab has signed. The client's own automatic update installs nothing else (section 9.4, D-64). The exception is the `claude` command-line tool, which Anthropic's own updater keeps current where a person has installed it (D-57).
 - Dependencies are scanned for known advisories on every build, and every Monday while nothing changes.
 - The Bun runtimes inside the compiled programs for other platforms are an exception: their checksums are not recorded.
 - The dependency list is kept short.
@@ -1285,7 +1292,7 @@ The owner already maintains a configuration that keeps the workstation powered o
 |---|---|---|
 | Basalt | By hand, outside lab hours, followed by the smoke check | The previous pinned release, kept beside the new one |
 | Control service | `irl-setup install-release` checks the signed release, stops the service and copies the database. When the release has a newer schema, it tries the migrations on that copy before it switches. The service migrates the database when it starts. | The previous release, kept beside the new one, plus the copy when the schema has changed |
-| Client | Staff run `irl-update`, which moves the pinned OpenCode version and the plugin together. The service can require it (D-26). | `irl-update --previous` |
+| Client | By itself at the next start of `irl` (D-64), or with `irl-update`. Both move the pinned OpenCode version and the plugin together. The service can require a version (D-26). | `irl-update --previous` on each laptop. The laptop then stays on that version until a newer release is published. |
 | Booking page | By hand, from the tagged commit (`docs/runbooks/booking-site.md`, Part 5). It is not part of a release. | The program is built again from an earlier tag |
 | Windows | Its own update window, once Q-12 is answered | Windows tools |
 
@@ -1578,6 +1585,7 @@ V-07, V-08 and V-10 are withdrawn and keep their rows.
 | D-61 | The watchdog restarts a control service that hangs, after 5 minutes without an answer and with a limit on attempts. | Confirmed | 13.1 |
 | D-62 | Staff can book and cancel in any browser, on a public page that runs on a server the lab already rents. The workstation calls the page and accepts no connection from it, and it decides every request. Decided by the owner on 2026-12-23. Until it is on that server, it runs on the workstation, for the owner's private network only. The details are Proposed. | Confirmed | 10.5, 15.9 |
 | D-63 | People sign in to the booking page with their student ID, admins included. A person who requires a code for new devices needs a code from `/browser`, which anyone may use. The page has a limit of its own for wrong student IDs. The exposure this leaves is an accepted risk, for the public server as well. Decided by the owner on 2026-12-24. | Confirmed | 10.5, 12.5 |
+| D-64 | The client updates itself when `irl` starts, on macOS, Linux and Windows. Decided by the owner on 2026-12-24. The details are Proposed: the check at each start of the full client with a limit of 4 seconds, no update while another `irl` is open, and no setting to turn it off. | Confirmed | 9.4, 12.4, 13.4 |
 
 ## 18. Open questions
 

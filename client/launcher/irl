@@ -7,6 +7,28 @@ set -eu
 IRL_DEFAULT_HOME="$HOME/.irl-agent"
 IRL_HOME="${IRL_HOME:-$IRL_DEFAULT_HOME}"
 
+# OpenCode's own update would replace the pinned version, so these two names lead to the client's. The other names are
+# every subcommand and alias of v2.5.1 (cli/src/commands/commands.ts), to recheck when the pin is raised. A subcommand
+# wins over a folder of the same name, and any other first argument may open the full client.
+irl_full=1
+case "${1-}" in
+  upgrade | update) echo "Run irl-update to update IRL Agent." >&2; exit 1 ;;
+  uninstall | acp | api | debug | auth | login | mcp | plugin | models | stats | mini | run | \
+    session | service | reload | machine | pair | serve | --version | -v | --help | -h) irl_full= ;;
+esac
+
+# The full client first installs a newer release (D-64), before the person's variables are changed below. Afterwards the
+# installed launcher starts, because this file may have been replaced. IRL_UPDATED keeps that one from checking again.
+# With the trap, Ctrl+C ends the update alone. Nothing reads what was typed ahead.
+if [ -n "$irl_full" ] && [ -z "${IRL_UPDATED-}" ] && [ -x "$IRL_HOME/bin/irl-update" ]; then
+  trap : INT
+  "$IRL_HOME/bin/irl-update" --auto </dev/null >&2 || true
+  trap - INT
+  export IRL_UPDATED=1
+  exec "$IRL_HOME/bin/irl" "$@"
+fi
+unset IRL_UPDATED
+
 # The person's own values, which the plugin gives back to the shell commands the agent runs (PA-93). Each is recorded
 # in IRL_ORIGINAL_<name>, empty when unset, and unset here: the folders, and the OpenCode variables that would bring a
 # personal configuration, database, model catalog or flags into the client. OPENCODE_CONFIG_PROJECT_DISABLE is among
@@ -80,19 +102,8 @@ irl_ask_first() {
   fi
 }
 
-# OpenCode's own update would replace the pinned version, so these two names lead to the client's.
-case "${1-}" in
-  upgrade | update) echo "Run irl-update to update IRL Agent." >&2; exit 1 ;;
-esac
-
-# Only the full client, OpenCode's command without a subcommand, loads these plugins. The names are every subcommand and
-# alias of v2.5.1 (cli/src/commands/commands.ts), to recheck when the pin is raised. A subcommand wins over a folder of
-# the same name, and any other first argument may open the full client, so it asks.
-case "${1-}" in
-  uninstall | acp | api | debug | auth | login | mcp | plugin | models | stats | mini | run | \
-    session | service | reload | machine | pair | serve | --version | -v | --help | -h) ;;
-  *) irl_ask_first "$@" ;;
-esac
+# Only the full client loads these plugins.
+if [ -n "$irl_full" ]; then irl_ask_first "$@"; fi
 
 # `irl run` shows no status line, so the plugin writes one line there while the request waits in the queue. It runs in
 # OpenCode's server, whose output is dropped, so it gets the name of the terminal behind standard error, or an empty name

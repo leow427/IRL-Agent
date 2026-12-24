@@ -1,10 +1,11 @@
 /**
  * The compiled installer of a release (PA-317). The bootstrap starts it with --service, --manifest and --signature, and it
  * stays on the computer as irl-update (PA-318), which checks the next release with the keys kept here and starts that
- * release's own installer in the same way.
+ * release's own installer in the same way. The launcher runs it with --auto before the full client (D-64).
  */
+import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -28,12 +29,15 @@ export interface InstallerDeps extends Host {
   program: string;
   /** Runs ssh-keygen and ps. */
   check: Run;
-  /** The time limit of each, if not the usual one. */
+  /** The time limit of each, if not the usual one, and of the whole check of an automatic update. */
   checkLimitMs?: number;
 }
 
 const BAD_SIGNATURE = "The release signature did not verify. Nothing was changed.";
 export const OPEN_QUESTION = "An update stops a request that waits or runs there. Update anyway? [y/N]";
+/** How long the check of an automatic update may hold up a start. */
+const AUTO_LIMIT_MS = 4_000;
+const OFFLINE = new Error("The lab service did not answer.");
 const hash = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 const platformOf = (deps: Host) => deps.platform ?? process.platform;
 const installerPath = (deps: Host) => `client/${platformName(platformOf(deps), deps.arch ?? process.arch)}/irl-install${platformOf(deps) === "win32" ? ".exe" : ""}`;
@@ -86,6 +90,61 @@ async function mayDisturb(deps: InstallerDeps, home: string): Promise<boolean> {
   return false;
 }
 
+/** Keeps Ctrl+C and a closed window from ending this process until the returned function is called. */
+function ignoreStops(): () => void {
+  const ignore = () => {};
+  const stops = ["SIGINT", "SIGHUP"] as const;
+  for (const stop of stops) process.on(stop, ignore);
+  return () => {
+    for (const stop of stops) process.off(stop, ignore);
+  };
+}
+
+/**
+ * Lets one update at a time work in IRL_HOME. SQLite's lock ends with its process, so a crash leaves none behind.
+ * `waited` says that another update has just ended. The file lies beside the keys, a folder that no update replaces.
+ */
+async function locked<T>(deps: Host, home: string, work: (waited: boolean) => Promise<T>): Promise<T> {
+  mkdirSync(join(home, "trust"), { recursive: true });
+  const db = new Database(join(home, "trust/irl-update.lock"));
+  try {
+    for (let waited = false; ; waited = true) {
+      try {
+        db.run("BEGIN IMMEDIATE");
+      } catch (e) {
+        if ((e as { code?: string }).code !== "SQLITE_BUSY") throw e;
+        if (!waited) deps.print("Another window is updating IRL Agent. This one waits for it.");
+        await Bun.sleep(100);
+        continue;
+      }
+      return await work(waited);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+/** The same computer with one short limit for all that it does from now on. A service that cannot be reached is OFFLINE. */
+function hurried(deps: InstallerDeps): InstallerDeps {
+  const ms = deps.checkLimitMs ?? AUTO_LIMIT_MS;
+  const end = performance.now() + ms;
+  const signal = AbortSignal.timeout(ms);
+  return {
+    ...deps,
+    fetch: async (req) => {
+      try {
+        const res = await deps.fetch(new Request(req, { signal }));
+        return new Response(await res.arrayBuffer(), { status: res.status });
+      } catch {
+        throw OFFLINE;
+      }
+    },
+    get checkLimitMs() {
+      return Math.max(0, Math.round(end - performance.now()));
+    },
+  };
+}
+
 async function download(deps: Host, service: URL, path: string): Promise<Uint8Array> {
   // The service never redirects, so a redirect leads to somebody else.
   const res = await deps.fetch(new Request(new URL(`/install/${path}`, service), { redirect: "manual" }));
@@ -124,8 +183,8 @@ async function inTemp<T>(work: (dir: string) => Promise<T>): Promise<T> {
   }
 }
 
-/** Installs the release that this installer belongs to. */
-export async function install(deps: InstallerDeps, o: { service: string; manifest: string; signature: string }): Promise<number> {
+/** Installs the release that this installer belongs to. With `auto` it asks nothing, and its irl-update holds the lock. */
+export async function install(deps: InstallerDeps, o: { service: string; manifest: string; signature: string; auto?: boolean }): Promise<number> {
   const service = parseServiceUrl(o.service);
   const home = resolve(deps.home);
   checkHome(home);
@@ -139,21 +198,41 @@ export async function install(deps: InstallerDeps, o: { service: string; manifes
     const own = m.files.find((f) => f.path === installerPath(deps));
     if (m.version !== deps.pin.irl_version || m.opencode !== deps.pin.opencode.version || own?.sha256 !== hash(readFileSync(deps.program)))
       throw new Error("This installer does not belong to the signed release. Nothing was changed.");
-    const record = oldRecord(home);
-    if (record && refusesOlder(deps, m.version, record)) return 1;
-    const wanted = (path: string) =>
-      ["client/plugin/", "client/config/", "client/vscode/"].some((p) => path.startsWith(p)) || path === `client/launcher/${launcherName(platformOf(deps))}` || path === "trust/allowed_signers";
-    const files: Files = new Map();
-    for (const { path } of m.files) if (wanted(path)) files.set(path, await releaseFile(deps, service, m, path));
-    const done = await runSetup({ ...deps, home, serviceUrl: service.origin, pluginDir: "", release: { files, installer: deps.program }, mayWrite: () => mayDisturb(deps, home) });
-    return done ? 0 : 1;
+    const write = async () => {
+      const record = oldRecord(home);
+      if (record && refusesOlder(deps, m.version, record)) return 1;
+      const wanted = (path: string) =>
+        ["client/plugin/", "client/config/", "client/vscode/"].some((p) => path.startsWith(p)) || path === `client/launcher/${launcherName(platformOf(deps))}` || path === "trust/allowed_signers";
+      const files: Files = new Map();
+      for (const { path } of m.files) if (wanted(path)) files.set(path, await releaseFile(deps, service, m, path));
+      let resume = () => {};
+      const mayWrite = async () => {
+        if (!o.auto) return mayDisturb(deps, home);
+        if ((await isOpen(deps, home)) !== false) {
+          deps.print("IRL Agent was opened in another window, so it was not updated. The next start tries again.");
+          return false;
+        }
+        // What follows replaces the installed version, and is short.
+        resume = ignoreStops();
+        return true;
+      };
+      try {
+        const done = await runSetup({ ...deps, home, serviceUrl: service.origin, pluginDir: "", release: { files, installer: deps.program }, mayWrite });
+        return done ? 0 : 1;
+      } finally {
+        resume();
+      }
+    };
+    return o.auto ? write() : locked(deps, home, write);
   });
 }
 
-/** `irl-update`: installs the lab's current release when it is newer. */
-export async function update(deps: InstallerDeps, o: { service?: string } = {}): Promise<number> {
+/** `irl-update`: installs the lab's current release when it is newer. `auto` is `irl-update --auto`. */
+export async function update(deps: InstallerDeps, o: { service?: string; auto?: boolean } = {}): Promise<number> {
   const home = resolve(deps.home);
   const record = readRecord(home);
+  // An installation from the repository, or a first install whose questions are still open.
+  if (o.auto && typeof record?.vscode !== "boolean") return 1;
   if (!record) {
     deps.print("This installation was made from the repository. Update it with the setup script.");
     return 1;
@@ -161,15 +240,18 @@ export async function update(deps: InstallerDeps, o: { service?: string } = {}):
   // Left by the last update on Windows, where a running program cannot be deleted.
   removeIfFree(join(home, "bin", `${updaterName(platformOf(deps))}.old`));
   const service = parseServiceUrl(o.service ?? record.service_url);
+  const check = o.auto ? hurried(deps) : deps;
   return inTemp(async (dir) => {
     const [manifest, signature] = [join(dir, "release.txt"), join(dir, "release.txt.sig")];
-    const bytes = await download(deps, service, "release.txt");
+    const bytes = await download(check, service, "release.txt");
     writeFileSync(manifest, bytes);
     // Not checked yet, so it only names the folder of the signature.
     const version = /^irl-release 1\nversion (\d+\.\d+\.\d+)\n/.exec(new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes))?.[1];
     if (!version) throw new Error(BAD_SIGNATURE);
-    writeFileSync(signature, await download(deps, service, `releases/${version}/release.txt.sig`));
-    const m = await verified(deps, bytes, signature, trustFile(home));
+    // Newer than every one installed here, so a release that --previous left does not come back by itself.
+    if (o.auto && Bun.semver.order(version, newest(record)) <= 0) return 1;
+    writeFileSync(signature, await download(check, service, `releases/${version}/release.txt.sig`));
+    const m = await verified(check, bytes, signature, trustFile(home));
     if (refusesOlder(deps, m.version, record)) return 1;
     // A first install that stopped at its questions is finished by the installer.
     if (m.version === record.version && record.vscode !== null) {
@@ -182,15 +264,35 @@ export async function update(deps: InstallerDeps, o: { service?: string } = {}):
       deps.print(`IRL Agent ${m.version} is up to date.`);
       return 0;
     }
-    // As the script of the first install says it. The installer alone is 90 to 115 MB.
-    deps.print(`Downloading IRL Agent ${m.version}.`);
-    const installer = join(dir, basename(installerPath(deps)));
-    writeFileSync(installer, await releaseFile(deps, service, m, installerPath(deps)));
-    chmodSync(installer, 0o755);
-    // Ctrl+C ends the installer, and this process then deletes the download.
-    process.once("SIGINT", () => {});
-    return deps.run([installer, "--service", service.origin, "--manifest", manifest, "--signature", signature, "--home", home]);
+    const installNew = async () => {
+      // As the script of the first install says it. The installer alone is 90 to 115 MB.
+      deps.print(o.auto ? `Updating IRL Agent to ${m.version}. Press Ctrl+C to skip it this time.` : `Downloading IRL Agent ${m.version}.`);
+      const installer = join(dir, basename(installerPath(deps)));
+      writeFileSync(installer, await releaseFile(deps, service, m, installerPath(deps)));
+      chmodSync(installer, 0o755);
+      // Ctrl+C ends the installer, and this process then deletes the download.
+      const resume = ignoreStops();
+      try {
+        return await deps.run([installer, "--service", service.origin, "--manifest", manifest, "--signature", signature, "--home", home, ...(o.auto ? ["--auto"] : [])]);
+      } finally {
+        resume();
+      }
+    };
+    if (!o.auto) return installNew();
+    if ((await isOpen(check, home)) !== false) return 1;
+    // The window that waited opens what the other one installed. When that failed, a second attempt would too.
+    return locked(deps, home, async (waited) => (waited || readRecord(home)?.version !== record.version ? 1 : installNew()));
   });
+}
+
+/** `irl-update --auto`: the launcher starts the installed version after it, whatever the result is. */
+async function autoUpdate(deps: InstallerDeps): Promise<number> {
+  try {
+    return await update(deps, { auto: true });
+  } catch (e) {
+    if (e !== OFFLINE) deps.print(`IRL Agent was not updated. ${e instanceof Error ? e.message : String(e)}`);
+    return 1;
+  }
 }
 
 /** `irl-update --previous`: goes back to the version kept from the last update, without the network. */
@@ -228,15 +330,19 @@ export function removePath(deps: InstallerDeps): number {
 export async function run(deps: Omit<InstallerDeps, "home">, argv: string[]): Promise<number> {
   const { values } = parseArgs({
     args: argv,
-    options: { service: { type: "string" }, manifest: { type: "string" }, signature: { type: "string" }, home: { type: "string" }, previous: { type: "boolean" }, "remove-path": { type: "boolean" } },
+    options: { service: { type: "string" }, manifest: { type: "string" }, signature: { type: "string" }, home: { type: "string" }, previous: { type: "boolean" }, "remove-path": { type: "boolean" }, auto: { type: "boolean" } },
   });
   const { service, manifest, signature } = values;
   if (manifest !== undefined || signature !== undefined) {
-    if (!service || !manifest || !signature || values.previous || values["remove-path"]) throw new Error("Usage: irl-install --service <url> --manifest <path> --signature <path> [--home <dir>]");
-    return install({ ...deps, home: values.home ?? defaultHome() }, { service, manifest, signature });
+    if (!service || !manifest || !signature || values.previous || values["remove-path"]) throw new Error("Usage: irl-install --service <url> --manifest <path> --signature <path> [--home <dir>] [--auto]");
+    return install({ ...deps, home: values.home ?? defaultHome() }, { service, manifest, signature, auto: values.auto });
   }
   // irl-update lies in the bin folder of the installation it updates.
   const home = values.home ?? dirname(dirname(deps.program));
+  if (values.auto) {
+    if (service || values.previous || values["remove-path"]) throw new Error("Use --auto alone.");
+    return autoUpdate({ ...deps, home });
+  }
   if (values["remove-path"]) {
     if (service || values.previous) throw new Error("Use --remove-path alone.");
     return removePath({ ...deps, home });

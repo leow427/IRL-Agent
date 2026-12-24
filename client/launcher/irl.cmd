@@ -7,10 +7,38 @@ rem an ampersand, a percent sign or an exclamation mark in them does nothing. Th
 rem stores the arguments, where cmd reads them a second time, as in every .cmd file: a special character that was typed
 rem with a caret and without quotes takes effect there. In quotes it does not.
 setlocal EnableExtensions DisableDelayedExpansion
-set IRL_ARGS=%*
+rem After an update the first start hands its arguments over in IRL_ARGS, because cmd would read them once more here.
+if not defined IRL_UPDATED set IRL_ARGS=%*
 call :irl_locate
 setlocal EnableDelayedExpansion
 if not defined IRL_HOME set "IRL_HOME=!IRL_DEFAULT_HOME!"
+
+set IRL_QUOTE="
+set "IRL_REST=!IRL_ARGS!"
+call :irl_next
+set "IRL_ARG1=!IRL_ARG!"
+
+rem These two names would run OpenCode's own update.
+set "IRL_UPDATE="
+for %%C in (upgrade update) do if "!IRL_ARG1!"=="%%C" set "IRL_UPDATE=1"
+if defined IRL_UPDATE (
+  >&2 echo Run irl-update to update IRL Agent.
+  exit /b 1
+)
+
+rem Any other first argument may open the full client. The names are every subcommand and alias of OpenCode v2.5.1, to
+rem recheck when the pin is raised.
+set "IRL_FULL=1"
+for %%C in (uninstall acp api debug auth login mcp plugin models stats mini run session service reload machine pair serve --version -v --help -h) do if "!IRL_ARG1!"=="%%C" set "IRL_FULL="
+
+rem The full client first installs a newer release (D-64). An update replaces this file, and cmd has read the whole block
+rem before it starts. Its last line has no call, so nothing here runs after the installed launcher, which starts OpenCode.
+if defined IRL_FULL if not defined IRL_UPDATED if exist "!IRL_HOME!\bin\irl-update.exe" (
+  "!IRL_HOME!\bin\irl-update.exe" --auto <nul >&2
+  set "IRL_UPDATED=1"
+  "!IRL_HOME!\bin\irl.cmd"
+)
+set "IRL_UPDATED="
 
 rem The person's own values. cmd cannot hold an empty variable, so an unset one is not recorded.
 for %%N in (XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME OPENCODE_CONFIG_DIR OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_CLI_CONFIG_CONTENT OPENCODE_DB OPENCODE_FLAGS OPENCODE_MODELS_URL OPENCODE_MODELS_PATH OPENCODE_CONFIG_PROJECT_DISABLE) do (
@@ -28,25 +56,9 @@ set "OPENCODE_DISABLE_MODELS_FETCH=1"
 set "OPENCODE_DISABLE_PROJECT_CONFIG=1"
 set "OPENCODE_DISABLE_CLAUDE_CODE=1"
 
-set IRL_QUOTE="
-set "IRL_REST=!IRL_ARGS!"
-call :irl_next
-set "IRL_ARG1=!IRL_ARG!"
-
-rem These two names would run OpenCode's own update.
-set "IRL_UPDATE="
-for %%C in (upgrade update) do if "!IRL_ARG1!"=="%%C" set "IRL_UPDATE=1"
-if defined IRL_UPDATE (
-  >&2 echo Run irl-update to update IRL Agent.
-  exit /b 1
-)
-
-rem Only the full client loads a repository's plugins. The names are every subcommand and alias of OpenCode v2.5.1, to
-rem recheck when the pin is raised.
-set "IRL_ASK=1"
-for %%C in (uninstall acp api debug auth login mcp plugin models stats mini run session service reload machine pair serve --version -v --help -h) do if "!IRL_ARG1!"=="%%C" set "IRL_ASK="
+rem Only the full client loads a repository's plugins.
 set "IRL_FOUND="
-if defined IRL_ASK call :irl_look
+if defined IRL_FULL call :irl_look
 
 rem The console, where the plugin writes while a run waits in line. The write fails for a run without one, and the
 rem variable alone tells the plugin that no card can be shown.

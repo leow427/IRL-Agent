@@ -60,7 +60,8 @@ export async function prepareReleases(root: string, opencode: string, pin: Pin) 
 
   const release = async (version: string) => {
     const installer = join(root, `installer-${version}`);
-    writeFileSync(installer, `installer ${version}`);
+    // It becomes irl-update, which the launcher starts. The checks below update by hand.
+    writeFileSync(installer, `#!/bin/sh\n# installer ${version}\n`);
     const all = new Map(files).set(INSTALLER, readFileSync(installer));
     const manifest = join(root, `release-${version}.txt`);
     writeFileSync(manifest, formatManifest({ version, commit: "0".repeat(40), opencode: pin.opencode.version, schema: 1, files: [...all].map(([path, data]) => ({ path, sha256: sha256(data) })) }));
