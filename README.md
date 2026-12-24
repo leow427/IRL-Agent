@@ -56,6 +56,8 @@ The full rule set is in [section 4 of the architecture](ARCHITECTURE.md#4-sharin
 
 Admins and the lab's managers can see who used the machine, when, for how long, and for which project. Admins can also see the other usage records. No one can read your prompts, replies or code, because the workstation never stores them. If you switch to another model, your work goes to that provider instead and is handled under its terms.
 
+From the next release on, the agent can fetch web pages and search the web without asking you. Search queries go to outside search companies, or to Anthropic through your own Claude plan when Claude Agent is connected. Page addresses go to the servers of those pages. Both can contain text from your project. You can [make it ask first, or turn this off](docs/runbooks/client-settings.md#choose-whether-the-agent-uses-the-web).
+
 | Recorded | Never recorded |
 |---|---|
 | Who held the machine, and when | Prompts and replies |

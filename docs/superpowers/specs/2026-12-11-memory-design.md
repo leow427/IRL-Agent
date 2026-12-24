@@ -72,7 +72,7 @@ The owner chose (Confirmed, 2026-12-11):
 
 - One Markdown file per account, `memory/account-<id>.md` in the client's data folder on the laptop (PA-91). It is a plain file, so the person can also open it in an editor.
 - If another account enrolls on the same laptop, it gets its own file. Neither account's notes are loaded for the other.
-- The file never leaves the laptop, except as part of a request to the IRL model, where it is request content and is never recorded (D-07).
+- The file never leaves the laptop, except as part of a request to the IRL model, where it is request content and is never recorded (D-07). Since 2026-12-24, the agent fetches pages and searches the web without a question, so it can put text from the notes into an address or a query that goes to an outside server (architecture section 9.7).
 - Two budgets, both options of the plugin: the style notes together up to 2,000 characters, and each project's notes up to 2,000 characters. At most about 4,000 characters (about 1,000 tokens) therefore reach the model. The file as a whole has no cap, so notes from old projects never block a new one. `/memory` lists every project, and the person clears old ones there.
 - Notes stay on the laptop after the account is disabled or the device is removed, until the person deletes them. They are not loaded while the IRL model cannot be used.
 

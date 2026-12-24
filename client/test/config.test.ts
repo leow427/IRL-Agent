@@ -10,14 +10,14 @@ test("the shipped configuration matches section 9.3 and PA-74", () => {
   const pluginDir = join("C:\\irl \"home\"", "plugin");
   const c = JSON.parse(renderConfig(template, { serviceUrl: new URL("https://irl.example.test"), pluginDir, irlVersion: "0.3.0" }));
   expect(c.model).toBe("irl/irl");
-  expect(c.websearch).toBe(false);
+  // A fixed provider would not move to another one on a rate limit.
+  expect(c.websearch).toEqual({ provider: "random" });
   const [first, ...rest] = c.permissions;
   // Commands run without a question, and every other shared rule asks.
   expect(first).toEqual({ action: "shell", resource: "*", effect: "allow" });
   expect(rest.every((r: { effect: string }) => r.effect === "ask")).toBe(true);
   expect(rest.filter((r: { action: string }) => r.action !== "shell")).toEqual([
     { action: "external_directory", resource: "*", effect: "ask" },
-    { action: "webfetch", resource: "*", effect: "ask" },
     { action: "edit", resource: ".opencode/*", effect: "ask" },
     { action: "edit", resource: "*/.opencode/*", effect: "ask" },
   ]);
@@ -160,4 +160,21 @@ test("the agents OpenCode lets edit nothing still refuse every edit", () => {
     expect([...builtIn, ...c.permissions, ...c.agents[agent].permissions].findLast((r) => wildcard("shell", r.action, false))).toEqual({ action: "shell", resource: "*", effect: "deny" });
   // Every other agent keeps the shared rules.
   expect(Object.keys(c.agents).sort()).toEqual(["explore", "plan", "summary", "title"]);
+});
+
+test("the agents fetch pages and search the web without a question, and Title and Summary still cannot", () => {
+  const c = JSON.parse(renderConfig(template, { serviceUrl: new URL("https://irl.example.test"), pluginDir: "/irl/plugin", irlVersion: "0.3.0" }));
+  type Rule = { action: string; resource: string; effect: string };
+  // OpenCode's built-in rules (core/src/plugin/agent.ts): every agent starts with the first, and these three then deny it.
+  const allow: Rule = { action: "*", resource: "*", effect: "allow" };
+  const deny: Rule = { action: "*", resource: "*", effect: "deny" };
+  const web: Rule[] = ["webfetch", "websearch"].map((action) => ({ action, resource: "*", effect: "allow" }));
+  const builtIn: Record<string, Rule[]> = { build: [allow], general: [allow], plan: [allow], explore: [allow, deny, ...web], title: [allow, deny], summary: [allow, deny] };
+  for (const [agent, rules] of Object.entries(builtIn)) {
+    const shipped = [...rules, ...c.permissions, ...(c.agents[agent]?.permissions ?? [])];
+    for (const [action, resource] of [["webfetch", "https://example.test/x"], ["websearch", "stepper motor"]] as const) {
+      const effect = shipped.findLast((r) => wildcard(action, r.action, false) && wildcard(resource, r.resource, false))?.effect;
+      expect([agent, action, effect]).toEqual([agent, action, agent === "title" || agent === "summary" ? "deny" : "allow"]);
+    }
+  }
 });

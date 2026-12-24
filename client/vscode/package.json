@@ -17,7 +17,8 @@
     "commands": [
       {
         "command": "irl.openTerminal",
-        "title": "Open IRL Agent"
+        "title": "Open IRL Agent",
+        "icon": "$(hubot)"
       },
       {
         "command": "irl.openNewTerminal",
@@ -28,6 +29,14 @@
         "title": "Add file path to IRL Agent"
       }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "irl.openTerminal",
+          "group": "navigation"
+        }
+      ]
+    },
     "keybindings": [
       {
         "command": "irl.openTerminal",
@@ -35,6 +44,13 @@
         "mac": "cmd+escape",
         "win": "ctrl+escape",
         "linux": "ctrl+escape"
+      },
+      {
+        "command": "irl.openTerminal",
+        "key": "ctrl+alt+a",
+        "mac": "cmd+alt+a",
+        "win": "ctrl+alt+a",
+        "linux": "ctrl+alt+a"
       },
       {
         "command": "irl.openNewTerminal",

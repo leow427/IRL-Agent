@@ -2,17 +2,21 @@
 
 This extension opens IRL Agent in a terminal beside the editor. It runs the `irl` launcher, so the status line, the cards and the screens appear as they do in a plain terminal.
 
-The extension is a copy of OpenCode's VS Code extension (`sdks/vscode` at v2.5.1), changed only to run `irl` in a terminal named "IRL Agent" and to use the `irl.` command ids. It is not built by the OpenCode team or affiliated with it. OpenCode's MIT licence notice is kept in `LICENSE`.
+The extension is a copy of OpenCode's VS Code extension (`sdks/vscode` at v2.5.1), changed to run `irl` in a terminal named "IRL Agent" and to use the `irl.` command ids. Its toolbar button shows an icon of VS Code in place of OpenCode's, and "Open IRL Agent" has a second shortcut. It is not built by the OpenCode team or affiliated with it. OpenCode's MIT licence notice is kept in `LICENSE`.
 
 ## Commands
 
 | Command | macOS | Windows and Linux |
 |---|---|---|
-| Open IRL Agent | Cmd+Escape | Ctrl+Escape |
+| Open IRL Agent | Cmd+Option+A or Cmd+Escape | Ctrl+Alt+A or Ctrl+Escape |
 | Open IRL Agent in a new tab | Cmd+Shift+Escape | Ctrl+Shift+Escape |
-| Add file path to IRL Agent | Cmd+Alt+K | Ctrl+Alt+K |
+| Add file path to IRL Agent | Cmd+Option+K | Ctrl+Alt+K |
 
-The last command adds the open file's path, and the selected lines, to the IRL Agent terminal.
+"Open IRL Agent" is also a button in the toolbar at the top right of an open editor, with a robot icon. The button and the shortcuts show the open IRL Agent terminal, or open one when there is none.
+
+Other extensions, such as those of OpenCode and Claude Code, also use Cmd+Escape and Ctrl+Escape. When one of them opens instead, use the button or the other shortcut.
+
+"Add file path to IRL Agent" adds the open file's path, and the selected lines, to the IRL Agent terminal.
 
 ## Installing
 
