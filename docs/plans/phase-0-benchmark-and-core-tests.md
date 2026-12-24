@@ -41,7 +41,7 @@
 - The session records "the model's name, its context size and its output limit" (section 7.3).
 - Records only (D-07): no prompt, reply, file content, file name or repository name is ever logged by the toolkit, written to disk by it, or put in a results file. Probes hold content in memory only.
 - Results and security reports never contain prompts, markers, the marker seed, credentials, personal names, emails, home directory paths, account names, real hostnames or internal addresses. User-profile paths are written as `%USERPROFILE%\...` (section 12.6: "The reports contain no real student IDs, names or prompts.")
-- The repository is private. The security reports are written to be published later (D-47), so the rule above still holds for them. No attribution lines in commits, PRs or files, and no mention of any AI tool as an author.
+- The repository is private (it has been public since 2026-12-24). The security reports are written to be published later (D-47), so the rule above still holds for them. No attribution lines in commits, PRs or files, and no mention of any AI tool as an author.
 - Dependencies. WORKFLOW forbids adding any during a task, so this is the complete list for Phase 0:
   - `zod` (runtime, `shared/`): the schemas shared by the service and the plugin (section 14).
   - `typescript` (dev, root): `tsc --noEmit` type checking, because Bun does not type-check.
