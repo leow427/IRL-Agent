@@ -78,7 +78,7 @@ Facts about other projects were checked against these versions. The projects shi
 These outcomes count as failure even if every feature works.
 
 - The workstation accumulates a store of staff prompts and code.
-- Security depends on the address being secret. Enrollment does rely on presence on makerspace Wi-Fi and on a student ID, which is not a secret. The owner has accepted that exposure (section 12.5).
+- Security depends on the address being secret. Enrollment does rely on presence on makerspace Wi-Fi and on a student ID, which is not a secret. The booking page relies on a student ID alone (D-63). The owner has accepted both exposures (section 12.5).
 - The client falls so far behind upstream OpenCode that it cannot take security fixes.
 - The rules are so burdensome that staff stop using it.
 - The design requires a campus IT change to work.
@@ -112,7 +112,7 @@ These outcomes count as failure even if every feature works.
 | A-03 | Basalt runs natively on Windows. Its documentation lists Windows x64 as supported, and also states that quality is not measured on Windows and that there are no benchmark figures for it. | Section 13 changes if it must run in a container or under WSL2. |
 | A-04 | The workstation can make outbound internet connections. | Certificate renewal and updates need another route. |
 | A-05 | The project owner remains the administrator of the workstation, and campus IT does not manage it. | Services and firewall rules cannot be installed, or a managed policy overrides them. |
-| A-06 | Other people use makerspace Wi-Fi. Everyone on it is treated as untrusted. Sign-in with a student ID is the one accepted exception (section 12.5). | No failure results. The design is stricter than necessary. |
+| A-06 | Other people use makerspace Wi-Fi. Everyone on it is treated as untrusted. Sign-in with a student ID is the one accepted exception (section 12.5). Section 10.5 covers the booking page. | No failure results. The design is stricter than necessary. |
 
 ### Upstream release cadence
 
@@ -448,19 +448,19 @@ Proposed (D-40).
 
 **New-device notices.** When a new device is enrolled for an account, the person's other signed-in devices show a notice that names the new device. A device that is not connected at the time shows the notice when it next connects. The enrollment is also written to the audit log. A person who has no other device sees no notice. The enrollment then shows only in the audit log and in the account's device list.
 
-**Rate limits.** Enrollment attempts are limited for each account and across the whole service. All staff traffic reaches the service from one address, so the limits are never keyed on a network address alone (D-32). Failures are recorded as security events. The admins are alerted when a limit pauses sign-ins, and when 20 attempts within 24 hours used a student ID that no account has, which finds slow guessing that stays under the limits (Confirmed). Section 13.5 says how an alert reaches them. Every attempt that the limits let through counts toward them, whether it succeeds or fails. An attempt refused by a limit does not count. The limit for each account is applied to each submitted student ID, whether or not it belongs to an account, so the limit itself does not reveal which IDs exist (phase 1 plan, PA-05). When the service-wide limit is reached, new enrollments pause for everyone until it resets. Devices that are already enrolled keep working, because they use their own keys.
+**Rate limits.** Enrollment attempts are limited for each account and across the whole service. All staff traffic reaches the service from one address, so the limits are never keyed on a network address alone (D-32). Failures are recorded as security events. The admins are alerted when a limit pauses sign-ins, and when 20 attempts within 24 hours used a student ID that no account has, which finds slow guessing that stays under the limits (Confirmed). Attempts on the booking page count toward the second alert, and never toward these limits (section 10.5). Section 13.5 says how an alert reaches them. Every attempt that the limits let through counts toward them, whether it succeeds or fails. An attempt refused by a limit does not count. The limit for each account is applied to each submitted student ID, whether or not it belongs to an account, so the limit itself does not reveal which IDs exist (phase 1 plan, PA-05). When the service-wide limit is reached, new enrollments pause for everyone until it resets. Devices that are already enrolled keep working, because they use their own keys.
 
-**First-day limits.** A device that is enrolled without a code, on an account that already has another device, has limited rights for its first 24 hours. It cannot remove devices, sign browsers in to the booking page or out of it, change the one-time code setting, issue one-time codes, or edit the profile file. The person's other devices show the notice during that time, so a device that is not theirs can be removed before it can lock them out or change what their agent is told. An admin can still remove any device immediately.
+**First-day limits.** A device that is enrolled without a code, on an account that already has another device, has limited rights for its first 24 hours. It cannot remove devices, make a code for the booking page, sign browsers out of it, change the one-time code setting, issue one-time codes, or edit the profile file. The person's other devices show the notice during that time, so a device that is not theirs can be removed before it can lock them out or change what their agent is told. An admin can still remove any device immediately.
 
 ### 5.7 Departures, lost devices, and lockouts
 
 | Situation | Response |
 |---|---|
-| Someone leaves the lab | An admin disables the account. Its device keys stop working immediately, and its student ID no longer enrolls a device. Future bookings are cancelled. The stored student ID hash and the profile file are deleted. This cannot be undone: a person who comes back is added again. Records expire on the normal schedule (section 11.5). |
+| Someone leaves the lab | An admin disables the account. Its device keys and its browsers signed in to the booking page stop working immediately, and its student ID no longer signs in anywhere. Future bookings are cancelled. The stored student ID hash and the profile file are deleted. This cannot be undone: a person who comes back is added again. Records expire on the normal schedule (section 11.5). |
 | A device is lost | The person removes it with `/devices` on another laptop, or an admin removes it in the admin screens. |
 | A person has no signed-in device left | The person signs in again with the student ID. If the account requires a code, an admin issues one. |
 | A person finds a device on their account that they did not enroll | The person or an admin removes the device, and the person checks their profile file (section 12.5). The person can then turn on the one-time code (section 5.3). The audit log shows when the device was enrolled. |
-| A student ID was entered wrongly | An admin corrects it on the People screen (Confirmed). The audit log records the correction without the number. Devices, bookings, records and the profile stay, and unused one-time codes are deleted. Until then, whoever has the wrong number could enroll, so the account's devices are checked. |
+| A student ID was entered wrongly | An admin corrects it on the People screen (Confirmed). The audit log records the correction without the number. Devices, bookings, records and the profile stay. Unused one-time codes are deleted, and browsers that signed in to the booking page with a student ID are signed out. Until then, whoever has the wrong number could enroll, so the account's devices are checked. |
 | Every admin is locked out, or no admin exists yet | The setup command on the workstation creates an admin account, promotes a staff account, or issues a one-time code for an existing one. It requires local administrator rights and is logged. |
 
 ### 5.8 Excluded mechanisms
@@ -489,7 +489,7 @@ Since 2026-12-23 this access has an https address. `tailscale serve` on the work
 | N-04 | Staff devices always use one hostname. | Proposed |
 | N-05 | TLS terminates on the workstation. Anything in between only forwards encrypted bytes. | Proposed |
 | N-06 | The workstation accepts inbound connections on TCP 443 only, and only from the entry point. | Proposed |
-| N-07 | Presence on the network alone grants nothing. Every use of the model, every record and every admin function requires a device key, or for the dashboard a manager's browser session. Enrollment requires a student ID that matches an active account (section 5.2). | Proposed |
+| N-07 | Presence on the network alone grants nothing. Every use of the model, every record and every admin function requires a device key, or for the dashboard a manager's browser session. The booking page needs a session that began with a student ID or a code (section 10.5). Enrollment requires a student ID that matches an active account (section 5.2). | Proposed |
 
 ### 6.2 Current path: an entry point on makerspace Wi-Fi
 
@@ -731,7 +731,7 @@ Proposed.
 | `hardware_samples`, `hardware_hourly` | GPU readings, and their hourly averages and highest values |
 | `daily_totals`, `daily_project_totals` | Totals per person and day, and per project, kept after request rows expire |
 | `viewers`, `viewer_links`, `viewer_sessions` | The dashboard's viewers, with hashes of their unused links and of their browser sessions |
-| `browser_codes`, `browser_sessions` | Sign-in to the booking page (D-62): hashes of the unused codes and of the sessions, each with the device whose code it was |
+| `browser_codes`, `browser_sessions` | Sign-in to the booking page (D-62): hashes of the unused codes and of the sessions. A code has the device that made it. A session has its account, and the device when a code began it (D-63) |
 | `backup_runs`, `alerts` | The result of each backup, and each alert with who marked it as read |
 | `security_events` | Failed enrollment attempts, rate-limit hits and similar events |
 | `audit_log` | Admin actions and device enrollments: who did what, to what, and when |
@@ -920,7 +920,7 @@ The TUI is the only interface (D-37, Confirmed). Every staff and admin function 
 | `/release` | Ends the person's turn, or ends a booked turn early (S-05). |
 | `/extend` | Extends the person's current booking (S-06). |
 | `/records` | Shows the person's own records: hours held, sessions and token counts by project, and everything else the service holds about the person. The records can be saved to a file. |
-| `/browser` | Shows the address of the booking page and a code that signs in one browser. Signs the person's browsers out (section 10.5). |
+| `/browser` | Shows the address of the booking page, and a code that signs in one browser in place of the student ID. Signs the person's browsers out (section 10.5). |
 | `/devices` | Lists the person's devices with their last-used times. Removes a device, turns the one-time code on or off, and generates a code (section 5.3). |
 | `/profile` | Shows the person's profile file and opens it for editing (section 5.1). |
 | `/memory` | Shows the agent's notes about the person, kept on this laptop. Edits or deletes them, or turns memory off (section 9.2). |
@@ -980,7 +980,7 @@ Proposed.
 
 Staff can book from a phone or any other browser, on campus or off it (D-62). That the page exists, that it runs on a server the lab already rents, and that the workstation only makes outgoing requests are Confirmed. The other details in this section are Proposed.
 
-**Where it runs today.** The page is built, and it is not on a public server yet. On 2026-12-23 the owner decided to run it on the workstation for now, for the owner's private network only. It listens on loopback there. Since 2026-12-24, `tailscale serve` passes `/book` on to it, so the devices in that network can open it. No booking has been made through it yet (`docs/results/release-0.6.1-install.md`). The diagram shows the plan.
+**Where it runs today.** The page is built, and it is not on a public server yet. On 2026-12-23 the owner decided to run it on the workstation for now, for the owner's private network only. It listens on loopback there. Since 2026-12-24, `tailscale serve` passes `/book` on to it, so the devices in that network can open it. No booking has been made through it yet (`docs/results/release-0.6.1-install.md`). The diagram shows the plan. The installed release is 0.6.1, whose page asks for a code from `/browser`. Sign-in with a student ID comes with the next release.
 
 ```mermaid
 flowchart LR
@@ -993,7 +993,9 @@ flowchart LR
 - **The connection.** The control service sends a request to the page and the page holds it for up to 25 seconds. When a person does something, the page answers that request with the question, and the service's next request carries the answer. The service checks the page's certificate, follows no redirect, and identifies itself with a key of its own. The page's server holds only the SHA-256 of that key.
 - **Authority.** The workstation decides every request by the same rules as a request from the terminal, in the same code. The page offers only times that look free, as `/book` does. The page stores nothing. Each view is what the workstation answers at that moment.
 - **The questions.** There are five: sign in, sign out, show, book and cancel. They are a closed schema in `shared/`. The service answers about 50 a second, and up to 100 at once after a quiet time.
-- **Signing in.** `/browser` in the terminal shows a code that works once within 10 minutes. The student ID is not used, because it is not a secret and the page is public. The session is a random value in a cookie that scripts cannot read. The workstation stores its hash. It ends 30 days after its last use, when the person signs out, and when the device that made the code is removed or expires. A device under first-day limits cannot make a code (section 5.6).
+- **Signing in.** A person types their student ID, and needs no laptop for it (D-63, Confirmed). Only people whom an admin has added can sign in. An admin's student ID is enough as well, unlike on a laptop (section 5.4), because the page has no admin functions. A person who requires a code for new devices (section 5.3) needs a code here too. `/browser` in the terminal shows one that works once within 10 minutes, and anyone may use it in place of the student ID. A device under first-day limits cannot make a code (section 5.6).
+- **The session.** It is a random value in a cookie that scripts cannot read, and the workstation stores its hash. It ends 30 days after its last use, when the person signs out, there or with `/browser`, and when the account is disabled. A session that began with a code also ends when the device that made the code is removed or expires. One that began with a student ID also ends when an admin corrects that number. The audit log records each sign-in, and whether it was made with a code. The person's laptops show no notice of it. `/browser` and `/records` show how many browsers are signed in.
+- **Wrong student IDs.** Every failed sign-in gets the same answer, whether the student ID is unknown or needs a code. After 50 failures within 15 minutes the page accepts no student ID until fewer have been made in that time. The numbers are those of the service-wide limit in section 5.6, with a count of its own, so guesses on the page never pause sign-ins on laptops. Codes work throughout, and so do browsers that are signed in.
 - **Without the workstation.** The page says that the machine cannot be reached and that nothing was changed. When the workstation had already received the request and no answer came back, the page asks the person to check their bookings before trying again. "Try again" keeps the day and the choices.
 
 The page is the workspace `booking-site/`. It takes its colors, type, logo and start screen from the managers' dashboard (`service/src/dashboard/`), so that both read as one product. Its installation is described in `docs/runbooks/booking-site.md`. Releases do not contain it.
@@ -1011,7 +1013,7 @@ Retention periods are Proposed (D-21).
 | Data | Purpose | Retention | Visible to |
 |---|---|---|---|
 | Name and role | To identify who has an account | While the account exists, plus one year | The person, admins |
-| Student ID, as a keyed hash | Sign-in on a new laptop | Until the account is disabled or the ID is corrected | No one. The full number is never displayed or logged. |
+| Student ID, as a keyed hash | Sign-in on a new laptop and to the booking page | Until the account is disabled or the ID is corrected | No one. The full number is never displayed or logged. |
 | Profile file | To tell the agent who it is working with | Until the account is disabled | The person, admins |
 | Device names and last-used times | So that people can identify and remove devices | Until removed or expired | The person, admins |
 | Bookings and turns | The sharing rules, and usage per person | One year | Everyone sees current and upcoming ones. Each person sees their own history. Admins see all history, and so do the owner's managers on the dashboard (D-58). |
@@ -1022,7 +1024,7 @@ Retention periods are Proposed (D-21).
 | Outages of the service or the model | Held time, charges and the Hardware screen | As long as the records that need them | Admins |
 | Alerts | Telling admins of failures | 90 days after they clear | Admins |
 | Dashboard viewers: name, last visit, hashes of links and sessions | Access to the dashboard | The name until an admin removes the viewer, a link 7 days, a session 180 days after the last visit | Admins |
-| Browsers signed in to the booking page: hashes of codes and sessions, last use | Access to the booking page | A code 10 minutes, a session 30 days after the last use, and both at once when the device is removed | The person sees how many |
+| Browsers signed in to the booking page: hashes of codes and sessions, last use | Access to the booking page | A code 10 minutes, a session 30 days after the last use. Both end at once when the device that made the code is removed, and with the account | The person sees how many |
 
 The keyed hash limits casual exposure of the student ID only (section 5.2). The profile file is stored as account data. Inside a model request it is request content, which the gateway does not record (section 9.2).
 
@@ -1131,8 +1133,9 @@ This design collects no conversation content in normal operation, keeps all code
 | An upstream project or a dependency ships malicious code. | Versions are pinned and checksums recorded. Nothing updates itself, apart from the exception in section 12.4. Release notes and diffs are read before an upgrade. Dependencies are kept few. | A harmful release that passes review. |
 | A tampered client build reaches staff laptops. | Releases are built from tagged commits and signed. The installer checks the signature. Protection of the main branch and two-factor sign-in for the maintainer's account belong to the design; the branch protection is not set yet. | Theft of the signing key or the maintainer's account. One person holds the only key, so nobody else has to approve a release. |
 | Someone else opens the managers' dashboard with a link, a copied cookie or another site. | The page is read-only and shows no conversation content. A link works once and only for 7 days, the service stores only hashes of links and sessions, and the sign-in refuses a press that comes from another site. Removing a viewer ends every session at once. | Whoever uses a link before its owner is signed in until the viewer is removed, and so is the holder of a copied cookie. There is no sign-out, so access on a shared computer lasts as long. |
-| The server of the booking page is compromised, or someone attacks the page (D-62). | Nothing on campus accepts a connection from it: the workstation calls the page. The page can ask only the five questions of a closed schema, for a person whose browser is signed in, and never for an admin function, a record or the model. The workstation answers a limited number of questions a second. The page stores nothing, and its server holds only a hash of the workstation's key. | Whoever controls the server sees the names and bookings that pass through it and the sessions of people who use the page meanwhile, and can book and cancel for them. The remedy is to stop the service's use of the page and sign every browser out (`docs/runbooks/booking-site.md`). |
-| A phone that is signed in to the booking page is lost. | Its session can only read the calendar, book and cancel. `/browser` signs the person's browsers out at once, and a session ends after 30 days without use. | Bookings made or cancelled in the person's name until then. |
+| The server of the booking page is compromised, or someone attacks the page (D-62). | Nothing on campus accepts a connection from it: the workstation calls the page. The page can ask only the five questions of a closed schema, and never for an admin function, a record or the model. All but signing in are for a person whose browser is signed in. The workstation answers a limited number of questions a second. The page stores nothing, and its server holds only a hash of the workstation's key. | Whoever controls the server sees the names and bookings that pass through it, and the sessions and student IDs of people who use the page meanwhile. They can book and cancel for those people, and on makerspace Wi-Fi they could enroll a laptop with such a student ID. The remedy is to stop the service's use of the page and sign every browser out (`docs/runbooks/booking-site.md`). |
+| Someone who knows or guesses a person's student ID signs in to the booking page as that person (D-63). | Only people whom an admin has added can sign in. The page shows the calendar, books and cancels, and does nothing else. Guesses are limited, and 20 unmatched ones within 24 hours alert the admins. A person can require a code, and `/browser` signs all of their browsers out. | Accepted by the owner (section 12.5). On a public server this is possible from anywhere. The impostor sees who has booked, and can use up the person's allowance or cancel their bookings. Guesses can also pause sign-ins with a student ID on the page. |
+| A phone that is signed in to the booking page is lost. | Its session can only read the calendar, book and cancel. `/browser` signs the person's browsers out at once, and a session ends after 30 days without use. For a person without a laptop, an admin can only disable the account. | Bookings made or cancelled in the person's name until then. |
 | An admin misuses their access. | Admins see records and profile files only. Every admin action is logged where all admins can read it. No feature shows conversations. | Section 11.8. |
 | Someone edits a person's profile file to steer that person's agent. The editor may be an admin, or an impostor enrolled on the person's account. | An admin's edit is written to the audit log, and an impostor's enrollment raises a new-device notice. A device under first-day limits cannot edit the profile (section 5.6). The client shows a changed profile and asks the person to accept it before the agent receives it (section 9.7). The client asks before shell commands and other risky actions. | A person who accepts a changed profile without reading it and then approves a harmful command. |
 | Someone on the Wi-Fi intercepts traffic. | TLS with a publicly trusted certificate. The client never skips certificate checks. | None known. |
@@ -1160,6 +1163,8 @@ The client runs commands on staff laptops, so a harmful release is the most dama
 **Sign-in with a student ID (D-39, Confirmed).** Student ID numbers are not secret. They are printed on ID cards, and makerspace staff see them in the course of their work. A person on makerspace Wi-Fi who knows a staff member's student ID can enroll a device as that member, unless the member has turned the code on. Section 12.3 names what such a person can do and what limits it. The owner judges this secure enough for the lab and accepts the exposure that remains.
 
 The mechanics in section 5 are Proposed, and they widen this reach. An enrolled device has the rights of its account, apart from the first-day limits in section 5.6. An impostor's device can therefore read the member's records immediately. After its first 24 hours it can also edit the member's profile file, remove the member's other devices, change the code setting and issue one-time codes, unless the member has removed it by then. Where the member has no other device, the first-day limits do not apply. The profile file matters most, because the member's agent reads it as instructions. The client shows any change to it and asks before the agent receives it (section 9.7).
+
+**Sign-in to the booking page with a student ID (D-63, Confirmed).** Anyone who can open the page and knows the student ID of a person on the roster can see the calendar with its names, and can book and cancel as that person, unless the person requires a code. The owner accepted this on 2026-12-24, for the public server as well, because the owner and the managers add only the people who should use the machine. Such a session reaches no record, no admin function and not the model (section 10.5).
 
 The other accepted risks:
 
@@ -1420,6 +1425,8 @@ A web dashboard for the owner's managers was an original goal of the project, wh
 | A page with its own copy of the calendar | The direction recorded on 2026-11-29. The calendar stays readable while the workstation is off, when nobody can book or use the machine anyway. It needs a store on a public server and rules for keeping the copy current. |
 | Vercel's free plan | The first step in the direction of 2026-11-29. The workstation's waiting request would keep a function running without end, and the plan allows 4 hours of active CPU a month and one function run of at most 300 seconds. The server that the lab rents has no such limit. |
 
+People first signed in to the page only with a code from `/browser`, because a student ID is not a secret and the page is to be public. On 2026-12-24 the owner chose the student ID instead, which is simpler and needs no laptop, and accepted the exposure (D-63, section 12.5). The code stays as the second way.
+
 **Rejected:** serving booking pages from the workstation and relaying them through an outside server. It would make a campus machine reachable from the internet. The page that runs on the workstation for now is not relayed and is not reachable from the internet.
 
 ## 16. Verify before building
@@ -1547,6 +1554,7 @@ V-07, V-08 and V-10 are withdrawn and keep their rows.
 | D-60 | The watchdog does not give up for good. After its limit of attempts it tries once every 2 hours, and it begins again after a restart of Windows. | Confirmed | 13.1 |
 | D-61 | The watchdog restarts a control service that hangs, after 5 minutes without an answer and with a limit on attempts. | Confirmed | 13.1 |
 | D-62 | Staff can book and cancel in any browser, on a public page that runs on a server the lab already rents. The workstation calls the page and accepts no connection from it, and it decides every request. Decided by the owner on 2026-12-23. Until it is on that server, it runs on the workstation, for the owner's private network only. The details are Proposed. | Confirmed | 10.5, 15.9 |
+| D-63 | People sign in to the booking page with their student ID, admins included. A person who requires a code for new devices needs a code from `/browser`, which anyone may use. The page has a limit of its own for wrong student IDs. The exposure this leaves is an accepted risk, for the public server as well. Decided by the owner on 2026-12-24. | Confirmed | 10.5, 12.5 |
 
 ## 18. Open questions
 
