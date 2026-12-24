@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -28,7 +28,8 @@ let fake: string;
 
 // Compiling the fake OpenCode takes longer than Bun's default on a loaded runner.
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "irl-cmd-"));
+  // In full: CI's temporary folder on Windows has a short name, and a program reports its long one.
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), "irl-cmd-")));
   if (process.platform !== "win32") return;
   home = join(root, "Person A & B! 100% (x)^", "irl-agent");
   const source = join(root, "fake.ts");
@@ -68,18 +69,25 @@ beforeEach(() => {
 
 type Result = { code: number; started: boolean; args: string[]; env: Record<string, string>; cwd?: string; program?: string; err: string };
 
-/** Types `irl <line>` at a command prompt in `cwd`. */
-function irl(line: string, o: { cwd?: string; env?: Record<string, string>; input?: string; command?: string } = {}): Result {
+type Typed = { cwd?: string; env?: Record<string, string>; input?: string };
+
+/** Types this line at a command prompt in `cwd`. */
+function prompt(line: string, o: Typed) {
   const env = { SystemRoot: process.env.SystemRoot!, COMSPEC: CMD, TEMP: root, TMP: root, PATH: `${home}\\bin`, PATHEXT: ".COM;.EXE;.BAT;.CMD", ...o.env };
-  const r = Bun.spawnSync([CMD, "/d", "/s", "/c", `"${o.command ?? "irl"} ${line}"`], {
+  const r = Bun.spawnSync([CMD, "/d", "/s", "/c", `"${line}"`], {
     cwd: o.cwd ?? work,
     env,
     stdin: o.input === undefined ? "ignore" : Buffer.from(o.input),
     windowsVerbatimArguments: true,
   });
-  const out = r.stdout.toString();
+  return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
+}
+
+/** Types `irl <line>` there. */
+function irl(line: string, o: Typed & { command?: string } = {}): Result {
+  const { code, out, err } = prompt(`${o.command ?? "irl"} ${line}`, o);
   const started = out.startsWith("{");
-  return { code: r.exitCode, started, ...(started ? JSON.parse(out) : { args: [], env: {} }), err: r.stderr.toString() };
+  return { code, started, ...(started ? JSON.parse(out) : { args: [], env: {} }), err };
 }
 
 windows(name("irl.cmd sets the client's own folders and runs the pinned binary"), () => {
@@ -138,7 +146,8 @@ windows(name("irl.cmd leaves --standalone out for the commands that refuse it, a
 
 /** Adds an irl-update that brings the launcher of 2.6.0, or one that brings nothing. Returns how it was called. */
 function updatable(brings = true) {
-  copyFileSync(fake, join(home, "bin/irl-update.exe"));
+  // Not over a copy that has just run, which Windows may still hold.
+  if (!existsSync(join(home, "bin/irl-update.exe"))) copyFileSync(fake, join(home, "bin/irl-update.exe"));
   // Its lines are moved, so a cmd that went on reading the replaced file would be seen.
   if (brings) writeFileSync(join(home, "bin/new.cmd"), LAUNCHER.replace("{{OPENCODE_VERSION}}", "2.6.0").replace("@echo off\r\n", `@echo off\r\n${"rem another line\r\n".repeat(200)}`));
   return () => (existsSync(join(home, "bin/calls")) ? readFileSync(join(home, "bin/calls"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
@@ -177,6 +186,23 @@ windows(name("D-64: a subcommand, --version and OpenCode's own update never star
   const calls = updatable();
   for (const line of ["run go", "mini", "mcp list", "acp", "serve", "models", "--version", "--help", "update", "upgrade"]) irl(line);
   expect(calls()).toEqual([]);
+}, 30_000);
+
+windows(name("D-64: after irl.cmd has ended no variable of it stays in the window, and the next start there checks again with its own arguments"), () => {
+  for (const brings of [true, false]) {
+    writeFileSync(join(home, "bin/irl.cmd"), LAUNCHER.replace("{{OPENCODE_VERSION}}", "2.5.1"));
+    rmSync(join(home, "bin/calls"), { force: true });
+    const calls = updatable(brings);
+    const after = prompt("irl x & set IRL_", {});
+    // Only OpenCode's one line, and `set` ends with 1 because it found nothing.
+    expect(after.out.trim().split(/\r?\n/)).toHaveLength(1);
+    expect(JSON.parse(after.out).args).toEqual(["--standalone", "x"]);
+    expect(after.code).toBe(1);
+    expect(calls()).toHaveLength(1);
+    const lines = prompt('irl x & irl run "two words" & irl y', {}).out.trim().split(/\r?\n/);
+    expect(lines.map((l) => JSON.parse(l).args)).toEqual([["--standalone", "x"], ["--standalone", "run", "two words"], ["--standalone", "y"]]);
+    expect(calls()).toHaveLength(3);
+  }
 }, 30_000);
 
 const QUESTION = "This folder holds OpenCode plugins that would run with your rights. Start IRL Agent anyway? [y/N]";

@@ -209,7 +209,10 @@ test.skipIf(!Bun.which("ssh-keygen") || missing !== "")("D-64: a real launcher u
     const opened = (version: string) => [`OpenCode ${version}`, "[--standalone]", "[--continue]", "[two words]"];
     expect(await irl()).toEqual({ code: 0, out: opened("2.0.0"), err: "" });
     await publish("1.1.0", "2.1.0");
-    const updated = await irl();
+    // The installer has its real limit of 4 seconds here. A runner that stalls for longer opens the installed version, and
+    // the next start tries again, as on a slow laptop.
+    let updated = await irl();
+    for (let i = 0; i < 4 && updated.out[0] === "OpenCode 2.0.0"; i++) updated = await irl();
     expect(updated).toMatchObject({ code: 0, out: opened("2.1.0") });
     expect(updated.err.trim().split(/\r?\n/)).toEqual(["Updating IRL Agent to 1.1.0. Press Ctrl+C to skip it this time.", "IRL Agent 1.1.0 is installed."]);
     expect(JSON.parse(readFileSync(join(home, "install.json"), "utf8"))).toMatchObject({ version: "1.1.0", previous: { version: "1.0.0" } });

@@ -154,9 +154,9 @@ To leave the old release again, install a fixed release with a higher version, a
    ```
 
    Send a message. This tries the client with the service that runs now, but not the update itself.
-2. **Directly after `install-release`,** update one laptop. Close every `irl` there, start `irl` and send a message. Expected: `Updating IRL Agent to <new>. Press Ctrl+C to skip it this time.`, then `IRL Agent <new> is installed.`, and the client opens. Other laptops may update at the same time. If the client does not work, go to "A client release that does not work" at once.
-3. On a laptop of an admin, open `/admin`, press `7` for Settings, and set `Recommended client version` to `<new>`. From then on an older client says at its start: `IRL Agent <new> is available. Start irl again to update.` Clients of release 0.6.2 or older name `irl-update` instead, here and in item 4.
-4. Once the staff have updated, set `Oldest client version allowed` to `<new>` on the same screen, if older clients should stop working. The dialog asks for confirmation. An older client then shows `IRL · update needed · start irl again`, and the lab's model is paused for that person until the update. The admin screens keep working in an older client, so an admin can lower the value again there.
+2. **Directly after `install-release`,** update one laptop. Close every `irl` there, start `irl` and send a message. Expected: `Updating IRL Agent to <new>. Press Ctrl+C to skip it this time.`, then `IRL Agent <new> is installed.`, and the client opens. Then close `irl` and run `irl-update`. Expected: `IRL Agent <new> is up to date.` This is the first time that the updater of `<new>` itself runs, and later updates depend on it. Other laptops may update at the same time. If the client does not work, go to "A client release that does not work" at once.
+3. On a laptop of an admin, open `/admin`, press `7` for Settings, and set `Recommended client version` to `<new>`. From then on an older client says at its start: `IRL Agent <new> is available. Start irl again or run irl-update.` Clients of release 0.6.2 or older name `irl-update` instead, here and in item 4.
+4. Once the staff have updated, set `Oldest client version allowed` to `<new>` on the same screen, if older clients should stop working. The dialog asks for confirmation. An older client then shows `IRL · update needed · start irl again or run irl-update`, and the lab's model is paused for that person until the update. The admin screens keep working in an older client, so an admin can lower the value again there.
 
    Do this soon after a release that replaces a signing key, or that corrects a security fault.
 
@@ -172,7 +172,12 @@ To leave the old release again, install a fixed release with a higher version, a
    Expected: `IRL Agent is back on <old>. Run irl-update to return to the newest release.` The laptop then stays on `<old>` when `irl` starts, because an automatic update never installs a release that a person left. Ask them not to run `irl-update` until the next release, because it would install `<new>` again.
 
    A laptop that has not installed `<new>` yet still gets it at its next start, because the workstation goes on offering it. Tell those people too: start `irl` once, close it, and run the same command. Ctrl+C during an update skips it for that start only.
-3. Publish a fixed release with a higher version, with Part 1 of this runbook. The workstation never offers an older client than it has already offered, so going back with Part 2 does not withdraw a client. Every laptop, also one on `<old>`, installs the fixed release by itself at its next start. The exception is a laptop whose `<old>` is 0.6.2 or older, which needs `irl-update` by hand. The update runs before the client opens, so this also works when `<new>` itself does not open.
+3. Publish a fixed release with a higher version, with Part 1 of this runbook. The workstation never offers an older client than it has already offered, so going back with Part 2 does not withdraw a client. Every laptop, also one on `<old>`, installs the fixed release by itself at its next start. The exception is a laptop whose `<old>` is 0.6.2 or older, which needs `irl-update` by hand. The update runs before OpenCode opens, so this also works when only OpenCode or the plugin of `<new>` fails.
+
+   It does not work when the launcher or `irl-update` of `<new>` is the broken part:
+
+   - **`irl` does not start, but `irl-update` works.** Each person runs `irl-update` by hand once the fixed release is published, or `irl-update --previous` before that.
+   - **`irl-update` does not work.** Neither command helps, and the laptop stays on `<new>` until the fixed release is published. Then each person closes `irl` and runs the line for the first install once more, with the address from an admin and not from the workstation (`docs/runbooks/client-install.md`, "Install"). This is the one exception to the rule that nobody runs that line again. The line trusts the service that sends it, so the person compares the fingerprints. The installer itself still accepts only a release signed with a key that is already on the laptop. The sign-in, the conversations and the personal settings stay.
 
 ## Part 4: Before the first manager gets a link
 

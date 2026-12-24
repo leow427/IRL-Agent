@@ -17,7 +17,7 @@ export function typingFrames(text: string, totalMs = 1000): Array<{ atMs: number
 }
 
 /** PA-79: shown once per client start when the service recommends a newer version. */
-export const updateToast = (version: string): ToastEvent => ({ message: `IRL Agent ${version} is available. Start irl again to update.`, variant: "info" });
+export const updateToast = (version: string): ToastEvent => ({ message: `IRL Agent ${version} is available. Start irl again or run irl-update.`, variant: "info" });
 
 /** PA-423: said wherever the client cannot read or show what the service sent. */
 export const MISMATCH = "The versions of this client and the lab service do not match. Start irl again, or run irl-update.";

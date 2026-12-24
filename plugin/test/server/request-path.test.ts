@@ -517,7 +517,7 @@ test("PA-423: `irl run` says once on its terminal that the versions do not match
   const written = () => readFileSync(tty, "utf8");
   await until(() => written() !== "");
   await s.run(60_000);
-  expect(written()).toBe("IRL · client and service versions do not match · start irl again\n");
+  expect(written()).toBe("IRL · client and service versions do not match · run irl-update\n");
 });
 
 test("`irl run` ends with an error when its turn has ended or its place is lost, and never rejoins", async () => {

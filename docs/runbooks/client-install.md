@@ -58,11 +58,12 @@ The client lies in `~/.irl-agent`, or in `%LOCALAPPDATA%\irl-agent` on Windows.
 
 **A laptop on release 0.6.2 or older needs one last update by hand.** Close `irl` and run `irl-update` once, as described below. Later releases update by themselves.
 
-- During an update, `irl` shows `Updating IRL Agent to <version>. Press Ctrl+C to skip it this time.` The download can take a minute or longer. After Ctrl+C the installed version opens, and the next start tries again. On Windows, answer `N` to `Terminate batch job (Y/N)?` to open it.
+- During an update, `irl` shows `Updating IRL Agent to <version>. Press Ctrl+C to skip it this time.` The download can take a minute or longer. After Ctrl+C the installed version opens, and the next start tries again. On Windows, the command prompt may ask `Terminate batch job (Y/N)?` first. `N` should then open the installed version, which has not been tried yet. If it does not open, run `irl` again.
 - While another `irl` is open on the laptop, nothing is installed. Close every `irl`, also those in VS Code, and start it again.
 - Commands such as `irl run` and `irl mini` never update.
 - If the service does not answer, the installed version opens after 4 seconds at most.
-- If an update fails, one line says why, and the installed version opens.
+- If an update fails, one line says why, and the installed version opens. When the download or the installation failed, `irl` does not try that release again by itself for a day. `irl-update` tries it at once.
+- A download that receives nothing for 30 seconds ends, and counts as failed.
 
 To update by hand, for example when starting `irl` again did not help:
 
@@ -121,7 +122,10 @@ An automatic update shows the same messages after `IRL Agent was not updated.`, 
 | `The downloaded OpenCode archive does not match the checksum in pin.json.` | **Stop and tell an admin.** |
 | `The lab's release ... is older than this installation` | Tell an admin. The installed client stays as it is. |
 | `IRL Agent was opened in another window, so it was not updated.` | Nothing. The next start tries again when no other `irl` is open. |
-| `Another window is updating IRL Agent. This one waits for it.` | Wait. `irl` opens when the other update has ended. |
+| `Another window is updating IRL Agent. This one waits for it. Press Ctrl+C to stop waiting.` | Wait, and `irl` opens when the other update has ended. Ctrl+C opens the installed version now, and the other window may then not update. If no other window is updating, press Ctrl+C and tell an admin. |
+| `The folder of IRL Agent cannot lock files, so it does not update by itself.` | Close `irl` and run `irl-update`, for this and every later release. This can happen when the home folder is on a network drive. |
+| `... is not an IRL Agent folder: it holds other files.` | Move the files that do not belong to IRL Agent out of its folder. |
+| `The download stopped.` | Check the network, then run `irl-update`. |
 | The service cannot be reached, or an answer of `404`, which Windows shows as `Not found.` | Check the address and the network. If both are right, tell an admin. |
 
 After each of these messages this command has installed or changed nothing. An admin who is told about a signature or checksum failure treats the workstation as possibly tampered with until the cause is known.

@@ -4,8 +4,8 @@
  * release's own installer in the same way. The launcher runs it with --auto before the full client (D-64).
  */
 import { Database } from "bun:sqlite";
-import { createHash } from "node:crypto";
-import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -31,12 +31,19 @@ export interface InstallerDeps extends Host {
   check: Run;
   /** The time limit of each, if not the usual one, and of the whole check of an automatic update. */
   checkLimitMs?: number;
+  /** How long an automatic download may receive nothing, if not the usual time. */
+  stallLimitMs?: number;
 }
 
 const BAD_SIGNATURE = "The release signature did not verify. Nothing was changed.";
 export const OPEN_QUESTION = "An update stops a request that waits or runs there. Update anyway? [y/N]";
 /** How long the check of an automatic update may hold up a start. */
 const AUTO_LIMIT_MS = 4_000;
+const STALL_LIMIT_MS = 30_000;
+/** How long an automatic update leaves a version alone whose install has failed. Each try downloads 90 to 115 MB. */
+const RETRY_MS = 24 * 60 * 60 * 1000;
+/** The installer's exit code when the person stopped it or opened another irl, which is no failure. */
+const SKIPPED = 2;
 const OFFLINE = new Error("The lab service did not answer.");
 const hash = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 const platformOf = (deps: Host) => deps.platform ?? process.platform;
@@ -90,21 +97,59 @@ async function mayDisturb(deps: InstallerDeps, home: string): Promise<boolean> {
   return false;
 }
 
-/** Keeps Ctrl+C and a closed window from ending this process until the returned function is called. */
-function ignoreStops(): () => void {
-  const ignore = () => {};
-  const stops = ["SIGINT", "SIGHUP"] as const;
-  for (const stop of stops) process.on(stop, ignore);
-  return () => {
-    for (const stop of stops) process.off(stop, ignore);
+/** Keeps Ctrl+C and a closed window from ending this process until `resume`, and notes that one of them came. */
+function ignoreStops() {
+  const state = {
+    stopped: false,
+    resume: () => {
+      for (const stop of stops) process.off(stop, note);
+    },
   };
+  const note = () => void (state.stopped = true);
+  const stops = ["SIGINT", "SIGHUP"] as const;
+  for (const stop of stops) process.on(stop, note);
+  return state;
+}
+
+/** Holds the version whose automatic install failed last. It lies beside the keys, a folder that no update replaces. */
+const failedFile = (home: string) => join(home, "trust/irl-update.failed");
+
+function failedToday(home: string, version: string): boolean {
+  try {
+    // In both directions, for a clock that was set back.
+    return readFileSync(failedFile(home), "utf8") === version && Math.abs(Date.now() - statSync(failedFile(home)).mtimeMs) < RETRY_MS;
+  } catch {
+    return false;
+  }
+}
+
+const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const printFailure = (deps: Host, e: unknown) => deps.print(`IRL Agent was not updated. ${reason(e)} It is tried again tomorrow, or at once with irl-update.`);
+
+const isBusy = (e: unknown) => (e as { code?: string }).code === "SQLITE_BUSY";
+
+/** Whether files in this folder can be locked. SQLite calls a lock busy also when the file system has no lock service. */
+function canLock(folder: string): boolean {
+  const path = join(folder, `irl-update.${randomUUID()}`);
+  const db = new Database(path);
+  try {
+    db.run("BEGIN IMMEDIATE");
+    return true;
+  } catch (e) {
+    if (!isBusy(e)) throw e;
+    return false;
+  } finally {
+    db.close();
+    removeIfFree(path);
+  }
 }
 
 /**
  * Lets one update at a time work in IRL_HOME. SQLite's lock ends with its process, so a crash leaves none behind.
- * `waited` says that another update has just ended. The file lies beside the keys, a folder that no update replaces.
+ * `waited` says that another update has just ended. In a folder that cannot lock, only an update that a person started
+ * goes on. The file lies beside the keys, a folder that no update replaces.
  */
-async function locked<T>(deps: Host, home: string, work: (waited: boolean) => Promise<T>): Promise<T> {
+async function locked<T>(deps: Host, home: string, auto: boolean, work: (waited: boolean) => Promise<T>): Promise<T> {
   mkdirSync(join(home, "trust"), { recursive: true });
   const db = new Database(join(home, "trust/irl-update.lock"));
   try {
@@ -112,8 +157,12 @@ async function locked<T>(deps: Host, home: string, work: (waited: boolean) => Pr
       try {
         db.run("BEGIN IMMEDIATE");
       } catch (e) {
-        if ((e as { code?: string }).code !== "SQLITE_BUSY") throw e;
-        if (!waited) deps.print("Another window is updating IRL Agent. This one waits for it.");
+        if (!isBusy(e)) throw e;
+        if (!waited && !canLock(join(home, "trust"))) {
+          if (auto) throw new Error("The folder of IRL Agent cannot lock files, so it does not update by itself. Run irl-update.");
+          return await work(false);
+        }
+        if (!waited) deps.print("Another window is updating IRL Agent. This one waits for it. Press Ctrl+C to stop waiting.");
         await Bun.sleep(100);
         continue;
       }
@@ -141,6 +190,32 @@ function hurried(deps: InstallerDeps): InstallerDeps {
     },
     get checkLimitMs() {
       return Math.max(0, Math.round(end - performance.now()));
+    },
+  };
+}
+
+/** The same computer, on which a download ends when it receives nothing for a while. */
+function impatient(deps: InstallerDeps): InstallerDeps {
+  return {
+    ...deps,
+    fetch: async (req) => {
+      const stop = new AbortController();
+      const limit = () => setTimeout(() => stop.abort(), deps.stallLimitMs ?? STALL_LIMIT_MS);
+      let timer = limit();
+      try {
+        const res = await deps.fetch(new Request(req, { signal: stop.signal }));
+        const parts: Uint8Array[] = [];
+        for await (const part of res.body ?? []) {
+          parts.push(part);
+          clearTimeout(timer);
+          timer = limit();
+        }
+        return new Response(Buffer.concat(parts), { status: res.status });
+      } catch (e) {
+        throw stop.signal.aborted ? new Error("The download stopped. Nothing was changed.") : e;
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }
@@ -185,6 +260,7 @@ async function inTemp<T>(work: (dir: string) => Promise<T>): Promise<T> {
 
 /** Installs the release that this installer belongs to. With `auto` it asks nothing, and its irl-update holds the lock. */
 export async function install(deps: InstallerDeps, o: { service: string; manifest: string; signature: string; auto?: boolean }): Promise<number> {
+  if (o.auto) deps = impatient(deps);
   const service = parseServiceUrl(o.service);
   const home = resolve(deps.home);
   checkHome(home);
@@ -205,25 +281,32 @@ export async function install(deps: InstallerDeps, o: { service: string; manifes
         ["client/plugin/", "client/config/", "client/vscode/"].some((p) => path.startsWith(p)) || path === `client/launcher/${launcherName(platformOf(deps))}` || path === "trust/allowed_signers";
       const files: Files = new Map();
       for (const { path } of m.files) if (wanted(path)) files.set(path, await releaseFile(deps, service, m, path));
-      let resume = () => {};
+      let stops: ReturnType<typeof ignoreStops> | undefined;
+      let skipped = false;
       const mayWrite = async () => {
         if (!o.auto) return mayDisturb(deps, home);
         if ((await isOpen(deps, home)) !== false) {
           deps.print("IRL Agent was opened in another window, so it was not updated. The next start tries again.");
+          skipped = true;
           return false;
         }
         // What follows replaces the installed version, and is short.
-        resume = ignoreStops();
+        stops = ignoreStops();
         return true;
       };
       try {
         const done = await runSetup({ ...deps, home, serviceUrl: service.origin, pluginDir: "", release: { files, installer: deps.program }, mayWrite });
-        return done ? 0 : 1;
+        if (done) removeIfFree(failedFile(home));
+        return done ? 0 : skipped ? SKIPPED : 1;
+      } catch (e) {
+        // Ctrl+C ended a program that it had started, such as the one that unpacks.
+        if (stops?.stopped) return SKIPPED;
+        throw e;
       } finally {
-        resume();
+        stops?.resume();
       }
     };
-    return o.auto ? write() : locked(deps, home, write);
+    return o.auto ? write() : locked(deps, home, false, write);
   });
 }
 
@@ -250,6 +333,7 @@ export async function update(deps: InstallerDeps, o: { service?: string; auto?: 
     if (!version) throw new Error(BAD_SIGNATURE);
     // Newer than every one installed here, so a release that --previous left does not come back by itself.
     if (o.auto && Bun.semver.order(version, newest(record)) <= 0) return 1;
+    if (o.auto && failedToday(home, version)) return 1;
     writeFileSync(signature, await download(check, service, `releases/${version}/release.txt.sig`));
     const m = await verified(check, bytes, signature, trustFile(home));
     if (refusesOlder(deps, m.version, record)) return 1;
@@ -264,24 +348,32 @@ export async function update(deps: InstallerDeps, o: { service?: string; auto?: 
       deps.print(`IRL Agent ${m.version} is up to date.`);
       return 0;
     }
-    const installNew = async () => {
+    // The installer checks it too, but only after the download.
+    checkHome(home);
+    const installNew = async (deps: InstallerDeps) => {
       // As the script of the first install says it. The installer alone is 90 to 115 MB.
       deps.print(o.auto ? `Updating IRL Agent to ${m.version}. Press Ctrl+C to skip it this time.` : `Downloading IRL Agent ${m.version}.`);
       const installer = join(dir, basename(installerPath(deps)));
       writeFileSync(installer, await releaseFile(deps, service, m, installerPath(deps)));
       chmodSync(installer, 0o755);
       // Ctrl+C ends the installer, and this process then deletes the download.
-      const resume = ignoreStops();
+      const stops = ignoreStops();
       try {
-        return await deps.run([installer, "--service", service.origin, "--manifest", manifest, "--signature", signature, "--home", home, ...(o.auto ? ["--auto"] : [])]);
+        const code = await deps.run([installer, "--service", service.origin, "--manifest", manifest, "--signature", signature, "--home", home, ...(o.auto ? ["--auto"] : [])]);
+        return o.auto && stops.stopped && code !== 0 ? SKIPPED : code;
       } finally {
-        resume();
+        stops.resume();
       }
     };
-    if (!o.auto) return installNew();
+    if (!o.auto) return installNew(deps);
     if ((await isOpen(check, home)) !== false) return 1;
     // The window that waited opens what the other one installed. When that failed, a second attempt would too.
-    return locked(deps, home, async (waited) => (waited || readRecord(home)?.version !== record.version ? 1 : installNew()));
+    return locked(deps, home, true, async (waited) => {
+      if (waited || readRecord(home)?.version !== record.version) return 1;
+      const code = await installNew(impatient(deps)).catch((e: unknown) => (printFailure(deps, e), 1));
+      if (code !== 0 && code !== SKIPPED) writeFileSync(failedFile(home), m.version);
+      return code;
+    });
   });
 }
 
@@ -290,7 +382,7 @@ async function autoUpdate(deps: InstallerDeps): Promise<number> {
   try {
     return await update(deps, { auto: true });
   } catch (e) {
-    if (e !== OFFLINE) deps.print(`IRL Agent was not updated. ${e instanceof Error ? e.message : String(e)}`);
+    if (e !== OFFLINE) deps.print(`IRL Agent was not updated. ${reason(e)}`);
     return 1;
   }
 }
@@ -335,7 +427,13 @@ export async function run(deps: Omit<InstallerDeps, "home">, argv: string[]): Pr
   const { service, manifest, signature } = values;
   if (manifest !== undefined || signature !== undefined) {
     if (!service || !manifest || !signature || values.previous || values["remove-path"]) throw new Error("Usage: irl-install --service <url> --manifest <path> --signature <path> [--home <dir>] [--auto]");
-    return install({ ...deps, home: values.home ?? defaultHome() }, { service, manifest, signature, auto: values.auto });
+    const home = values.home ?? defaultHome();
+    return install({ ...deps, home }, { service, manifest, signature, auto: values.auto }).catch((e: unknown) => {
+      // Once the new version is in place, only something beside it failed, such as the VS Code extension.
+      if (!values.auto || oldRecord(home)?.version === deps.pin.irl_version) throw e;
+      printFailure(deps, e);
+      return 1;
+    });
   }
   // irl-update lies in the bin folder of the installation it updates.
   const home = values.home ?? dirname(dirname(deps.program));

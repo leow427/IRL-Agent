@@ -7,7 +7,7 @@ import { cutName, fitLine, widthOf } from "./width";
 export const STATUS_LINE_WIDTH = 78;
 
 const CONNECTING = "IRL · connecting to the lab service";
-const MISMATCHED = "IRL · client and service versions do not match · start irl again";
+const MISMATCHED = "IRL · client and service versions do not match · run irl-update";
 
 function ordinal(n: number): string {
   const teen = n % 100 >= 11 && n % 100 <= 13;
@@ -49,7 +49,7 @@ function line(s: ClientState, ui: { modelIsIrl: boolean; modelLabel: string }, n
     case "signed_out":
       return "IRL · not signed in · send a message to sign in";
     case "client_too_old":
-      return "IRL · update needed · start irl again";
+      return "IRL · update needed · start irl again or run irl-update";
     case "unreachable":
       return "IRL · cannot reach the lab service · retrying";
     case "mismatch":

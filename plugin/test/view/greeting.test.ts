@@ -52,7 +52,7 @@ test("D-52: the typing frames end at 1000 ms with the whole line", () => {
 });
 
 test("D-51, PA-79 and D-16: the sign-in lines, the update toast and dialog, and the notice dialog use the plan's copy", () => {
-  expect(updateToast("0.4.0")).toEqual({ message: "IRL Agent 0.4.0 is available. Start irl again to update.", variant: "info" });
+  expect(updateToast("0.4.0")).toEqual({ message: "IRL Agent 0.4.0 is available. Start irl again or run irl-update.", variant: "info" });
   expect(SIGN_IN).toEqual({ studentId: "Enter student ID for IRL Agent", code: "One-time code, if your account needs one (Enter to skip)" });
   expect(UPDATE_DIALOG).toEqual({ title: "IRL Agent needs an update", message: "Update: restart irl or run irl-update. The lab's model is paused until then." });
   expect(noticeText({ notice: "Recorded.", usage_rules: "Rules." })).toEqual({ title: NOTICE_TITLE, lines: ["Recorded.", "", "Rules."], buttons: ["OK"] });
