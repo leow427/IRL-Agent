@@ -192,6 +192,29 @@ test("times of any length do not take the link down", async () => {
   expect((await browser.go("/book")).status).toBe(200);
 });
 
+test("a wrong entry says what to do, with the form that was used open", async () => {
+  const browser = createBrowser(lab);
+  await browser.go("/book");
+  expect(browser.html()).not.toContain("<details open>");
+  await browser.submit("sign-in", { code: "nothing" });
+  expect(browser.text()).toContain("That code does not work.");
+  expect(browser.html()).toContain("<details open>");
+  await browser.submit("sign-in", { student_id: "7000001" });
+  expect(browser.text()).toContain("That student ID does not work here.");
+  expect(browser.html()).not.toContain("<details open>");
+  expect(lab.t.logLines.join()).not.toContain("7000001");
+});
+
+test("after too many wrong student IDs the page points to a code, which still works", async () => {
+  const person = lab.t.user("Person A");
+  const browser = createBrowser(lab);
+  await browser.go("/book");
+  for (let i = 0; i < lab.t.ctx.settings.get("enroll.service_max_failures"); i++) expect((await browser.submit("sign-in", { student_id: String(7_000_000 + i) })).status).toBe(401);
+  expect((await browser.submit("sign-in", { student_id: "7000000" })).status).toBe(503);
+  expect(browser.text()).toContain("Try again later, or use a code: type /browser in IRL Agent.");
+  expect((await browser.submit("sign-in", { code: lab.code(person.device.id) })).status).toBe(200);
+});
+
 test("one IPv6 connection counts as one address", async () => {
   const send = (from: string) => lab.site.request("/book/sign-in", { method: "POST", headers: { origin: "https://lab.example.org", "x-forwarded-for": from }, body: new URLSearchParams({ code: "nothing" }) });
   let last = 0;

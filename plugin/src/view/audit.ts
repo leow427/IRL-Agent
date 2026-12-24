@@ -90,7 +90,7 @@ const AUDIT_SENTENCES: Record<AuditAction, (w: Words, e: AuditEntry) => string> 
   "viewer.link_issued": (w) => `${w.who} made a dashboard link for ${w.viewer}.`,
   "viewer.link_used": (w) => `A browser signed in to the web dashboard with the link of ${w.viewer}.`,
   "viewer.removed": (w) => `${w.who} removed ${w.viewer} from the viewers of the web dashboard.`,
-  "browser.signed_in": (w) => `${w.who} signed in a browser to the booking page.`,
+  "browser.signed_in": (w) => `${w.who} signed in a browser to the booking page${w.details.with_code === false ? " with the student ID" : ""}.`,
   "browser.signed_out": (w) => `${w.who} signed ${plural(w.detail("count"), "browser")} out of the booking page.`,
   "backup.requested": (w) => `${w.who} started a backup.`,
   "database.restored": (w) => `${w.who} replaced the database with an earlier copy${"allowed_broken_chain_at" in w.details ? `, whose audit log was already changed or damaged at entry ${w.detail("allowed_broken_chain_at")}` : ""}.`,

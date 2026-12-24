@@ -11,6 +11,7 @@ const session = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const time = z.iso.datetime().max(40);
 
 export const SiteAsk = z.discriminatedUnion("type", [
+  /** `code` is what the person typed: a student ID or a code from `/browser` (D-63). */
   z.strictObject({ type: z.literal("sign_in"), code: z.string().max(40) }),
   z.strictObject({ type: z.literal("sign_out"), session }),
   z.strictObject({ type: z.literal("view"), session }),
@@ -34,7 +35,7 @@ export type SiteView = z.infer<typeof SiteView>;
 
 export const SiteAnswer = z.discriminatedUnion("type", [
   z.object({ type: z.literal("signed_in"), session }),
-  /** The code or the session does not work, or no longer. */
+  /** The student ID, the code or the session does not work, or no longer. */
   z.object({ type: z.literal("signed_out") }),
   SiteView,
   z.object({ type: z.literal("done") }),

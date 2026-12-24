@@ -25,6 +25,7 @@ const HEADERS = {
 
 const OFFLINE = "The lab's machine cannot be reached right now, so nothing was changed. Try again in a few minutes.";
 const NO_ANSWER = "The lab's machine did not answer in time. Check your bookings before you try again.";
+const BAD_ID = "That student ID does not work here. Check it for a typing mistake. If your account asks for a code on new devices, use a code instead.";
 const BAD_CODE = "That code does not work. Check it for a typing mistake. Only the newest code works, once and for 10 minutes. Type /browser in IRL Agent for a new one.";
 const TOO_MANY = "Too many requests came from your network. Wait a minute and try again.";
 const STILL_KNOWN = "This browser is signed out, but the lab's machine did not confirm it. To be sure, type /browser in IRL Agent and sign your browsers out there.";
@@ -108,15 +109,16 @@ export function createSite(opts: { url: string; keySha256: string; relay: Relay;
 
   app.post("/sign-in", ...form, async (c) => {
     if (tooMany(c)) return c.html(signInPage(base, TOO_MANY), 429);
-    const answer = await askSession({ type: "sign_in", code: (await field(c, "code")).slice(0, 40) });
+    const [id, code] = [await field(c, "student_id"), await field(c, "code")];
+    const answer = await askSession({ type: "sign_in", code: (id || code).slice(0, 40) });
     if (answer.type === "signed_in") {
       setCookie(c, COOKIE, answer.session, { ...cookie, maxAge: COOKIE_SECONDS });
       return c.redirect(home, 303);
     }
-    if (answer.type === "signed_out") return c.html(signInPage(base, BAD_CODE), 401);
+    if (answer.type === "signed_out") return c.html(id ? signInPage(base, BAD_ID) : signInPage(base, BAD_CODE, true), 401);
     // A code is used up by an answer that got lost, so the person needs to know that a new one may be needed.
-    const problem = answer.type === "refused" ? answer.message : answer.type === "no_answer" ? "The lab's machine did not answer in time. Try the code again, or get a new one with /browser." : OFFLINE;
-    return c.html(signInPage(base, problem), 503);
+    const problem = answer.type === "refused" ? answer.message : answer.type === "offline" ? OFFLINE : `The lab's machine did not answer in time. ${id ? "Try again in a moment." : "Try the code again, or get a new one with /browser."}`;
+    return c.html(signInPage(base, problem, !id), 503);
   });
 
   app.post("/sign-out", ...form, async (c) => {

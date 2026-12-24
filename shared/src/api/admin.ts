@@ -80,7 +80,7 @@ export const AUDIT_ACTIONS = [
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-export const SECURITY_EVENT_TYPES = ["enroll_no_match", "enroll_bad_code", "enroll_code_missing", "enroll_rate_limited"] as const;
+export const SECURITY_EVENT_TYPES = ["enroll_no_match", "enroll_bad_code", "enroll_code_missing", "enroll_rate_limited", "browser_no_match"] as const;
 export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
 
 /** `after_id` pages the order `asc`, and `before_id` the order `desc`. An `action` ending in `.` names a group. */

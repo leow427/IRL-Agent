@@ -1820,7 +1820,7 @@ test("/browser shows the page's address with a code, once", async () => {
   await until(() => d.shown.alerts.length === 1);
   expect(d.shown.alerts[0]).toEqual({
     title: "Book in a browser",
-    message: "Open https://book.example.org on your phone or a computer and enter the code ABCD-1234. It works once, until 1:55 PM.",
+    message: "Open https://book.example.org on your phone or a computer and sign in with your student ID or the code ABCD-1234. The code works once, until 1:55 PM.",
   });
   expect(inputs(d, "browser_code")).toEqual([{ user_id: 2 }]);
   d.cleanup();

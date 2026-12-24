@@ -10,13 +10,14 @@ import { fitLine, wrapText } from "./width";
 
 type Events = SecurityEventListResponse["events"];
 
-/** What each event means, as `service/src/identity/enrollment.ts` records it. */
+/** What each event means, as `service/src/identity/enrollment.ts` and `browsers.ts` record it. */
 export const SECURITY_EVENT_TEXT: Record<SecurityEventType, (name: string, details: Events[number]["details"]) => string> = {
   enroll_no_match: () => "Sign-in refused: the student ID matched no account.",
   enroll_bad_code: (name) => `Sign-in refused for ${name}: wrong or expired one-time code.`,
   enroll_code_missing: (name) => `Sign-in refused for ${name}: this account needs a one-time code.`,
   enroll_rate_limited: (_, { scope }) =>
     `Sign-ins paused after too many attempts${scope === "service" ? ", for everyone" : scope === "id" ? ", for one student ID" : ""}.`,
+  browser_no_match: () => "Sign-in to the booking page refused: the student ID matched no account.",
 };
 
 function eventSentence(e: Events[number], names: ReadonlyMap<number, string> | null): string {
