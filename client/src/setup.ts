@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { deflateRawSync } from "node:zlib";
-import { writeWhole } from "../../shared/src/files";
+import { removeIfFree, writeWhole } from "../../shared/src/files";
 import { parseAllowedSigners } from "../../shared/src/release/verify";
 import { parseServiceUrl } from "../../shared/src/service-url";
 import {
@@ -233,15 +233,19 @@ async function unpackOpencode(deps: Host, home: string, version: string, name: s
   const archivePath = join(home, "opencode", name);
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
-  writeFileSync(archivePath, archive);
-  // Windows includes a tar that reads zip files. The relative name spares it a path that its code page may not hold.
-  if (platform === "win32") await mustRun(deps, [system32("tar.exe"), "-xf", `../${name}`], folder);
-  else await mustRun(deps, name.endsWith(".zip") ? ["unzip", "-o", "-q", archivePath, "-d", folder] : ["tar", "-xzf", archivePath, "-C", folder]);
-  rmSync(archivePath);
-  const program = join(folder, opencodeName(platform));
-  if (!existsSync(program)) throw new Error("The OpenCode archive did not hold the opencode binary.");
-  chmodSync(program, 0o755);
-  replace(folder, join(home, "opencode", version));
+  try {
+    writeFileSync(archivePath, archive);
+    // Windows includes a tar that reads zip files. The relative name spares it a path that its code page may not hold.
+    if (platform === "win32") await mustRun(deps, [system32("tar.exe"), "-xf", `../${name}`], folder);
+    else await mustRun(deps, name.endsWith(".zip") ? ["unzip", "-o", "-q", archivePath, "-d", folder] : ["tar", "-xzf", archivePath, "-C", folder]);
+    const program = join(folder, opencodeName(platform));
+    if (!existsSync(program)) throw new Error("The OpenCode archive did not hold the opencode binary.");
+    chmodSync(program, 0o755);
+    replace(folder, join(home, "opencode", version));
+  } finally {
+    // Also after a failure, so that a full disk gets its space back.
+    for (const left of [folder, archivePath]) removeIfFree(left);
+  }
 }
 
 /** The last step of an install. The program that runs may be the one that is replaced. */

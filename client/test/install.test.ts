@@ -857,7 +857,7 @@ signing(title("D-64: an automatic download that receives nothing for a while end
   }
 }, SLOW);
 
-posixSigning(title("D-64: Ctrl+C while the new version is unpacked neither ends the installer nor its irl-update, and the update completes"), async () => {
+posixSigning(title("D-64: Ctrl+C while the new version is unpacked skips the update when it ends the unpacking, and otherwise the update completes"), async () => {
   const c = computer(await release("0.5.0"));
   await c.install();
   const next = await release("0.6.0", { opencode: "2.6.0" });
@@ -872,7 +872,7 @@ import { join } from "node:path";
 import { run } from ${src("client/src/install.ts")};
 import { spawnRun } from ${src("shared/src/run.ts")};
 const [program, ...argv] = process.argv.slice(2);
-const { pin, signers, archive } = await Bun.file(join(import.meta.dir, "release.json")).json();
+const { pin, signers, archive, unzip } = await Bun.file(join(import.meta.dir, "release.json")).json();
 process.exitCode = await run({
   pin, signers, program: program!, platform: "darwin", arch: "arm64", checkLimitMs: 20_000,
   check: async (cmd, args, o) => (cmd === "ps" ? { status: 0, stdout: "", stderr: "" } : spawnRun(cmd, args, o)),
@@ -883,26 +883,32 @@ process.exitCode = await run({
     console.log("unpacking");
     while (!existsSync(join(import.meta.dir, "go"))) await Bun.sleep(20);
     writeFileSync(join(cmd.at(-1)!, "opencode"), "new");
-    return 0;
+    return unzip;
   },
 }, argv);
 `,
   );
-  writeFileSync(join(dir, "release.json"), JSON.stringify({ pin: next.pin, signers: next.trust, archive: archiveOf("2.6.0") }));
   writeFileSync(join(home, "install.json"), JSON.stringify({ ...record(), service_url: `http://127.0.0.1:${server.port}` }));
   try {
-    // A group of its own, which gets the signal as the programs of a terminal do.
-    const child = Bun.spawn([process.execPath, join(dir, "irl.ts"), join(home, "bin/irl-update"), "--auto"], { stdin: "ignore", stdout: "pipe", stderr: "inherit", detached: true });
-    let said = "";
-    for await (const chunk of child.stdout.pipeThrough(new TextDecoderStream())) {
-      said += chunk;
-      if (!said.includes("unpacking") || existsSync(join(dir, "go"))) continue;
-      process.kill(-child.pid, "SIGINT");
-      await Bun.sleep(300);
-      writeFileSync(join(dir, "go"), "");
+    // First the signal ends unzip too. That is no failure, so the next start tries again, and there unzip goes on.
+    for (const unzip of [130, 0]) {
+      rmSync(join(dir, "go"), { force: true });
+      writeFileSync(join(dir, "release.json"), JSON.stringify({ pin: next.pin, signers: next.trust, archive: archiveOf("2.6.0"), unzip }));
+      // A group of its own, which gets the signal as the programs of a terminal do.
+      const child = Bun.spawn([process.execPath, join(dir, "irl.ts"), join(home, "bin/irl-update"), "--auto"], { stdin: "ignore", stdout: "pipe", stderr: "inherit", detached: true });
+      let said = "";
+      for await (const chunk of child.stdout.pipeThrough(new TextDecoderStream())) {
+        said += chunk;
+        if (!said.includes("unpacking") || existsSync(join(dir, "go"))) continue;
+        process.kill(-child.pid, "SIGINT");
+        await Bun.sleep(300);
+        writeFileSync(join(dir, "go"), "");
+      }
+      expect(said).toContain("unpacking");
+      expect([await child.exited, child.signalCode]).toEqual([unzip ? 2 : 0, null]);
+      expect(existsSync(failed())).toBe(false);
+      if (unzip) expect(record().version).toBe("0.5.0");
     }
-    expect(said).toContain("unpacking");
-    expect([await child.exited, child.signalCode]).toEqual([0, null]);
     expect(record()).toMatchObject({ version: "0.6.0", previous: { version: "0.5.0" } });
     expect(text("opencode/2.6.0/opencode")).toBe("new");
     expect(text("bin/irl")).toContain("/opencode/2.6.0/opencode");
