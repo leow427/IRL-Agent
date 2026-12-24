@@ -9,7 +9,7 @@ This report answers the question set in section 12.6: is any prompt, reply or co
 | Strata alone | 2026-11-30 | Strata v0.2.23 | None |
 | With the service in the path | 2026-12-11 | Basalt 0.7.2 | The Phase 1 service |
 
-Since 2026-12-23 the workstation runs Basalt 0.11.0 with the model Muse Glimmer 1.5, and since 2026-12-24 release 0.6.0 of the service (`docs/results/release-0.6.0-install.md`). As of 2026-12-24 the verification has not been repeated on this setup, on Basalt alone, or with a reverse proxy in front of the service. The page file has not been searched on any setup.
+Since 2026-12-23 the workstation runs Basalt 0.11.0 with the model Muse Glimmer 1.5, and since 2026-12-24 release 0.6.1 of the service (`docs/results/release-0.6.1-install.md`). As of 2026-12-24 the verification has not been repeated on this setup, on Basalt alone, or with a reverse proxy in front of the service. The page file has not been searched on any setup.
 
 ## Strata alone
 

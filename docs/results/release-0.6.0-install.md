@@ -4,6 +4,7 @@
 - **Procedure:** `docs/runbooks/release.md`, then `docs/runbooks/workstation-install.md` with "When only SSH is available", as for release 0.5.0 (`docs/results/release-0.5.0-install.md`).
 - **Versions:** tag `v0.6.0` on commit `d914d79`, database schema 13, OpenCode 2.5.1. The release before it was 0.5.0, schema 12.
 - **Result:** Installed and running. The managers' dashboard has its new look. The booking page runs on the workstation, but no other device can open it yet. The model engine is now Basalt 0.11.0 with Muse Glimmer 1.5, in place of Basalt 0.7.2 with Qwen3.8-Flash-Next.
+- **Later state:** Release 0.6.1 replaced this release later on 2026-12-24 (`docs/results/release-0.6.1-install.md`). The engine, the model and the settings below are still in use.
 - **Sources:** the workstation was read over SSH between 10:05 and 10:20, without changing anything. What was not checked in that session is marked as reported.
 
 `<public-url>` stands for the https address of the service.
