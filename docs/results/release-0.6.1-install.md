@@ -28,7 +28,23 @@ The client waits up to 3,600 seconds behind a long reply of somebody else, inste
 
 Release 0.6.0 is kept as the previous release. The copied release folder was deleted afterwards.
 
+## Later on the same day
+
+**The booking page.** The owner added the path `/book` to `tailscale serve`. The service logged `booking_site.connected` at 13:50:33, after `booking_site.unreachable` with `status 404` at each earlier start. From a Mac in the owner's private network, `/book` answered 200 with the sign-in page, and `/book/workstation` and an unknown path answered 404. A public name server has no address for the host. The page runs the program that was built for 0.6.0. Its source is the same in 0.6.1, apart from one comment in the shared code.
+
+**The first start of Basalt with the new rights of its folder** (O-1 in `docs/results/release-0.6.0-install.md`). No request was running. Basalt was stopped at 13:51:08 and started at 13:51:18 with the commands of Step 24 in `docs/runbooks/phase-4-acceptance.md`. The model was loaded 50 seconds after the start, and the service saw it 3 seconds later.
+
+| Check | Result |
+|---|---|
+| `/health` of Basalt | `loaded` true, one slot with up to 600,000 tokens |
+| A request without the key | 401 |
+| Listener and account | `127.0.0.1:8080` only, as `irl-strata` |
+| Console log | No line about an error or a refused access |
+| Watchdog | No event, so it did not step in |
+| A request through a client | Answered, sent with `irl run` from the owner's Mac |
+
 ## Not done
 
 - A wait of more than 900 seconds in a real client. A test with a simulated clock covers it.
-- The items under "Not done" in `docs/results/release-0.6.0-install.md`. The booking page is still without a path in `tailscale serve`, so the service goes on logging `booking_site.unreachable` with `status 404`.
+- A sign-in with `/browser`, and the first booking and cancellation through the booking page.
+- The other items under "Not done" in `docs/results/release-0.6.0-install.md`.
