@@ -1,6 +1,6 @@
 # IRL Agent: Architecture
 
-- **Status:** Phases 0 to 4 and the engineering half of phase 5 are built. Phases 1 to 5 have passed their acceptance runs on the workstation, except for the steps that each results file in `docs/results/` lists as not run. Release 0.6.1 was installed on the workstation on 2026-12-24 (`docs/results/release-0.6.1-install.md`), and only the owner uses it. The booking page is built and runs on the workstation for now. Only devices in the owner's private network can open it. The network path for staff, its hostname and certificate, the reverse proxy, the pilot and the penetration test are not built or done. They wait for open questions (section 18).
+- **Status:** Phases 0 to 4 and the engineering half of phase 5 are built. Phases 1 to 5 have passed their acceptance runs on the workstation, except for the steps that each results file in `docs/results/` lists as not run. Release 0.6.2 was installed on the workstation on 2026-12-24 (`docs/results/release-0.6.2-install.md`), and only the owner uses it. The booking page is built and runs on the workstation for now. Only devices in the owner's private network can open it. The network path for staff, its hostname and certificate, the reverse proxy, the pilot and the penetration test are not built or done. They wait for open questions (section 18).
 - **Last updated:** 2026-12-24
 - **Name:** The client is called "IRL Agent", and its command is `irl` (D-56, Proposed).
 
@@ -824,7 +824,7 @@ Test V-17 lists everything the client contacts on the network, so that nothing l
 
 ### 9.4 Installation and updates
 
-Proposed (D-26). Everything in this section is built. Release 0.5.0 was the first one signed with the release key, and was installed on the workstation and on one Mac. The workstation has run release 0.6.1 since 2026-12-24. It replaced release 0.6.0, which was installed earlier that day. No release has been given to staff yet.
+Proposed (D-26). Everything in this section is built. Release 0.5.0 was the first one signed with the release key, and was installed on the workstation and on one Mac. The workstation has run release 0.6.2 since 2026-12-24. It replaced release 0.6.1, which was installed earlier that day. No release has been given to staff yet.
 
 - The service publishes the client part of a release at `/install/`. A short script for each operating system checks the release's signature and starts its installer. That installs the pinned OpenCode from its official source, checked against a checksum recorded in this repository, with the plugin, the configuration, the launcher and, after a question, the VS Code extension copy.
 - The first installation trusts the address it came from, so the script shows the fingerprints of its keys for comparison. On Windows the installer adds `irl` to the `PATH`. On macOS and Linux it asks once before it does (Confirmed).
@@ -990,7 +990,7 @@ Proposed.
 
 Staff can book from a phone or any other browser, on campus or off it (D-62). That the page exists, that it runs on a server the lab already rents, and that the workstation only makes outgoing requests are Confirmed. The other details in this section are Proposed.
 
-**Where it runs today.** The page is built, and it is not on a public server yet. On 2026-12-23 the owner decided to run it on the workstation for now, for the owner's private network only. It listens on loopback there. Since 2026-12-24, `tailscale serve` passes `/book` on to it, so the devices in that network can open it. No booking has been made through it yet (`docs/results/release-0.6.1-install.md`). The diagram shows the plan. The installed release is 0.6.1, whose page asks for a code from `/browser`. Sign-in with a student ID comes with release 0.6.2.
+**Where it runs today.** The page is built, and it is not on a public server yet. On 2026-12-23 the owner decided to run it on the workstation for now, for the owner's private network only. It listens on loopback there. Since 2026-12-24, `tailscale serve` passes `/book` on to it, so the devices in that network can open it. It has asked for a student ID since release 0.6.2, which was installed on the same day. No booking has been made through it yet (`docs/results/release-0.6.2-install.md`). The diagram shows the plan.
 
 ```mermaid
 flowchart LR
@@ -1327,7 +1327,7 @@ The design targets fewer than 15 accounts and one holder. It would stop fitting 
 
 **Rationale for TypeScript.** OpenCode and the plugin are written in TypeScript. One language means shared types between the plugin and the service, and one toolchain for the next maintainer. Go would be a sturdier fit for a long-running Windows service, at the cost of a second language.
 
-**Rationale for Bun.** OpenCode already uses it, it builds a single-file executable, and it has SQLite built in. The routes are written against standard web requests, and one file holds the SQLite driver. The server and a few helpers use Bun's own APIs, which a move to Node.js would have to replace. Test V-13 runs it for a week on Windows before the choice is final. The run started on 2026-12-21, was interrupted by the installations of releases 0.5.0, 0.6.0 and 0.6.1, and is to be started again. The owner decides when.
+**Rationale for Bun.** OpenCode already uses it, it builds a single-file executable, and it has SQLite built in. The routes are written against standard web requests, and one file holds the SQLite driver. The server and a few helpers use Bun's own APIs, which a move to Node.js would have to replace. Test V-13 runs it for a week on Windows before the choice is final. The run started on 2026-12-21, was interrupted by the installations of releases 0.5.0, 0.6.0, 0.6.1 and 0.6.2, and is to be started again. The owner decides when.
 
 **Rationale for the plugin API.** Screens built with the plugin API stay out of OpenCode's source, so the client moves to a new OpenCode version by moving the pin (section 9.1).
 
@@ -1462,7 +1462,7 @@ Each test is small. Together they remove the largest unknowns before the work th
 | V-21 | Passed in the phase 5 run. In phase 3 the status line, one card and the screens were seen, but `/calendar` was unreadable in a side pane (F-2, fixed since). |
 | V-22 | Met for Anthropic, not established for OpenAI (section 9.8). |
 | V-11 | Run on macOS only, with a test release and, over https, with release 0.5.0. Linux and Windows laptops are still to do. |
-| V-13 | Not finished. The week started on 2026-12-21, was interrupted by the installations of releases 0.5.0, 0.6.0 and 0.6.1, and is to be started again. The owner decides when. |
+| V-13 | Not finished. The week started on 2026-12-21, was interrupted by the installations of releases 0.5.0, 0.6.0, 0.6.1 and 0.6.2, and is to be started again. The owner decides when. |
 | V-27 | Partly answered. The acceptance runs showed that `/v1/*` refuses a request without the key, what `/v1/models` answers during a load, and how long a load takes. The settings were read on 2026-12-24 on Basalt 0.11.0: `max-running` is 1, `fit-max-tokens` is on, the disk tier is off and there is no totals file (`docs/results/release-0.6.0-install.md`). Still open are the other routes without the key, the fetching of remote links, which Basalt's documentation describes for requests from the same machine, `answer-room`, the content of the engine log on 0.11.0, and outbound connections. None was seen in one look, which is not a watch over time. |
 | V-01, V-09, V-18, V-23 to V-26, and V-03 and V-04 on Basalt | Not run. |
 

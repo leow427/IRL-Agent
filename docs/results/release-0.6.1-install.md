@@ -3,6 +3,7 @@
 - **Date:** 2026-12-24. All times are in UTC.
 - **Procedure:** `docs/runbooks/release.md`, then `docs/runbooks/upgrades.md`, Part 1, with "When only SSH is available" of `docs/runbooks/workstation-install.md`, as for release 0.6.0.
 - **Versions:** tag `v0.6.1` on commit `2bc80a3`, database schema 13, OpenCode 2.5.1. The release before it was 0.6.0, also with schema 13.
+- **Later state:** Release 0.6.2 replaced this release later on 2026-12-24 (`docs/results/release-0.6.2-install.md`).
 - **Result:** Installed and running. The configuration, the engine and the model are unchanged. `docs/results/release-0.6.0-install.md` describes them.
 
 `<public-url>` stands for the https address of the service.
