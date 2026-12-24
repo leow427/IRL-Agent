@@ -2,7 +2,7 @@
 
 This runbook puts the booking page on a server that the lab already rents, and connects the workstation to it. Staff then book from a phone or any other browser. Section numbers refer to `ARCHITECTURE.md`. The design is in section 10.5, and the decision is D-62.
 
-**State on 2026-12-24:** no public server has the page yet. It stays the plan. For now the page runs on the workstation itself, as `irl-booking-site.exe` on `127.0.0.1:8790`, started by the scheduled task `IRL Booking Page`, and it is meant for the owner's private network only. The key exists, and `booking_site_url` is set. No other device can open the page yet, because `tailscale serve` does not pass `/book` on to port 8790. Until it does, the service logs `booking_site.unreachable` with `status 404` (`docs/results/release-0.6.0-install.md`). Steps 3 to 5 are for the public server. When the page moves there, Step 1 prints the hash of the key that exists, and Step 6 replaces the address.
+**State on 2026-12-24:** no public server has the page yet. It stays the plan. For now the page runs on the workstation itself, as `irl-booking-site.exe` on `127.0.0.1:8790`, started by the scheduled task `IRL Booking Page`, and it is meant for the owner's private network only. The key exists, and `booking_site_url` is set. Since that day `tailscale serve` passes `/book` on to port 8790, so the devices in that network can open the page (`docs/results/release-0.6.1-install.md`). Part 4 has not been done yet. Steps 3 to 5 are for the public server. When the page moves there, Step 1 prints the hash of the key that exists, and Step 6 replaces the address.
 
 | Part | When |
 |---|---|
