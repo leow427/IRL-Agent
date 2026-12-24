@@ -1,6 +1,6 @@
 # Phase 4 acceptance runbook
 
-- **Status:** Run on 2026-12-21 and passed (`docs/results/phase-4-acceptance.md`).
+- **Status:** Run on 2026-12-21 and passed (`docs/results/phase-4-acceptance.md`). Three rows of Step 16 are still to be checked: the two on People that correct a student ID, and the one on Bookings that ends a turn (`docs/plans/review-fixes.md`).
 - **Purpose:** Show the Phase 4 result from ARCHITECTURE.md section 19 on the real workstation and an admin laptop: an admin runs the lab from the admin screens, and a manager's link opens the dashboard.
 - **References:** D-nn, V-nn and section numbers refer to ARCHITECTURE.md. PA-nn and "Gaps" refer to `docs/plans/phase-4-admin.md`. "Phase 1 runbook" and "Phase 3 runbook" are the other acceptance runbooks in this folder.
 - **Pass:** Phase 4 is complete when every step gives its expected result. Any step that does not becomes a follow-up task.
@@ -9,6 +9,7 @@
 
 The service runs on the workstation, and the clients run on the owner's Mac. One person can run everything: a second client folder on the Mac stands in for a second person. The run starts from a Phase 3 service and a Phase 3 client and upgrades both, so it also rehearses the upgrade of a setup in use (Step 28).
 
+- **Versions.** The version and schema numbers in the steps are those of the Phase 3 and Phase 4 commits. A later release shows its own, such as service 0.6.0 with schema 13.
 - **Test accounts.** The run uses a test service with its own database. The student IDs are invented and belong to nobody: Person A `0000000` (admin), Person B `0000001` (staff), Person C `0000002` and Person D `0000003`. They are typed only into prompts and dialogs, never into a command.
 - **Windows on the workstation.** Window A and Window S of the Phase 1 runbook, both elevated, named **workstation Window A** and **workstation Window S** here. They run Windows PowerShell 5.1. A click in a console window pauses it; Esc continues.
 - **Windows on the Mac.** Terminal windows running zsh, 80 columns by 30 rows.
@@ -46,12 +47,12 @@ Keep these in the owner's private notes, not in the repository.
 |---|---|
 | Phases 1 to 3 | Their acceptance runbooks have passed |
 | Basalt | Runs with its model loaded (Phase 1 runbook, Step 9) |
-| Port 8787 | No service runs on the workstation. If one was stopped for this run, note which copy and configuration it ran from, for Step 27 |
+| Ports 8787 and 8788 | No service runs on the workstation. For the Windows service `irl-agent` and its watchdog, follow "A repeat run beside the installed service" in the Phase 1 runbook. If another copy was stopped for this run, note which copy and configuration it ran from, for Step 27 |
 | Mac | Bun, VS Code, Safari, Chrome and Firefox. The folder `~/irl-acceptance` does not exist. A client in `~/.irl-agent` is not touched by this run |
 
 ## What this run cannot test
 
-A manager cannot open a link on their own computer yet. The service listens on the workstation's loopback address only, and a laptop reaches it through its own port forward, so a link works only in a browser on that laptop. The dialog that shows a link says so. Phase 5 builds the network path, the hostname and the certificate. Until then the following remain untested: a link opened on a manager's computer, the session cookie over HTTPS (`Secure`), the certificate expiry and last backup on the System screen, which read `not set up yet`, and the client on Windows.
+A manager cannot open a link of this run on their own computer. The test service listens on the workstation's loopback address only, and a laptop reaches it through its own port forward, so a link works only in a browser on that laptop. The dialog that shows a link says so. The network path, the hostname and the certificate belong to Phase 5. This run does not test the following: a link opened on a manager's computer, the session cookie over HTTPS (`Secure`), the certificate expiry and last backup on the System screen, which read `not set up yet`, and the client on Windows.
 
 ## Part 1: The Phase 3 setup to upgrade
 
@@ -211,7 +212,7 @@ Repeat in the terminal inside VS Code, 80 columns wide: open the folder `~/irl-a
 $ek = (Get-Content -Raw "<service-key-file>").Trim(); $st = Invoke-RestMethod http://127.0.0.1:8080/v1/status -Headers @{ Authorization = "Bearer $ek" }; Remove-Variable ek; $st.machine.gpu | Format-List name, util_pct, used_mib, total_mib, temp_c, power_w; $st.machine.ram | Format-List used_gib, total_gib; $st | Format-List engine
 ```
 
-Expected: a value after every name. `engine` is Basalt's version, such as `0.7.2`. Window A: `/admin`, `6`. Expected: a line that starts with `Now (less than a minute ago):`, with the same GPU name and the same total video memory (`total_mib` divided by 1024, in GiB), and similar load, temperature, power and system memory. The screen reads again by itself every 15 seconds.
+Expected: a value after every name. `engine` is Basalt's version, such as `0.11.0`. Window A: `/admin`, `6`. Expected: a line that starts with `Now (less than a minute ago):`, with the same GPU name and the same total video memory (`total_mib` divided by 1024, in GiB), and similar load, temperature, power and system memory. The screen reads again by itself every 15 seconds.
 
 An empty value in the command's output means that Basalt names the field differently. Record the output of `$st.machine | ConvertTo-Json` as a finding. The matching figure is then missing on the screen, and if all five GPU figures are missing, the screen shows `No reading from the engine since`, and workstation Window S shows `telemetry.read_failed` with the reason `body`.
 
@@ -224,7 +225,7 @@ Get-Volume -DriveLetter ("<data-dir>".Substring(0,1)) | Format-List @{n="FreeGiB
 Expected on the screen:
 
 - `Service 0.0.0, database schema 8, Bun 1.4.5.` The service has no version of its own before Phase 5.
-- `Engine <version>, model irl`, with the `engine` value of Step 14, and `Client: minimum none, recommended none.`
+- `Engine <version>, model irl (engine name <name>).`, with the `engine` value of Step 14 and the configured `engine.upstream_model`, and `Client: minimum none, recommended none.`
 - `Model: available.`, `Maintenance mode: off.` and `Engine reading: less than a minute ago.`
 - The free and total space of the disk, close to the command's numbers, and the database size. `Disk space: unknown.` is a failure: the service could not read the disk on Windows.
 - `Certificate expiry: not set up yet.` and `Last backup: not set up yet.`
@@ -356,7 +357,7 @@ On the workstation, delete the test folders `<data-dir>` and `<secrets-dir>`, wh
 1. Choose a time when nobody works or has a booking, because everyone loses the connection while the service is stopped.
 2. Workstation: Steps 5 and 6 with the real folders and a new backup folder. Leave out `| Tee-Object ...` in Step 6 if the output is not needed. Expected: `user_version: 8`.
 
-   A configuration made before 2026-12-08, such as that of a Phase 1 setup, names the engine section `strata`. The Phase 4 service refuses that name with `Unrecognized key: "strata"` when it starts. Between Steps 5 and 6, open `<data-dir>\service.config.json` in Notepad, rename `"strata"` to `"engine"`, leave the rest of the section as it is, and save.
+   A configuration made before 2026-12-08, such as that of a Phase 1 setup, names the engine section `strata`. The Phase 4 service refuses that name with `Unrecognized key: "strata"` when it starts, and a later release with a sentence that says to rename the section. Between Steps 5 and 6, open `<data-dir>\service.config.json` in Notepad, rename `"strata"` to `"engine"`, leave the rest of the section as it is, and save.
 3. Each laptop: quit every client, update the repository copy to the Phase 4 commit, and run the setup that installed the client again, with the same `--home` if one was used. Add `--vscode` if the extension is installed. A Phase 3 client keeps working with the Phase 4 service until then.
 4. If the service does not start or does not work, go back as in Step 7, with the real folders: stop it, restore the backup, and start the service from `<old-repo-dir>`. In a new window, first run `$bak = "<backup folder>"` with the full path of the backup made in item 2, because the variable exists only in the window that ran Step 5.
 
@@ -370,7 +371,7 @@ On the workstation, delete the test folders `<data-dir>` and `<secrets-dir>`, wh
 No link goes to a manager until all of the following are true:
 
 - Phase 5 has built the network path, so that the link opens on the manager's computer over HTTPS.
-- Every staff laptop runs a client that shows the new notice, so that everyone has been told that the lab's managers can see these records. `Oldest client version allowed` on the Settings screen enforces this. It cannot do so yet: the Phase 3 and Phase 4 clients both call themselves `0.3.0` (Gaps, item 12). The client's version has to rise first.
+- Every staff laptop runs a client that shows the new notice, so that everyone has been told that the lab's managers can see these records. `Oldest client version allowed` on the Settings screen enforces this when it is set to `0.5.0`. The Phase 3 and Phase 4 clients both call themselves `0.3.0` (Gaps, item 12), so no lower value tells them apart. See Part 4 of `docs/runbooks/upgrades.md`.
 - `/notice` shows the default text, or a text that names the managers. The Viewers screen warns when the text is not the default.
 
 ## Results

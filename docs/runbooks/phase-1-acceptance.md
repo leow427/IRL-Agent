@@ -1,15 +1,16 @@
 # Phase 1 acceptance runbook
 
 - **Status:** Run on 2026-12-11 and passed (`docs/results/phase-1-acceptance.md`). Revised for Basalt after that run, from what the run observed.
-- **Engine:** Basalt (ARCHITECTURE.md D-55), which replaced Strata. Basalt runs from a scheduled task as a launcher (`basalt.exe serve`), a Python server that holds port 8080, and an engine (`basalt.exe --serve`). Its facts here (its processes, its logs, and a model reload of about 222 s) were observed at the run of 2026-12-11.
+- **Engine:** Basalt (ARCHITECTURE.md D-55), which replaced Strata. Basalt runs from a scheduled task as a launcher (`basalt.exe serve`), a Python server that holds port 8080, and an engine (`basalt.exe --serve`). Its facts here (its processes, its logs, and a model reload of about 222 s) were observed at the run of 2026-12-11, with Basalt 0.7.2 and the model of that time. Basalt 0.11.0 with the present model loads its weights in about 34 s (`docs/results/release-0.6.0-install.md`).
 - **Purpose:** Show the Phase 1 result from ARCHITECTURE.md section 19 on the real workstation: the owner can enroll a device and use the model through the service. The run also repeats the V-15 marker search with all traffic through the gateway, and runs the Phase 1 part of V-14 (Part 7).
 - **References:** "Phase 1 plan, OQ-n" refers to the owner decisions recorded under "Owner Decisions Recorded" in `docs/plans/phase-1-control-service-core.md` (decision n of `docs/plans/phase-1-progress.md` is OQ-(n + 3)). D-nn and section numbers refer to ARCHITECTURE.md.
 - **Pass:** Phase 1 is complete when every step below gives its expected result. Any step that does not becomes a follow-up task.
 
 ## How to use this runbook
 
-The workstation is reached only through RustDesk, in Windows PowerShell 5.1. No step needs anyone on site, and no step restarts the machine.
+The steps are written for a desktop session on the workstation over RustDesk, in Windows PowerShell 5.1. SSH also reaches it, but shows no dialog and no Notepad window. No step needs anyone on site, and no step restarts the machine.
 
+- **A repeat run beside the installed service.** Since Phase 5 the Windows service `irl-agent` holds ports 8787 and 8788, so nobody can use the lab's model through it during such a run. Before Step 2, run in Window A `Disable-ScheduledTask "IRL Agent watchdog"; sc.exe config irl-agent start= disabled; Stop-Service irl-agent`. After the run, stop the test service, then run `sc.exe config irl-agent start= auto; Start-Service irl-agent; Enable-ScheduledTask "IRL Agent watchdog"`. Use new test folders, and set `engine.api_key_file` to the key file of the installed service. Use that file wherever a step names `<secrets-dir>\engine-api-key`, and leave out Steps 7 and 8. Step 7 would give Basalt another key and lock out the installed service.
 - **One command per step.** Each command is a single line, to be copied whole into the window named for the step.
 - **Windows.** The run uses three PowerShell windows, each opened with "Run as administrator":
 
@@ -39,7 +40,7 @@ Placeholders in angle brackets stand for values on the workstation. Record each 
 | `<secrets-dir>` | The service's secrets folder. A path that does not exist yet, for example `C:\ProgramData\irl-agent\service-secrets`. Step 4 creates it. Basalt's own key file stays where it is |
 | `<engine-task>` | The name of the scheduled task that runs Basalt. On the workstation it still carries the name it had under Strata |
 | `<engine-key-file>` | The key file that Basalt's start script names with `--api-key-file` |
-| `<basalt-dir>` | Basalt's installation folder, which holds its `state` and `logs` folders and its configuration file |
+| `<basalt-dir>` | Basalt's installation folder, which holds its `state` and `logs` folders. The configuration file lies outside it |
 | `<engine-run-dir>` | The folder that holds Basalt's console log, named in its start script |
 | `<basalt-account-dir>` | The profile folder of the account that runs Basalt. Basalt writes its engine log under `.cache\basalt` in it |
 | `<scan-copy-dir>` | The folder for the backup-mode copy in Step 29. A path that does not exist yet, outside every user profile, for example `C:\ProgramData\irl-agent\scan-copy`. Step 29 creates it and Step 30 deletes it |
@@ -55,9 +56,9 @@ The run also records the values in the "Record" lines of the steps. They go into
 |---|---|---|
 | Phase 0 | The toolkit is built and the workstation session is recorded in `docs/results/workstation-session.md` | Read the file |
 | Repository | `<repo-dir>` holds the Phase 1 commit, copied as a `git archive` zip whose SHA-256 was checked on the workstation, as at the workstation session | Step 1 |
-| Bun | Version 1.4.5, the version pinned in `package.json` | Step 1 |
+| Bun | Version 1.4.5, the version pinned in `package.json`. An SSH session does not find it on its path | Step 1 |
 | Basalt | Runs from the scheduled task `<engine-task>` under its dedicated standard account, listens on `127.0.0.1:8080`, and reads its API key from `<engine-key-file>` | Steps 2, 8 and 9 |
-| Free port | Nothing listens on `127.0.0.1:8787`, the service's port | Step 2 |
+| Free ports | Nothing listens on `127.0.0.1:8787` and `127.0.0.1:8788`, the service's ports | Step 2 |
 | Marker seed | A fresh random seed of at least 16 characters, written on paper for Steps 21 to 30a. It never goes on the workstation's disk | - |
 
 ## Part 1: Check the machine
@@ -73,10 +74,10 @@ Expected: `1.4.5`, an install with no changes to `bun.lock`, and a test summary 
 **Step 2. Check Basalt and the service port.** Window A. A few seconds.
 
 ```powershell
-(Get-ScheduledTask -TaskName "<engine-task>").State; Get-NetTCPConnection -State Listen -LocalPort 8080,8787 -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort
+(Get-ScheduledTask -TaskName "<engine-task>").State; Get-NetTCPConnection -State Listen -LocalPort 8080,8787,8788 -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort
 ```
 
-Expected: `Running`, and one line, `127.0.0.1 8080`. A line for port 8787 means another program holds the service's port: stop and report.
+Expected: `Running`, and one line, `127.0.0.1 8080`. A line for port 8787 or 8788 means that another program holds one of the service's ports. If it is the installed service, see "A repeat run beside the installed service". Otherwise stop and report.
 
 **Step 3. Confirm the window is elevated.** Window A. Instant.
 
@@ -94,9 +95,9 @@ Expected: one line containing `Mandatory Label\High Mandatory Level` and `S-1-16
 $cfg = "<data-dir>\service.config.json"; $base = "http://127.0.0.1:8787"; if ((Test-Path "<data-dir>") -or (Test-Path "<secrets-dir>")) { "<data-dir> or <secrets-dir> already exists: choose new folders" } else { New-Item -ItemType Directory "<data-dir>", "<secrets-dir>" | Out-Null; icacls "<data-dir>" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null; icacls "<secrets-dir>" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null; Copy-Item "$repo\service\config.example.json" $cfg; notepad $cfg }
 ```
 
-In Notepad, replace `<data-dir>` and `<secrets-dir>` with the real folders, in `data_dir`, `secrets_dir` and `engine.api_key_file`. Write the paths with forward slashes (`/`), because JSON requires a backslash to be doubled. Set `lab_time_zone` to `<lab time zone>`. Leave every other value as it is: the model values are those recorded at the workstation session (model ID `qwen3.8-flash-next-iq3_s`, which Basalt serves under the same name, context 262,144 tokens, output cap 32,768 tokens, D-50, which covers reasoning and answer together), and `request_stream_usage` stays `false` (V-03). Save and close Notepad.
+In Notepad, replace `<data-dir>` and `<secrets-dir>` with the real folders, in `data_dir`, `secrets_dir` and `engine.api_key_file`. Write the paths with forward slashes (`/`), because JSON requires a backslash to be doubled. Set `lab_time_zone` to `<lab time zone>`. Leave every other value as it is: `engine.upstream_model` is the name under which Basalt serves the model, and the example holds the present name and limits (`muse-glimmer-1.5-30b`, D-49, with a context of 470,588 tokens and an output cap of 131,072 tokens, D-50, which covers reasoning and answer together). `request_stream_usage` stays `false` (V-03). Save and close Notepad.
 
-Expected: the file is saved. If the command prints `already exists: choose new folders`, nothing was changed: pick paths that do not exist, so that an existing folder such as the one holding Basalt's start script keeps its permissions. To change the configuration later, open it again with `notepad $cfg`; do not run this step again. The two new folders do not inherit the permissions of their parent: only Administrators and SYSTEM can read them or create files in them. Under `%ProgramData%` a new folder would otherwise let every local account read the database and the student ID key, and place files in the data folder, such as a write-ahead log that SQLite would replay at the next start. The gateway's timeouts are not in this file. They are database settings with defaults of 60 s (`gateway.stall_timeout_seconds`) and 300 s (`gateway.first_byte_timeout_seconds`), changed only through the admin API.
+Expected: the file is saved. If the command prints `already exists: choose new folders`, nothing was changed: pick paths that do not exist, so that an existing folder such as the one holding Basalt's start script keeps its permissions. To change the configuration later, open it again with `notepad $cfg`; do not run this step again. The two new folders do not inherit the permissions of their parent: only Administrators and SYSTEM can read them or create files in them. Under `%ProgramData%` a new folder would otherwise let every local account read the database and the student ID key, and place files in the data folder, such as a write-ahead log that SQLite would replay at the next start. The gateway's timeouts are not in this file. They are database settings with defaults of 60 s (`gateway.stall_timeout_seconds`) and 300 s (`gateway.first_byte_timeout_seconds`), changed on the Settings screen (`/admin`, `7`) as `Longest pause within a reply` and `Longest wait for a reply to start`, or through the admin API.
 
 **Step 5. Initialise the service.** Window A. A few seconds.
 
@@ -126,7 +127,7 @@ Basalt's key file grants read access only, to the owner and the Basalt account (
 
 Expected: no error, no `not found` line, and a permission list that names the owner and the Basalt account, each with `(R)` only. Basalt's key file now holds the service's key; writing into the existing file keeps its other permissions. `<secrets-dir>\engine-key-before-phase-1` holds the old key, for going back; delete it once Step 17 passes (`Remove-Item "<secrets-dir>\engine-key-before-phase-1"`). No key is shown. If `icacls` reports `Access is denied`, the owner's account does not own the file: run `takeown /F "<engine-key-file>"`, record that ownership was taken, and run the step again. If the list still shows `BUILTIN\Administrators`, run `icacls "<engine-key-file>" /remove:g "*S-1-5-32-544"` before going on. Steps 7 and 8 can be skipped only if the two keys are already the same, as at the run of 2026-12-11, where the configuration pointed at an existing key file. `(Get-Content -Raw "<secrets-dir>\engine-api-key").Trim() -ceq (Get-Content -Raw "<engine-key-file>").Trim()` prints `True` or `False` and shows no key. With the new `<secrets-dir>` of Step 4 it prints `False`, so Steps 7 and 8 are run.
 
-**Step 8. Restart Basalt so that it reads the new key.** Window A. About 15 s; Basalt then needs about 4 minutes to load the model. This time comes from the engine reload of about 222 s observed on 2026-12-11. A full restart of the task has not been timed.
+**Step 8. Restart Basalt so that it reads the new key.** Window A. About 15 s. Basalt then needs about 34 s to load the weights of the present model.
 
 ```powershell
 Stop-ScheduledTask -TaskName "<engine-task>"; Get-CimInstance Win32_Process -Filter "Name='basalt.exe'" | Where-Object { $_.CommandLine -match ' serve ' } | ForEach-Object { taskkill /T /F /PID $_.ProcessId }; $p = (Get-NetTCPConnection -State Listen -LocalPort 8080 -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique; foreach ($i in $p) { taskkill /T /F /PID $i }; Stop-Process -Name basalt -Force -ErrorAction SilentlyContinue; Start-Sleep 10; if ((Get-NetTCPConnection -State Listen -LocalPort 8080 -ErrorAction SilentlyContinue) -or (Get-Process -Name basalt -ErrorAction SilentlyContinue)) { "Basalt still running: stop and report" } else { Start-ScheduledTask -TaskName "<engine-task>"; (Get-ScheduledTask -TaskName "<engine-task>").State }
@@ -136,13 +137,13 @@ Stop-ScheduledTask -TaskName "<engine-task>"; Get-CimInstance Win32_Process -Fil
 
 Expected: `SUCCESS` lines from `taskkill` (none if Basalt was not running), then `Running`. An `ERROR: The process ... not found` line from the second `taskkill` is harmless: the first one already ended that process. If the command prints `Basalt still running: stop and report`, record the output of `Get-Process -Name python, basalt | Select-Object Id, Name, StartTime`, then stop and report. No reboot is needed.
 
-**Step 9. Wait for Basalt to be ready, and check its key.** Window A. Run it about 4 minutes after Step 8. A few seconds.
+**Step 9. Wait for Basalt to be ready, and check its key.** Window A. Run it about 1 minute after Step 8. A few seconds.
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8080/health | Format-List loaded, loading, percent; curl.exe -s -o NUL -w "keyless: %{http_code}`n" -X POST -H "Content-Type: application/json" -d "{}" http://127.0.0.1:8080/v1/chat/completions
 ```
 
-Expected: `loaded : True`, and `keyless: 401`. Basalt's `/health` answers without the key. Its `/v1/*` routes require it. If `loaded` is `False` and `loading` is `True`, the model is still loading: wait 30 s and run the step again. If the connection to `/health` is refused, or `loaded` and `loading` are both `False` about 5 minutes after Step 8, record the output, then stop and report. Whether a freshly started Basalt loads its model before the first request has not been observed.
+Expected: `loaded : True`, and `keyless: 401`. Basalt's `/health` answers without the key. Its `/v1/*` routes require it. If `loaded` is `False` and `loading` is `True`, the model is still loading: wait 30 s and run the step again. If the connection to `/health` is refused, or `loaded` and `loading` are both `False` about 5 minutes after Step 8, record the output, then stop and report. Basalt loads its model when it starts, without waiting for a request (V-02, `docs/results/phase-2-acceptance.md`).
 
 **Step 9a. Read back Basalt's number of slots under the task.** Window A. A few seconds.
 
@@ -160,7 +161,7 @@ Expected: a line containing `slots 1`, which means one slot (section 7.1). Its m
 Set-Location "<repo-dir>\service"; bun run start -- --config "<data-dir>\service.config.json"
 ```
 
-Expected: JSON log lines, including `"event":"retention.ran"` and `{"ts":"…","level":"info","event":"service.started","host":"127.0.0.1","port":8787,"version":"…"}`. No line contains a key. The service is started by hand in this phase; Windows service wrappers come in Phase 5. To stop it, press Ctrl+C in Window S.
+Expected: JSON log lines, including `"event":"retention.ran"` and `{"ts":"…","level":"info","event":"service.started","host":"127.0.0.1","port":8787,"health_port":8788,"version":"…"}`. No line contains a key. The service is started by hand in this runbook. Since Phase 5 a Windows service runs the installed release. To stop it, press Ctrl+C in Window S.
 
 **Step 11. Check where the service listens.** Window A. Instant.
 
@@ -205,9 +206,9 @@ If a stray admin account is found only later, give it to the second admin: renam
 (Invoke-RestMethod -Uri "$base/v1/models" -Headers $h).data | Format-List id, limits
 ```
 
-Expected: `id : irl` and limits with `context=262144` and `output=32768`. The first number is the configured `model.context_tokens`, so it differs when that value was changed. The service answers this itself, without asking Basalt.
+Expected: `id : irl` and limits whose `context` and `output` are the configured `model.context_tokens` and `model.max_output_tokens` (470588 and 131072 in the example configuration). The service answers this itself, without asking Basalt.
 
-**Step 15. Send a plain chat request: this confirms that Basalt accepts the gateway's key.** Window A. Usually under 30 s. Up to about 4 minutes if Basalt is still loading the model; silence until then is normal.
+**Step 15. Send a plain chat request: this confirms that Basalt accepts the gateway's key.** Window A. Usually under 30 s. Up to about a minute if Basalt is still loading the model. Silence until then is normal.
 
 ```powershell
 $body = @{ model = "irl"; messages = @(@{ role = "user"; content = "Reply with the single word: ready" }) } | ConvertTo-Json -Depth 5; $c = Invoke-RestMethod -Method Post -Uri "$base/v1/chat/completions" -Headers $h -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 400; $c.choices[0].finish_reason; $c.usage
@@ -215,7 +216,7 @@ $body = @{ model = "irl"; messages = @(@{ role = "user"; content = "Reply with t
 
 Expected: `stop`, then `prompt_tokens` and `completion_tokens` with whole numbers. The gateway sends the key to Basalt as `Authorization: Bearer`, which Basalt accepted at the run of 2026-12-11.
 
-If the request fails with `model_unavailable`, look in Window S for a line with `"event":"engine.auth_rejected"`. If it is there, Basalt refused the key: check Steps 7 to 9, then stop and report. Any other failure of Basalt is a line with `"event":"engine.request_failed"`, its code and its HTTP status. Without the first line, Basalt may still be loading the model: wait 2 minutes and run the step again.
+If the request fails with `model_unavailable`, look in Window S for a line with `"event":"engine.auth_rejected"`. If it is there, Basalt refused the key: check Steps 7 to 9, then stop and report. Any other failure of Basalt is a line with `"event":"engine.request_failed"`, its code and its HTTP status. Without the first line, Basalt may still be loading the model: wait 1 minute and run the step again.
 
 **Step 16. Send a streamed chat request.** Window A. Usually under 30 s.
 
@@ -297,7 +298,7 @@ $env:BENCH_MARKER_SEED = (Get-Credential -UserName "seed" -Message "Type the mar
 
 Expected: no output. The bench reads the seed from `BENCH_MARKER_SEED` and the device key from `IRL_DEVICE_KEY`. Both exist only in this window's environment.
 
-**Step 22. Send the first markers.** Window A. About 10 to 20 minutes. After the seed check line the command prints nothing except the plain-aborted lines, about 10 s apart, until it ends.
+**Step 22. Send the first markers.** Window A. About 4 minutes, as at the run of 2026-12-11. After the seed check line the command prints nothing except the plain-aborted lines, about 10 s apart, until it ends.
 
 ```powershell
 bun run bench markers --seed-env BENCH_MARKER_SEED --base-url http://127.0.0.1:8787 --api-key-env IRL_DEVICE_KEY --per-path 12 --out docs/results/data/session-v15-phase1-sent.json
@@ -305,7 +306,7 @@ bun run bench markers --seed-env BENCH_MARKER_SEED --base-url http://127.0.0.1:8
 
 Expected: `seed check:` with the code from the paper (write it there if this is the first use of the seed); twelve plain-aborted lines `not sent: upstream never idle` (indices 36 to 47); then `error: markers failed: 12 of 60 …`, followed by the JSON result as the last output. Every other index has status 200 in the output file. Record the statuses by path, as in the workstation session's V-15 table.
 
-**Step 23. Watch the cache folders.** Window B, while Step 22's long requests run (its last quarter). Instant.
+**Step 23. Watch the cache folders.** Window B, while Step 22's long requests run, right after its last plain-aborted line. Instant. With the present model they end within about a minute.
 
 ```powershell
 Get-ChildItem -Path C:\Users -Recurse -Directory -Filter conversation-spill -ErrorAction SilentlyContinue | Select-Object FullName; Get-ChildItem -Recurse "<data-dir>" | Select-Object Name, Length
@@ -313,13 +314,13 @@ Get-ChildItem -Path C:\Users -Recurse -Directory -Filter conversation-spill -Err
 
 Expected: at most the empty `conversation-spill` folder left in the owner's profile by the workstation session's foreground run, and in `<data-dir>` only the configuration file and the database files (`irl.db`, `irl.db-wal`, `irl.db-shm`). Record the result.
 
-**Step 24. Send the second markers.** Window A. About 5 to 10 minutes, longer if the engine reloads.
+**Step 24. Send the second markers.** Window A. A few minutes.
 
 ```powershell
 bun run bench markers --seed-env BENCH_MARKER_SEED --base-url http://127.0.0.1:8787 --api-key-env IRL_DEVICE_KEY --per-path 4 --first-index 60
 ```
 
-Expected: the same seed check code; four plain-aborted lines (indices 72 to 75), then the long requests (76 to 79) start. Do Step 25 as soon as the fourth plain-aborted line appears.
+Expected: the same seed check code; four plain-aborted lines (indices 72 to 75), then the long requests (76 to 79) start. Type the command of Step 25 into Window B before this step, and run it as soon as the fourth plain-aborted line appears, because each long request takes only a few seconds with the present model.
 
 **Step 25. Stop Basalt's engine during a long request.** Window B, right after the fourth plain-aborted line of Step 24. Instant.
 
@@ -327,7 +328,7 @@ Expected: the same seed check code; four plain-aborted lines (indices 72 to 75),
 Get-CimInstance Win32_Process -Filter "Name='basalt.exe'" | Where-Object { $_.CommandLine -match '--serve\b' -and $_.CommandLine -notmatch ' serve ' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }; Get-Date
 ```
 
-Expected: one process ID and the time, with no error. This stops only the engine. The launcher, whose command line has `serve` without leading dashes, keeps the task running, and Basalt's server keeps listening. At the run of 2026-12-11 the server started a new engine about 6 s after the kill, while the long request of Step 24 was in flight, and the model was loaded again about 222 s after it. `(Invoke-RestMethod http://127.0.0.1:8080/health) | Format-List loaded, loading, percent` shows the reload. A request in flight that has not yet had its first byte waits up to 300 s for it (`gateway.first_byte_timeout_seconds`), which covers the reload. If Basalt had already started replying, the gateway ends the request after 60 s without a byte (`gateway.stall_timeout_seconds`). The bench counts a request as 200 once the reply's headers arrive, so a long request cut off by the kill still counts as sent. Step 24 therefore usually ends with `error: markers failed: 4 of 20 …` (the four plain-aborted markers), followed by the JSON result; 5 of 20 means a request failed during the reload. Record which, and any `engine.` or `gateway.` error line in Window S.
+Expected: one process ID and the time, with no error. This stops only the engine. The launcher, whose command line has `serve` without leading dashes, keeps the task running, and Basalt's server keeps listening. At the run of 2026-12-11 the server started a new engine about 6 s after the kill, while the long request of Step 24 was in flight, and the model of that time was loaded again about 222 s after it. The present model loads its weights in about 34 s. If the long requests had already ended, the service starts the reload itself after about 10 s, with `"event":"model.wake_sent"` in Window S. `(Invoke-RestMethod http://127.0.0.1:8080/health) | Format-List loaded, loading, percent` shows the reload. A request in flight that has not yet had its first byte waits up to 300 s for it (`gateway.first_byte_timeout_seconds`), which covers the reload. If Basalt had already started replying, the gateway ends the request after 60 s without a byte (`gateway.stall_timeout_seconds`). The bench counts a request as 200 once the reply's headers arrive, so a long request cut off by the kill still counts as sent. Step 24 therefore usually ends with `error: markers failed: 4 of 20 …` (the four plain-aborted markers), followed by the JSON result; 5 of 20 means a request failed during the reload. Record which, and any `engine.` or `gateway.` error line in Window S.
 
 **Step 26. Check what the kill left.** Window B, after Step 24 ends. Instant.
 
@@ -337,7 +338,7 @@ Get-ChildItem -Path C:\Users -Recurse -Directory -Filter conversation-spill -Err
 
 Expected: as in Step 23, and `Running`. Record any new folder and its size.
 
-**Step 27. Confirm the gateway answers after the reload.** Window A. Under 30 s once the model is loaded; up to about 4 minutes if it is still loading.
+**Step 27. Confirm the gateway answers after the reload.** Window A. Under 30 s once the model is loaded. Up to about a minute if it is still loading.
 
 ```powershell
 $c = Invoke-RestMethod -Method Post -Uri "$base/v1/chat/completions" -Headers $h -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 400; $c.choices[0].finish_reason
@@ -482,11 +483,11 @@ Expected:
 $c = Invoke-RestMethod -Method Post -Uri "$base/v1/chat/completions" -Headers $h -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 400; $c.choices[0].finish_reason; Invoke-RestMethod -Method Post -Uri "$base/api/client/release" -Headers $h
 ```
 
-Expected: `stop`, then a one-column table headed `released` with the value `True`. The request uses `$body` from Step 15. If it fails with `model_unavailable`, wait 2 minutes and run the step again, as in Step 15.
+Expected: `stop`, then a one-column table headed `released` with the value `True`. The request uses `$body` from Step 15. If it fails with `model_unavailable`, wait 1 minute and run the step again, as in Step 15.
 
 ## Notes
 
-- **Model reload after an engine crash.** When Basalt's engine stops, Basalt's server starts a new engine and reloads the model only when a request arrives (Phase 2 acceptance run, F-1). The reload took about 222 s at the run of 2026-12-11. A request in that window waits up to the 300 s first-byte timeout for its first byte. If the reload takes longer, the request gets `model_unavailable`, and sending it again once `/health` shows `loaded : True` succeeds.
+- **Model reload after an engine crash.** When Basalt's engine stops, Basalt's server starts a new engine and reloads the model only when a request arrives (Phase 2 acceptance run, F-1). The service sends such a request itself while the model is down (`model.wake_sent`). The reload took about 222 s at the run of 2026-12-11, and the present model loads its weights in about 34 s. A request in that window waits up to the 300 s first-byte timeout for its first byte. If the reload takes longer, the request gets `model_unavailable`, and sending it again once `/health` shows `loaded : True` succeeds.
 - **Stopping the service.** Ctrl+C in Window S. Nothing else needs stopping. Basalt keeps running under its task.
 - **Going back to the old engine key.** In Window A, run `if (-not (Test-Path "<engine-key-file>") -or -not (Test-Path "<secrets-dir>\engine-key-before-phase-1")) { "key file or saved copy not found: check the paths" } else { icacls "<engine-key-file>" /grant "*S-1-5-32-544:(M)" | Out-Null; Get-Content -Raw "<secrets-dir>\engine-key-before-phase-1" | ForEach-Object { $_.Trim() } | Set-Content -NoNewline -Encoding ascii "<engine-key-file>"; icacls "<engine-key-file>" /remove:g "*S-1-5-32-544" | Out-Null; icacls "<engine-key-file>" }` (expected: the owner and the Basalt account, `(R)` only), then repeat Step 8.
 

@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Status (2026-12-24):** Carried out on 2026-12-11 (commits `315209a`, `8b9ef8c` and `066c325`). The step boxes were never ticked. The texts, counts and sizes below are those of that day. `ARCHITECTURE.md` and `README.md` have changed since and hold the present state.
+
 **Goal:** Bring `ARCHITECTURE.md`, `README.md` and the client plugin design in line with the approved memory design.
 
 **Architecture:** Documentation only. Task 1 edits `ARCHITECTURE.md`. Task 2 edits the README and the client plugin design. Task 3 has a fresh agent check every document for inconsistencies, then fixes what it finds.

@@ -2,7 +2,7 @@ import type { ChatCompletionRequest } from "@irl/shared";
 
 /**
  * The body sent to the engine: the parsed (allowlisted) fields only, the configured model, and an output cap that no
- * request can lift. Strata reads max_tokens of -1, 0 or absent as no cap (Review Focus 3).
+ * request can lift. Basalt, like Strata before it, reads max_tokens of -1 or 0 as no cap (Review Focus 3).
  */
 export function buildUpstreamBody(
   req: ChatCompletionRequest,

@@ -2,6 +2,8 @@
 
 This runbook puts the booking page on a server that the lab already rents, and connects the workstation to it. Staff then book from a phone or any other browser. Section numbers refer to `ARCHITECTURE.md`. The design is in section 10.5, and the decision is D-62.
 
+**State on 2026-12-24:** no public server has the page yet. It stays the plan. For now the page runs on the workstation itself, as `irl-booking-site.exe` on `127.0.0.1:8790`, started by the scheduled task `IRL Booking Page`, and it is meant for the owner's private network only. The key exists, and `booking_site_url` is set. No other device can open the page yet, because `tailscale serve` does not pass `/book` on to port 8790. Until it does, the service logs `booking_site.unreachable` with `status 404` (`docs/results/release-0.6.0-install.md`). Steps 3 to 5 are for the public server. When the page moves there, Step 1 prints the hash of the key that exists, and Step 6 replaces the address.
+
 | Part | When |
 |---|---|
 | 1. Create the key on the workstation | Once |
@@ -16,7 +18,7 @@ This runbook puts the booking page on a server that the lab already rents, and c
 
 - **The workstation runs release 0.6.0 or a later one** (`docs/runbooks/upgrades.md`, Part 1). An earlier release refuses to start with the new setting in its configuration. For the same reason, remove the setting before going back to an earlier release.
 - Staff have the client of the same release, because `/browser` is new in it.
-- The server runs 64-bit Linux on an Intel or AMD processor (`uname -m` prints `x86_64`) with systemd, and a web server such as Caddy or nginx already serves https on it. For an ARM server (`aarch64`), use `--target=bun-linux-arm64` in Step 2.
+- The server runs 64-bit Linux on an Intel or AMD processor (`uname -m` prints `x86_64`) with systemd, and a web server such as Caddy or nginx already serves https on it. For an ARM server (`aarch64`), Step 2 has another command.
 - Choose the public address. Both kinds work:
   - a name of its own, such as `https://book.example.org`
   - a path under a name that the server already has, such as `https://lab.example.org/book`
@@ -50,6 +52,14 @@ Expected: the path of the new file `booking-site-key` in `<secrets-dir>`, and a 
 ```
 bun install --frozen-lockfile
 bun run --filter @irl/booking-site build
+```
+
+For an ARM server, run this in place of the second command:
+
+```
+cd booking-site
+bun build --compile --target=bun-linux-arm64 --outfile dist/irl-booking-site src/main.ts
+cd ..
 ```
 
 Expected: the file `booking-site/dist/irl-booking-site`. It contains everything that it needs, so the server needs no Bun.
@@ -181,11 +191,13 @@ The service tries again every 10 seconds. No alert reports a lost connection.
 
 ## Part 5: Update the page
 
-The page changes only when `booking-site/`, the messages in `shared/src/api/booking-site.ts`, or the look that it shares with the managers' dashboard (`service/src/dashboard/assets.ts` and `layout.ts`) change. When both sides change, install the release on the workstation first. Then repeat Steps 2 and 3, and restart the page.
+The page changes only when `booking-site/`, the messages in `shared/src/api/booking-site.ts`, the look that it shares with the managers' dashboard (`service/src/dashboard/assets.ts` and `layout.ts`), or the choices and times that it shares with the client (`plugin/src/view/booking.ts` and `time.ts`) change. When both sides change, install the release on the workstation first. Then repeat Steps 2 and 3, and restart the page.
 
 ```
 sudo systemctl restart irl-booking-site
 ```
+
+While the page runs on the workstation, build it with `--target=bun-windows-x64` and `--outfile dist/irl-booking-site.exe`, in the form of the command for an ARM server in Step 2. Then stop the task `IRL Booking Page`, replace the program in `C:\Program Files\IRL Agent Booking`, and start the task again.
 
 A restart signs nobody out. The workstation connects again within about 10 seconds.
 

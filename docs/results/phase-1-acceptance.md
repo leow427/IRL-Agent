@@ -107,6 +107,6 @@ Step 22 took 228 s. Step 24 ended with `markers failed: 5 of 20`, which the runb
 
 1. **F-1:** fixed on 2026-12-11. The default first-byte timeout is 300 s.
 2. **Setup text:** fixed on 2026-12-11. `setup init` now names Basalt's key file and the task that runs Basalt.
-3. **Runbook revision for Basalt:** Steps 7 to 9a, 25 and 29 are to be rewritten as they were run here.
-4. **The Basalt session:** V-02, V-03, V-04 and V-15 for the engine alone, the rest of V-27, the pack question (Q-24) and a new latency baseline are still to do. This run observed part of V-27 (Step 25).
-5. **The owner's real setup:** Steps 4 to 13 with the owner's student ID, in the folders the owner chooses.
+3. **Runbook revision for Basalt:** Steps 7 to 9a, 25 and 29 are to be rewritten as they were run here. Done on 2026-12-11.
+4. **The Basalt session:** V-02, V-03, V-04 and V-15 for the engine alone, the rest of V-27, the pack question (Q-24) and a new latency baseline are still to do. This run observed part of V-27 (Step 25). By 2026-12-24 the session had not been held. V-02 passed in the Phase 2 run, and Q-24 no longer applies, because the model changed (D-49).
+5. **The owner's real setup:** Steps 4 to 13 with the owner's student ID, in the folders the owner chooses. Overtaken: the Phase 5 run turned the service in use into a Windows service, and an admin account was made on 2026-12-23 (`docs/results/release-0.5.0-install.md`).

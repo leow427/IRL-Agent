@@ -2,7 +2,7 @@
 
 This runbook moves the control service from the window it has run in since Phase 1 to a Windows service under its own account, and installs a release. It is for an administrator of the workstation. `PA-nn` refers to `docs/plans/phase-5-rollout-engineering.md`.
 
-Later releases need only Parts 1 and 3. The rollback of a later release is in `docs/runbooks/upgrades.md`.
+The workstation was moved on 2026-12-21, so Part 2 is needed again only on a new machine. Later releases need only Parts 1 and 3. The rollback of a later release is in `docs/runbooks/upgrades.md`.
 
 ## How to use this runbook
 
@@ -14,10 +14,10 @@ Later releases need only Parts 1 and 3. The rollback of a later release is in `d
 | Placeholder | Meaning |
 |---|---|
 | `<data-dir>`, `<secrets-dir>` | The folders of the service in use, from Step 4 of `docs/runbooks/phase-1-acceptance.md` |
-| `<config-dir>` | A new folder for the configuration, such as `C:\ProgramData\irl-agent\config`. It must not lie inside `<data-dir>` |
-| `<admin-dir>`, `<logs-dir>`, `<install-dir>` | Three folders that do **not** exist yet, such as `C:\ProgramData\irl-agent\admin`, `...\logs` and `...\install`. The command creates them |
-| `<release-dir>` | The folder of the release on the workstation, such as `C:\ProgramData\irl-agent-release\0.5.0` |
-| `<engine-task>` | The name of the scheduled task that runs Basalt |
+| `<config-dir>` | A new folder for the configuration, such as `C:\ProgramData\irl-agent-config`. It must not lie inside `<data-dir>` |
+| `<admin-dir>`, `<logs-dir>`, `<install-dir>` | Three folders that do **not** exist yet, such as `C:\ProgramData\irl-agent-admin`, `C:\ProgramData\irl-agent-logs` and `C:\ProgramData\irl-agent-install`. The command creates them |
+| `<release-dir>` | The folder of the release on the workstation, such as `C:\ProgramData\irl-agent-release\0.6.0` |
+| `<engine-task>` | The name of the scheduled task that runs Basalt. On the workstation it is `IRL Strata`, a name from before Basalt |
 | `<public-url>` | The address that laptops use, `https://<host>`. Until the network path exists, an https address that is reachable only inside the owner's private network, or the loopback address of a port forward, such as `http://127.0.0.1:8787` |
 | `<repo-dir>` | The repository copy that the Phase 4 service runs from. It is kept, because going back needs it |
 
@@ -29,7 +29,7 @@ Choose folders below `C:\ProgramData`. The command refuses a folder when another
 
 If only SSH is available, start Step 4 and Step 9 through WMI. Such a process does not belong to the SSH session, so the signature check finishes (`docs/results/phase-5-acceptance.md`, F-2). Use an elevated session, and write the output into the closed folder of Step 1. `<parent>` is that folder, the one that holds `<release-dir>`. The other steps run in the session itself, but Notepad opens no window there, so edit the configuration of Step 7 in another way.
 
-The commands of items 1 and 2 were run in this form on 2026-12-23, for release 0.5.0 (`docs/results/release-0.5.0-install.md`).
+The commands of items 1 and 2 were run in this form on 2026-12-23, for release 0.5.0 (`docs/results/release-0.5.0-install.md`), and release 0.6.0 was installed in the same way on 2026-12-24 (`docs/results/release-0.6.0-install.md`).
 
 1. Prepare the command. For Step 4:
 
@@ -161,16 +161,18 @@ $a = New-Object Security.AccessControl.DirectorySecurity; $a.SetSecurityDescript
 Expected:
 
 ```
-Release 0.5.0 is installed, and the service irl-agent is running.
-The database from before is kept for 30 days in <admin-dir>\pre-upgrade\irl-none-to-0.5.0-<time>.db.
-Laptops get release 0.5.0 of the client from <public-url>.
+Release <version> is installed, and the service irl-agent is running.
+The database from before is kept for 30 days in <admin-dir>\pre-upgrade\irl-none-to-<version>-<time>.db.
+Laptops get release <version> of the client from <public-url>.
 ```
+
+`<version>` is the version of the release. For a later release, the name of the copy starts with `irl-<old>-to-<version>-`, where `<old>` is the version installed before.
 
 The command first checks that Windows has the scheduled task named in `watchdog.engine_task_name`, that it is enabled, and that it can be started on demand. Otherwise it refuses, and the service keeps running.
 
 If it fails, it prints one sentence that starts with `Installation failed:` and says what to do. After the cause is corrected, the same command goes on where it stopped. Do not start the service by hand when the sentence says so.
 
-To apply a changed configuration later, run the same command again with the installed release. It stops the service for a moment and changes no permission of a folder that exists. The stop ends replies and client downloads that are in progress. An installation or update that was downloading then stops with an error, such as `The lab service did not send ... (HTTP 502)`. It has changed nothing, and the person repeats the command.
+To apply a changed configuration later, run the same command again with the installed release. It stops the service for a moment and changes no permission of a folder that exists. It makes no copy of the database, so the second sentence is missing. The stop ends replies and client downloads that are in progress. An installation or update that was downloading then stops with an error, such as `The lab service did not send ... (HTTP 502)`. It has changed nothing, and the person repeats the command.
 
 **Step 10. Check the result.** Window A.
 
@@ -204,7 +206,7 @@ The System screen (`/admin`, `9`) shows `Watchdog: last run <time> ago.` **After
 Get-ScheduledTaskInfo "IRL Agent watchdog" | Format-List LastRunTime, LastTaskResult; $i = (Get-ScheduledTask "IRL Agent watchdog").Actions[0]; Start-Process $i.Execute -ArgumentList $i.Arguments -NoNewWindow -Wait
 ```
 
-`LastTaskResult` is `0` after a normal run `2` when the configuration is refused, and another number when the watchdog failed, for example because it cannot write its file `<admin-dir>\watchdog\state.json`. It does nothing then.
+`LastTaskResult` is `0` after a normal run, `2` when the configuration is refused, and another number when the watchdog failed, for example because it cannot write its file `<admin-dir>\watchdog\state.json`. It does nothing then.
 
 | Event | Meaning | What to do |
 |---|---|---|

@@ -16,7 +16,9 @@ The last command adds the open file's path, and the selected lines, to the IRL A
 
 ## Installing
 
-The development setup builds the extension and asks whether to install it. After a yes, it packs the extension as a VSIX file in `$IRL_HOME/vscode/` and installs it with `code --install-extension`. When the `code` command is not on the `PATH`, or the install fails, setup prints the file's path, and the file can be installed from VS Code with "Extensions: Install from VSIX...".
+The client's installer asks whether to install the extension. After a yes, it packs the extension as a VSIX file in `$IRL_HOME/vscode/` and installs it with `code --install-extension`. When the `code` command is not on the `PATH`, or the install fails, the installer prints the file's path, and the file can be installed from VS Code with "Extensions: Install from VSIX...". A later `irl-update` installs the extension of the new release without asking again.
+
+The development setup builds the extension from this folder and then does the same:
 
 ```sh
 bun client/src/setup.ts --service <url> --vscode

@@ -3,7 +3,7 @@
 - **Date run:** 2026-12-21, from about 11:00 to 15:35 UTC.
 - **Procedure:** `docs/runbooks/phase-5-acceptance.md`, Steps 1 to 47. Step 18 was not run, Steps 23 and 24 and the laptop parts of Step 29 were not run, and Step 47 has started (see "Not tested").
 - **Versions:** repository commit `66e8163` for both test releases and the runbooks, and Phase 4 commit `1d0e867` for the upgrade before the run. While the run went on, the branch received the Phase 4 display fixes (`bd66cfe`). They are not part of the releases that were tested. On the Mac: macOS 27.0.1, VS Code 1.146.0, Bun 1.4.5, OpenSSH 10.3p1, age 1.4.0 (installed for the run and removed after it), the pinned OpenCode 2.5.1 installed by the client installer, Google Chrome 159, and the WebKit 26.6 build of the installed Playwright 1.63.0. On the workstation: Windows 11 Pro 10.0.26200, OpenSSH for Windows 9.5p2, Bun 1.4.5, and Basalt 0.7.2 under its scheduled task, serving model ID `qwen3.8-flash-next-iq3_s`. No Linux or Windows laptop was available.
-- **Result:** Passed for every step that was run, with three findings (F-1 to F-3), five observations and the deviations below. The service in use moved from a Phase 1 setup, through the Phase 4 upgrade, to a Windows service that runs signed releases. The watchdog restarted a stopped, killed or frozen Basalt and left it alone in maintenance mode. A changed client file was refused, the client updated and went back, a minimum client version stopped an old client, and a rollback with a restore brought back the earlier database. Encrypted backups were made, refused with a stand-in that took too long, decrypted on the Mac and restored in a drill. Alerts were raised and cleared for a failing backup and for a model that was down for 11 minutes. The workstation ends the run with the service running the test release 0.4.91, Basalt loaded and the test data removed.
+- **Result:** Passed for every step that was run, with three findings (F-1 to F-3), five observations and the deviations below. The service in use moved from a Phase 1 setup, through the Phase 4 upgrade, to a Windows service that runs signed releases. The watchdog restarted a stopped, killed or frozen Basalt and left it alone in maintenance mode. A changed client file was refused, the client updated and went back, a minimum client version stopped an old client, and a rollback with a restore brought back the earlier database. Encrypted backups were made, refused with a stand-in that took too long, decrypted on the Mac and restored in a drill. Alerts were raised and cleared for a failing backup and for a model that was down for more than 10 minutes. The workstation ends the run with the service running the test release 0.4.91, Basalt loaded and the test data removed. Release 0.5.0 replaced it on 2026-12-23, and release 0.6.0 on 2026-12-24 (`docs/results/release-0.6.0-install.md`).
 
 ## Conduct and deviations
 
@@ -140,8 +140,8 @@
 | Reading | Result |
 |---|---|
 | Start, 2026-12-21 15:31 UTC | `StartTime` 15:28:41 UTC (the start of Step 42), `WorkingSet64` 49,807,360, `HandleCount` 118. Two events 7031, at 12:50:07 and 12:50:38 UTC, from the crashes of Steps 16 and 17. |
-| In between | Open. |
-| End | Open. |
+| In between | Not recorded. |
+| End | Not reached. The installation of release 0.5.0 on 2026-12-23 interrupted the week, and by 2026-12-24 it had not been started again. |
 
 ## Findings
 
@@ -151,7 +151,7 @@
 
 **F-2. `ssh-keygen -Y verify` does not return inside an SSH session on the workstation.** Severity: medium. Over SSH to OpenSSH for Windows 9.5p2, `ssh-keygen -Y verify` and `-Y check-novalidate` wait forever when their standard input is a file larger than 8,192 bytes, or any pipe, the pipe that Bun opens included. `release.txt` is 12,638 bytes. The same commands work in a process that was not started by the SSH server, such as one started through WMI. `install-release` checks the signature through `shared/src/release/verify.ts` and `shared/src/run.ts`, so it cannot be run over SSH, and neither can the checks in Step 4 of `workstation-install.md` or in `release.md`. The runbooks say that their windows "can be used over a remote connection". That holds for RustDesk, not for SSH. The cause inside the SSH server was not isolated.
 
-*A limit, recorded in `b3c3fb0`.* `ssh-keygen -Y verify` reads the signed message only from its standard input, and the finding shows that a pipe hangs as well as a large file. No change to how the service starts ssh-keygen avoids the hang, so the code is unchanged apart from a comment in `shared/src/release/verify.ts`. The windows of `docs/runbooks/phase-5-acceptance.md`, `docs/runbooks/upgrades.md` and `docs/runbooks/workstation-install.md` now say that they can be used over a desktop connection such as RustDesk, and not in an SSH session, where no command that checks a release signature can finish. `docs/runbooks/release.md` says the same for the check on a second Windows machine. A process started through WMI, as in this run, also works, but no runbook describes it.
+*A limit, recorded in `b3c3fb0`.* `ssh-keygen -Y verify` reads the signed message only from its standard input, and the finding shows that a pipe hangs as well as a large file. No change to how the service starts ssh-keygen avoids the hang, so the code is unchanged apart from a comment in `shared/src/release/verify.ts`. The windows of `docs/runbooks/phase-5-acceptance.md`, `docs/runbooks/upgrades.md` and `docs/runbooks/workstation-install.md` now say that they can be used over a desktop connection such as RustDesk, and not in an SSH session, where no command that checks a release signature can finish. `docs/runbooks/release.md` says the same for the check on a second Windows machine. A process started through WMI, as in this run, also works, but no runbook describes it. Since 2026-12-22, "When only SSH is available" in `docs/runbooks/workstation-install.md` does.
 
 **F-3. A turn left open while the service was down counts the whole gap as use.** Severity: medium. The dashboard read `1 person used the machine for 425 hours this month.` The Phase 1 database held a walk-up turn that started on 2026-12-03 and had its last request 10 minutes later. No service ran to end it until the Phase 4 service started on 2026-12-21, which ended it then with the reason `walk_up_quiet`. The scheduler ends a turn at the moment it notices that the quiet time has passed (`endTurn` in `service/src/scheduler/machine.ts` and `service/src/scheduler/turns.ts`), not at the end of that quiet time, and `heldSpans` in `service/src/stats/usage.ts` counts every turn up to its `ended_at`. The 18 days therefore count as held time in the dashboard, the Usage screen and the managers' figures. With the real data this shows for December. A later outage of the service with a turn open has the same effect for the length of the outage.
 
@@ -181,11 +181,11 @@ The fix does not cover the following. A turn that the holder keeps, as a walk-up
 | 23, 24, and Step 29 on Linux and Windows | No Linux or Windows laptop was available. |
 | 25, the card | It needs a second person on a second laptop. |
 | 34 with a network share | Q-08 is open. |
-| 47, the second and third readings | They follow during the week after the run. |
+| 47, the second and third readings | They were to follow during the week after the run, which was interrupted on 2026-12-23 (Part 13). |
 
 ## Follow-ups
 
-1. F-1 and F-3 are fixed, and F-2 is a limit (see the findings). The fixes are on the branch `claude/phase-5-run-fixes` and are not yet in a release that was tested on the workstation.
+1. F-1 and F-3 are fixed, and F-2 is a limit (see the findings). The fixes are on the branch `claude/phase-5-run-fixes` and are not yet in a release that was tested on the workstation. Release 0.5.0, installed on 2026-12-23, holds them.
 2. Step 18, when somebody can reach the workstation in person.
 3. Steps 23 and 24 and the laptop parts of Step 29, on a Linux laptop and a Windows laptop.
 4. Part 11: set `ClearPageFileAtShutdown` to `1`, the owner to confirm the accounts and the power setting in the firmware, and the Windows Update window after Q-12.

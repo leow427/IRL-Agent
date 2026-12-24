@@ -28,7 +28,7 @@ export const dashboardHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.header("Referrer-Policy", c.req.path.startsWith(OPEN) ? "strict-origin" : "same-origin");
 };
 
-/** The service is plain HTTP on loopback until phase 5, where some browsers drop a Secure cookie. Any other Host, or none, gets Secure. */
+/** The service itself is plain HTTP on loopback, where some browsers drop a Secure cookie. Any other Host, or none, gets Secure. */
 const LOOPBACK_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
 const setSession = (c: Context<AppEnv>, session: string) =>

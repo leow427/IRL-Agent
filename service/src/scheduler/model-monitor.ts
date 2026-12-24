@@ -6,7 +6,7 @@ import type { PauseLedger } from "./pause";
 export const MODEL_PROBE_INTERVAL_MS = 5_000;
 export const MODEL_PROBE_TIMEOUT_MS = 3_000;
 export const MODEL_DOWN_AFTER_FAILURES = 2;
-// F-1: Basalt reloads a stopped engine only when a request arrives. A reload took about 220 s on the workstation.
+// F-1: Basalt reloads a stopped engine only when a request arrives. A reload took about 220 s with Qwen3.8-Flash-Next. Muse Glimmer 1.5 loads in about 34 s.
 export const MODEL_WAKE_MIN_INTERVAL_MS = 30_000;
 export const MODEL_WAKE_TIMEOUT_MS = 600_000;
 

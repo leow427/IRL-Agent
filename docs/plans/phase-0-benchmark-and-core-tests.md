@@ -4,6 +4,8 @@
 
 > **Engine change (2026-12-08):** Basalt replaced Strata (ARCHITECTURE.md D-55). This plan is the record of the toolkit and of the session held for Strata. Task 8 is not run again as written: the Basalt session needs its own procedure, and the toolkit changes it needs are listed in `docs/plans/phase-1-progress.md`, "Engine change".
 
+> **Status (2026-12-24):** Carried out. The code tasks (1 to 5 and 16) were committed on 2026-11-29. The workstation session (Task 8) was held on 2026-11-30 with Strata v0.2.23, and its close-out (Task 18) followed the same day. The step boxes below were never ticked. The results are in `docs/results/workstation-session.md` and `docs/results/latency-baseline.md`. Part F (the page file read offline) has not been run, and neither has V-18 (Task 15). V-02 was inconclusive in the session and passed on Basalt on 2026-12-11 (`docs/results/phase-2-acceptance.md`). The model named here was replaced by Muse Glimmer 1.5 on 2026-12-23, with other limits (`docs/results/release-0.6.0-install.md`). In the code, `bench/src/strata/client.ts` is now `bench/src/engine/client.ts`, and the default key variable is `ENGINE_API_KEY`. `docs/BENCHMARK_PROTOCOL.md`, `docs/TERMINAL_TELEMETRY_FIELDS.md` and `docs/MODELS.md` are files of the Strata project, not of this repository. The present design and the state of each test are in `ARCHITECTURE.md`, sections 7 and 16.
+
 **Goal:** Build the repository scaffold and an offline test toolkit that need no workstation. Then define the one workstation session, held before Phase 1's acceptance, in which the owner:
 - runs V-02, V-03, V-04, and V-15 for Strata alone;
 - measures a time-to-first-token baseline for later optimization;
@@ -39,7 +41,7 @@
 - The session records "the model's name, its context size and its output limit" (section 7.3).
 - Records only (D-07): no prompt, reply, file content, file name or repository name is ever logged by the toolkit, written to disk by it, or put in a results file. Probes hold content in memory only.
 - Results and security reports never contain prompts, markers, the marker seed, credentials, personal names, emails, home directory paths, account names, real hostnames or internal addresses. User-profile paths are written as `%USERPROFILE%\...` (section 12.6: "The reports contain no real student IDs, names or prompts.")
-- The repository is private. The security reports are written to be published later (D-47), so the rule above still holds for them. No attribution lines in commits, PRs or files, and no mention of any AI tool as an author.
+- The repository is private (it has been public since 2026-12-24). The security reports are written to be published later (D-47), so the rule above still holds for them. No attribution lines in commits, PRs or files, and no mention of any AI tool as an author.
 - Dependencies. WORKFLOW forbids adding any during a task, so this is the complete list for Phase 0:
   - `zod` (runtime, `shared/`): the schemas shared by the service and the plugin (section 14).
   - `typescript` (dev, root): `tsc --noEmit` type checking, because Bun does not type-check.
