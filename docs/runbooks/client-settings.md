@@ -82,7 +82,7 @@ The questions guard against mistakes. A script that a command starts can still d
 
 ## Choose whether the agent uses the web
 
-From the next release on, the agent fetches web pages and searches the web without a question. Up to release 0.6.2, every page fetch asks first and web search is off.
+From release 0.7.0 on, the agent fetches web pages and searches the web without a question. Up to release 0.6.2, every page fetch asks first and web search is off.
 
 A search query goes to an outside search company. When Claude Agent is connected, a search can also go to Anthropic through your own Claude plan, and a rule against web search prevents that. The address of a page goes to the server of that page. Both can carry text from the project. A page can also try to steer the agent.
 
