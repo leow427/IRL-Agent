@@ -8,6 +8,7 @@ import { createIrlApi, IrlApiError, isUnreachable } from "../core/api";
 import { createClassifier } from "../core/classify";
 import { buildContext } from "../core/context";
 import { type Clock, within } from "../core/clock";
+import { commandReach } from "../core/command-reach";
 import { createFailureLog } from "../core/failure-log";
 import { createFileStorage } from "../core/file-storage";
 import { irlHeaders } from "../core/headers";
@@ -17,7 +18,6 @@ import { createMemory, TOOL_NAME } from "../core/memory/tool";
 import { entersOpencodeFolder, leavesWorktreeFolder } from "../core/session-move";
 import { createAccount, type Refusal } from "../core/sign-in";
 import { notifyToToast } from "../core/notify";
-import { outsideFolders } from "../core/outside-folders";
 import { createProfile } from "../core/profile";
 import { createProjectChoice } from "../core/project";
 import { projectInstructions } from "../core/project-instructions";
@@ -703,10 +703,10 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       // PA-77: no title request reaches the service.
       ctx.session.hook("title", (event) => void (event.result = titleFor(event.messages)), { providerID: IRL_PROVIDER }),
       ctx.shell.hook("create.before", (event) => restoreShellEnv(event.env)),
-      // An automation keeps its command and runs it later with nobody present, and OpenCode asks only when it is made.
-      // The rule that lets commands run must not answer that question.
+      // An automation runs later with nobody present, and OpenCode asks only when it is made: for its command, or for
+      // `execute` when its script needs no other approval. The rule that lets commands run must not answer for the person.
       ctx.permission.hook("evaluate", (event) => {
-        if (event.action === "shell" && event.metadata?.unattended === true && event.effect === "allow") event.effect = "ask";
+        if (["shell", "execute"].includes(event.action) && event.metadata?.unattended === true && event.effect === "allow") event.effect = "ask";
       }),
       // Owner decision of 2026-12-16: from inside .opencode/, a write there matches none of the shipped edit rules. A
       // thrown error refuses the call, and its message reaches the model. A direct call can carry the dotted name.
@@ -715,13 +715,14 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         // PA-181: a worktree outside its folder could put a repository's plugin where OpenCode loads it.
         if (tool === "opencode_worktree_create" && leavesWorktreeFolder(event.input))
           throw new Error("IRL Agent does not create a worktree outside OpenCode's worktree folder. Use a name without `..`.");
-        // Owner decision of 2026-12-24: commands run without a question inside the project. For a path outside it,
-        // OpenCode's own question comes first, with its "Allow always". A refusal is thrown on and stops the call.
-        const command = (event.input as { command?: unknown } | null | undefined)?.command;
-        if (tool === "shell" && typeof command === "string") {
-          const workdir = (event.input as { workdir?: unknown }).workdir;
-          const folders = await outsideFolders(
-            { command, workdir: typeof workdir === "string" ? workdir : undefined },
+        const input = (event.input ?? {}) as { command?: unknown; workdir?: unknown; action?: { type?: unknown; prompt?: unknown } | null };
+        const ask = (request: Pick<Plugin.PermissionAssert, "action" | "resources" | "save" | "metadata">) =>
+          ctx.permission.assert({ sessionID: event.sessionID, agent: event.agent, ...request, source: { type: "tool", messageID: event.messageID, id: event.id } });
+        // Owner decision of 2026-12-24: commands run without a question inside the project. What OpenCode does not see
+        // gets OpenCode's own question first, with its "Allow always". A refusal is thrown on and stops the call.
+        if (tool === "shell" && typeof input.command === "string") {
+          const { folders, opencode } = await commandReach(
+            { command: input.command, workdir: typeof input.workdir === "string" ? input.workdir : undefined },
             {
               directory: ctx.location.directory,
               roots: await commandRoots(),
@@ -731,17 +732,13 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
               look: (path) => stat(path).then((s) => (s.isDirectory() ? "folder" : "file"), () => null),
             },
           );
-          if (folders.length > 0)
-            await ctx.permission.assert({
-              sessionID: event.sessionID,
-              agent: event.agent,
-              action: "external_directory",
-              resources: folders,
-              save: folders,
-              source: { type: "tool", messageID: event.messageID, id: event.id },
-            });
+          if (opencode.length > 0) await ask({ action: "shell", resources: opencode, save: opencode });
+          if (folders.length > 0) await ask({ action: "external_directory", resources: folders, save: folders });
           return;
         }
+        // OpenCode asks nothing for an automation that sends a prompt, and the agent then runs commands on its own.
+        if (tool === "automation_create" && input.action?.type === "prompt")
+          return ask({ action: "shell", resources: [`Later, with nobody present: ${input.action.prompt}`], metadata: { unattended: true } });
         if (tool !== "opencode_session_move") return;
         const other = (event.input as { sessionID?: unknown } | null | undefined)?.sessionID;
         const sessionID = typeof other === "string" ? other : event.sessionID;

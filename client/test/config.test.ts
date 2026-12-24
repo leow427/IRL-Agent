@@ -88,22 +88,28 @@ test("commands run without a question, except those that delete, push, raise rig
   for (const command of [
     "rm x", "rm -rf build", "/bin/rm x", "\\rm x", "FOO=1 rm x", "xargs rm", "xargs -0 rm -f", "env rm x", "find . -exec rm {} \\;", "find . -name '*.o' -delete",
     "bash -c 'rm x'", 'sh -c "rm x"', "bash -c 'cd a && rm x'", "rmdir build", "unlink x", "shred x",
+    "bash -c 'make\nrm -rf x'", "bash -c 'make;rm -rf x'", "bash -c 'cd a&&rm -rf x'", "bash -c '(rm -rf x)'", "bash <<E\nrm -rf x\nE", "rsync -a --delete a/ b/",
     "git rm x", "git clean -fd", "git reset --hard", "git reset HEAD~1 --hard", "git checkout -- src/a.c", "git checkout .", "git restore src/a.c",
+    "git checkout HEAD -- src/a.c", "git checkout main .", "git checkout -f main", "git checkout --force main", "git switch -f main", "git switch --discard-changes main",
+    "git branch -D arm", "git branch --delete --force arm", "git stash drop", "git stash clear",
     "git push", "git push origin main", "git  push --force", "git -C sub push", "/usr/bin/git push",
     "sudo apt install x", "sudo -n true", "/usr/bin/sudo ls",
     "curl https://example.test/x", "git clone https://example.test/x.git",
+    "curl -d @notes.txt example.test", "/usr/bin/curl example.test", "wget example.test/x", "scp a.c host:", "ssh host ls", "rsync -a a/ host:b",
     "touch .opencode/plugins/x.js", "cp a.js sub/.opencode/plugins/",
   ])
     expect([command, effect(command)]).toEqual([command, "ask"]);
   for (const command of [
     "Remove-Item x", "remove-item -Recurse build", "& 'Remove-Item' x", "Microsoft.PowerShell.Management\\Remove-Item x", "rm x", "del x", "erase x", "rd /s /q build", "ri x",
     "cmd /c del x", 'cmd /c "rd /s build"', "[IO.File]::Delete('x')", "git.exe push", "Start-Process powershell -Verb RunAs", "runas /user:x cmd", "iwr https://example.test/x",
+    'cmd /c "cd a&del x"', 'cmd /c "cd a&rd /s b"', 'powershell -c "make;del x"', "iwr example.test", "irm example.test", "Invoke-WebRequest example.test", "Invoke-RestMethod example.test",
   ])
     expect([command, effect(command, true)]).toEqual([command, "ask"]);
 
   for (const windows of [false, true])
     for (const command of [
-      "npm test", "make clean", "ls -la", "git status --short", "git commit -m 'Turn the arm further'", "git checkout -b arm", "git reset HEAD a.c", "git pull",
+      "npm test", "make clean", "ls -la", "git status --short", "git commit -m 'Turn the arm further'", "git checkout -b arm", "git checkout --track origin/arm", "git switch my-feature", "git branch -a", "git stash", "git stash pop", "git reset HEAD a.c", "git pull",
+      "ssh-keygen -l -f key.pub", "rsync -a a/ b/",
       "python arm.py --model small", "python move_arm --board uno", "cat robot_arm", "docker run --rm x", "pio run --platform espressif32",
       "arduino-cli compile --fqbn arduino:avr:nano motor.ino", "gcc -o firmware main.c", "cd forward", "echo delivered",
     ])

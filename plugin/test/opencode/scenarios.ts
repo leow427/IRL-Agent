@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OPEN_QUESTION } from "../../../client/src/install";
 import { chunk, type Lab, reply, startLab } from "./lab";
@@ -374,13 +374,21 @@ export const scenarios: Record<string, Scenario> = {
     expect(existsSync(join(one, "copy.txt")), "the copy, once the folder is allowed");
     await agent(...shell("cat ../two/other.txt"), runs);
 
-    const later = { name: "later", trigger: { type: "every", every: "1 hour" }, action: { type: "shell", command: "echo later" } };
-    // The refusal goes to the script, and the agent reads it as the script's result.
-    await agent("execute", { code: `return await tools.automation.create(${JSON.stringify(later)})` }, async (answered) => {
-      await refuse();
-      await until("the script's result", answered);
-      expect(JSON.stringify(lab.asked.at(-1)!.messages.at(-1)).includes("Permission.DeclinedError"), "that nothing was stored");
-    });
+    // OpenCode leaves this `cd` out of the text that the shipped rules read.
+    mkdirSync(join(one, ".opencode"));
+    await agent(...shell("cd .opencode && touch note.txt"), refused);
+    await agent("shell", { command: "touch note.txt", workdir: ".opencode", description: "a command of the check" }, refused);
+    expect(!existsSync(join(one, ".opencode/note.txt")), "no new file in .opencode");
+
+    const trigger = { type: "every", every: "1 hour" };
+    for (const action of [{ type: "shell", command: "echo later" }, { type: "prompt", prompt: "Run echo later" }, { type: "code", code: "return { prompt: 'Run echo later' }" }])
+      // The refusal goes to the script, and the agent reads it as the script's result.
+      await agent("execute", { code: `return await tools.automation.create(${JSON.stringify({ name: "later", trigger, action })})` }, async (answered) => {
+        await refuse();
+        await until("the script's result", answered);
+      });
+    await agent("execute", { code: "return `${(await tools.automation.list({})).automations.length} stored`" }, runs);
+    expect(JSON.stringify(lab.asked.at(-1)!.messages.at(-1)).includes("0 stored"), "that a refused automation is not stored");
   }),
 
   /** The installer put the client there. `irl-update` asks while a request waits in an open window. */

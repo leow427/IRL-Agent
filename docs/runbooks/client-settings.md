@@ -58,7 +58,9 @@ From release 0.6.2 on, the agent runs commands in the project without a question
 - deletes files or discards changes, such as `rm`, `del` or `git reset --hard`
 - runs `git push`
 - uses administrator rights, such as `sudo`
-- names a web address, a folder outside the project, or `.opencode`
+- names a web address, or uses `curl`, `wget`, `ssh`, `scp` or `rsync` to reach another computer
+- names a folder outside the project, or `.opencode`
+- runs later without you, as an automation
 
 In a question, "Always allow" settles later questions of the same kind for that project. Up to release 0.6.1, every command asks.
 

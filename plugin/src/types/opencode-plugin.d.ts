@@ -259,6 +259,7 @@ declare module "@opencode/plugin" {
       readonly resources: readonly string[];
       /** What "Allow always" saves. */
       readonly save?: readonly string[];
+      readonly metadata?: Readonly<Record<string, unknown>>;
       readonly source?: { readonly type: "tool"; readonly messageID: string; readonly id: string };
     }
 
