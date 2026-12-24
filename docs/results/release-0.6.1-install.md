@@ -24,11 +24,11 @@ The client waits up to 3,600 seconds behind a long reply of somebody else, inste
 | Permissions | The folders for the configuration, the data, the secrets, the administration, the logs and the installation have the owner and the entries that Step 10 of `workstation-install.md` expects. |
 | Through `<public-url>` | `/healthz` answered 200, `/health/detail` 404, and `/dashboard` 401 without a session. |
 | Download for laptops | The list of files and its signature were downloaded through `<public-url>` and are valid. Three files of the client were downloaded and match the list. |
+| First laptop | The owner's Mac was updated from 0.5.0 to 0.6.1 with `irl-update`, with the VS Code extension. All 101 files of the plugin match the signed list. By 13:32, the service had recorded 17 requests to the model from client 0.6.1, all answered. |
 
 Release 0.6.0 is kept as the previous release. The copied release folder was deleted afterwards.
 
 ## Not done
 
-- A message from a laptop after the installation (Step 11 of `workstation-install.md`), and an update of a laptop to 0.6.1.
 - A wait of more than 900 seconds in a real client. A test with a simulated clock covers it.
 - The items under "Not done" in `docs/results/release-0.6.0-install.md`. The booking page is still without a path in `tailscale serve`, so the service goes on logging `booking_site.unreachable` with `status 404`.
