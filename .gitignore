@@ -10,6 +10,7 @@ CLAUDE.md
 
 # Scratch files and build output
 scratch/
+/test for agent/
 tmp/
 *.tmp
 *.log
