@@ -5,8 +5,11 @@ import { within, type Clock } from "./clock";
 import { isKnown, type StatusResponse, type StreamEvent } from "./replies";
 import type { Store } from "./store";
 
-/** PA-63: the wait for one attempt's response headers. */
-export const ATTEMPT_TIMEOUT_MS = 900_000;
+/**
+ * PA-63: the wait for one attempt's response headers. Longer than a full reply ahead of it (131,072 tokens at 67 per second,
+ * about 1,956 s) and 300 s for its own first byte. Only a backstop: PA-405 notices a service that has gone.
+ */
+export const ATTEMPT_TIMEOUT_MS = 3_600_000;
 /** PA-405: an attempt with no reply headers asks for the status this often, to notice a service that has gone. */
 export const HEADERS_CHECK_MS = 10_000;
 /** PA-405: how long the check before a request may take while the service is known to be away. */

@@ -599,7 +599,7 @@ test("an attempt that times out is a 400, and a removed device the service's 401
   const h = harness();
   h.live.start();
   await h.run(500);
-  // An attempt with no reply headers after 900 seconds.
+  // An attempt with no reply headers after 3,600 seconds.
   h.scripted.push(() => new Promise<Response>(() => {}));
   const hung = h.send("instruction");
   // In steps shorter than the status check that runs meanwhile, whose own time would otherwise pass in one step.
@@ -1163,6 +1163,20 @@ test("PA-405: a request with no reply asks for the status, and ends when that ca
   expect(r.res?.status).toBe(503);
   // OpenCode sends the request again, so the one that was given up must not run as well.
   expect(signal.aborted).toBe(true);
+});
+
+test("PA-63: a request waits behind another reply of the full length, while the service answers status checks", async () => {
+  const h = harness();
+  const reply = gate();
+  h.scripted.push(async () => (await reply.promise, new Response("fine")));
+  const r = h.send("instruction");
+  await h.run(2_300_000, 5000);
+  reply.open();
+  await flush();
+  expect(r.res?.status).toBe(200);
+  expect(await r.res!.text()).toBe("fine");
+  expect(h.count("GET", STATUS)).toBeGreaterThan(100);
+  expect(h.failed).toEqual([]);
 });
 
 test("PA-405: a check that ends after the reply began does not cut the reply", async () => {

@@ -42,7 +42,7 @@ irm https://<host>/install/install.ps1 | iex
    echo 'export PATH="$HOME/.irl-agent/bin:$PATH"' >> ~/.bashrc
    ```
 
-   For bash on macOS, which reads `~/.bash_profile` in place of `~/.bashrc`:
+   For bash on macOS, use the command below. Bash there reads only the first of `~/.bash_profile`, `~/.bash_login` and `~/.profile` that exists. If `~/.bash_profile` does not exist but one of the other two does, put the name of that file in the command.
 
    ```
    echo 'export PATH="$HOME/.irl-agent/bin:$PATH"' >> ~/.bash_profile
