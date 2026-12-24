@@ -19,6 +19,14 @@ export interface Reach {
   opencode: string[];
 }
 
+interface Word {
+  text: string;
+  /** This is no word but the character that ends a command. */
+  boundary: boolean;
+  /** A variable stood in it. */
+  expanded: boolean;
+}
+
 /** The variables that hold a folder. Others keep their name, because a list such as PATH is no path. */
 const FOLDER_VARIABLES = new Set(["HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA"]);
 const DOLLAR = /\$(?:env:(\w+)|\{(?:env:)?(\w+)\}|(\w+))/iy;
@@ -34,6 +42,8 @@ const SHELL = /(?:^|[\\/])(?:(?:ba|z|da)?sh|pwsh|powershell|cmd)(?:\.exe)?$/i;
 const CHANGES_FOLDER = /^(?:cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)$/i;
 /** What can stand before the name of a command: a keyword, or a variable for it. */
 const BEFORE_NAME = /^(?:if|elif|then|else|while|until|do|!|time|command|builtin|\w+=.*)$/s;
+/** The ones whose target OpenCode reads (core/src/shell/parse.ts). */
+const OPENCODE_READS = /^(?:cd|chdir|pushd|set-location|push-location)$/i;
 const OPENCODE = /(?<![\w.-])\.opencode(?![\w.-])/i;
 /** Git Bash writes a drive as /c/. */
 const GIT_BASH_DRIVE = /^\/([A-Za-z])(?=\/)/;
@@ -64,17 +74,23 @@ export async function commandReach(input: { command: string; workdir?: string },
     return null;
   };
 
-  /** The words of a command without their quotes, and between two commands the character that parts them. */
-  const words = (text: string): Array<{ text: string; boundary: boolean }> => {
-    const found: Array<{ text: string; boundary: boolean }> = [];
+  /** The words of a command without their quotes and comments, and between two commands the character that parts them. */
+  const words = (text: string): Word[] => {
+    const found: Word[] = [];
     let word = "";
+    let expanded = false;
     let quote = "";
     const end = () => {
-      if (word !== "") found.push({ text: word, boundary: false });
+      if (word !== "") found.push({ text: word, boundary: false, expanded });
       word = "";
+      expanded = false;
     };
     for (let i = 0; i < text.length; i++) {
       const c = text[i]!;
+      if (c === "#" && quote === "" && /^$|[\s;|&()]/.test(text[i - 1] ?? "")) {
+        while (i + 1 < text.length && text[i + 1] !== "\n") i++;
+        continue;
+      }
       if (quote !== "'") {
         if (c === (windows ? "`" : "\\")) {
           const next = text[++i] ?? "";
@@ -84,6 +100,7 @@ export async function commandReach(input: { command: string; workdir?: string },
         const named = variable(text, i);
         if (named) {
           word += named.value;
+          expanded = true;
           i += named.raw.length - 1;
           continue;
         }
@@ -94,13 +111,13 @@ export async function commandReach(input: { command: string; workdir?: string },
       } else if (c === "'" || c === '"') quote = c;
       else if (SEPARATOR.test(c)) {
         end();
-        if (BOUNDARY.test(c)) found.push({ text: c, boundary: true });
+        if (BOUNDARY.test(c)) found.push({ text: c, boundary: true, expanded: false });
       } else word += c;
     }
     end();
     return found;
   };
-  const runsShell = (list: ReturnType<typeof words>) => list.some((word) => !word.boundary && SHELL.test(word.text));
+  const runsShell = (list: Word[]) => list.some((word) => !word.boundary && SHELL.test(word.text));
 
   /** A path on another computer. Windows signs in there to look at one, so it is never looked at. */
   const network = (path: string) => windows && /^[\\/]{2}/.test(path);
@@ -166,12 +183,15 @@ export async function commandReach(input: { command: string; workdir?: string },
     const outer: string[] = [];
     /** What the command being read has shown so far: nothing, its name, or a change of folder without its target. */
     let state: "start" | "named" | "moving" = "start";
+    /** Whether OpenCode reads the target of this change of folder. */
+    let opencodeReads = false;
+    let timed = false;
     const move = (path: string) => {
       previous = base;
       base = enter(path, hidden);
       state = "named";
     };
-    for (const { text: word, boundary } of [...list, { text: "\n", boundary: true }]) {
+    for (const { text: word, boundary, expanded } of [...list, { text: "\n", boundary: true, expanded: false }]) {
       if (boundary) {
         // A `cd` alone goes home, and OpenCode asks nothing about it.
         if (state === "moving") {
@@ -181,6 +201,7 @@ export async function commandReach(input: { command: string; workdir?: string },
         if (word === "(") outer.push(base);
         if (word === ")") base = outer.pop() ?? base;
         state = "start";
+        timed = false;
         continue;
       }
       if (word.startsWith(BODY)) {
@@ -190,15 +211,19 @@ export async function commandReach(input: { command: string; workdir?: string },
       if (state === "moving") {
         if (word === "-") move(previous);
         else if (!word.startsWith("-") && !(windows && /^\/d$/i.test(word))) {
-          move(locate(word, base) ?? rules.resolve(base, word));
-          // OpenCode asks about the folder of a `cd` that it sees.
-          if (hidden) await add(base);
+          const from = (folder: string) => locate(word, folder) ?? rules.resolve(folder, word);
+          move(from(base));
+          // OpenCode asks about this folder itself when it finds the same one. It knows no variable, and it starts every
+          // `cd` of a line at the first folder.
+          if (hidden || expanded || !opencodeReads || from(first) !== base) await add(base);
         }
         continue;
       }
+      if (word === "time") timed = true;
       if (state === "start" && !BEFORE_NAME.test(word)) {
         state = "named";
         if (CHANGES_FOLDER.test(word)) {
+          opencodeReads = OPENCODE_READS.test(word) && !timed;
           if (/^pop/i.test(word)) move(previous);
           else state = "moving";
           continue;
@@ -224,6 +249,7 @@ export async function commandReach(input: { command: string; workdir?: string },
   };
 
   const workdir = input.workdir ?? "";
-  await read(input.command, enter(locate(workdir, at.directory) ?? rules.resolve(at.directory, workdir), false), false);
+  const first = enter(locate(workdir, at.directory) ?? rules.resolve(at.directory, workdir), false);
+  await read(input.command, first, false);
   return { folders: [...folders], opencode: [...opencode] };
 }

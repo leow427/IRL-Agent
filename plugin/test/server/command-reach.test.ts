@@ -62,6 +62,10 @@ test("a command that stays in the project, in OpenCode's scratch folder or on a 
     "for d in a b; do cd $d; make; cd ..; done; cat ../README.md",
     "cat <<< foo\ncat a/x\nfoo",
     'git commit -m "$(cat <<\'E\'\nRead /etc/app and ../../x\nE\n)"',
+    // OpenCode asks about this folder itself.
+    "cd /etc && cat hosts",
+    "cd ~/.ssh; ls",
+    "make # like ../../x and /etc/hosts",
     // The text goes to a file, and no shell reads it.
     "cat > run.sh <<'E'\ncat /etc/hosts\nE",
   ])
@@ -97,6 +101,13 @@ test("a command that names a path outside the project gives the folder, once eac
     // OpenCode sees no folder in a `cd` alone, and it looks at no command inside the text for another shell.
     ["cd; cat notes.txt", ["/home/p/*"]],
     ["bash -c 'cd /etc && cat hosts'", ["/etc/*"]],
+    // OpenCode resolves no variable here, starts every `cd` at the first folder, and does not know this form.
+    ["cd $HOME/.ssh && cat id", ["/home/p/.ssh/*"]],
+    ['cd "$HOME" && ls', ["/home/p/*"]],
+    ["cd .. && cd .. && cat x", ["/home/p/*"]],
+    ["time cd /etc; cat hosts", ["/etc/*"]],
+    ["# don't change this\ncat /etc/hosts", ["/etc/*"]],
+    ["make # it's fine\ncat /etc/hosts", ["/etc/*"]],
     ["cat <<< foo\ncat /etc/x\nfoo", ["/etc/*"]],
     ["bash <<E\ncat ~/.ssh/id\nE", ["/home/p/.ssh/*"]],
     ["cd a && sudo sh -s <<'E'\nmake\ncat ../../../x\nE\nls", ["/home/p/*"]],
@@ -121,6 +132,7 @@ test("Windows paths, variables and switches", async () => {
     ["Get-Content $env:USERPROFILE\\.ssh\\id", "C:/Users/P Q/.ssh/*"],
     ['Get-Content "$HOME\\.ssh\\id"', "C:/Users/P Q/.ssh/*"],
     ["cmd /c 'type %TEMP%\\x'", "C:/T/*"],
+    ["sl D:\\data; gc x.txt", "D:/data/*"],
     ["cat ~/.ssh/id", "C:/Users/P Q/.ssh/*"],
     ["cat /d/data/x", "D:/data/*"],
     ["Get-Content \\\\?\\D:\\data\\x.txt", "D:/data/*"],

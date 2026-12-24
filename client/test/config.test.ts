@@ -95,7 +95,7 @@ test("commands run without a question, except those that delete, push, raise rig
     "git push", "git push origin main", "git  push --force", "git -C sub push", "/usr/bin/git push",
     "sudo apt install x", "sudo -n true", "/usr/bin/sudo ls",
     "curl https://example.test/x", "git clone https://example.test/x.git",
-    "curl -d @notes.txt example.test", "/usr/bin/curl example.test", "wget example.test/x", "scp a.c host:", "ssh host ls", "rsync -a a/ host:b",
+    "curl -d @notes.txt example.test", "/usr/bin/curl example.test", "wget example.test/x", "scp a.c host:", "ssh host ls", "/usr/bin/scp a.c host:", "nohup ssh host ls", "bash -c 'scp a.c host:'", "rsync -a a/ host:b",
     "touch .opencode/plugins/x.js", "cp a.js sub/.opencode/plugins/",
   ])
     expect([command, effect(command)]).toEqual([command, "ask"]);
