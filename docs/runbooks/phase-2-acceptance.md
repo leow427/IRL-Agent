@@ -1,7 +1,7 @@
 # Phase 2 acceptance runbook
 
 - **Status:** Run on 2026-12-11 and passed, with one finding (`docs/results/phase-2-acceptance.md`, F-1). F-1 was fixed the same day: the service now starts Basalt's reload itself, and Steps 26 to 28 describe that.
-- **Engine:** Basalt (ARCHITECTURE.md D-55), run from a scheduled task as in the Phase 1 acceptance runbook. Its facts here (the engine restarting after a kill while a request was in flight, a model reload of about 222 s, and the `status.value` of `GET /v1/models` during the reload) were observed at the Phase 1 acceptance run of 2026-12-11 (`docs/results/phase-1-acceptance.md`).
+- **Engine:** Basalt (ARCHITECTURE.md D-55), run from a scheduled task as in the Phase 1 acceptance runbook. Its facts here (the engine restarting after a kill while a request was in flight, a model reload of about 222 s, and the `status.value` of `GET /v1/models` during the reload) were observed at the Phase 1 acceptance run of 2026-12-11 (`docs/results/phase-1-acceptance.md`), with Basalt 0.7.2 and the model of that time. Basalt 0.11.0 with the present model loads its weights in about 34 s (`docs/results/release-0.6.0-install.md`).
 - **Purpose:** Show the Phase 2 result from ARCHITECTURE.md section 19 on the real workstation: section 4 (the sharing rules) works end to end. The run also carries the Phase 2 part of V-14, a workstation restart during a booking (Part 10). The Phase 1 part of V-14, the service killed during a reply, is Part 7 of the Phase 1 acceptance runbook and is not repeated here.
 - **References:** S-nn, D-nn, V-nn and section numbers refer to ARCHITECTURE.md. PA-nn and OQ-n refer to `docs/plans/phase-2-sharing-rules.md`. "Phase 1 runbook, Step n" refers to `docs/runbooks/phase-1-acceptance.md`.
 - **Pass:** Phase 2 is complete when every step below gives its expected result. Any step that does not becomes a follow-up task.
@@ -56,7 +56,7 @@ The run also records the values named in the "Record" parts of the steps. They g
 
 ## Part 1: Preparation
 
-**Step 1. Install the Phase 2 code and run the tests.** Window A. Stop any running service first with Ctrl+C in Window S. About 1 minute.
+**Step 1. Install the Phase 2 code and run the tests.** Window A. Stop any running service first with Ctrl+C in Window S. If the Windows service `irl-agent` is installed, follow "A repeat run beside the installed service" in the Phase 1 runbook. About 1 minute.
 
 ```powershell
 $repo = "<repo-dir>"; Set-Location $repo; bun --version; bun install --frozen-lockfile; bun test
@@ -70,7 +70,7 @@ Expected: `1.4.5`, an install with no changes to `bun.lock`, and a test summary 
 (Get-ScheduledTask -TaskName "<engine-task>").State; (Get-ScheduledTask -TaskName "<engine-task>").Triggers | ForEach-Object { $_.CimClass.CimClassName }; Get-CimInstance Win32_Process -Filter "Name='basalt.exe'" | Where-Object { $_.CommandLine -match ' serve ' } | ForEach-Object { "idle options: " + ($_.CommandLine -match '--idle-(unload|sleep)\b') + ", lazy: " + ($_.CommandLine -match '--lazy\b') }; powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE | Select-String "AC Power Setting Index"; powercfg /query SCHEME_CURRENT SUB_SLEEP HIBERNATEIDLE | Select-String "AC Power Setting Index"
 ```
 
-Expected: `Running`; a trigger list that includes `MSFT_TaskBootTrigger`; `idle options: False, lazy: False`; and two lines `Current AC Power Setting Index: 0x00000000`, standby and hibernate both off. The third command reads the command line of Basalt's running launcher (`basalt serve`) and prints only whether it carries an option, never the line itself. According to the help text of `basalt serve --help` for Basalt 0.7.2, read on the workstation on 2026-12-11, `--idle-unload SECONDS` unloads the model after that many seconds without requests, and `--lazy` starts the API unloaded and loads the model on the first request; `--idle-sleep SECONDS` is a Linux option. Without `--lazy`, Basalt therefore loads the model when it starts. This is documented behaviour that has not yet been observed at boot: the restart in Part 10 observes it as V-02. If the launcher is not running, read the `basalt serve` line of Basalt's start script instead and check it for the same options. Record each result.
+Expected: `Running`; a trigger list that includes `MSFT_TaskBootTrigger`; `idle options: False, lazy: False`; and two lines `Current AC Power Setting Index: 0x00000000`, standby and hibernate both off. The third command reads the command line of Basalt's running launcher (`basalt serve`) and prints only whether it carries an option, never the line itself. According to the help text of `basalt serve --help` for Basalt 0.7.2, read on the workstation on 2026-12-11, `--idle-unload SECONDS` unloads the model after that many seconds without requests, and `--lazy` starts the API unloaded and loads the model on the first request; `--idle-sleep SECONDS` is a Linux option. Without `--lazy`, Basalt therefore loads the model when it starts. The run of 2026-12-11 observed this at boot (V-02, Step 37). The launcher now starts with `--config`, and the same options can stand in that file, which this command does not read. Check that Basalt's configuration file sets none of `idle-unload`, `idle-sleep` and `lazy`. If the launcher is not running, read the `basalt serve` line of Basalt's start script instead and check it for the same options. Record each result.
 
 If `idle options` is `True`, remove the option from the start script and restart Basalt (Phase 1 runbook, Steps 8 and 9) before the run. If standby or hibernate is not `0x00000000`, run `powercfg /change standby-timeout-ac 0; powercfg /change hibernate-timeout-ac 0` and run this step again. A missing boot trigger means Basalt will not start after the restart in Part 10 (V-02): record it. Step 37 then starts the task by hand.
 
@@ -286,7 +286,7 @@ Expected: `False`, then `phase : free`.
 
 ## Part 8: A model outage
 
-Stopping Basalt's engine makes the model unavailable while Basalt reloads it, about 222 s at the Phase 1 run. Two failed probes, 5 s apart, open a model outage from the first of them; one successful probe closes it (PA-23). While it is open, the pausable timers stand still (S-22). The detailed health check of section 8.2 is deferred to Phase 5 (Phase 1 plan, OQ-19) and is not checked.
+Stopping Basalt's engine makes the model unavailable while Basalt reloads it, about 222 s at the Phase 1 run and well under a minute with the present model. Two failed probes, 5 s apart, open a model outage from the first of them; one successful probe closes it (PA-23). While it is open, the pausable timers stand still (S-22). The detailed health check of section 8.2 came with Phase 5 (Phase 1 plan, OQ-19). The Phase 5 runbook uses it, and this part does not check it.
 
 **Step 25. Person A walks up and records the quiet lapse.** Window A. Usually under 30 s.
 
@@ -304,7 +304,7 @@ Get-CimInstance Win32_Process -Filter "Name='basalt.exe'" | Where-Object { $_.Co
 
 Expected: one process ID and the time. This is the command of Phase 1 runbook Step 25: it stops only the engine. Basalt's server starts a new one only when a request arrives (F-1), so the service sends one itself once its probe has failed twice. Within about 10 s, Window S shows `"event":"model.unavailable"` and both stream windows show `event: status`.
 
-**Step 27. Check the paused state and the model's status.** Window A, 15 to 60 s after Step 26. Instant.
+**Step 27. Check the paused state and the model's status.** Window A, 15 to 30 s after Step 26, because the present model is back within about a minute. Instant.
 
 ```powershell
 $st = Invoke-RestMethod -Uri "$base/api/client/status" -Headers $h; $st | Format-List @{ n = "model_available"; e = { $_.model.available } }, timers_paused, @{ n = "quiet_release_at"; e = { $_.your_turn.quiet_release_at } }; $ek = (Get-Content -Raw "<secrets-dir>\engine-api-key").Trim(); (Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/models" -Headers @{ Authorization = "Bearer $ek" }).data | ForEach-Object { "$($_.id) $($_.status.value)" }; Remove-Variable ek
@@ -312,7 +312,7 @@ $st = Invoke-RestMethod -Uri "$base/api/client/status" -Headers $h; $st | Format
 
 Expected: `model_available : False`, `timers_paused : True`, and an empty `quiet_release_at`: while the timers are paused no deadline is reported (S-22). Then `<model-id> loading`, or `<model-id> unloaded` in the first seconds. Record the status value shown. Window S shows `"event":"model.wake_sent"` about 10 s after Step 26: the service's request that starts the reload (F-1).
 
-**Step 28. Wait for the reload and check that the timers resumed, extended.** Window A. Run `(Invoke-RestMethod http://127.0.0.1:8080/health) | Format-List loaded, loading, percent` every minute until `loaded : True`, about 4 minutes after Step 26. Within 5 s of that, Window S shows `"event":"model.available"`. Then run (instant):
+**Step 28. Wait for the reload and check that the timers resumed, extended.** Window A. Run `(Invoke-RestMethod http://127.0.0.1:8080/health) | Format-List loaded, loading, percent` every 15 seconds until `loaded : True`, about a minute after Step 26. Within 5 s of that, Window S shows `"event":"model.available"`. Then run (instant):
 
 ```powershell
 $st = Invoke-RestMethod -Uri "$base/api/client/status" -Headers $h; $st | Format-List @{ n = "phase"; e = { $_.machine.phase } }, @{ n = "model_available"; e = { $_.model.available } }, timers_paused; $q1 = $st.your_turn.quiet_release_at; $q1; "extended by: " + (([DateTime]$q1) - ([DateTime]$q0)).TotalSeconds + " s"
@@ -403,7 +403,7 @@ Expected: the time, then the workstation restarts. Record the time as T0. Window
 
 **Step 37. Start the service again and enroll a new device for Person A.** Reconnect with RustDesk once the workstation has started, and sign in. If only SSH comes back, SSH is a recovery path: run `ssh <ssh-target> powershell -NoProfile -Command Restart-Service RustDesk`, then reconnect over RustDesk to continue. Open Window A and Window S, both with "Run as administrator".
 
-1. In Window A, run Phase 1 runbook Step 9's command until it shows `loaded : True`. Basalt's task starts at boot, and without `--lazy` Basalt loads the model as it starts, as its help text documents (Step 2): this is the first observation of that at boot, and the first real check of V-02 (Basalt starting at boot). Record the time of sign-in and the time `loaded : True` first showed. If `/health` still refuses connections about 5 minutes after sign-in, run `Start-ScheduledTask -TaskName "<engine-task>"`, record that V-02 failed, and continue with Phase 1 runbook Step 9's command. If `/health` answers but shows neither `loaded : True` nor `loading : True`, Basalt has started without loading the model: record it as a V-02 failure, then stop and report. Record the V-02 result either way. Starting the service before the model is loaded would add a model outage to the service outage. Both pause the timers and both are credited, so the checks of Step 38 still hold, but the extension is then longer than the downtime.
+1. In Window A, run Phase 1 runbook Step 9's command until it shows `loaded : True`. Basalt's task starts at boot, and without `--lazy` Basalt loads the model as it starts, as its help text documents (Step 2). The run of 2026-12-11 confirmed this for Basalt 0.7.2 (V-02, Basalt starting at boot). It has not been checked for Basalt 0.11.0. Record the time of sign-in and the time `loaded : True` first showed. If `/health` still refuses connections about 5 minutes after sign-in, run `Start-ScheduledTask -TaskName "<engine-task>"`, record that V-02 failed, and continue with Phase 1 runbook Step 9's command. If `/health` answers but shows neither `loaded : True` nor `loading : True`, Basalt has started without loading the model: record it as a V-02 failure, then stop and report. Record the V-02 result either way. Starting the service before the model is loaded would add a model outage to the service outage. Both pause the timers and both are credited, so the checks of Step 38 still hold, but the extension is then longer than the downtime.
 2. In Window S, run Step 3's command before E0. If the service cannot be started before E0, the booking has ended during the downtime: record it, then stop and report. Expected: as in Step 3, with `"bookingsActivated":0,"bookingsClosed":0` in `scheduler.recovered`. Record the `ts` of the `service.started` line as T1.
 3. In Window A, run `$repo = "<repo-dir>"; $cfg = "<config-path>"; $base = "http://127.0.0.1:8787"; Set-Location "$repo\service"; bun run setup issue-code --config $cfg --user <a-id>`. Expected: a one-time code for `<a-id>`.
 4. In Window A, run Phase 1 runbook Step 13's command, with the owner's student ID and the code. Expected: as there. The new device key is in `$key` and `$h`.
@@ -453,7 +453,7 @@ Expected: a `cancelled booking` line for each of Person A's bookings still sched
 Remove-Item "<secrets-dir>\stream-a.header", "<secrets-dir>\stream-b.header", "<secrets-dir>\settings-before-run.json" -ErrorAction SilentlyContinue; Get-ChildItem "<secrets-dir>" | Select-Object Name
 ```
 
-Expected: only the service's own files, `student-id-key` and `engine-api-key`, plus `engine-key-before-phase-1` if the Phase 1 run left it. A file that an early stop never created is skipped without an error. The header files held device keys, which Step 41 has already revoked or which the restart replaced.
+Expected: only the service's own files, `student-id-key` and `engine-api-key`, plus `engine-key-before-phase-1` if the Phase 1 run left it, and `booking-site-key` where the booking page is set up. A file that an early stop never created is skipped without an error. The header files held device keys, which Step 41 has already revoked or which the restart replaced.
 
 **Step 42. Verify the audit log.** Window A. Instant.
 

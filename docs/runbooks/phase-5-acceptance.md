@@ -1,16 +1,16 @@
 # Phase 5 acceptance runbook
 
-- **Status:** Run on 2026-12-21, see `docs/results/phase-5-acceptance.md`. Passed for every step that was run, with three findings. Step 18, Steps 23 and 24 and the laptop parts of Step 29 are open, and the week of Step 47 started on 2026-12-21, was interrupted by the installation of release 0.5.0 and is to be started again. The owner decides when.
+- **Status:** Run on 2026-12-21, see `docs/results/phase-5-acceptance.md`. Passed for every step that was run, with three findings. Step 18, Steps 23 and 24 and the laptop parts of Step 29 are open. So are Steps 22a to 22g, 40a and 40b, which were added later (`docs/plans/review-fixes.md`). The week of Step 47 started on 2026-12-21, was interrupted by the installations of release 0.5.0 on 2026-12-23 and release 0.6.0 on 2026-12-24 (`docs/results/release-0.6.0-install.md`), and is to be started again. The owner decides when.
 - **Purpose:** Show that the engineering half of Phase 5 works on the real workstation and on real laptops: the Windows service, the watchdog, signed releases, the installer, backups, alerts, and the way back from each.
 - **References:** D-nn, Q-nn, V-nn and section numbers refer to ARCHITECTURE.md. PA-nn and "Gaps" refer to `docs/plans/phase-5-rollout-engineering.md`. The runbooks named here lie in this folder. "Phase 1 runbook", "Phase 2 runbook", "Phase 3 runbook" and "Phase 4 runbook" are the earlier acceptance runbooks.
 - **Pass:** This part of Phase 5 is complete when every step gives its expected result. Any step that does not becomes a follow-up task.
 
 ## How to use this runbook
 
-The run uses **the service in use and its real database**, because the move to a Windows service happens once. It uses two test releases, 0.4.90 and 0.4.91, signed with a test key. The real release key is the owner's (PA-461 in `docs/plans/review-fixes.md`), and the backup keys wait for Q-08.
+The run uses **the service in use and its real database**, because the move to a Windows service happens once. It uses two test releases, 0.4.90 and 0.4.91, signed with a test key. A repeat run needs two versions above the installed release in place of these, such as 0.6.90 and 0.6.91, because `install-release` refuses an older release. The next real release must then be higher than both. The real release key is the owner's (PA-461 in `docs/plans/review-fixes.md`), and the backup keys wait for Q-08.
 
 - **Order.** Each part ends with a working service. A step that can stop it says **Way back**. Do not begin a part that cannot be finished before people need the model.
-- **Windows on the workstation.** Windows PowerShell 5.1, opened with "Run as administrator". A click in a console window pauses it, and Esc continues. Both can be used over a desktop connection such as RustDesk. Not in an SSH session: there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature, `install-release` included, can finish.
+- **Windows on the workstation.** Windows PowerShell 5.1, opened with "Run as administrator". A click in a console window pauses it, and Esc continues. Both can be used over a desktop connection such as RustDesk. Not in an SSH session: there `ssh-keygen -Y verify` does not return on OpenSSH for Windows 9.5p2, so no command that checks a release signature, `install-release` included, can finish. "When only SSH is available" in `workstation-install.md` describes the way around this, which releases 0.5.0 and 0.6.0 used.
 
   | Name | Used for |
   |---|---|
@@ -301,7 +301,7 @@ Do not sign in at the workstation. When SSH works again, run `ssh <ssh-target> p
 $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; $boot; quser; Invoke-RestMethod http://127.0.0.1:8788/health/detail; Get-WinEvent -FilterHashtable @{ LogName = "Application"; ProviderName = "IRL Agent"; StartTime = $boot } -ErrorAction SilentlyContinue | Format-List Id, Message
 ```
 
-Expected: `No User exists for *`, so nobody is signed in, `status : ok`, and no event 300, 301 or 302. `engine` is `loading`, and `loaded` about 4 minutes after the start. This also shows that the engine's start script still works after the installation has checked the folder above it. Open Window T again, and send a message in Window A. Expected: a reply.
+Expected: `No User exists for *`, so nobody is signed in, `status : ok`, and no event 300, 301 or 302. `engine` is `loading`, then `loaded`. The present model loads its weights in about 34 s once Basalt runs. The time from the start of Windows has not been measured. This also shows that the engine's start script still works after the installation has checked the folder above it. Open Window T again, and send a message in Window A. Expected: a reply.
 
 Then close the SSH session, sign in on the workstation's desktop, and open workstation Window A there again as administrator. Later steps open Notepad, which shows nothing in an SSH session. The new window has lost its variables.
 
@@ -311,7 +311,7 @@ Then close the SSH session, sign in on the workstation's desktop, and open works
 
 For this part, Window A on the Mac shows `/admin`, `9`, the System screen. `r` reads it again.
 
-**Step 19. Stop the engine only.** Workstation Window A: the command of Step 23 in the Phase 4 runbook. Expected: one process ID. The service wakes the engine by itself, and after about 4 minutes the System screen shows `Model: available.` The watchdog's log shows the states `unloaded` or `loading`, then `loaded`, and no line `watchdog.restarting`.
+**Step 19. Stop the engine only.** Workstation Window A: the command of Step 23 in the Phase 4 runbook. Expected: one process ID. The service wakes the engine by itself, and after about a minute the System screen shows `Model: available.` The watchdog's log shows no line `watchdog.restarting`. It can show the state `unloaded` or `loading` before `loaded`, but the watchdog runs once a minute and may miss so short a reload.
 
 **Way back, for every step of this part:** Step 8 of the Phase 1 runbook restarts Basalt by hand.
 
@@ -377,7 +377,7 @@ Leave the wrong name in place, wait 2 minutes, and end Basalt as in Step 20. Exp
 
 **Step 22f. A failure that lasts.** Rename the start script that `<engine-task>` runs, and end Basalt as in Step 20. Expected within about 40 minutes: event 300 three times, then event 301 once. Leave it for 5 hours. Expected: two more pairs of `watchdog.restarting` and `watchdog.restarted` in the log, about 2 hours apart, no other new line for them, no new event 300, and one open alert on the System screen whose time has not changed. Restart Windows. Expected: event 300 again 10 to 15 minutes after the start. Then give the script its name back. Expected: the model loads after the next attempt without any other action, and the alert is cleared. Record the lines of the log.
 
-**Step 22g. Capture the raw end of a reply (PA-449, PA-451).** Do this while nobody uses the model, because the requests go to Basalt itself and not through the control service. The prompts are made up. Workstation Window A.
+**Step 22g. Capture the raw end of a reply (PA-449, PA-451).** Do this while nobody uses the model, because the requests go to Basalt itself and not through the control service. The prompts are made up. The second one has about 40,000 tokens, which the present model reads in about 4 s. For a longer reading time, raise `4000` in the command to `30000`, about 300,000 tokens. Workstation Window A.
 
 ```powershell
 $m = (Get-Content -Raw "<config-dir>\service.config.json" | ConvertFrom-Json).engine.upstream_model; $tool = @{ type = "function"; function = @{ name = "write"; description = "Writes a file"; parameters = @{ type = "object"; properties = @{ path = @{ type = "string" }; content = @{ type = "string" } }; required = @("path", "content") } } }; $ask = @("Say hello.", (("The quick brown fox jumps over the lazy dog. " * 4000) + "Say hello."), "Call the tool write once, for numbers.txt. The content is the numbers from 1 to 1500 in words, one on each line."); [IO.File]::WriteAllText("<secrets-dir>\raw.header", "Authorization: Bearer " + (Get-Content -Raw "<secrets-dir>\engine-api-key").Trim()); 0..2 | ForEach-Object { $b = @{ model = $m; stream = $true; stream_options = @{ include_usage = $true }; messages = @(@{ role = "user"; content = $ask[$_] }) }; if ($_ -eq 2) { $b.tools = @($tool) }; [IO.File]::WriteAllText("<secrets-dir>\raw-$_.json", ($b | ConvertTo-Json -Depth 9)); Get-Date -Format "HH:mm:ss.f" | Set-Content "<secrets-dir>\raw-$_.txt"; curl.exe --raw -isSN -H "@<secrets-dir>\raw.header" -H "Content-Type: application/json" --data-binary "@<secrets-dir>\raw-$_.json" http://127.0.0.1:8080/v1/chat/completions | ForEach-Object { (Get-Date -Format "HH:mm:ss.f") + " " + $_ } | Add-Content "<secrets-dir>\raw-$_.txt" }; Remove-Item "<secrets-dir>\raw.header"
@@ -612,7 +612,7 @@ In the table, `\|` stands for `|`.
 
 ## Part 12: Clean up
 
-The workstation keeps running the test release 0.4.91 until the real 0.5.0 is installed. **Keep the order of these steps.** After Step 44, `install-release` refuses to run, because its trust file is missing.
+The workstation keeps running the test release 0.4.91 until the real 0.5.0 is installed. That happened on 2026-12-23 (`docs/results/release-0.5.0-install.md`). In a repeat run, the next real release takes its place here and in Steps 44 and 46. **Keep the order of these steps.** After Step 44, `install-release` refuses to run, because its trust file is missing.
 
 **Step 42. Remove the backup section.** Workstation Window A: delete the whole `backup` section from the configuration. A section without a key is refused, so the section goes with the test key. Run `install-release` again with the installed release. Expected: the service runs, and the System screen shows `Last backup: not set up yet.` **From now on there is no nightly backup** until a real key exists.
 

@@ -2,13 +2,13 @@
 
 A self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University.
 
-> **Status: Phases 0 to 4 and the engineering half of Phase 5 built.** Phases 1 to 5 passed their acceptance runs on the workstation between 2026-12-11 and 2026-12-21, except for the steps that each results file lists as not run. Release 0.5.0, the first one signed with the release key, was installed on the workstation on 2026-12-23 ([results](docs/results/release-0.5.0-install.md)). Only the owner uses it. The network path for staff, the pilot and the penetration test are still to come. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
+> **Status: Phases 0 to 4 and the engineering half of Phase 5 built.** Phases 1 to 5 passed their acceptance runs on the workstation between 2026-12-11 and 2026-12-21, except for the steps that each results file lists as not run. Release 0.6.0 has run on the workstation since 2026-12-24 ([results](docs/results/release-0.6.0-install.md)). Only the owner uses it, and only over the owner's private network. The network path for staff, the pilot and the penetration test are still to come. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
 
 ## Why
 
 IRL staff work on many software projects. Paid AI coding tools cost more than most student staff can afford.
 
-The lab also has a workstation with an RTX 5090 that is mostly unused. IRL Agent puts that machine to use. It runs an open model locally and gives every staff member a coding agent at no cost.
+The lab also has a workstation with an RTX 5090 that is mostly unused. IRL Agent puts that machine to use. It runs an open model locally, at present Muse Glimmer 1.5, and gives every staff member a coding agent at no cost.
 
 ## How it works
 
@@ -30,7 +30,7 @@ flowchart LR
 - **The lab's model works only on makerspace Wi-Fi.**
 - **Other models stay available.** The client keeps most of what OpenCode offers, and you can connect a Codex or Claude Code subscription of your own. Turns and bookings apply to the lab's model only.
 
-You use the agent in a terminal, including the terminal inside VS Code. Booking, the calendar, the queue, your usage records and the admin screens are in the same terminal interface. You can also book from your phone or any other browser: type `/browser` in the client to sign it in. The lab's managers get a read-only web dashboard. The client is [OpenCode](https://github.com/anomalyco/opencode) at a pinned version, with an IRL plugin. It is not built by the OpenCode team.
+You use the agent in a terminal, including the terminal inside VS Code. Booking, the calendar, the queue, your usage records and the admin screens are in the same terminal interface. You can also book from your phone or any other browser: type `/browser` in the client to sign it in. The booking page for this is built, but no other device can reach it yet. The lab's managers get a read-only web dashboard. The client is [OpenCode](https://github.com/anomalyco/opencode) at a pinned version, with an IRL plugin. It is not built by the OpenCode team.
 
 ## Sharing the machine
 
@@ -39,7 +39,7 @@ You use the agent in a terminal, including the terminal inside VS Code. Booking,
 - If the machine is free and nothing is booked, sending a prompt takes it.
 - If someone is waiting, walk-up turns are 15 minutes.
 - An agent left running does not rejoin the line by itself. If your turn passes to someone else, it pauses until you come back, or until the machine has been free with nobody waiting for 5 minutes. Book the time for long unattended work.
-- If you send no prompt for 30 minutes during a booking, an "Are you still there?" card appears.
+- If you send no prompt for 25 minutes during a booking, an "Are you still there?" card appears. Without an answer, the booking is released 5 minutes later.
 
 The client always shows your current status.
 
@@ -87,9 +87,9 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 - The agent runs on staff laptops.
 - One person holds the machine at a time, through bookings and walk-up turns.
 - An agent left running never joins the line by itself. It resumes only on a machine that nobody else wants.
-- Access is lab-only, with no campus IT changes.
+- Access to the model is lab-only, with no campus IT changes.
 - Staff reach the workstation directly through the makerspace router, with no extra equipment, if the network test passes.
-- The terminal interface is the only interface for staff and admins. Every staff and admin function is in it. The lab's managers get a read-only web dashboard, each with a personal link.
+- The terminal interface is the only interface for staff and admins, apart from a web page where staff can also book. Every staff and admin function is in it. The lab's managers get a read-only web dashboard, each with a personal link.
 - Sign-in uses the student ID, with an optional one-time code for new devices.
 - Records only. No conversation content is stored.
 - The client is stock OpenCode with the IRL plugin, with no fork.
@@ -106,8 +106,8 @@ Phases 0 to 4 and the engineering half of Phase 5 are built, tested offline, and
 - **Phase 1, the control service core:** accounts, student ID enrollment with rate limits, one-time codes, device keys, new-device notices, first-day limits, the client and admin account API, the gateway to the model engine, walk-up turns, request records, retention, and the setup command with the roster import.
 - **Phase 2, the sharing rules:** bookings, the queue, turn and quiet timers, the still-there card, maintenance blocks and the daily cap.
 - **Phase 3, the client:** the `irl` launcher and its setup script, the IRL plugin on stock OpenCode v2.5.1 (sign-in and greeting, the status line, the cards, the booking, calendar and queue screens, the profile, memory, the notice, records, and the `/admin` entry with the Projects screen), and the VS Code extension.
-- **Phase 4, administration:** ten screens under `/admin` (people, devices, bookings, projects, usage, hardware, settings, the audit log, the system summary and dashboard viewers), readings of the graphics card from Basalt, and the managers' dashboard: a web page with a print version that shows who used the machine, when and for which project. Until the network path exists, a dashboard link can open only on the workstation itself and on a device in the owner's private network. The owner opened it there over https on 2026-12-23.
-- **Phase 5, rollout engineering:** signed releases, an installer and `irl-update` for macOS, Linux and Windows, the control service as a Windows service under its own account, a watchdog that restarts the model engine, or a control service that hangs, nightly encrypted backups with a restore command, and alerts for admins. Release 0.5.0, the first one signed with the release key, runs on the workstation and has not been given to staff yet. Nobody has been chosen to hold the backup keys.
+- **Phase 4, administration:** ten screens under `/admin` (people, devices, bookings, projects, usage, hardware, settings, the audit log, the system summary and dashboard viewers), readings of the graphics card from Basalt, and the managers' dashboard: a web page with a print version that shows who used the machine, when and for which project. Until the network path exists, a dashboard link can open only on the workstation itself and on a device in the owner's private network. The owner opened it there over https on 2026-12-23, and release 0.6.0 gave it a new look.
+- **Phase 5, rollout engineering:** signed releases, an installer and `irl-update` for macOS, Linux and Windows, the control service as a Windows service under its own account, a watchdog that restarts the model engine, or a control service that hangs, nightly encrypted backups with a restore command, and alerts for admins. Release 0.6.0 runs on the workstation and has not been given to staff yet. Nobody has been chosen to hold the backup keys, so no backups are made yet.
 
 The build plans, with the owner decisions made during each build, are in [docs/plans/](docs/plans/). The acceptance results are in [docs/results/](docs/results/).
 
@@ -117,7 +117,7 @@ The details behind those decisions, such as timers, enrollment details, the prof
 
 **Open**
 
-Eleven questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
+Ten questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
 
 ## Roadmap
 
@@ -128,8 +128,8 @@ The core is built first and used by the owner alone. Decisions about how staff g
 - [x] Phase 2: the full sharing rules (bookings, queue, timers). The acceptance run on the workstation passed on 2026-12-11, with one finding about Basalt's reload.
 - [x] Phase 3: the client (the `irl` launcher and setup, the IRL plugin with sign-in and greeting, the status line, cards, the calendar, booking and queue screens, profile, memory, notice and records, and the VS Code extension). The acceptance run on the workstation passed on 2026-12-16, except Part 10, a probe from a second laptop. The agent red team (V-23), signed requests (V-25) and the memory check on the real model (V-26) are follow-ups and are not done.
 - [x] Phase 4: the admin screens (accounts, usage, hardware, settings, audit log), and a read-only web dashboard for the lab's managers (D-58). The acceptance run on the workstation passed on 2026-12-21.
-- [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test). The installer, signed releases, the Windows service, the watchdog, backups and alerts are built, and passed their acceptance run on 2026-12-21, except the restart of the workstation, the parts that need a Linux or Windows laptop, and a week in use. That week started on 2026-12-21, was interrupted by the installation of release 0.5.0 and is to be started again. The owner decides when. Release 0.5.0, the first one signed with the release key, was installed on 2026-12-23. The rest waits for open questions.
-- [ ] Booking from a phone or any other browser, on a public page (D-62). It is built and tested offline. It has not been installed on a server or tried with the workstation ([docs/runbooks/booking-site.md](docs/runbooks/booking-site.md)).
+- [ ] Phase 5: staff rollout (network path, hostname and certificate, installer and signed releases, backups, alerts, usage rules, a pilot with two or three staff, and the penetration test). The installer, signed releases, the Windows service, the watchdog, backups and alerts are built, and passed their acceptance run on 2026-12-21, except the restart of the workstation, the parts that need a Linux or Windows laptop, and a week in use. That week started on 2026-12-21, was interrupted by the installations of releases 0.5.0 and 0.6.0 and is to be started again. The owner decides when. Release 0.5.0, the first one signed with the release key, was installed on 2026-12-23, and release 0.6.0 on 2026-12-24. The rest waits for open questions.
+- [ ] Booking from a phone or any other browser, on a public page (D-62). It is built and tested offline. Release 0.6.0 holds the parts of it in the service and the client. The page runs on the workstation for now, and no other device can open it yet. It has not been installed on a public server ([docs/runbooks/booking-site.md](docs/runbooks/booking-site.md)).
 
 ## Repository layout
 

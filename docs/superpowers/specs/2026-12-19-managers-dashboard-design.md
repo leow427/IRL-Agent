@@ -1,7 +1,7 @@
 # Managers' Web Dashboard: Design
 
-- **Status:** Approved by the owner on 2026-12-19. Items marked Confirmed were decided by the owner. Everything else is Proposed: it may be built, and the owner may change it later.
-- **Last updated:** 2026-12-23
+- **Status:** Approved by the owner on 2026-12-19. Items marked Confirmed were decided by the owner. Everything else is Proposed: it may be built, and the owner may change it later. Built in phase 4. The look described here is in use since release 0.6.0, installed on 2026-12-24.
+- **Last updated:** 2026-12-24
 - **Phase:** 4 (it was phase 6, see D-58 in `ARCHITECTURE.md`)
 
 ## Intent
@@ -97,11 +97,11 @@ Confirmed: each manager gets a personal link, with no password.
 
 ### Where the page is reached
 
-The service listens on the workstation only until phase 5 builds the network path (section 6). Until then the owner can open the page through the existing administrative access, and managers cannot reach it. Links are sent to managers after phase 5. Whether managers can open the page from the office network, and not only on makerspace Wi-Fi, is Q-05.
+The service listens on the workstation only. The owner opens the page at an https address in the owner's private network. Managers cannot reach it until the network path is built (section 6 of `ARCHITECTURE.md`), and links are sent to them after that. Whether managers can open the page from the office network, and not only on makerspace Wi-Fi, is Q-05.
 
 ## What staff are told
 
-The default notice says that admins can see the records. It changes to say that admins and the lab's managers can see when a person uses the model, for how long and for which project. `ARCHITECTURE.md` sections 11.2 and 11.4 change in the same way.
+The default notice said that admins can see the records. Since phase 4 it says that admins and the lab's managers can see when a person uses the model, for how long and for which project. `ARCHITECTURE.md` sections 11.2 and 11.4 say the same.
 
 ## Approaches
 

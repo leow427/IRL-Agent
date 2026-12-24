@@ -1,7 +1,7 @@
 # Latency baseline
 
 - **Date run:** 2026-11-30
-- **Engine change:** Measured on Strata. Basalt replaced Strata on 2026-12-08 (ARCHITECTURE.md D-55), so a new baseline is taken on Basalt, and later changes are compared against that one.
+- **Engine change:** Measured on Strata v0.2.23 with Qwen3.8-Flash-Next at IQ3_S. Basalt replaced Strata on 2026-12-08 (ARCHITECTURE.md D-55), and Muse Glimmer 1.5 replaced the model on 2026-12-23 (D-49). On 2026-12-24 the workstation runs Basalt 0.11.0, and no baseline has been taken on Basalt yet. These figures therefore do not describe the present engine or model. Later changes are compared against the new baseline once it exists.
 - **Procedure:** docs/plans/phase-0-benchmark-and-core-tests.md, Task 8, Step 15b
 - **Data:** [`data/latency-baseline.json`](data/latency-baseline.json) (30,000-token target), [`data/latency-baseline-10k.json`](data/latency-baseline-10k.json) (10,000-token target)
 

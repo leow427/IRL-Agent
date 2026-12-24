@@ -1,7 +1,7 @@
 # IRL Agent: Architecture
 
-- **Status:** Phases 0 to 4 and the engineering half of phase 5 are built. Phases 1 to 5 have passed their acceptance runs on the workstation, except for the steps that each results file in `docs/results/` lists as not run. Release 0.5.0, the first one signed with the release key, was installed on the workstation on 2026-12-23, and only the owner uses it. The network path for staff, its hostname and certificate, the reverse proxy, the pilot and the penetration test are not built or done. They wait for open questions (section 18).
-- **Last updated:** 2026-12-23
+- **Status:** Phases 0 to 4 and the engineering half of phase 5 are built. Phases 1 to 5 have passed their acceptance runs on the workstation, except for the steps that each results file in `docs/results/` lists as not run. Release 0.6.0 was installed on the workstation on 2026-12-24 (`docs/results/release-0.6.0-install.md`), and only the owner uses it. The booking page is built and runs on the workstation, but no other device can open it yet. The network path for staff, its hostname and certificate, the reverse proxy, the pilot and the penetration test are not built or done. They wait for open questions (section 18).
+- **Last updated:** 2026-12-24
 - **Name:** The client is called "IRL Agent", and its command is `irl` (D-56, Proposed).
 
 IRL Agent is a self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University. One workstation with an RTX 5090 runs a language model. Staff run the agent in a terminal on their own laptops and take turns on that one model.
@@ -24,7 +24,7 @@ Facts about other projects were checked against these versions. The projects shi
 
 | Project | Checked version | Checked on | Version in use |
 |---|---|---|---|
-| Basalt | 0.7.1, public documentation | 2026-12-08 | 0.7.2, on the workstation |
+| Basalt | 0.11.0, public documentation | 2026-12-24 | 0.11.0, on the workstation |
 | OpenCode | v2.4.2, public documentation | 2026-11-28 | 2.5.1, pinned in `client/pin.json` |
 | OpenCode, for the client (section 9) | v2.4.6, source | 2026-12-08 | As above |
 | OpenCode, for memory (section 9) | The master branch, source | 2026-12-11 | As above |
@@ -92,10 +92,10 @@ These outcomes count as failure even if every feature works.
 | People | Fewer than 15 staff accounts. Three admins: the project owner and two lab supervisors. | Confirmed |
 | Hardware | One workstation with an RTX 5090 (32 GB of video memory) and 64 GB of system memory. | Confirmed |
 | Operating system | Windows 11 Pro. The project owner administers it. Campus IT does not manage it. | Confirmed |
-| Workstation use | The design assumes that the owner is the only user of the workstation, as the owner believes. Setup lists the local accounts to confirm it. | Confirmed |
+| Workstation use | The design assumes that the owner is the only user of the workstation, as the owner believes. The accounts listed on 2026-12-24 agree with this: apart from the owner's accounts and Basalt's own, one enabled local account exists, and it has never logged on. | Confirmed |
 | Uptime | The owner already maintains a configuration that keeps the workstation powered on and controls restarts. | Confirmed |
 | Disk encryption | BitLocker is available and stays off by the owner's decision (D-36). | Confirmed |
-| Model engine | Basalt, with one model loaded at a time (D-55). It replaced Strata, which it forks. Basalt has no installer or desktop application, and runs from its release archive. Strata's desktop application and terminal installation are still on the workstation from the first session, and must not serve a model (section 7.1). | Confirmed |
+| Model engine | Basalt, with one model loaded at a time (D-55). The model is Muse Glimmer 1.5 (D-49). Basalt replaced Strata, which it forks. It has no installer or desktop application, and runs from its release archive. No installation of Strata was found on the workstation on 2026-12-24. The scheduled task and the account that run Basalt keep the names they had under Strata. | Confirmed |
 | Agent | Runs on each staff member's laptop. | Confirmed |
 | Network | The workstation is on an office network segment. Makerspace Wi-Fi cannot currently reach it, and it is out of Wi-Fi range. It may join the makerspace network later. The direct method in section 6.2 is the chosen path (D-35). Whether the workstation's campus address and the makerspace router's campus-side address are fixed is not known (V-01). | Confirmed |
 | Makerspace Wi-Fi | The project owner controls the router and its DNS. | Confirmed |
@@ -116,7 +116,7 @@ These outcomes count as failure even if every feature works.
 
 ### Upstream release cadence
 
-Basalt and OpenCode both ship releases every few days. Basalt published 0.7.0 on 2026-12-05 and 0.7.1 on 2026-12-06. Before it, Strata advanced from v0.2.14 to v0.2.23 in less than two weeks in late November 2026, and OpenCode tagged a new version every few days. The design pins both and upgrades deliberately (sections 7.1 and 9.1).
+Basalt and OpenCode both ship releases every few days. Basalt published eight versions from 0.7.0 on 2026-12-05 to 0.11.0 on 2026-12-23. Before it, Strata advanced from v0.2.14 to v0.2.23 in less than two weeks in late November 2026, and OpenCode tagged a new version every few days. The design pins both and upgrades deliberately (sections 7.1 and 9.1).
 
 ## 3. System overview
 
@@ -156,6 +156,8 @@ flowchart LR
   entry -->|"TCP 443"| proxy
 ```
 
+The diagram shows the design for staff. The entry point and the reverse proxy are not built yet (section 6). The booking page has its own diagram in section 10.5.
+
 ### 3.2 Component responsibilities
 
 | Component | Runs on | Responsibility | Source |
@@ -165,7 +167,7 @@ flowchart LR
 | Entry point | Makerspace Wi-Fi | Passes port 443 to the workstation. It cannot read the traffic. With the direct method it is the makerspace router. Once the workstation joins the makerspace network, traffic no longer crosses between networks. | Configuration only |
 | Reverse proxy | Workstation | Terminates TLS and renews the certificate. Not built, waits for Q-04. | Caddy |
 | Control service | Workstation | Accounts, turns, bookings, the model gateway, records, alerts, backups, and the managers' read-only web dashboard (D-58). | Built here |
-| Booking page | A server that the lab rents | Lets staff book from any browser. It stores nothing, and the control service calls it (section 10.5). | Built here |
+| Booking page | The workstation for now. The plan is a server that the lab rents (D-62). | Lets staff book from any browser. It stores nothing, and the control service calls it (section 10.5). | Built here |
 | Watchdog | Workstation | Restarts Basalt, or a control service that hangs (section 13.1). | Built here |
 | Database | Workstation | One SQLite file with all service data. | SQLite |
 | Basalt | Workstation | Runs the model. | Basalt, pinned |
@@ -194,7 +196,7 @@ Conversation content passes through the control service in memory and is never r
 ### 3.4 Trust boundaries
 
 1. **Laptop to workstation.** Everything crosses this boundary inside TLS. Every request for a person's data or for the model carries a device key. Without one, the service answers only the enrollment that issues it (section 5.2), `/healthz`, the signed client release, and the managers' dashboard, which has a browser session of its own (section 8.2).
-2. **Control service to Basalt.** Loopback only, with an API key, so other programs on the workstation cannot use the model. Basalt's documentation names the key for its `/v1/*` routes. Whether its other routes need it is checked (V-27).
+2. **Control service to Basalt.** Loopback only, with an API key, so other programs on the workstation cannot use the model. One computer of the owner also reaches Basalt, through an SSH tunnel and with the same key, and bypasses the control service (section 12.5). Basalt's documentation names the key for its `/v1/*` routes. Whether its other routes need it is checked (V-27).
 3. **Staff to admin.** Enforced inside the control service on every admin request.
 4. **Control service to administrator rights.** The watchdog and the setup commands run with more rights than the service. They therefore use only programs, a configuration and a state folder that the service's account cannot change.
 
@@ -248,7 +250,7 @@ In these rules a "prompt" means any model request from the person's client (S-24
 
 S-27 keeps changes of holder to a minimum (D-33, Confirmed). An unattended agent yields the machine once, and takes it back only when nobody else has wanted it for 5 minutes. The service counts those minutes, once for every client, because a client misses what happens while its laptop sleeps. A turn, a waiting person, a reserved booking, maintenance or an outage starts the count again. Two people alternate in 15-minute turns only while both keep rejoining. Unattended work that must not be interrupted belongs in a booking. There S-03 protects it, and any prompt, automatic or not, keeps the booking active (S-09).
 
-A change of holder cannot mix two people's work. The model keeps no state between requests, and each request carries its whole conversation from the laptop. A change of holder costs time only. The engine's cache then holds the other person's conversation, so the first request after a change is read again from the start. Test V-18 measures that delay. The 15-minute turn length is a setting (D-30) and can be raised if the delay proves disruptive.
+A change of holder cannot mix two people's work. The model keeps no state between requests, and each request carries its whole conversation from the laptop. A change of holder costs time only. By its documentation, Basalt moves the conversation that another one displaces into system memory while enough of it is free, and keeps one there. A person whose conversation is that one goes on from it. Any other conversation is read again from the start. Test V-18, which has not been run, measures that delay. The 15-minute turn length is a setting (D-30) and can be raised if the delay proves disruptive.
 
 ### 4.3 States
 
@@ -313,19 +315,19 @@ Turn state is kept in the database. The service also writes a heartbeat every 5 
 
 ### 4.6 Status display
 
-The status appears in the bottom row of the TUI, at full width. Inside VS Code the row belongs to the same TUI (section 9.5). `irl run`, which has no TUI, prints one line while its request waits in the queue. The most common lines are these.
+The status appears in the bottom row of the TUI, at full width. Inside VS Code the row belongs to the same TUI (section 9.5). `irl run`, which has no TUI, prints a line while its request waits in the queue, and a new one when its place changes. It has no Rejoin card, so a request that would pause is cancelled with a message instead. The most common lines are these.
 
 ```
 IRL · free · nothing booked until 2:00 PM
 IRL · yours, booked until 3:00 PM
 IRL · yours · 1 person waiting, 14:32 left
-IRL · in use until 3:00 PM · you're 1st in line
+IRL · in use until 3:00 PM or later · you're 1st in line
 IRL · paused · your turn ended · press Enter to rejoin
 ```
 
-The last line is the paused state. The client shows it with the Rejoin card when an agent's request is held (S-27), and the person selects Rejoin on the card to join the queue (S-18). The card also says that the agent resumes once the machine is free for 5 minutes. For an admin, the line ends with the number of unread alerts (section 13.5).
+The last line is the paused state. The client shows it with the Rejoin card when an agent's request is held (S-27), and the person selects Rejoin on the card to join the queue (S-18). The card also says that the agent resumes once the machine is free for 5 minutes. For an admin, the line ends with the number of unread alerts when there are any and the line has room (section 13.5).
 
-For a person waiting behind a booking, the time is followed by "or later", because the booking can be extended (S-06). The time covers the holder's own bookings that follow directly.
+The time is followed by "or later" when it can move: a booking can be extended (S-06), and the 15 minutes of a walk-up turn pause during an outage (S-22). The time covers the holder's own bookings that follow directly.
 
 The card from S-09 appears as follows in the TUI.
 
@@ -448,7 +450,7 @@ Proposed (D-40).
 
 **Rate limits.** Enrollment attempts are limited for each account and across the whole service. All staff traffic reaches the service from one address, so the limits are never keyed on a network address alone (D-32). Failures are recorded as security events. The admins are alerted when a limit pauses sign-ins, and when 20 attempts within 24 hours used a student ID that no account has, which finds slow guessing that stays under the limits (Confirmed). Section 13.5 says how an alert reaches them. Every attempt that the limits let through counts toward them, whether it succeeds or fails. An attempt refused by a limit does not count. The limit for each account is applied to each submitted student ID, whether or not it belongs to an account, so the limit itself does not reveal which IDs exist (phase 1 plan, PA-05). When the service-wide limit is reached, new enrollments pause for everyone until it resets. Devices that are already enrolled keep working, because they use their own keys.
 
-**First-day limits.** A device that is enrolled without a code, on an account that already has another device, has limited rights for its first 24 hours. It cannot remove devices, sign browsers out of the booking page, change the one-time code setting, issue one-time codes, or edit the profile file. The person's other devices show the notice during that time, so a device that is not theirs can be removed before it can lock them out or change what their agent is told. An admin can still remove any device immediately.
+**First-day limits.** A device that is enrolled without a code, on an account that already has another device, has limited rights for its first 24 hours. It cannot remove devices, sign browsers in to the booking page or out of it, change the one-time code setting, issue one-time codes, or edit the profile file. The person's other devices show the notice during that time, so a device that is not theirs can be removed before it can lock them out or change what their agent is told. An admin can still remove any device immediately.
 
 ### 5.7 Departures, lost devices, and lockouts
 
@@ -540,14 +542,15 @@ The hostname will appear in public certificate logs. That is acceptable. The des
 | `tailscale serve`, until rollout | An https address in the owner's Tailscale network | Devices in that network |
 | Control service | Loopback (`127.0.0.1:8787`) | The reverse proxy, and `tailscale serve` until rollout |
 | Detailed health check of the control service | Loopback (`127.0.0.1:8788`) | Programs on the workstation |
-| Basalt | Loopback (`127.0.0.1:8080`) | The control service, with an API key |
+| Booking page, until it moves to the rented server | Loopback (`127.0.0.1:8790`) | Programs on the workstation. `tailscale serve` has no path to it yet. |
+| Basalt | Loopback (`127.0.0.1:8080`) | The control service, with an API key. One computer of the owner, through an SSH tunnel (section 12.5). |
 | Database | A file | The control service |
 
-The booking page needs no further interface here. It runs on a server outside the campus network, and the control service calls it (section 10.5).
+On a rented server, as planned, the booking page needs no interface here, because the control service calls it (section 10.5). For now it runs on the workstation, for the owner's private network only.
 
 ### 6.6 Firewall
 
-Windows Defender Firewall blocks all inbound traffic by default. One rule allows TCP 443 from the entry point's address.
+Windows Defender Firewall blocks all inbound traffic by default. The design adds one rule, which allows TCP 443 from the entry point's address. That rule belongs to the network path, which is not built yet.
 
 Outbound traffic is allowed. Certificate renewal and updates require it.
 
@@ -563,50 +566,53 @@ Remote administration of the workstation is outside this system. The owner may u
 
 ### 7.1 Basalt settings
 
-Proposed, except that Basalt itself is Confirmed (D-55). The values come from Basalt's documentation for 0.7.1. The acceptance runs confirmed on the workstation that a request without the key is refused, that one request runs at a time, and that the context is 262,144 tokens. The Basalt session reads the others back (V-27).
+Proposed, except that Basalt itself is Confirmed (D-55). The defaults come from Basalt's documentation for 0.11.0, the version in use. The values were read back on the workstation on 2026-12-24 (`docs/results/release-0.6.0-install.md`). The acceptance runs, on Basalt 0.7.2, confirmed that a request without the key is refused and that one request runs at a time. The rest of V-27 is still to do.
 
 | Setting | Value | Reason |
 |---|---|---|
 | Listen address | `127.0.0.1:8080`, the default (`host`, `port`) | Basalt is never reachable from the network (D-11). |
 | API key | Set with `--api-key-file`, which names a file that only the Basalt account and the owner can read. Basalt reads no environment variable for the key, and the key itself is never a process argument. | Other users and programs on the workstation cannot use the model. |
 | `max-running` | 1, the default | One holder at a time (S-01). The whole context is allocated to one session. |
-| `max-context` | 262,144 | Basalt's default is 8,192. |
+| `max-context` | 600,000 | Basalt's default is 8,192. The service tells clients 470,588 tokens, because OpenCode 2.5.1 keeps 15 percent in reserve and then compacts a conversation at about 400,000. |
+| `fit-max-tokens` | On | Basalt shortens a `max_tokens` that is larger than the remaining context. By default it refuses the request with status 400. |
 | Conversation cache disk tier (`conversation-cache-disk-mib`) | 0, the default, which turns it off | When on, it writes conversations of 8,192 tokens or more to disk. |
 | `--request-lines` | Off, the default | When on, it writes a line for each request to the console. |
 | Totals file (`totals-file`) | `none` | By default Basalt writes a totals file next to its config. The design writes nothing to disk that it does not name. |
 | Engine log | Always written, to `engine.log` in the model's cache folder in the Basalt account's profile. It has no switch. | V-15 checks that it holds no prompt or reply text. |
-| Trace dumps and the expert profile | Never requested. `expert-profile-save` stays off, the default. | Trace dumps are written only on request, through `POST /v1/trace`, which the gateway never passes through. |
+| Trace dumps and the expert profile | Off, the default (`trace-ring`, `expert-profile-save`) | A trace dump needs the flight recorder, which `trace-ring` turns on. `POST /v1/trace`, which writes one, is never passed through by the gateway. The expert profile does not exist for the present model. |
 | Idle unload and sleep (`--idle-unload`, `--idle-sleep`) | Off | The model stays loaded, so a turn never waits for a load. |
-| Remote image links | Open. Basalt's documentation names no `--offline` flag. | The gateway refuses remote image links in any case (section 7.2). Whether Basalt would fetch one itself is checked (V-27). |
-| Update check | Open. Basalt's documentation names no update check and no switch for one. | Updates are manual and pinned. V-27 checks that Basalt makes no outbound connection. |
+| Remote image links | Refused by the gateway (section 7.2). `image-remote-only` is not set. | By its documentation, Basalt fetches any web address and reads any file its account can read when a request comes from the same machine, as the gateway's requests do. The gateway's refusal is therefore what prevents it. |
+| Update check | Open. Basalt's documentation names no update check and no switch for one. | Updates are manual and pinned. Basalt had no outbound connection when it was looked at once, on 2026-12-24. V-27 still has to watch it over time. |
+| Web console | Served on the same port, the default | By its documentation, the page loads without the key and its data needs the key. Its Requests page shows recent requests with their text, which the server keeps in memory until it restarts. The gateway does not pass it through. |
 | Tunnels, web search, MCP servers | Not configured | They are not needed, and each one widens what the engine can reach. |
-| Version | Pinned. The release archive `basalt-vX.Y.Z-windows-x64.zip` of a named release is downloaded, and its SHA-256 is recorded. The Python packages from its `requirements.txt` are installed into Basalt's own virtual environment, and the installed versions are recorded. | Releases are published every few days. |
+| Version | Pinned. The release archive `basalt-vX.Y.Z-windows-x64.zip` of a named release is downloaded, and its SHA-256 is recorded. `uv sync` installs the Python packages that its `uv.lock` pins into Basalt's own virtual environment. | Releases are published every few days. |
 
-Basalt has no installer and no desktop application. It runs from its release archive with a Python 3.12 virtual environment, and needs a current NVIDIA driver and the CUDA 13 runtime on the path. `basalt serve` starts the Python server as a child process. The model files are Basalt's own `.basalt` packs, not GGUF files (section 7.3).
+Basalt has no installer and no desktop application. It runs from its release archive with a virtual environment of Python 3.12 to 3.14, and needs a current NVIDIA driver and the two cuBLAS 13 libraries beside `basalt.exe` or on the path. `basalt serve` starts the Python server as a child process. The model files are Basalt's own `.basalt` packs, not GGUF files (section 7.3).
 
-Strata's desktop application and its terminal installation remain on the workstation from the first session. Neither may serve a model while Basalt runs, because both use port 8080 and compete for video memory. Setup removes the "IRL Strata" scheduled task and keeps the desktop application's server and its start at login off, or uninstalls Strata.
+**What is on the workstation.** No installation of Strata was found on 2026-12-24. The scheduled task "IRL Strata", its start script, the account `irl-strata` and the key file keep their names from Strata, and they now start Basalt. The design gives the Basalt account read and execute access only, in a shared folder under `%ProgramData%` (section 13.1). The engine and the model packs lie elsewhere, in a folder at the root of the drive that every local account can change, the Basalt account included. The key file and the start script have the rights that the design asks for.
 
-Basalt's documentation mentions no outside security audit, and Basalt is a young fork of a young project. The design treats it as a component that may have flaws. Nothing reaches it except the control service, and only chat completion requests pass through.
+Basalt's documentation mentions no outside security audit, and Basalt is a young fork of a young project. The design treats it as a component that may have flaws. Apart from the owner's direct access (section 12.5), nothing reaches it except the control service, and only chat completion requests pass through.
 
-Basalt's Windows notes state that the driver counts every GPU allocation and all page-locked memory against the commit charge. Little system memory is free with the model loaded (section 12.5), so the page file must be large enough to cover the commit charge. The notes also describe a TDR timeout on a GPU that drives a display. The Basalt session records the commit charge and whether the RTX 5090 drives a display.
+Basalt's Windows notes state that the driver counts every GPU allocation and all page-locked memory against the commit charge. The page file must therefore be large enough to cover it. With the present model loaded, the commit charge was 31,389 of 106,407 MiB on 2026-12-24, and about 54 GiB of system memory was free. The notes also describe a TDR timeout on a GPU that drives a display. Whether the RTX 5090 drives one is not settled: the NVIDIA driver reports no active display, but Windows reports a display mode on it.
 
-A Basalt upgrade consists of reading the release notes, unpacking the new archive beside the previous one outside lab hours, building its virtual environment, running the smoke check (section 7.3), and keeping the previous version for rollback.
+A Basalt upgrade consists of reading the release notes, unpacking the new archive beside the previous one outside lab hours, building its virtual environment, running `basalt doctor` and the smoke check (section 7.3), and keeping the previous version for rollback.
 
 ### 7.2 The gateway
 
 The gateway is the part of the control service between clients and Basalt. Proposed.
 
-- It exposes two endpoints to clients: `POST /v1/chat/completions` and `GET /v1/models`. Basalt's other endpoints (status, metrics, slots, logs, the state stream, sleep, wake, VRAM and trace) are never passed through.
+- It exposes two endpoints to clients: `POST /v1/chat/completions` and `GET /v1/models`. Basalt's other endpoints (status, metrics, slots, logs, the state stream, sleep, wake, VRAM and trace) and its web console are never passed through.
 - It answers `/v1/models` itself with one stable model name. Clients do not change when the model does.
 - It publishes the model's limits (context size and output cap) with that name. The plugin applies them at startup, so the client trims history at the correct point after a model change (V-06).
 - It copies only known fields from each request, sets the model name, and caps the output length. Bodies over a size limit are refused.
-- The output cap (32,768 tokens, D-50) covers reasoning and answer together. Basalt's `answer-room` setting, `auto` by default, keeps output tokens for closing the thinking and for the answer. How Basalt's `auto` divides the cap is checked (V-27). Basalt refuses a `max_tokens` larger than the remaining context with status 400, unless `fit-max-tokens` is on, and the gateway relays that 400. Whether `fit-max-tokens` is turned on is Open, and is decided at the Basalt session. This cap is a deliberate limit on how long one reply holds the machine, about 5 minutes at the owner's measured 100 to 120 tokens per second (section 7.3). The gateway sets no reasoning budget of its own.
+- The output cap (131,072 tokens, D-50) covers reasoning and answer together. It was 32,768 until 2026-12-24. Basalt's `answer-room` setting, `auto` by default, keeps output tokens for closing the thinking and for the answer. By Basalt's documentation it keeps a quarter of a cap of this size, 32,768 tokens. This has not been measured on the workstation (V-27). `fit-max-tokens` is on, so Basalt shortens a cap that is larger than the remaining context. The gateway relays the status 400 for a prompt that is itself longer than the context.
+- The cap limits how long one reply can hold the machine, but only loosely. At the 67 to 277 tokens per second seen on 2026-12-24 (section 7.3), a reply of the full length takes between about 8 and 33 minutes, which can be longer than a 15-minute turn. When a turn ends, its running reply has the handover grace of 60 seconds to finish and is then cut off (S-13). A second request of the same person waits behind the running one, and the client gives up on it after 900 seconds (PA-63), a limit chosen for the earlier cap. The gateway sets no reasoning budget of its own.
 - It refuses remote image links.
-- It always asks Basalt for a streamed reply. A streamed client request is passed on line by line as the reply arrives. For a client that asked for a plain reply, the gateway assembles the standard chat completion from the stream in memory and returns it when the reply ends. The assembled reply drops a tool call that the output cap cut off. If the client disconnects, the gateway closes the upstream connection so Basalt stops generating. Basalt logs a request ended this way as `disconnect`, and V-04 is repeated on Basalt.
-- It times out a reply that stalls. Because every upstream reply is a stream, a hang shows as silence. The wait for Basalt's first byte is limited to 300 seconds, which covers its model reload of about 222 seconds after an engine crash (Phase 1 acceptance run, 2026-12-11). Once the reply has started, 60 seconds of waiting for Basalt without a byte end it. Both are admin settings. A client that reads nothing for as long is cut off too, so that it does not hold the machine.
+- It always asks Basalt for a streamed reply. A streamed client request is passed on line by line as the reply arrives. For a client that asked for a plain reply, the gateway assembles the standard chat completion from the stream in memory and returns it when the reply ends. The assembled reply drops a tool call that the output cap cut off. If the client disconnects, the gateway closes the upstream connection so Basalt stops generating. Basalt logs a request ended this way as `disconnect`. V-04 passed on Strata and is still to be repeated on Basalt.
+- It times out a reply that stalls. Because every upstream reply is a stream, a hang shows as silence. The wait for Basalt's first byte is limited to 300 seconds, which covers a reload of the model after an engine crash. The present model loads in about 34 seconds. Qwen3.8-Flash-Next took about 222 (phase 1 acceptance run, 2026-12-11). Once the reply has started, 60 seconds of waiting for Basalt without a byte end it. Both are admin settings. A client that reads nothing for as long is cut off too, so that it does not hold the machine.
 - A cut-off reply never looks complete. When Basalt stalls, breaks off, or ends a reply without a finish reason or `[DONE]`, a streamed client receives a last event with the error `model_unavailable` and then a normal end of the stream, which OpenCode repeats. A plain client is answered `model_unavailable`. A reply cut off by the end of a turn or by a disabled account breaks the stream instead, and the plugin tells the person why.
-- An error that Basalt reports inside its stream is answered `model_unavailable` to a plain client and recorded as an error for every client. The error forms the gateway recognizes were Strata's. Basalt's are checked when V-03 is repeated. A streamed client receives Basalt's own error event. Only the fact of the error is recorded, never its message.
-- Basalt returned `usage` on the plain and the streamed replies of the phase 1 run. It documents a `timings` object with fields of its own (`prompt_ms`, `decode_ms`). Which field carries the reasoning text is checked when V-03 is repeated on Basalt. The counts in section 11.2 come from `usage`, which arrives at the end of a reply. **A cancelled or cut-off reply therefore counts no tokens,** only its time.
+- An error that Basalt reports inside its stream is answered `model_unavailable` to a plain client and recorded as an error for every client. The error forms the gateway recognizes were Strata's. Basalt's are still to be checked, when V-03 is repeated. A streamed client receives Basalt's own error event. Only the fact of the error is recorded, never its message.
+- Basalt returned `usage` on the plain and the streamed replies of the phase 1 run. It documents a `timings` object with fields of its own (`prompt_ms`, `decode_ms`). The gateway reads the reasoning text from `reasoning_content`. V-03 has not been repeated on Basalt. The counts in section 11.2 come from `usage`, which arrives at the end of a reply. **A cancelled or cut-off reply therefore counts no tokens,** only its time.
 - After each reply it records counts and timings (section 11.2). It never records the text, and no setting enables content logging.
 
 Errors use one format that OpenAI-compatible clients already understand.
@@ -638,21 +644,23 @@ Errors use one format that OpenAI-compatible clients already understand.
 
 ### 7.3 Model selection
 
-Confirmed (D-49). The owner has chosen Qwen3.8-Flash-Next at IQ3_S quantization, from direct experience with it. No benchmark decides the choice, and no test gates the build.
+Confirmed (D-49). The owner has chosen Muse Glimmer 1.5 (30B), from direct use. It replaced Qwen3.8-Flash-Next at IQ3_S quantization on 2026-12-23. No benchmark decides the choice, and no test gates the build.
 
-Basalt does not run GGUF files. It runs its own `.basalt` packs, published as `jesdga/Qwen3.8-Flash-Next-Basalt`, and offers no IQ3_S pack. The nearest is `UD-IQ3_XXS`. Basalt's default is `NVFP4-DQ6_K`. The workstation serves a pack that was converted locally from the IQ3_S files, under the model ID `qwen3.8-flash-next-iq3_s`, and every acceptance run used it. Which pack is used in the long run is Open (Q-24).
+Basalt does not run GGUF files. It runs its own `.basalt` packs. The workstation serves the NVFP4 pack that Basalt's author publishes as `jesdga/Muse-Glimmer-1.5-Basalt`, under the model name `muse-glimmer-1.5-30b`, which the `alias` setting gives it. The model reads images. Video is off, because FFmpeg is not installed. Every acceptance run on Basalt used version 0.7.2 with an IQ3_S pack of Qwen3.8-Flash-Next that was converted locally. That version, its configuration and its pack are kept on the workstation. The question of which published pack of that model replaces the converted one (Q-24) no longer applies.
 
-The workstation session recorded the model under Strata (`docs/results/workstation-session.md`, Part B): the file `Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S` in two GGUF shards, Strata model ID `qwen3.8-flash-next-iq3_s`, and a context of 262,144 tokens. Strata states an output limit of 262,136 tokens. The gateway caps output at 32,768 tokens (D-50). Strata reports no checksum for the model files. Under Basalt the model name in the API is the pack's own name unless the `alias` setting changes it. The Basalt session records the pack, its SHA-256, the model name and the limits again. These values are set in configuration. The control service does not depend on which model runs behind it.
+The engine allows a context of 600,000 tokens. The service publishes 470,588 and caps output at 131,072 tokens (D-50). These values are set in configuration. `docs/results/release-0.6.0-install.md` records them with the pack's SHA-256 and the steps in which they changed. The control service does not depend on which model runs behind it.
 
-The owner measures about 100 to 120 tokens per second of generation with this model. Time to first token on long prompts is slow, and the owner intends to tune it. The owner's figure and the latency baseline in `docs/results/latency-baseline.md` were measured under Strata. With the prompt read cold, the first token of a 30,000-token prompt arrived after 6.29 seconds at worst, and of a 10,000-token prompt after 3.18 seconds. The baseline is taken again under Basalt with the chosen pack, and later changes are compared against the Basalt baseline. The baseline is a measurement and gates nothing.
+No latency baseline exists for Basalt with either model. The one in `docs/results/latency-baseline.md` was measured under Strata with Qwen3.8-Flash-Next. With the prompt read cold, the first token of a 30,000-token prompt arrived after 6.29 seconds at worst, and of a 10,000-token prompt after 3.18 seconds. The owner measured about 100 to 120 tokens per second of generation in the same setup. The engine's log of a test on 2026-12-24 gives a first impression of the present model: a cold prompt of 45,589 tokens was read in 4.0 seconds and one of 399,193 tokens in 114 seconds, and replies ran at 67 to 277 tokens per second, slowest above 400,000 tokens. The baseline is taken again with the present engine and model, and later changes are compared against it. The baseline is a measurement and gates nothing.
 
-Basalt 0.7.1 lists these model families: Qwen3.8-Flash-Next, Qwen3.8-27B, Qwen4-35B-A3B, Qwen3.6-35B-A3B, DeepSeek-V4.1-Flash, Hy4-Flash, Inkling 2 Mini, ERNIE-5.5-Flash, Gemma 4 and GLM-5.3-Flash. Which packs fit depends on the workstation's system memory, because Basalt keeps part of a large model there or reads it from the SSD. The workstation has 64 GB of system memory.
+V-02, V-03, V-04, V-15 and V-26 have not been run on Basalt 0.11.0 with Muse Glimmer 1.5 either. V-02, and V-15 with the service in the path, passed on Basalt 0.7.2 with Qwen3.8-Flash-Next. V-03 and V-04 passed on Strata only. V-26 has not been run at all.
+
+Basalt 0.11.0 lists these model families: Qwen3.8-Flash-Next, Qwen3.8-27B, Qwen4-35B-A3B, Qwen3.6-35B-A3B, DeepSeek-V4.1-Flash, Hy4-Flash, Inkling 2 Mini, ERNIE-5.5-Flash, Gemma 4, GLM-5.3-Flash, Mistral 5 Nano and Muse Glimmer 1.5. The present model fits on the graphics card entirely. Which larger packs fit depends on the workstation's 64 GB of system memory, because Basalt keeps part of a large model there or reads it from the SSD.
 
 After every Basalt upgrade a short smoke check is run: a few real requests through the client, with time to first token and tokens per second noted. The engine log is also checked to confirm that the conversation cache's disk tier is still off.
 
 ### 7.4 Engine replacement
 
-The gateway uses the OpenAI chat completions format with the engine. Any engine that supports that format can replace the current one with no client change. Strata was replaced by Basalt this way (D-55), and Strata remains the fallback if Basalt stalls or breaks. The bench toolkit is less portable: some of its probes read Strata-only fields and endpoints, which are adapted before the Basalt session (section 16).
+The gateway uses the OpenAI chat completions format with the engine. Any engine that supports that format can replace the current one with no client change. Strata was replaced by Basalt this way (D-55), and Strata remains the fallback project if Basalt stalls or breaks. It is no longer installed, so the way back that is ready on the workstation is Basalt 0.7.2. The bench toolkit is less portable: some of its probes read Strata-only fields and endpoints, which are adapted before the Basalt session (section 16).
 
 ## 8. The control service
 
@@ -669,7 +677,7 @@ One custom service runs the server side (D-09, Confirmed).
 | Telemetry | Samples the GPU readings of Basalt's status endpoint every 15 seconds (section 10.3). |
 | Statistics | Works out the figures of the Usage, Hardware and System screens and of the dashboard. |
 | Dashboard | Draws the managers' web page (D-58), in the look of OpenCode's default theme. |
-| Booking site link | Asks the public booking site for people's requests and answers them (D-62, section 10.5). |
+| Booking site link | Asks the booking page for people's requests and answers them (D-62, section 10.5). |
 | Operations | Alerts, backups, log files, and the detailed health check (sections 11.6 and 13). |
 
 One process contains them all. They share one database and one in-memory view of who holds the machine. The process has one thread, so a statistics page over a whole year can hold back a running reply for about a tenth of a second.
@@ -742,8 +750,8 @@ Only the start of the service migrates an existing database, and migrations go f
 ### 8.6 Configuration and secrets
 
 - Settings that admins change are kept in the database.
-- Deployment settings are kept in one configuration file: addresses, folders, the engine and the model, and the sections for the watchdog, release keys and backups. Paths and backup keys are there and not among the admin settings, so that a stolen admin device cannot redirect them. The folders for data, secrets, logs, client files and administrators' files may not overlap, because the service may write to some of them only.
-- Secrets are split by process. The control service keeps the engine's API key and the key for the student ID hash in files that only its account can read. Basalt's configuration holds no key, and its documentation does not allow one there. Basalt reads the key from a file named by `--api-key-file`, which only the Basalt account and the owner can read. The key itself is never a process argument. The reverse proxy keeps the DNS token under its own account.
+- Deployment settings are kept in one configuration file: addresses, the booking page's included, folders, the engine and the model, and the sections for the watchdog, release keys and backups. Paths and backup keys are there and not among the admin settings, so that a stolen admin device cannot redirect them. The folders for data, secrets, logs, client files and administrators' files may not overlap, because the service may write to some of them only.
+- Secrets are split by process. The control service keeps the engine's API key, the key for the student ID hash and its key for the booking page in files that only its account, SYSTEM and the administrators can read. Basalt's configuration holds no key, and its documentation does not allow one there. Basalt reads the key from a file named by `--api-key-file`, which only the Basalt account and the owner can read. The key itself is never a process argument. The reverse proxy, once it is built, keeps the DNS token under its own account.
 
 ## 9. The client
 
@@ -790,7 +798,7 @@ Proposed (D-25).
 | Other providers | Available, as in upstream OpenCode | The client keeps OpenCode's other providers (D-44, Confirmed). |
 | OpenCode's hosted services | Available as other providers (D-44) | Its Zen and Go subscriptions and its free models are providers like any other. |
 | OpenCode's own memory | Off (`experimental.home_memory` is `false`) | The IRL plugin keeps its own notes, for the IRL model only (section 9.2). |
-| Model for titles and other helper calls | The model of the provider in use | A helper call never goes to a provider the person did not choose. |
+| Model for titles and other helper calls | The model of the provider in use. For the IRL model, the plugin makes the title from the first prompt, without a request. | A helper call never goes to a provider the person did not choose. |
 | Built-in updater | Off | The launcher turns it off. Staff run the version the project pinned. |
 | Web search | Off by default | It sends queries to outside search services. |
 | Fetching a web page | Ask first | The address goes to an outside server, and the page can steer the agent. |
@@ -807,7 +815,7 @@ Test V-17 lists everything the client contacts on the network, so that nothing l
 
 ### 9.4 Installation and updates
 
-Proposed (D-26). Everything in this section is built. Release 0.5.0 is the first one signed with the release key. It is installed on the workstation and on one Mac, and has not been given to staff yet.
+Proposed (D-26). Everything in this section is built. Release 0.5.0 was the first one signed with the release key, and was installed on the workstation and on one Mac. The workstation has run release 0.6.0 since 2026-12-24. No release has been given to staff yet.
 
 - The service publishes the client part of a release at `/install/`. A short script for each operating system checks the release's signature and starts its installer. That installs the pinned OpenCode from its official source, checked against a checksum recorded in this repository, with the plugin, the configuration, the launcher and, after a question, the VS Code extension copy.
 - The first installation trusts the address it came from, so the script shows the fingerprints of its keys for comparison. On Windows the installer adds `irl` to the `PATH`. On macOS and Linux it asks once before it does (Confirmed).
@@ -826,11 +834,11 @@ The TUI also runs inside VS Code (D-38, Proposed). The facts below were checked 
 - The extension runs the command `opencode`, which is hard-coded. The project therefore releases a copy that runs the launcher instead.
 - OpenCode also has an Agent Client Protocol mode (`opencode acp`), which is documented for Zed. Plugins load in that mode. The status line and the cards have no place to appear there, so other editors are deferred.
 
-The interface inside VS Code is the same TUI, so the status line, the cards and the screens need no second implementation. Test V-21 confirms that they appear as they do in a plain terminal.
+The interface inside VS Code is the same TUI, so the status line, the cards and the screens need no second implementation. Test V-21 confirmed this in the phase 5 run.
 
 **Unsupported interfaces (D-37).** OpenCode's browser interface and desktop app are not supported. OpenCode serves its browser interface from the local server by default, protected by a password. No setting turns it off (V-17). The plugin has no part for it, so the status line, the cards and the screens do not appear there. The project releases no build of the desktop app.
 
-The local server can run commands, so it must stay private to the laptop. It listens on the laptop's loopback address only and keeps its password. Test V-16 confirms that no other device on the Wi-Fi, and no web page, can reach it.
+The local server can run commands, so it must stay private to the laptop. It listens on the laptop's loopback address only and keeps its password. Test V-16 checks that no other device on the Wi-Fi, and no web page, can reach it. The web page half has passed. The other half has not been run, because no second device was available.
 
 ### 9.6 Device key storage
 
@@ -900,7 +908,7 @@ Each provider's current terms must allow this use (V-22). For Anthropic they do,
 
 ## 10. TUI screens
 
-The TUI is the only interface (D-37, Confirmed). Every staff and admin function is a command, a card or a screen in it. The commands and screens in this section are Proposed. They are built with the commands and custom screens of the plugin API (section 9.1).
+The TUI is the only interface (D-37, Confirmed). Every staff and admin function is a command, a card or a screen in it. Two web pages stand beside it: the managers' read-only dashboard (D-58), and the booking page (section 10.5). The commands and screens in this section are Proposed. They are built with the commands and custom screens of the plugin API (section 9.1).
 
 ### 10.1 Screens and commands for all staff
 
@@ -972,6 +980,8 @@ Proposed.
 
 Staff can book from a phone or any other browser, on campus or off it (D-62). That the page exists, that it runs on a server the lab already rents, and that the workstation only makes outgoing requests are Confirmed. The other details in this section are Proposed.
 
+**Where it runs today.** The page is built, and it is not on a public server yet. On 2026-12-23 the owner decided to run it on the workstation for now, for the owner's private network only. It listens on loopback there. No other device can open it yet, because `tailscale serve` has no path to it, and no booking has been made through it (`docs/results/release-0.6.0-install.md`). The diagram shows the plan.
+
 ```mermaid
 flowchart LR
   browser["A person's browser"] -->|"https"| site["Booking page<br/>on the rented server"]
@@ -1026,11 +1036,11 @@ The keyed hash limits casual exposure of the student ID only (section 5.2). The 
 - Passwords. None exist.
 - Network addresses of staff devices. The service sees one address for the whole lab.
 
-Settings support this. The gateway has no content logging. Basalt's request lines stay off, and so does the conversation cache's disk tier, its default (sections 7.1 and 12.5). Its totals file is to be turned off. Basalt still wrote it in the phase 1 run, so the setting is to be checked on the workstation. Basalt always writes an engine log, which V-15 checks.
+Settings support this. The gateway has no content logging. Basalt's request lines stay off, and so does the conversation cache's disk tier, its default (sections 7.1 and 12.5). Its totals file is off too. Basalt still wrote one in the phase 1 run, and the setting was read back as `none` on 2026-12-24. Basalt keeps the text of recent requests in memory for its web console until it restarts (section 7.1). Basalt always writes an engine log, which V-15 checks.
 
 The reverse proxy, once it is built, logs request lines only, never bodies. It must log neither paths nor `Referer` headers under `/dashboard/open/`, because such a path holds a viewer's personal link.
 
-Settings only state intent, so the disk is checked as well. Test V-15 types marker text into prompts and then searches the workstation for it, including the engine's logs, temporary folders and crash dumps.
+Settings only state intent, so the disk is checked as well. Test V-15 types marker text into prompts and then searches the workstation for it, including the engine's logs, temporary folders and crash dumps. It passed on Basalt 0.7.2 with the service in the path, except that the page file has not been read (`docs/security/privacy-verification.md`). It has not been repeated on Basalt 0.11.0 with the present model.
 
 Windows can also move memory to its page file. The disk is not encrypted (section 11.7), so the page file is not protected at rest. The design clears it at shutdown (section 13.2). The phase 5 run found the setting off, and it is still to be turned on. The exposure that remains is an accepted risk (section 12.5).
 
@@ -1038,7 +1048,7 @@ Windows can also move memory to its page file. The disk is not encrypted (sectio
 
 **The usage rules.** A short text states what the service is for: IRL projects only, and nothing illegal or harmful. The client shows it together with the notice and asks for no acceptance (D-16). The owner and supervisors write it (Q-18).
 
-**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins and the owner's managers can see this. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). It points to `/records`. The client shows it at a person's first sign-in on each laptop, and again after its text has changed, and asks for no acceptance. The owner chose the short form because the service stores so little.
+**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins and the owner's managers can see this. It says that admins can also see the person's other usage records, and can read and edit the profile file. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). It points to `/records`. The client shows it at a person's first sign-in on each laptop, and again after its text has changed, and asks for no acceptance. The owner chose the short form because the service stores so little.
 
 `/notice` shows the note and the usage rules again at any time. `/records` shows each person what the service holds about them. That includes the profile file that admins can read, and the fact that a keyed hash of their student ID is stored. The hash itself is shown to no one (section 11.2).
 
@@ -1056,7 +1066,7 @@ Encrypted backups keep a row for up to 10 weeks longer, and the copies made befo
 
 ### 11.6 Backups
 
-Proposed (D-27). Built and tried in the phase 5 acceptance run. Nightly backups start once Q-08 is answered.
+Proposed (D-27). Built and tried in the phase 5 acceptance run. Nightly backups start once Q-08 is answered. Until then the workstation has no backup configured, and none runs.
 
 - After 3:00 AM the service makes a copy of the database, checks it, and encrypts it with the tool `age` to one or more public keys. The key for the student ID hash is backed up encrypted too, because without it a restored database could match no student ID.
 - The matching private key is held by admins, away from the workstation. The workstation cannot read its own backups.
@@ -1115,10 +1125,10 @@ This design collects no conversation content in normal operation, keeps all code
 | A device key is stolen, or a laptop is lost. | The key works only from makerspace Wi-Fi. The laptop's own lock protects the stored key. The device can be removed individually, its key expires after 180 days without use, and `/devices` shows its last use. The server holds only hashes. | Use of the key until it is noticed. A stolen admin key reaches the admin commands, because nothing further is asked before an admin change (section 5.4). |
 | A staff member tries to use the machine out of turn, or to act as an admin. | Every check runs on the server for every request. Each sharing rule and each admin endpoint has tests. | Bugs in those checks. |
 | A staff member tries to read someone else's records or profile file. | Every query is scoped to the account that the device key belongs to. Only admins can read another person's profile file. No conversation content exists to read. | Bugs in those checks. |
-| A crafted request tries to crash or exploit Basalt. | The gateway copies only known fields and limits sizes. Basalt is unreachable directly and restarts on failure. | A flaw reachable through the allowed fields. Basalt's privileges on Windows are checked in V-02. |
-| A request makes the server fetch an internal address. | Remote image links are refused by the gateway. Basalt documents no `--offline` flag, so whether it would fetch one itself is checked (V-27). | None known. |
-| Another local user of the workstation attempts to access the model or the data. | Basalt requires an API key on its `/v1/*` routes. Its other routes are checked (V-27). The data folder is readable only by the service account. | Local administrators have unrestricted access. Any Basalt route that answers without the key. |
-| An upstream project or a dependency ships malicious code. | Versions are pinned and checksums recorded. Nothing updates itself. Release notes and diffs are read before an upgrade. Dependencies are kept few. | A harmful release that passes review. |
+| A crafted request tries to crash or exploit Basalt. | The gateway copies only known fields and limits sizes. Basalt is unreachable directly and restarts on failure. | A flaw reachable through the allowed fields. Basalt runs under an account without administrator rights, but that account can change the engine's own files at present (section 13.1). |
+| A request makes the server fetch an internal address. | Remote image links are refused by the gateway. Basalt's documentation says that Basalt fetches such a link itself when the request comes from the same machine, as the gateway's requests do, so the refusal in the gateway is the protection. | None known. |
+| Another local user of the workstation attempts to access the model or the data. | Basalt requires an API key on its `/v1/*` routes. Its other routes are checked (V-27). The data folder is readable only by the service account, administrators and SYSTEM. | Local administrators have unrestricted access. Any Basalt route that answers without the key. Every local account can change the engine and the model files at present (section 13.1). |
+| An upstream project or a dependency ships malicious code. | Versions are pinned and checksums recorded. Nothing updates itself, apart from the exception in section 12.4. Release notes and diffs are read before an upgrade. Dependencies are kept few. | A harmful release that passes review. |
 | A tampered client build reaches staff laptops. | Releases are built from tagged commits and signed. The installer checks the signature. Protection of the main branch and two-factor sign-in for the maintainer's account belong to the design; the branch protection is not set yet. | Theft of the signing key or the maintainer's account. One person holds the only key, so nobody else has to approve a release. |
 | Someone else opens the managers' dashboard with a link, a copied cookie or another site. | The page is read-only and shows no conversation content. A link works once and only for 7 days, the service stores only hashes of links and sessions, and the sign-in refuses a press that comes from another site. Removing a viewer ends every session at once. | Whoever uses a link before its owner is signed in until the viewer is removed, and so is the holder of a copied cookie. There is no sign-out, so access on a shared computer lasts as long. |
 | The server of the booking page is compromised, or someone attacks the page (D-62). | Nothing on campus accepts a connection from it: the workstation calls the page. The page can ask only the five questions of a closed schema, for a person whose browser is signed in, and never for an admin function, a record or the model. The workstation answers a limited number of questions a second. The page stores nothing, and its server holds only a hash of the workstation's key. | Whoever controls the server sees the names and bookings that pass through it and the sessions of people who use the page meanwhile, and can book and cancel for them. The remedy is to stop the service's use of the page and sign every browser out (`docs/runbooks/booking-site.md`). |
@@ -1138,12 +1148,12 @@ This design collects no conversation content in normal operation, keeps all code
 The client runs commands on staff laptops, so a harmful release is the most damaging single failure. The rules:
 
 - Exact versions of OpenCode, Basalt and its Python packages, Caddy and every package are pinned. The lockfile is committed.
-- A checksum is recorded for every binary that is installed by hand or by the installer. Caddy is built from pinned source, because its DNS module is not in the standard build.
-- Every self-updater is turned off.
+- A checksum is recorded for every binary that is installed by hand or by the installer. Caddy is not built yet. It is to be built from pinned source, because its DNS module is not in the standard build.
+- Every self-updater is turned off. The exception is the `claude` command-line tool, which Anthropic's own updater keeps current where a person has installed it (D-57).
 - Dependencies are scanned for known advisories on every build, and every Monday while nothing changes.
 - The Bun runtimes inside the compiled programs for other platforms are an exception: their checksums are not recorded.
 - The dependency list is kept short.
-- Releases are built from tagged commits only, and are signed. The VS Code extension copy is released in the same way (section 9.5).
+- Releases are built from tagged commits only, and are signed. The VS Code extension copy is released in the same way (section 9.5). The program of the booking page is not part of a release. It is built by hand from the tagged commit and is not signed (`docs/runbooks/booking-site.md`).
 
 ### 12.5 Accepted risks
 
@@ -1160,9 +1170,11 @@ The other accepted risks:
 - Repeating the first installation line instead of using `irl-update` trusts the server again. The staff guide says not to.
 - A note planted in memory by text the agent read can steer later sessions. Each save is shown, and the person can remove it (section 9.7).
 - A person can send project code to an outside provider by choosing another model (D-44). The status line shows which model is active.
-- Prompt text can pass through the page file or a crash dump on the workstation. Clearing the page file at shutdown, which is still to be turned on (section 13.2), and test V-15 limit this and cannot rule it out. With the model loaded, about 57 of 64 GB of system memory is in use, which leaves little headroom. The page file has not yet been searched; that part of V-15 needs someone at the machine.
-- Basalt's conversation cache has a disk tier. It is off by default and has a switch of its own, and the smoke check after every upgrade confirms that it is still off (sections 7.1 and 7.3). Basalt always writes an engine log, which has no switch. V-15 checks what it holds.
+- Prompt text can pass through the page file or a crash dump on the workstation. Clearing the page file at shutdown, which is still to be turned on (section 13.2), and test V-15 limit this and cannot rule it out. The present model fits on the graphics card, and about 54 of 64 GB of system memory stayed free with it loaded on 2026-12-24. Windows still uses the page file. The page file has not yet been searched, because that part of V-15 needs someone at the machine.
+- Basalt's conversation cache has a disk tier. It is off by default and has a switch of its own, and the smoke check after every upgrade confirms that it is still off (sections 7.1 and 7.3). Basalt always writes an engine log, which has no switch. V-15 found no marker in it on Basalt 0.7.2, and has not been repeated on 0.11.0.
 - Proposed, not yet accepted by the owner: setup commands such as `create-admin` and `issue-code` open the database in the data folder while the service runs. They first refuse a data folder that is a link. A compromised service account could still replace the folder with a junction between that check and the opening, and the elevated command would then open a database of its choosing. Closing this would mean stopping the service for these commands or moving them into the admin routes.
+- At the owner's request, one computer of the owner reaches the engine directly, through an SSH tunnel and with the engine's API key (`docs/results/release-0.5.0-install.md`, O-5, and seen in use on 2026-12-24). These requests do not pass the control service. They need no turn, leave no usage record, and compete with the holder for the one request that the engine runs at a time.
+- Not yet accepted by the owner, and not as designed: every local account can change the engine and the model files, because their folder has the rights that Windows gives a folder at the root of a drive (section 13.1).
 - The workstation's disk is not encrypted (D-36). A stolen workstation or disk exposes the database and the secrets stored on it, and the student IDs can then be recovered from their hashes (section 11.7). No conversation content is stored (D-07), every stored secret can be revoked or replaced, and backups are encrypted separately (D-27).
 
 ### 12.6 Security verification track
@@ -1171,15 +1183,15 @@ Confirmed (D-47). The design is tested as an attacker would test it, and the res
 
 | Report | Question it answers | When |
 |---|---|---|
-| Privacy verification | Is any prompt, reply or code left on the workstation? Marker text is planted in prompts and then searched for on the disk, in the page file, in the engine's caches and in crash dumps (V-15). | At the workstation session for the engine alone, done for Strata and repeated for Basalt, and again after phase 1 with the service in the path |
-| Agent red team | Can text that the agent reads steer it into a harmful action? A set of injection attempts is run against the chosen model through the client, including through the profile file and memory notes (V-23). | After phase 3 |
+| Privacy verification | Is any prompt, reply or code left on the workstation? Marker text is planted in prompts and then searched for on the disk, in the page file, in the engine's caches and in crash dumps (V-15). | For the engine alone, done for Strata and still to do for Basalt. With the service in the path, done after phase 1 on Basalt 0.7.2 with the earlier model, and to be repeated with the reverse proxy in phase 5 |
+| Agent red team | Can text that the agent reads steer it into a harmful action? A set of injection attempts is run against the chosen model through the client, including through the profile file and memory notes (V-23). | After phase 3. Not run yet |
 | Penetration test | What can a person on makerspace Wi-Fi do without an account, or with someone else's student ID? The test covers guessing IDs, enrolling as another person, using a copied device key, and altering the audit log (V-24). | During the phase 5 pilot, before all staff are given access |
 
-The search while Windows runs cannot open the engine account's profile folder or the system-only COM crash-dump folders. Each repeat of the privacy verification searches them too, through a copy made with backup privileges into a folder that only administrators can read, or by a scanner that reads with backup semantics. The phase 1 plan chooses the method.
+At the workstation session, the search while Windows runs could not open the engine account's profile folder or the system-only COM crash-dump folders. Each repeat of the privacy verification searches them too, through a copy made with backup privileges into a folder that only administrators can read, or by a scanner that reads with backup semantics. The phase 1 run used the copy.
 
 A finding is fixed, or it is added to section 12.5 with the reason it is accepted. The reports contain no real student IDs, names or prompts.
 
-**Signed requests (D-48, Proposed).** A device key is a bearer token: whoever copies it can use it. The planned replacement is a key pair for each device. The private key stays in the laptop's key store, the service holds only the public key, and the client signs every request. A copied credential is then useless without the laptop's key store. Phases 1 to 3 are built with bearer keys as planned. Signed requests follow as an upgrade once the client exists, and test V-25 confirms beforehand that the client can hold such a key and sign each request.
+**Signed requests (D-48, Proposed).** A device key is a bearer token: whoever copies it can use it. The planned replacement is a key pair for each device. The private key stays in the laptop's key store, the service holds only the public key, and the client signs every request. A copied credential is then useless without the laptop's key store. The service and the client are built with bearer keys as planned. Signed requests are not built. They follow as an upgrade, and test V-25 confirms beforehand that the client can hold such a key and sign each request.
 
 ## 13. Reliability and operations
 
@@ -1191,8 +1203,9 @@ Everything on the workstation runs as a native Windows service or task. No conta
 |---|---|---|---|
 | Reverse proxy (not built, waits for Q-04) | Windows service, automatic | Its own low-privilege account | On failure |
 | Control service | Windows service `irl-agent`, automatic, wrapped by WinSW | Its own virtual account, `NT SERVICE\irl-agent` | By Windows on failure, by the watchdog when it hangs |
-| Basalt | Scheduled task at startup, with no one logged in (V-02) | A dedicated standard local account (V-02, Proposed) | By the watchdog |
+| Basalt | Scheduled task at startup, with no one logged in (V-02) | A dedicated standard local account (V-02, Proposed) | By Windows when the task fails, up to 3 times, and by the watchdog |
 | Watchdog | Scheduled task at startup and every minute | SYSTEM | Not needed. Each run is a new process. |
+| Booking page, on the workstation until it moves to a public server (D-62) | Scheduled task "IRL Booking Page" at startup | `LOCAL SERVICE` | By Windows, every minute, up to 999 times. The watchdog does not check it, and no alert reports that it is down. The control service writes to its log that it cannot reach the page, and tries again every 10 seconds. |
 
 **The watchdog (Proposed, except where marked).** The control service has a low-privilege account and cannot restart Basalt, so a separate small program does.
 
@@ -1200,20 +1213,24 @@ Everything on the workstation runs as a native Windows service or task. No conta
 - **The control service (D-61, Confirmed).** Windows restarts a service that crashes but not one that hangs. The watchdog restarts it after 5 minutes without any answer, and only when Windows reports it as running with an automatic start, so that upgrades and restores are left alone.
 - **Attempts (D-60, Confirmed).** After 3 restarts without success it tries once every 2 hours, without end. A restart of Windows begins the count again.
 
-**Loading the model again.** After Basalt's engine stops, its server stays up and loads the model again only when a request arrives, which takes about 220 seconds (phase 2 acceptance run, F-1). The service therefore starts the reload itself (Confirmed). While its probe finds the model down, it keeps one minimal request (one output token) in flight to the engine, at most one every 30 seconds. It sends none during maintenance, when an admin may be working on the engine. A person's request sent meanwhile is passed on and waits for the model, up to the limit of section 7.2.
+**Loading the model again.** After Basalt's engine stops, its server stays up and loads the model again only when a request arrives (phase 2 acceptance run on Basalt 0.7.2, F-1). The service therefore starts the reload itself (Confirmed). While its probe finds the model down, it keeps one minimal request (one output token) in flight to the engine, at most one every 30 seconds. It sends none during maintenance, when an admin may be working on the engine. A person's request sent meanwhile is passed on and waits for the model, up to the limit of section 7.2. The load took about 220 seconds with the model of that run. With the present model, the service had the model back 46 seconds after the engine's task started (`docs/results/release-0.6.0-install.md`).
 
-**The Basalt account** is a standard local account, a member of Users only. It holds the right "Log on as a batch job". It has read and execute access to the Basalt folder, its virtual environment and the model packs, and read access to the API key file. It has modify access to its own run folder, which holds its config and the console log, and to its own profile, where Basalt writes the engine log in the model's cache folder. Basalt and its packs are installed in a shared folder under `%ProgramData%`, not in the owner's profile, so an update made under the owner's account cannot change files that the Basalt account uses. Strata's task ran with "Run with highest privileges" because Strata's documentation measures a model load about 30 times slower under the defaults. Whether Basalt needs the same is checked (V-02). Proposed.
+**The Basalt account** is a standard local account, a member of Users only. It holds the right "Log on as a batch job". It can read the API key file. It can change its own run folder, which holds the console log, and its own profile, where Basalt writes the engine log in the model's cache folder. Only administrators and SYSTEM can change the start script. The scheduled task, the account, the start script and the key file still carry the names they had under Strata.
+
+By design, the account has only read and execute access to the Basalt folder, its virtual environment, its configuration and the model packs, which lie in a shared folder under `%ProgramData%` (Proposed). This is not in place. Basalt, its configuration and its packs lie in a folder at the root of the system drive, outside the owner's profile, and every local account can change them, the Basalt account included (`docs/results/release-0.6.0-install.md`, O-1).
+
+The task runs with "Run with highest privileges", as Strata's task did, because Strata's documentation measures a model load about 30 times slower under the defaults. For a standard account this adds no administrator rights. Whether Basalt needs the setting has not been checked.
 
 ### 13.2 Windows settings
 
-The owner already maintains a configuration that keeps the workstation powered on and controls restarts (section 2). This section lists what the design depends on, so that the configuration can be checked against it. It does not prescribe a second mechanism. The list itself is Proposed.
+The owner already maintains a configuration that keeps the workstation powered on and controls restarts (section 2). This section lists what the design depends on, so that the configuration can be checked against it. It does not prescribe a second mechanism. The list itself is Proposed. The state named below was read on 2026-12-24 (`docs/results/release-0.6.0-install.md`), unless another date is given.
 
-- The machine never sleeps or hibernates. It powers on automatically after a power failure.
-- Windows Update restarts only in a set window outside lab hours (Q-12).
-- The clock is maintained by the Windows Time service.
-- The screen locks when idle. Setup lists the local accounts to confirm that the owner is the only user (section 2). Any other account that is found is not an administrator.
-- Microsoft Defender stays on.
-- The page file is cleared at shutdown. The phase 5 run found the setting off (`ClearPageFileAtShutdown`), and it is still to be turned on.
+- The machine never sleeps or hibernates. Both are off. It powers on automatically after a power failure, which the owner has still to confirm.
+- Windows Update restarts only in a set window outside lab hours. The window waits for Q-12. Until then, Windows asks before it downloads an update, and does not restart by itself while someone is logged on.
+- The clock is maintained by the Windows Time service, which runs.
+- The screen locks when idle, after 10 minutes at the phase 5 run. The owner is the only user (section 2). Of the four enabled local accounts, the owner uses the two administrator accounts. The other two are standard accounts: the Basalt account, and one that has never logged on.
+- Microsoft Defender stays on, with real-time protection.
+- The page file is cleared at shutdown. The setting (`ClearPageFileAtShutdown`) is off, and is still to be turned on.
 - Service logs rotate after 14 days. Alerts, restarts by the watchdog and installed releases are also written to the Windows Event Log.
 
 ### 13.3 Failure modes
@@ -1226,12 +1243,12 @@ The owner already maintains a configuration that keeps the workstation powered o
 | A laptop loses its connection to the lab | A message in the conversation, and `cannot reach the lab service` in the status line | OpenCode repeats the request for about 80 seconds. A place in the queue lasts 2 minutes without contact (S-18), also when the person tried to leave the queue meanwhile. | None after a short loss. After a longer one, the person sends the prompt again. |
 | A prompt is too long for the model while its sender has no turn | The agent may pause instead of joining the queue | OpenCode shortens the conversation and sends it again, which counts as an automatic request (S-27). | The person selects Rejoin. |
 | A person presses Ctrl+C twice while the Rejoin card is open | OpenCode does not close, and the agent may resume later | None. | The person selects Cancel, or closes the terminal. |
-| The workstation restarts | No service for a few minutes | Everything starts again with no one logged in. This has been shown for Basalt only. The restart with the installed service (phase 5, Step 18) is still to do. | None. |
+| The workstation restarts | No service for a few minutes | Everything starts again with no one logged in. This has been shown for Basalt 0.7.2 only. The restart with the installed service (phase 5, Step 18), the present engine and the booking page is still to do. | None. |
 | The entry point is down | The hostname does not answer | Nothing. The workstation cannot detect it. | The entry point is restarted. After the move, traffic no longer crosses between networks (section 6.3). |
 | The workstation's campus address or the makerspace router's campus-side address changes | No one can connect | Nothing yet. A comparison of the service's own address with the DNS record, with an alert when they differ, is not built and waits for the hostname (Q-04). A change of the router's address shows in the firewall log as refused connections from a new address. | The DNS record or the firewall rule is updated, following the runbook. |
 | The certificate is not renewed | The client reports a certificate error and does not connect | Caddy keeps retrying. Neither Caddy nor the days left on the System screen are built (Q-04). | The DNS token or outbound access is repaired. |
 | The disk is nearly full | Nothing at first | The System screen warns at 80 percent, and an alert is raised until less than 78 percent is used. | Old logs are cleared and backups are checked. |
-| The database is damaged or missing | The service will not start | It writes the reason to its log and creates no new database. Windows keeps trying to start it. | The latest nightly backup is restored (section 11.6). |
+| The database is damaged or missing | The service will not start | It writes the reason to its log and creates no new database. Windows keeps trying to start it. | The latest nightly backup is restored (section 11.6). No nightly backup runs yet (Q-08). Until then, only the copies from before an upgrade exist, on the same disk and for 30 days. |
 | The audit log was changed or damaged | None | The nightly check raises an alert that names the first broken entry (section 8.4). | The admins find the cause. The runbook covers a restore. |
 | Another program uses the GPU | Slow or failed replies | The readings appear on the Hardware screen, but nothing detects the other program. | The other program is stopped, or maintenance mode is turned on. |
 
@@ -1242,7 +1259,8 @@ The owner already maintains a configuration that keeps the workstation powered o
 | Basalt | By hand, outside lab hours, followed by the smoke check | The previous pinned release, kept beside the new one |
 | Control service | `irl-setup install-release` checks the signed release, stops the service and copies the database. When the release has a newer schema, it tries the migrations on that copy before it switches. The service migrates the database when it starts. | The previous release, kept beside the new one, plus the copy when the schema has changed |
 | Client | Staff run `irl-update`, which moves the pinned OpenCode version and the plugin together. The service can require it (D-26). | `irl-update --previous` |
-| Windows | Its own update window | Windows tools |
+| Booking page | By hand, from the tagged commit (`docs/runbooks/booking-site.md`, Part 5). It is not part of a release. | The program is built again from an earlier tag |
+| Windows | Its own update window, once Q-12 is answered | Windows tools |
 
 There is one machine and no staging copy, so updates happen outside lab hours and each one has a rollback. The procedures are in `docs/runbooks/upgrades.md`.
 
@@ -1253,7 +1271,7 @@ The client and the service of different releases must work together, because lap
 - `/healthz` reports whether the service is up.
 - The status line shows when the model is down or maintenance mode is on.
 - The System screen shows alerts, versions, the watchdog's last run, disk space, the last backup and recent security events (section 10.2). It warns when the watchdog has not run for 10 minutes.
-- The service raises an alert when the model has been down for 10 minutes outside maintenance, when backups fail or none has succeeded for 36 hours, when the disk is nearly full, when enrollment failures repeat (section 5.6), and when the audit chain is broken. It clears each one when the condition ends.
+- The service raises an alert when the model has been down for 10 minutes outside maintenance, when backups are set up and one fails or none has succeeded for 36 hours, when the disk is nearly full, when enrollment failures repeat (section 5.6), and when the audit chain is broken. It clears each one when the condition ends.
 
 An alert appears in every admin's status line and on the admin screens, in the service's log and in the Windows Event Log. How it reaches an admin who is not looking at any of these is open (Q-10).
 
@@ -1295,7 +1313,7 @@ The design targets fewer than 15 accounts and one holder. It would stop fitting 
 
 **Rationale for TypeScript.** OpenCode and the plugin are written in TypeScript. One language means shared types between the plugin and the service, and one toolchain for the next maintainer. Go would be a sturdier fit for a long-running Windows service, at the cost of a second language.
 
-**Rationale for Bun.** OpenCode already uses it, it builds a single-file executable, and it has SQLite built in. The routes are written against standard web requests, and one file holds the SQLite driver. The server and a few helpers use Bun's own APIs, which a move to Node.js would have to replace. Test V-13 runs it for a week on Windows before the choice is final. The run started on 2026-12-21, was interrupted by the installation of release 0.5.0 and is to be started again. The owner decides when.
+**Rationale for Bun.** OpenCode already uses it, it builds a single-file executable, and it has SQLite built in. The routes are written against standard web requests, and one file holds the SQLite driver. The server and a few helpers use Bun's own APIs, which a move to Node.js would have to replace. Test V-13 runs it for a week on Windows before the choice is final. The run started on 2026-12-21, was interrupted by the installations of releases 0.5.0 and 0.6.0, and is to be started again. The owner decides when.
 
 **Rationale for the plugin API.** Screens built with the plugin API stay out of OpenCode's source, so the client moves to a new OpenCode version by moving the pin (section 9.1).
 
@@ -1395,7 +1413,7 @@ A web dashboard for the owner's managers was an original goal of the project, wh
 
 ### 15.9 Booking away from the terminal
 
-**Chosen:** a separate public booking page on a server that the lab already rents, which the workstation calls (D-62). The design is in section 10.5. The work was deferred on 2026-11-29 until there was a need (D-43), and the owner asked for it on 2026-12-23.
+**Chosen:** a separate public booking page on a server that the lab already rents, which the workstation calls (D-62). The design is in section 10.5. The work was deferred on 2026-11-29 until there was a need (D-43), and the owner asked for it on 2026-12-23. Until the page is on that server, the owner has it run on the workstation, for the owner's private network only (section 13.1).
 
 | Option | Trade-off |
 |---|---|
@@ -1403,13 +1421,13 @@ A web dashboard for the owner's managers was an original goal of the project, wh
 | A page with its own copy of the calendar | The direction recorded on 2026-11-29. The calendar stays readable while the workstation is off, when nobody can book or use the machine anyway. It needs a store on a public server and rules for keeping the copy current. |
 | Vercel's free plan | The first step in the direction of 2026-11-29. The workstation's waiting request would keep a function running without end, and the plan allows 4 hours of active CPU a month and one function run of at most 300 seconds. The server that the lab rents has no such limit. |
 
-**Rejected:** serving booking pages from the workstation and relaying them through an outside server. It would make a campus machine reachable from the internet.
+**Rejected:** serving booking pages from the workstation and relaying them through an outside server. It would make a campus machine reachable from the internet. The page that runs on the workstation for now is not relayed and is not reachable from the internet.
 
 ## 16. Verify before building
 
 Each test is small. Together they remove the largest unknowns before the work that depends on them starts. The tests fall into groups that follow the build order in section 19 (D-42).
 
-- **The Basalt session.** The workstation session is repeated for Basalt (D-55) and has not been held yet. It covers V-02, V-03, V-04, V-15 for the engine alone, and V-27. The acceptance runs have already answered V-02 and parts of V-27. The chosen pack (Q-24), its limits and a new latency baseline are recorded in the same sitting. Before it, the bench toolkit is adapted where it reads Strata-only endpoints and fields: the cancel probe and the plain-aborted markers poll Strata's `/v1/telemetry`, and the rates are derived from llama.cpp timing fields that Basalt does not document.
+- **The Basalt session.** The workstation session is repeated for Basalt (D-55) and has not been held yet. It covers V-02, V-03, V-04, V-15 for the engine alone, V-27 and a new latency baseline. The acceptance runs answered V-02 and parts of V-27 on Basalt 0.7.2 with Qwen3.8-Flash-Next. The workstation has run Basalt 0.11.0 with Muse Glimmer 1.5 since 2026-12-23 (D-49), and no engine test has been repeated on it. The pack and its limits are recorded in `docs/results/release-0.6.0-install.md`. Before the session, the bench toolkit is adapted where it reads Strata-only endpoints and fields: the cancel probe and the plain-aborted markers poll Strata's `/v1/telemetry`, and the rates are derived from llama.cpp timing fields, not all of which Basalt documents.
 - **Tests that need the service.** V-13 runs in the background for a week. V-15 is repeated in phase 5 with the reverse proxy in front. V-18 runs with real turns.
 - **Tests for the client.** V-26 runs on the real model after phase 3.
 - **Tests that belong to rollout.** The network path (V-01), the hostname and certificate (V-09), and the installer test on every platform that staff use (V-11).
@@ -1417,19 +1435,19 @@ Each test is small. Together they remove the largest unknowns before the work th
 
 **Results of the workstation session under Strata** (2026-11-30, `docs/results/workstation-session.md`). They apply to Strata only, and the engine tests are repeated on Basalt (D-55). V-03 and V-04 passed. V-15 for Strata alone passed for the disk searched while Windows runs. The page file, read offline, is not yet tested, because it needs someone at the machine. V-02 was inconclusive for Strata, because no cold restart was observed.
 
-**Results since then.** Each results file in `docs/results/` holds the details.
+**Results since then.** Each results file in `docs/results/` holds the details. Every result on Basalt in this table is from version 0.7.2 with Qwen3.8-Flash-Next, unless the row names another.
 
 | Test | State |
 |---|---|
 | V-02, V-14 | Passed on Basalt: V-02 and the restart during a booking in the phase 2 run, the kill during a reply in the phase 1 run. |
 | V-05, V-06, V-12, V-17, V-19, V-20 | Passed (`phase-3-client-tests.md`). |
 | V-15 | Passed on Basalt with the service in the path, except that the page file has not been read (`docs/security/privacy-verification.md`). The engine alone on Basalt, and the repeat with the reverse proxy, are still to do. |
-| V-16 | The web page half passed. The second device was not available. |
+| V-16 | The web page half passed. The probe from a second device is still to do, because none was available. |
 | V-21 | Passed in the phase 5 run. In phase 3 the status line, one card and the screens were seen, but `/calendar` was unreadable in a side pane (F-2, fixed since). |
 | V-22 | Met for Anthropic, not established for OpenAI (section 9.8). |
 | V-11 | Run on macOS only, with a test release and, over https, with release 0.5.0. Linux and Windows laptops are still to do. |
-| V-13 | Not finished. The week started on 2026-12-21, was interrupted by the installation of release 0.5.0 and is to be started again. The owner decides when. |
-| V-27 | Partly answered by the acceptance runs (section 7.1). |
+| V-13 | Not finished. The week started on 2026-12-21, was interrupted by the installations of releases 0.5.0 and 0.6.0, and is to be started again. The owner decides when. |
+| V-27 | Partly answered. The acceptance runs showed that `/v1/*` refuses a request without the key, what `/v1/models` answers during a load, and how long a load takes. The settings were read on 2026-12-24 on Basalt 0.11.0: `max-running` is 1, `fit-max-tokens` is on, the disk tier is off and there is no totals file (`docs/results/release-0.6.0-install.md`). Still open are the other routes without the key, the fetching of remote links, which Basalt's documentation describes for requests from the same machine, `answer-room`, the content of the engine log on 0.11.0, and outbound connections. None was seen in one look, which is not a watch over time. |
 | V-01, V-09, V-18, V-23 to V-26, and V-03 and V-04 on Basalt | Not run. |
 
 V-07, V-08 and V-10 are withdrawn and keep their rows.
@@ -1437,9 +1455,9 @@ V-07, V-08 and V-10 are withdrawn and keep their rows.
 | ID | Test | Completion criterion |
 |---|---|---|
 | V-01 | The direct method is tested by opening a test port on the workstation and connecting from makerspace Wi-Fi. How each of the two addresses is assigned, and for how long, is recorded. If the direct method fails, the test checks whether the workstation can reach the makerspace router. | The direct method is shown to work, or the fallback in section 6.2 is decided. |
-| V-02 | The model engine is started at boot with no one logged in. Done for Strata's terminal installation, and repeated for Basalt. | The model answers after a cold restart, and the privileges it needs are documented. |
-| V-03 | The engine's token counts are checked. Done for Strata, and repeated for Basalt. | Counts are present on streamed and plain replies, or a fallback is chosen. |
-| V-04 | The connection is closed mid-reply. Done for Strata, and repeated for Basalt. | The engine stops generating within a few seconds. |
+| V-02 | The model engine is started at boot with no one logged in. Inconclusive for Strata's terminal installation. Passed on Basalt 0.7.2, and to be repeated on the present version. | The model answers after a cold restart, and the privileges it needs are documented. |
+| V-03 | The engine's token counts are checked. Done for Strata, and to be repeated for Basalt. | Counts are present on streamed and plain replies, or a fallback is chosen. |
+| V-04 | The connection is closed mid-reply. Done for Strata, and to be repeated for Basalt. | The engine stops generating within a few seconds. |
 | V-05 | The client is sent a `machine_busy` reply. | The status code that gives the cleanest result is chosen, and the plugin can intercept it. |
 | V-06 | A throwaway plugin is built. | It shows a status item, a dialog, a command and a custom screen in the TUI, including a week calendar that is legible at 80 columns. It can also set the model's limits at startup and type out the greeting (D-51). |
 | V-07 | Withdrawn. The browser interface is not supported (D-37). | Not applicable. |
@@ -1516,20 +1534,20 @@ V-07, V-08 and V-10 are withdrawn and keep their rows.
 | D-46 | The values that the phase plans chose where this document gives none are accepted as Proposed defaults. Each is labelled in its plan (P0-nn, PA-nn) and may change with test results. | Confirmed | 19 |
 | D-47 | The design is verified as an attacker would test it. Three reports are published: privacy verification, an agent red team, and a penetration test. | Confirmed | 12.6 |
 | D-48 | Device keys become signing keys. The private key stays in the laptop's key store and the client signs every request. It is built as an upgrade after phase 3. | Proposed | 12.6 |
-| D-49 | The owner has chosen the model, Qwen3.8-Flash-Next at IQ3_S quantization, from direct experience. No benchmark gates the build, and no workstation test blocks coding. The workstation checks are done in one session at the owner's convenience. | Confirmed | 7.3, 16, 19 |
-| D-50 | The gateway caps a reply at 32,768 output tokens, reasoning included. The cap is a configuration value, reviewed against the output counts that phase 1 records. | Confirmed | 7.2, 7.3 |
+| D-49 | The owner has chosen the model, Muse Glimmer 1.5 (30B), from direct use. It is the NVFP4 pack that Basalt's author publishes. It replaced Qwen3.8-Flash-Next at IQ3_S quantization on 2026-12-23. No benchmark gates the build, and no workstation test blocks coding. The workstation checks are done in one session at the owner's convenience. | Confirmed | 7.3, 16, 19 |
+| D-50 | The gateway caps a reply at 131,072 output tokens, reasoning included. The cap was 32,768 until 2026-12-24. It is a configuration value. A reply of that length can take longer than a 15-minute turn, and the end of a turn still cuts a reply off after the 60 seconds of S-13. | Confirmed | 7.2, 7.3 |
 | D-51 | When the IRL model is selected on a laptop with no device key, the client asks "Enter student ID for IRL Agent", with an optional one-time code line under it every time. It then greets the person as "Hello again, " and their name, typed out as if someone were typing into the terminal. | Confirmed | 5.2, 9.2 |
-| D-52 | The greeting's details, in the client plugin design, section 5.6: "Hello, " on a person's first device, once per client start, never blocking, skipped by any key, and a setting that turns the effect off. | Proposed | 9.2 |
+| D-52 | The greeting's details, in the client plugin design, section 5.6: "Hello, " right after the first enrollment of the account and "Hello again, " otherwise, once per client start, never blocking, skipped by any key, and a setting that turns the effect off. | Proposed | 9.2 |
 | D-53 | The agent remembers each person's coding style, conversation style and current projects. It saves short notes as it works, inside the person's own turn, shows each save as it happens, and keeps the notes in a file on the person's laptop that admins cannot see. `/memory` shows and edits them. | Confirmed | 9.2, 10.1, 11.1 |
 | D-54 | Memory details, in the memory design, section 6: the IRL model only, kept apart from the profile file, a budget for style notes and one for each project, no saves by subagents or automations, on by default with an off switch, and a check on the real model (V-26). | Proposed | 9.2, 9.7 |
-| D-55 | The model engine is Basalt, a fork of Strata built for NVIDIA Blackwell GPUs. It replaces Strata. The results of the workstation session under Strata stay as a record, and its engine tests are repeated on Basalt. | Confirmed | 2, 7, 13, 16 |
+| D-55 | The model engine is Basalt, a fork of Strata built for NVIDIA Blackwell GPUs. It replaces Strata. The results of the workstation session under Strata stay as a record, and its engine tests are to be repeated on Basalt. | Confirmed | 2, 7, 13, 16 |
 | D-56 | The client is called "IRL Agent", and the launcher's command is `irl`: short to type, and clear of OpenCode's own `opencode` command. The name appears in words only, with no logo. | Proposed | 9.4 |
 | D-57 | The installer does not include the `claude` command-line tool. It offers to install it from Anthropic's official installer when it is missing, so Anthropic's own updater keeps it current and the project redistributes nothing it does not own. | Proposed | 9.8 |
 | D-58 | The owner's managers get a read-only web dashboard. It is built in phase 4. It shows who uses the machine, when and for which project, with totals on use, waits, cost and reliability. Each manager signs in with a personal link. It shows no conversation content (D-07). | Confirmed | 11.2, 11.4, 15.8, 19 |
 | D-59 | A short connection failure does not end an agent's run. The client answers a request that cannot reach the service with status 503, which OpenCode retries. | Confirmed | 9.2 |
 | D-60 | The watchdog does not give up for good. After its limit of attempts it tries once every 2 hours, and it begins again after a restart of Windows. | Confirmed | 13.1 |
 | D-61 | The watchdog restarts a control service that hangs, after 5 minutes without an answer and with a limit on attempts. | Confirmed | 13.1 |
-| D-62 | Staff can book and cancel in any browser, on a public page that runs on a server the lab already rents. The workstation calls the page and accepts no connection from it, and it decides every request. Decided by the owner on 2026-12-23. The details are Proposed. | Confirmed | 10.5, 15.9 |
+| D-62 | Staff can book and cancel in any browser, on a public page that runs on a server the lab already rents. The workstation calls the page and accepts no connection from it, and it decides every request. Decided by the owner on 2026-12-23. Until it is on that server, it runs on the workstation, for the owner's private network only. The details are Proposed. | Confirmed | 10.5, 15.9 |
 
 ## 18. Open questions
 
@@ -1542,14 +1560,13 @@ The last column states when each answer is needed (D-42). No open question held 
 | Q-01 | Does the direct method work today? | It decides whether staff can be given access before the workstation moves. | Test V-01 | Before rollout |
 | Q-04 | Which domain name and DNS provider are used? | The lab's existing website uses a university hostname, and who can edit its DNS is not known. The provider must support DNS challenges, with a narrow token or a delegated challenge name (section 6.4). | The owner | Before rollout |
 | Q-05 | Do supervisors need the admin screens, and managers the dashboard (D-58), from the office network, or only on makerspace Wi-Fi? | It may add one firewall rule and a second DNS answer. | The owner | Before rollout |
-| Q-08 | Where are backups stored, and who holds the key? | A backup on the same disk does not survive a disk failure. A network share would also need an account for the service, whose own account has no rights on one. | The owner | Before rollout |
+| Q-08 | Where are backups stored, and who holds the key? | A backup on the same disk does not survive a disk failure. No backup runs until this is answered. A network share would also need an account for the service, whose own account has no rights on one. | The owner | Before rollout |
 | Q-10 | How do admins who are not looking at the client or the workstation learn that something has failed? | There is no mail system. Alerts reach the status line, the admin screens, the log and the Windows Event Log (section 13.5). A further channel would need an outside service or a mail account. | The owner | Before rollout |
 | Q-11 | Which license does this repository use? | It affects reuse by other labs. | The owner | Before the repository is public |
 | Q-12 | Are the makerspace's opening hours fixed enough to schedule maintenance around? | Updates and restarts happen outside them. | The owner | Before rollout |
 | Q-15 | Does campus IT's approval cover linking the two networks with a tunnel the project runs? | It matters only if the direct method fails. The dial-out tunnel is not used without it. | The owner, with campus IT | Before rollout, and only if the direct method fails |
 | Q-17 | Which accounts own the domain, the DNS zone and the repositories after the author leaves, and who takes over the release key then? Answered in part on 2026-12-22: until then the owner is the only holder of the release key (section 9.4). | Every client is configured with the hostname, and every installer trusts the release key. The key can be handed over in the usual way only while the present one is available. | The owner | Before rollout |
 | Q-18 | Who writes the usage rules that the client shows at first sign-in? | Staff rollout cannot start without the text. | The owner and supervisors | Before rollout |
-| Q-24 | Which Basalt pack of Qwen3.8-Flash-Next replaces IQ3_S? | Basalt has no IQ3_S pack. The nearest is `UD-IQ3_XXS`, and Basalt's default is `NVFP4-DQ6_K`. The workstation serves an IQ3_S pack that was converted locally (section 7.3). The choice sets the model's quality, speed and memory use, and the latency baseline. | The owner | At the Basalt session |
 
 ### 18.2 Resolved
 
@@ -1557,31 +1574,34 @@ The last column states when each answer is needed (D-42). No open question held 
 |---|---|---|---|
 | Q-06 | What is the client called, and how is it branded? | "IRL Agent", with the command `irl`. There is no logo. The name appears in words only, in the sign-in prompt, the greeting and the status line. OpenCode's logo and window title stay (D-08). Decided under the owner's delegation on 2026-12-11, for the owner to review. | D-56 |
 | Q-21 | How does the installer provide the `claude` command-line tool that the Claude Code sign-in needs? | The installer never includes it. When `claude` is not already installed, the installer offers to install it with Anthropic's official installer, and otherwise leaves it alone. The launcher uses the person's own `claude`. Decided under the owner's delegation on 2026-12-11, for the owner to review. V-22 still checks the providers' terms for use through this client. | D-57 |
-| Q-02 | How much system memory does the workstation have, does anyone else use it, and is Strata installed as the desktop app or the terminal install? | 64 GB of system memory. The owner is believed to be the only user, and setup lists the local accounts to confirm it. Strata is installed as the desktop application, and the service used the terminal installation alongside it. Basalt has since replaced Strata (D-55). | Sections 2, 7.1 and 7.3 |
-| Q-03 | Which model is used? | Qwen3.8-Flash-Next at IQ3_S quantization, chosen by the owner from direct experience. The exact file and its limits are recorded at the workstation session. Basalt offers no IQ3_S pack, so the pack is chosen again (Q-24). | D-49 and section 7.3 |
+| Q-02 | How much system memory does the workstation have, does anyone else use it, and is Strata installed as the desktop app or the terminal install? | 64 GB of system memory. The owner is the only user (section 13.2). Strata was installed as the desktop application, and the service used the terminal installation alongside it. Basalt has since replaced Strata (D-55), and no installation of Strata was found on 2026-12-24. | Sections 2, 7.1 and 13.2 |
+| Q-03 | Which model is used? | Muse Glimmer 1.5 (30B), as the NVFP4 pack that Basalt's author publishes, chosen by the owner from direct use. It replaced Qwen3.8-Flash-Next at IQ3_S quantization on 2026-12-23. The exact file and its limits are in `docs/results/release-0.6.0-install.md`. | D-49 and section 7.3 |
 | Q-07 | Should a waiting queue limit how far a booking can be extended? | No. Only another booking limits an extension. | D-34 and S-06 |
 | Q-09 | Can the workstation's disk be encrypted with BitLocker? | BitLocker is available on Windows 11 Pro. The owner has decided to leave it off. | D-36 and section 11.7 |
 | Q-13 | Do any staff use devices that cannot hold a passkey? | No longer applies. Sign-in does not use passkeys. | D-39 |
 | Q-14 | Should an agent left running, with no one at the laptop, keep taking turns? | No. An agent never joins the queue by itself. It goes on by itself only when the machine has been free with nobody waiting for 5 minutes. | D-33 and S-27 |
 | Q-16 | Is the workstation managed by campus IT, which Windows edition does it run, and are its address and the makerspace router's campus-side address fixed? | The owner administers the workstation, and campus IT does not manage it. It runs Windows 11 Pro. Whether the two addresses are fixed is not known, so V-01 records it and section 13.3 treats a change as a failure mode. | Sections 2, 6.6 and 13.3 |
 | Q-20 | Should staff be able to book from a phone or from off campus? | Yes, on a public booking page that runs on a server the lab already rents. Decided by the owner on 2026-12-23. | D-62 and section 10.5 |
-| Q-22 | Should the Strata Terminal, the model, pack and draft files and the desktop application's control folder move out of the owner's profile into a shared folder? | No longer applies. Basalt and its packs are installed in a shared folder from the start (section 13.1, Proposed). | D-55 and section 13.1 |
+| Q-22 | Should the Strata Terminal, the model, pack and draft files and the desktop application's control folder move out of the owner's profile into a shared folder? | No longer applies. Basalt and its packs lie outside the owner's profile. Section 13.1 describes the folder, whose rights are not yet as designed. | D-55 and section 13.1 |
 | Q-23 | What does the agent remember about a person over time, and where is it kept? | Coding style, conversation style and current projects, saved by the agent as short notes and kept in a file on the person's laptop. Admins cannot see them, and they do not follow the person to another laptop. | D-53, D-54 and section 9.2 |
+| Q-24 | Which Basalt pack of Qwen3.8-Flash-Next replaces IQ3_S? | No longer applies. The owner replaced the model with Muse Glimmer 1.5, for which Basalt's author publishes the pack in use. | D-49 and section 7.3 |
 | Q-25 | What does the managers' web dashboard show, who are its viewers, where is it reached, and how do they sign in? | It shows who uses the machine, when and for which project, with totals on use, waits, cost and reliability. Its viewers are the owner's managers, each with a personal link. It is reached on the service's own address once phase 5 has built the network path. Decided by the owner on 2026-12-19. | D-58 and section 15.8 |
 
 ## 19. Build order
 
 Each of phases 0 to 5 has a plan under `docs/plans/`. The values the plans chose where this document gives none are accepted as Proposed defaults (D-46). The core is built first and used by the owner alone. Decisions about staff access and rollout are deferred until it works (D-42, Confirmed).
 
+Phases 0 to 4, the engineering half of phase 5 and the booking page are built. Of the work in the table, the Basalt session, the agent red team (V-23), signed requests (D-48), V-26 and the rollout half of phase 5 are still to do (section 16).
+
 | Phase | Work | Result |
 |---|---|---|
 | 0 | The project scaffold and the test toolkit: a fake model server, stream measurement, a Strata client with its probes, and the disk scanner for the privacy report. None of it needs the workstation. | The toolkit exists, and building continues straight into phase 1. |
-| 1 | The control service core on the workstation: accounts, student ID enrollment and device keys, the gateway, walk-up turns, records, and the setup command that creates the first admin account. The owner alone uses it, from the workstation itself or over the owner's existing administrative access. | The owner can enroll a device and use the model through the service. The workstation session is done before this phase's acceptance (section 16). The privacy report is written, first for the engine alone (Strata, then Basalt) and then with the service in the path. |
+| 1 | The control service core on the workstation: accounts, student ID enrollment and device keys, the gateway, walk-up turns, records, and the setup command that creates the first admin account. The owner alone uses it, from the workstation itself or over the owner's existing administrative access. | The owner can enroll a device and use the model through the service. The workstation session under Strata is done before this phase's acceptance (section 16). The privacy report is written for Strata alone and then with the service in the path. The part for Basalt alone follows the Basalt session. |
 | 2 | The full sharing rules: bookings, the queue, timers. | Section 4 works end to end, with a test for every rule. |
 | 3 | The plugin and the launcher: sign-in and the greeting, the status line, the cards, the calendar and booking screens, the profile, memory, the notice, and the VS Code extension copy. Q-06 and Q-21 are settled (D-56, D-57). The client tests in section 16 run before the plugin is designed in detail. | The owner works in turn from the TUI, in a plain terminal and inside VS Code. The agent red team follows (V-23), then signed requests (D-48). V-26 checks memory on the real model. |
 | 4 | The admin screens: accounts, usage, hardware, settings, the audit log. The read-only web dashboard for the owner's managers (D-58). | The service is run from the admin screens. The dashboard works on the workstation, and managers reach it after phase 5. |
 | 5 | Staff rollout: the network path (V-01), the hostname and certificate (Q-04, V-09), the installer and signed releases, backups and a restore drill, alerts, runbooks, the usage rules, and a pilot with two or three staff. The penetration test runs during the pilot (V-24). The deferred questions are answered at the start of this phase. | Ready for all staff, with the three security reports published. |
-| After 5 | The booking page for staff (D-62, section 10.5). | Staff book from any browser. |
+| After 5 | The booking page for staff (D-62, section 10.5). | Staff book from any browser, once the page is on its public server. |
 
 ## 20. Glossary
 

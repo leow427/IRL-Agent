@@ -1,6 +1,6 @@
 # Phase 3 acceptance runbook
 
-- **Status:** Run on 2026-12-16 and passed, except Part 10 (`docs/results/phase-3-acceptance.md`).
+- **Status:** Run on 2026-12-16 and passed (`docs/results/phase-3-acceptance.md`). Part 10 is open, because no second laptop was available. The texts of Steps 23, 33 and 34 changed after the run, and Step 23a was added. These four are still to be checked (`docs/plans/review-fixes.md`).
 - **Purpose:** Show the Phase 3 result from ARCHITECTURE.md section 19 on a real laptop, with the real service and model: a person installs the client, signs in, and works with the lab's model as in plain OpenCode.
 - **References:** S-nn, D-nn, V-nn and section numbers refer to ARCHITECTURE.md. PA-nn refers to `docs/plans/phase-3-client.md`. "Phase 1 runbook" and "Phase 2 runbook" are the other acceptance runbooks in this folder.
 - **Pass:** Phase 3 is complete when every step gives its expected result. Any step that does not becomes a follow-up task.
@@ -42,7 +42,7 @@ Keep these in the owner's private notes, not in the repository.
 | Item | Expected |
 |---|---|
 | Phases 1 and 2 | Both acceptance runbooks have passed |
-| Workstation | The Phase 3 commit is in `<repo-dir>` (Phase 2 runbook, Step 1). Basalt runs with its model loaded (Phase 1 runbook, Step 9). No other copy of the service runs. If one was stopped for this run, note it for Step 42 |
+| Workstation | The Phase 3 commit is in `<repo-dir>` (Phase 2 runbook, Step 1). Basalt runs with its model loaded (Phase 1 runbook, Step 9). No other copy of the service runs. For the Windows service `irl-agent`, follow "A repeat run beside the installed service" in the Phase 1 runbook. If one was stopped for this run, note it for Step 42 |
 | Mac | Bun, VS Code with its `code` command, and `claude`, signed in with the owner's own subscription |
 | Client folder | `ls ~/.irl-agent` reports `No such file or directory`. If the folder exists, move it aside with `mv ~/.irl-agent ~/.irl-agent-before`, and note it for Step 42 |
 
@@ -88,7 +88,7 @@ Expected: the last line is `Add <home>/.irl-agent/bin to your PATH, then run irl
 export PATH="$HOME/.irl-agent/bin:$PATH"; irl --version; code --list-extensions --show-versions | grep irl
 ```
 
-Expected: `opencode v2.5.1` and `irl.irl-agent@0.3.0` (V-21, first half).
+Expected: `opencode v2.5.1` and `irl.irl-agent@<version>`, with the `irl_version` of `client/pin.json` (V-21, first half).
 
 **Step 5. Sign in.** Window A.
 
@@ -182,6 +182,7 @@ Expected: five lines, each with the new value.
 | Command | Expected |
 |---|---|
 | `/book` | `Your bookings · times in the lab's zone, <zone>`. With no booking, `Book which day?` opens at once. Choose today, a start at least 10 minutes ahead, an end, and `Greenhouse`. `Book the machine` states how much of the day's allowance it uses. Choose `Book`. Then `Booked: <when>.` Press `c` and confirm in `Cancel this booking?`. Then `Your booking is cancelled.` |
+| `/browser` | `The booking page is not set up yet. Use /book here.` The test service has no booking page |
 | `/calendar` | `Week from <day> · times in the lab's zone, <zone>`. The arrows move the selection, `[` and `]` change the week, and Enter on a free hour shows `Nothing is booked in this hour.` |
 | `/queue` | `You hold the machine.`, `Nobody is waiting.` and `Nothing is booked next.` |
 | `/release` | `End your turn now?`, with `Keep it` selected. Choose `End my turn`. The status line reads `IRL · free · nothing booked`. A second `/release` shows `You do not hold the machine.` |
@@ -248,7 +249,7 @@ Type `0000001` and press Enter twice. Expected: `Hello, Person B`, the welcome d
 2. Window A: `/release`, then `End my turn`, before the minute ends. Expected in Window B: the card `The machine is yours to start`, `Start within <m:ss> or it passes to the next person.`, and `IRL · yours to start · <m:ss> left to claim`. Expected in Window A: `IRL · offered to Person B`.
 3. Window B: press Enter for `Start now`. Expected: `IRL · yours · nobody waiting`.
 
-**Step 25. Cut a long reply at the end of a turn.** Window B: send `Write a very long story about a robot, at least 5,000 words.` Window A: send a short message at once. The lab's model writes such a story in about a minute. To see a reply cut, run `irl_admin PUT /api/admin/settings/turn.handover_grace_seconds '{"value":15}'` in Window M first, send the story when Window A's line shows about 10 s left, and set the value back to `60` afterwards. Expected when the minute ends while the reply still runs: both windows read `IRL · changing hands · ready in <s> s`, counting down from 60. Expected at zero, or earlier if the reply ends: Window A's message is answered. If the reply was cut, Window B shows `Your turn has ended`. Choose `Cancel the request`. Expected: the part of the story that arrived stays, followed by `Error: Your turn ended before this reply finished.` Then `/release` in Window A.
+**Step 25. Cut a long reply at the end of a turn.** Window B: send `Write a very long story about a robot, at least 5,000 words.` Window A: send a short message at once. The lab's model writes such a story in about a minute or less. To see a reply cut, run `irl_admin PUT /api/admin/settings/turn.handover_grace_seconds '{"value":15}'` in Window M first, send the story when Window A's line shows about 10 s left, and set the value back to `60` afterwards. Expected when the minute ends while the reply still runs: both windows read `IRL · changing hands · ready in <s> s`, counting down from 60. Expected at zero, or earlier if the reply ends: Window A's message is answered. If the reply was cut, Window B shows `Your turn has ended`. Choose `Cancel the request`. Expected: the part of the story that arrived stays, followed by `Error: Your turn ended before this reply finished.` Then `/release` in Window A.
 
 **Step 26. Start a booking while another person works.** Window B: `/book`, today, the next start that is at least 2 minutes ahead, the first end offered, `No project`, `Book`. Window A: send a short message.
 
@@ -311,9 +312,9 @@ Expected: the proxy prints no host but `github.com`, `release-assets.githubuserc
 
 Press `c` in `/devices`. Expected: `One-time code for new devices: on`. Press `g`. Expected: `Code <code>, valid until <time>. Enter it on the new laptop.` Sign in again in Window C with `0000001` and no code. Expected: `Enrollment failed. Check the student ID, and enter a one-time code if your account requires one.` Sign in with the code. Expected: `Hello again, Person B`.
 
-**Step 35. Ask for an update.** Window M: `irl_admin PUT /api/admin/settings/client.recommended_version '{"value":"0.4.0"}'`. Start Window C's client again, without the proxy. Expected: `IRL Agent 0.4.0 is available. Run irl-update to update.`
+**Step 35. Ask for an update.** The version must be above the client's own, so the step uses `99.0.0`. Window M: `irl_admin PUT /api/admin/settings/client.recommended_version '{"value":"99.0.0"}'`. Start Window C's client again, without the proxy. Expected: `IRL Agent 99.0.0 is available. Run irl-update to update.`
 
-Window M: `irl_admin PUT /api/admin/settings/client.min_version '{"value":"0.4.0"}'`. Send a message in Window C. Expected: the dialog `IRL Agent needs an update`, and `IRL · update needed · run irl-update`.
+Window M: `irl_admin PUT /api/admin/settings/client.min_version '{"value":"99.0.0"}'`. Send a message in Window C. Expected: the dialog `IRL Agent needs an update`, and `IRL · update needed · run irl-update`.
 
 Set both settings back with `{"value":null}` and start the client in Window C again. Expected: the client works again. Quit it.
 
@@ -329,7 +330,7 @@ Send `Remember that I use tabs in code.` in Window B and `Remember that I like e
 cd ~/irl-acceptance/project && code .
 ```
 
-Open `AGENTS.md` and press Cmd+Escape. Expected: a terminal named `IRL Agent` opens beside the file and runs the client. Press Cmd+Option+K with the file in front. Expected: the file's path appears in the prompt. Press Cmd+Shift+Escape. Expected: a second client in a new tab. Check that these look as they do in the terminal: the greeting, the status line, `/calendar`, `/queue`, and one card, for example the one of Step 24 with the two people exchanged: Person B holds the machine, Person A presses `j` in `/queue` in VS Code, and Person B releases.
+Open `AGENTS.md` and press Cmd+Escape. Expected: a terminal named `IRL Agent` opens beside the file and runs the client. Press Cmd+Option+K with the file in front. Expected: the file's path appears in the prompt. Press Cmd+Shift+Escape. Expected: a second client in a new editor group at the side. Check that these look as they do in the terminal: the greeting, the status line, `/calendar`, `/queue`, and one card, for example the one of Step 24 with the two people exchanged: Person B holds the machine, Person A presses `j` in `/queue` in VS Code, and Person B releases.
 
 **Step 38. Use a personal Claude Code subscription.** Window A: type `/connect`, search for `claude` and choose `Claude Agent`. Expected: `Connected Claude Agent` and a list with Claude models. Choose one, and ask `What is the code word of this project? Do not read any file.` Expected: `TEAL`, and `IRL · not in use · <model> has its own terms`. Choose `IRL model` again.
 

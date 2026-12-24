@@ -75,7 +75,7 @@ The admins give the fingerprint to staff for the first install.
 
 ## Build and sign
 
-`0.5.0` stands for the new version, which is always higher than every earlier one.
+`<version>` stands for the new version, such as `0.6.1`. It is always higher than every earlier one.
 
 1. On a branch, write the version into the three files that carry it (PA-313):
    - `service/package.json`, `version`
@@ -87,7 +87,7 @@ The admins give the fingerprint to staff for the first install.
    bun plugin/test/support/record-replies.ts
    ```
 
-   It writes `plugin/test/fixtures/replies/0.5.0.json` with made-up people. The tests fail while a release has no such file. Never change or delete the file of an earlier release: when a test cannot read one, the new client could not work with that service after a rollback. Commit the five files, open a pull request, wait for CI and merge it.
+   It writes `plugin/test/fixtures/replies/<version>.json` with made-up people. The tests fail while a release has no such file. Never change or delete the file of an earlier release: when a test cannot read one, the new client could not work with that service after a rollback. Commit the five files, open a pull request, wait for CI and merge it.
 3. In the clone for releases, check out the merged commit. `git status` must report a clean working tree.
 
    ```
@@ -116,18 +116,18 @@ The admins give the fingerprint to staff for the first install.
 6. Tag the commit and build. The tag is pushed only at the end, so a build that fails does not use up the version.
 
    ```
-   git tag v0.5.0
+   git tag v<version>
    bun run release
    ```
 
-   The build makes its own fresh copy of the tagged commit in a temporary folder, installs the packages there, and uses nothing else of the clone. It refuses a working tree that is not clean, version files that do not agree, a missing tag, a missing key or pin, another version of Bun, a failed `bun audit`, and a version that was built before. It downloads the pinned tools and Bun's runtime for each platform, and writes `dist/releases/0.5.0/`. A build that fails leaves no release folder, so it can be repeated after the cause is removed. If the cause needs a new commit, delete the tag with `git tag -d v0.5.0` and set it again on the new commit.
-7. Read `dist/releases/0.5.0/release.txt`. The version, the commit and the OpenCode version must be the expected ones. `schema` is the number of database migrations.
+   The build makes its own fresh copy of the tagged commit in a temporary folder, installs the packages there, and uses nothing else of the clone. It refuses a working tree that is not clean, version files that do not agree, a missing tag, a missing key or pin, another version of Bun, a failed `bun audit`, and a version that was built before. It downloads the pinned tools and Bun's runtime for each platform, and writes `dist/releases/<version>/`. A build that fails leaves no release folder, so it can be repeated after the cause is removed. If the cause needs a new commit, delete the tag with `git tag -d v<version>` and set it again on the new commit.
+7. Read `dist/releases/<version>/release.txt`. The version, the commit and the OpenCode version must be the expected ones. `schema` is the number of database migrations.
 8. Sign it with the first command that the build printed. `<key file>` is `~/.ssh/irl-release`. It asks for the passphrase and writes `release.txt.sig` beside the manifest.
 9. Run the second command that the build printed. It must answer `Good "irl-release" signature for irl-release with ED25519 key` and a fingerprint. Compare the fingerprint with that of the release key, which `ssh-keygen -l -f ~/.ssh/irl-release.pub` prints.
 10. Check the release on another machine, as the next section describes. Then push the tag.
 
     ```
-    git push origin v0.5.0
+    git push origin v<version>
     ```
 
 Never change a file of a signed release, and never build the same version again after a computer has received it. A mistake needs a new version.
@@ -212,7 +212,7 @@ If no other machine is at hand, the workstation can be the second one. Steps 1, 
 
 ## Copy a release to the workstation
 
-Copy the complete folder `0.5.0`, with `release.txt.sig`, over the administrators' remote connection or on a USB drive. With `scp`, add `-C`, which compresses the programs on the way. Put it in a folder that only administrators can write. The signing key never goes with it. The workstation checks the signature and every file again before it installs anything.
+Copy the complete folder `<version>`, with `release.txt.sig`, over the administrators' remote connection or on a USB drive. With `scp`, add `-C`, which compresses the programs on the way. Put it in a folder that only administrators can write. The signing key never goes with it. The workstation checks the signature and every file again before it installs anything.
 
 ## Replace a key
 

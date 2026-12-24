@@ -5,6 +5,7 @@
 - **Machine:** the owner's Mac (macOS, Apple silicon), not the workstation. Nothing reached the workstation or the real service.
 - **Versions:** OpenCode v2.5.1, the newest stable V2 release on 2026-12-11 (GitHub release `v2.5.1` of `anomalyco/opencode`, marked Latest, published 2026-12-09). Source tag `v2.5.1` at commit `d98c6c183c72d0f9aa66108721b2a27c04936df2`. The plugin SDK `@opencode/plugin` 2.5.1 is published on npm. Repository commit `8222a49`. Bun 1.4.5 ran the fake service.
 - **Result:** Every test that could run here passed, with the findings and deviations below. The mechanisms of the client plugin design (`docs/superpowers/specs/2026-12-08-client-plugin-design.md`, section 5.2), checked there at v2.4.6, still exist at v2.5.1. Five of them need a different detail than the design states (findings F-1 to F-5). Nothing needs a patch to OpenCode (D-08). Two things go back to the owner: the OpenAI half of V-22, and the decisions listed under "Decisions made during the owner's absence".
+- **Later state (2026-12-24):** The client is built, and `machine_busy` and `turn_ended` use 423. Where this file calls 409 today's status, it means 2026-12-11. V-21 passed in the Phase 5 run. V-26, V-11 on Linux and Windows, and the second-device half of V-16 are still to do.
 
 ## The pin
 

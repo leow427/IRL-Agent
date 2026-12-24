@@ -2,9 +2,18 @@
 
 This report answers the question set in section 12.6: is any prompt, reply or code left on the workstation? Marker text is placed in prompts, and the workstation is then searched for it (V-15). Each section states what was tried, what was found, how severe each finding is, and what was changed. The report contains no prompts, markers, seed, credentials, account names, host names or addresses.
 
+**What this report covers.** Both parts were run with the model Qwen3.8-Flash-Next at IQ3_S:
+
+| Part | Date | Engine | Control service |
+|---|---|---|---|
+| Strata alone | 2026-11-30 | Strata v0.2.23 | None |
+| With the service in the path | 2026-12-11 | Basalt 0.7.2 | The Phase 1 service |
+
+Since 2026-12-23 the workstation runs Basalt 0.11.0 with the model Muse Glimmer 1.5, and since 2026-12-24 release 0.6.0 of the service (`docs/results/release-0.6.0-install.md`). As of 2026-12-24 the verification has not been repeated on this setup, on Basalt alone, or with a reverse proxy in front of the service. The page file has not been searched on any setup.
+
 ## Strata alone
 
-Basalt replaced Strata on 2026-12-08 (ARCHITECTURE.md D-55). This section stays as a record. A section for Basalt alone follows the Basalt session.
+Basalt replaced Strata on 2026-12-08 (ARCHITECTURE.md D-55). This section stays as a record. A section for Basalt alone follows the Basalt session, which had not been held by 2026-12-24.
 
 - **Date:** 2026-11-30
 - **Scope:** Strata v0.2.23 serving Qwen3.8-Flash-Next IQ3_S from a scheduled task under a dedicated standard account, with no control service in front of it (Assumption P0-12). The repeat with the service in the path belongs to Phase 1.
@@ -53,7 +62,7 @@ Apart from the three folders searched by copy, none of them is a place where Str
 | Finding | Severity | Reason |
 |---|---|---|
 | The conversation cache writes a disk tier by default, under the account that runs the engine, when that account can write to Strata's data folder | Medium | It writes data derived from prompts to disk during a normal run. The folder is removed when the engine ends, but not after a power loss. Under the dedicated account it is inactive. That rests on a permission, not on a setting, and Strata offers no switch for this tier alone. |
-| The page file was not searched | Open | Prompts in memory can reach the page file under memory pressure. System memory stood at 56.7 of 64 GB in use with the model loaded. Section 13.2 clears the page file only at a clean shutdown. |
+| The page file was not searched | Open | Prompts in memory can reach the page file under memory pressure. System memory stood at 56.7 of 64 GB in use with the model loaded. Section 13.2 clears the page file only at a clean shutdown. The setting for this was found off on 2026-12-21 and was still off on 2026-12-24. |
 | Some system folders could not be searched while Windows runs | Low | Strata has no write access to them. The page file is covered by the open item above. |
 
 No marker was found anywhere the searches reached.
@@ -77,7 +86,7 @@ No marker was found anywhere the searches reached.
 
 ### What was tried
 
-1. **Markers on every request path.** Eighty markers were derived from a new seed, which never reached the workstation's disk. They were sent to the service in the five ways of the workstation session: plain, streamed, streamed and aborted by the client, plain and aborted by the client, and long conversations.
+1. **Markers on every request path.** Eighty markers were derived from a new seed, which never reached the workstation's disk. Sixty-four of them were sent to the service in four of the five ways of the workstation session: plain, streamed, streamed and aborted by the client, and long conversations. The other 16, for plain requests aborted by the client, were not sent (see "What was found"). One long request, sent while the model was loading again, was answered with an error.
 2. **An engine kill during a long request.** Basalt's engine process was killed while a long request was in flight. Basalt then reloaded the model.
 3. **Watching the cache folders.** During and after the marker run, `C:\Users` was searched for a `conversation-spill` folder, and the service's data folder and Basalt's write locations were listed.
 4. **A disk search while Windows runs.** Every file on the only fixed drive modified since the test began was searched for all 80 markers.
@@ -91,8 +100,8 @@ No marker was found anywhere the searches reached.
 | Markers on disk, search while running | 0 hits in 399 files, 230,414,382 bytes. 3 items could not be opened: the page file and two Internet cache folders. |
 | Markers in the backup-mode copies and the service's data folder | 0 hits in 4 changed files, 156,293 bytes. 773 files of the Basalt account's profile, which were in use, could not be copied. |
 | Markers in the engine log and the engine's console log | 0 hits in 790,493 bytes |
-| The service's files | Only the configuration file and the database files (`irl.db`, `irl.db-wal`, `irl.db-shm`). The request records hold counts and timings only. |
-| Conversation cache on disk | None. No `conversation-spill` folder existed. |
+| The service's files | Only the configuration file and the database files (`irl.db`, `irl.db-wal`, `irl.db-shm`). A request record holds the account, the turn, counts, timings, the outcome and the client version, and no text. |
+| Conversation cache on disk | None. No `conversation-spill` folder, the name that Strata uses, existed. Basalt would keep this cache in the model's cache folder in its account's profile, and only the engine log was written there during the run. |
 | Crash dumps | None. Both COM dump folders were empty after the engine kill. |
 | Plain requests aborted by the client | Not sent. The bench decides when to abort by reading the engine's telemetry, which the gateway does not pass through. |
 | Page file | Not tested |

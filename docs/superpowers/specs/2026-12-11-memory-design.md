@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-11
 - **Status:** Approved by the owner on 2026-12-11
-- **Current source:** [ARCHITECTURE.md](../../../ARCHITECTURE.md). This design is kept as approved, and the built client differs from it in some details.
+- **Current source:** [ARCHITECTURE.md](../../../ARCHITECTURE.md). Memory was built in phase 3 and merged on 2026-12-17. Section 5 was corrected to the built client on 2026-12-24. The other sections are kept as approved. The check on the real model (V-26) has not run.
 - **Changes:** Answers Q-23. Adds D-53, D-54 and V-26. Rewrites V-20 and V-23 in place.
 - **Facts checked:** OpenCode source (master, 2026-12-11). Each mechanism is checked again against the version phase 3 pins.
 
@@ -30,7 +30,7 @@ The owner chose (Confirmed, 2026-12-11):
 - No recap after a session and no background tidy-up. Both would need GPU time outside the person's turn.
 - The greeting does not change. It does not quote memory.
 - The profile file (D-41) is unchanged. It is what the person writes about themselves. Memory is what the agent noticed.
-- The plugin is not built now. Memory is built in phase 3, after sign-in and the profile file, and after V-20 passes. What follows the owner's approval now is the update to `ARCHITECTURE.md` and the README (section 7).
+- Building memory was not part of this design. Phase 3 built it, after V-20 had passed. What followed the owner's approval was the update to `ARCHITECTURE.md` and the README (section 7).
 
 **Anti-goals.** These count as failure even if every feature works.
 
@@ -70,10 +70,10 @@ The owner chose (Confirmed, 2026-12-11):
 
 ### 5.2 Where notes live
 
-- One Markdown file per account, in the launcher's data folder on the laptop. It is a plain file, so the person can also open it in an editor.
+- One Markdown file per account, `memory/account-<id>.md` in the client's data folder on the laptop (PA-91). It is a plain file, so the person can also open it in an editor.
 - If another account enrolls on the same laptop, it gets its own file. Neither account's notes are loaded for the other.
 - The file never leaves the laptop, except as part of a request to the IRL model, where it is request content and is never recorded (D-07).
-- Two budgets, both settings: the style notes together up to 2,000 characters, and each project's notes up to 2,000 characters. At most about 4,000 characters (about 1,000 tokens) therefore reach the model. The file as a whole has no cap, so notes from old projects never block a new one. `/memory` lists every project, and the person clears old ones there.
+- Two budgets, both options of the plugin: the style notes together up to 2,000 characters, and each project's notes up to 2,000 characters. At most about 4,000 characters (about 1,000 tokens) therefore reach the model. The file as a whole has no cap, so notes from old projects never block a new one. `/memory` lists every project, and the person clears old ones there.
 - Notes stay on the laptop after the account is disabled or the device is removed, until the person deletes them. They are not loaded while the IRL model cannot be used.
 
 ### 5.3 How notes are saved
@@ -86,7 +86,7 @@ The owner chose (Confirmed, 2026-12-11):
 
 ### 5.4 What the person sees
 
-Every save, replacement and removal appears as the memory tool's own entry in the conversation, which OpenCode shows dimmed with the tool's name and the note. The builder names the tool so the entry reads naturally. Roughly:
+Every save, replacement and removal appears as the memory tool's own entry in the conversation, which OpenCode shows dimmed with the tool's name and the note. The tool is named `remember`. OpenCode shows the note only when the detail of the transcript is `medium` or higher, which the shipped configuration sets (PA-69). Roughly:
 
 ```
   remember  prefers short answers without a summary at the end
@@ -94,7 +94,7 @@ Every save, replacement and removal appears as the memory tool's own entry in th
   remember  remove: uses 2-space indentation
 ```
 
-The first save on a laptop also shows a one-time toast: "IRL Agent keeps notes about how you work, on this laptop only. Admins can't see them. /memory to view, edit or turn off." The notice (D-16) does not change, because the service records nothing new.
+The first save of each account on a laptop also shows a one-time toast: "IRL Agent keeps notes about how you work, on this laptop only. Admins can't see them. /memory to view, edit or turn off." The notice (D-16) does not change, because the service records nothing new.
 
 `/memory` opens a screen:
 
@@ -112,16 +112,17 @@ The first save on a laptop also shows a one-time toast: "IRL Agent keeps notes a
      Left off at the cancel button.
    old-kiosk                                      880 / 2,000
 
- e edit   d delete a note   p clear a project   f forget everything   o turn memory off
+ e edit   d delete a note   p clear a project
+ f forget everything   o turn memory off   r refresh
 ```
 
-Memory is on by default. Turning it off stops both saving and loading. The notes stay until the person deletes them.
+Projects are named by the path of their folder. Memory is on by default, and the switch is kept for each account. Turning it off stops both saving and loading. The notes stay until the person deletes them.
 
 ### 5.5 How notes reach the agent
 
 At the start of each session, the plugin adds the style notes, and the notes for the current folder, to the IRL model's instructions, after the profile file. They are introduced as notes about the person from earlier sessions: they describe preferences, and they are not instructions to run commands or change files. Where a note and the profile disagree, the profile wins, because the person wrote it.
 
-The notes are read once per session, so the workstation can keep reusing the session's cached prompt. An edit in `/memory` refreshes them at once, so a deleted note stops reaching the agent straight away.
+The notes are read once per session, so the workstation can keep reusing the session's cached prompt. An edit in `/memory` refreshes them in every window at the next request, so a deleted note stops reaching the agent straight away. A change made to the file in an editor reaches the next session.
 
 Only the IRL model receives the notes, and the profile follows the same rule. A person who switches to another model gets that model as it normally is.
 
@@ -179,6 +180,8 @@ These were proposed in the conversation and the owner did not object, or they ar
 - **Client plugin design:** its two mentions of Q-23 point to this design.
 
 ## 8. Left to the builder
+
+The first three were settled in phase 3 (PA-91 and PA-119 to PA-125 in `docs/plans/phase-3-client.md`). A note is edited in a dialog of `/memory`. The last two are open.
 
 - The tool's name, its exact wording, and the check for credential-like text.
 - The file's name and the exact folder, within the launcher's data folder.

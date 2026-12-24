@@ -71,7 +71,7 @@ export const linkShown = (name: string, link: string, expiresAt: number, tz: str
   link,
   after: [
     "It is not shown again.",
-    // Until phase 5 the client reaches the service through a port forward of its own.
+    // A client that reaches the service through a port forward gets a link with a local address.
     ...(THIS_COMPUTER.test(new URL(link).hostname) ? wrapText("This address works only on this computer. Someone on another computer cannot open it.", dialogTextWidth()) : []),
   ],
 });

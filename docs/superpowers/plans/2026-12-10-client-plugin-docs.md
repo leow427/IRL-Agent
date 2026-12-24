@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Status (2026-12-24):** Carried out on 2026-12-10 (commits `340182f`, `7cd87d9` and `4d98ad6`). The step boxes were never ticked. The texts, counts and sizes below are those of that day. `ARCHITECTURE.md` and `README.md` have changed since and hold the present state.
+
 **Goal:** Bring `ARCHITECTURE.md` and `README.md` in line with the approved decision that the client is stock OpenCode plus the IRL plugin, with no fork.
 
 **Architecture:** Documentation only. Task 1 edits `ARCHITECTURE.md` section by section and adds the new decision, question and test rows. Task 2 edits the README. Task 3 has a fresh agent check all three documents for inconsistencies, then fixes what it finds.

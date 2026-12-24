@@ -113,4 +113,4 @@
 
 1. F-1: fixed and documented on 2026-12-11, and checked on the workstation the same night. With a test service on commit `f5b5ba6` and no requests from anyone, the engine was stopped. The service logged `model.unavailable` and `model.wake_sent` 7.7 s later, Basalt showed `loading` 1.5 s after that, and `model.available` followed 215 s after the wake. The test service and its folders were then removed.
 2. Run the stream windows' `Start-Process` command line of Steps 9 and 10 by hand once. This run did not exercise it.
-3. The owner's real setup (Phase 1 runbook, Steps 4 to 13), with the owner's own student ID, is still to do.
+3. The owner's real setup (Phase 1 runbook, Steps 4 to 13), with the owner's own student ID, is still to do. Overtaken: the Phase 5 run turned the service in use into a Windows service, and an admin account was made on 2026-12-23 (`docs/results/release-0.5.0-install.md`).

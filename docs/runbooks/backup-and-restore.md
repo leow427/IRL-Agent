@@ -2,7 +2,9 @@
 
 This runbook is for the administrators of the workstation and for the key holders, who can read the backups. `PA-nn` refers to `docs/plans/phase-5-rollout-engineering.md`, and section numbers refer to `ARCHITECTURE.md`.
 
-The service writes an encrypted copy of its database every night. The workstation can write these copies but cannot read them, because it holds only the public keys. A restore therefore always needs a key holder, except for a rollback, which uses a plain copy from before the upgrade.
+**No backup is configured on the workstation yet** (2026-12-24). Nobody holds a backup key, so Parts 1 and 2 are still to be done (Q-08). Until then the only copies of the database are those that an upgrade leaves in `<admin-dir>\pre-upgrade`, on the same disk, for 30 days.
+
+Once Part 2 is done, the service writes an encrypted copy of its database every night. The workstation can write these copies but cannot read them, because it holds only the public keys. A restore therefore always needs a key holder, except for a rollback, which uses a plain copy from before the upgrade.
 
 | Part | When |
 |---|---|
@@ -63,7 +65,7 @@ On the key holder's own machine, never on the workstation.
 5. Look in the destination. Expected: that file, `irl-keys-<key id>.age`, and usually one earlier backup, which the service made when it started in item 3.
 6. Each key holder decrypts the file that `b` named and the `irl-keys` file once, as in Part 3, items 1 and 2, and deletes the result. A backup that nobody has opened is not yet a backup.
 
-From then on the service makes a backup each night after 3:00 AM. A backup made with `b` deletes no other one. The nightly run removes what is no longer kept: of each day before it, only the newest backup stays. After an accident, copy that morning's backup to another folder before the next night. The System screen shows the last one, and admins get an alert when one fails.
+From then on the service makes a backup each night after 3:00 AM in the lab's time zone (`lab_time_zone`), which can differ from the time zone of Windows. A backup made with `b` deletes no other one. The nightly run removes what is no longer kept: of each day before it, only the newest backup stays. After an accident, copy that morning's backup to another folder before the next night. The System screen shows the last one, and admins get an alert when one fails.
 
 ## Part 3: Restore a backup
 
@@ -186,7 +188,7 @@ If the database is lost and every copy has the break, restore the newest one wit
 
 ## Part 4: Check after every restore
 
-The copy brings back everything that was true when it was made. That includes viewers, accounts and devices that were removed since, and earlier roles and settings. The service cannot know about them, so a person compares them. The restore has already ended every dashboard link and every browser session.
+The copy brings back everything that was true when it was made. That includes viewers, accounts and devices that were removed since, and earlier roles and settings. The service cannot know about them, so a person compares them. The restore has already ended every dashboard link and every browser session. People who use the booking page sign in there again with `/browser`.
 
 1. On a laptop of an admin, open `/admin`.
 2. Compare these screens with the lab's current list, and correct what differs:
@@ -215,7 +217,7 @@ The drill proves that a backup can be read and used. It runs beside the service 
    notepad "<drill>\config\service.config.json"
    ```
 
-   Copy `lab_time_zone` and `model` from the configuration in use. Leave out `backup`, `install_dir`, `logs_dir`, `watchdog`, `release` and `public_url`. No program may use the three ports, so the drill never reaches the real engine.
+   Copy `lab_time_zone` and `model` from the configuration in use. Leave out `backup`, `booking_site_url`, `install_dir`, `logs_dir`, `watchdog`, `release` and `public_url`. No program may use the three ports, so the drill never reaches the real engine.
 
    ```json
    {
@@ -274,13 +276,13 @@ The drill proves that a backup can be read and used. It runs beside the service 
 
 ## Part 6: Theft or loss of the workstation
 
-The disk is not encrypted (D-36). Whoever has it can read the names, the usage history, the hashes of device keys, codes, links and sessions, the engine's API key, and the student IDs, whose hashes lie beside their key (section 11.7). It holds no conversation content. It also holds the managers' names, but only hashes of their links and sessions, which the restore ends on the new machine.
+The disk is not encrypted (D-36). Whoever has it can read the names, the usage history, the hashes of device keys, codes, links and sessions, the engine's API key, the key of the booking page, and the student IDs, whose hashes lie beside their key (section 11.7). It holds no conversation content. It also holds the managers' names, but only hashes of their links and sessions, which the restore ends on the new machine.
 
 1. Set up the new machine, in this order. The configuration is in no backup, so it is written again.
    1. Install Basalt and its scheduled task (section 13.1 of `ARCHITECTURE.md`).
    2. `docs/runbooks/workstation-install.md`, Part 1, Steps 1 to 5: check the release, and make the configuration folder and the trust file.
    3. `docs/runbooks/phase-1-acceptance.md`, Part 2, Steps 4 to 9: write the configuration, run `init`, check the permissions, give the new engine key to Basalt, and restart and check Basalt. Step 4 needs a copy of the repository for the example configuration. Run `$repo = "<repo-dir>"` in Window A first, because this path skips the step that sets it. Without Bun, run Step 5 as `& "<release-dir>\service\irl-setup.exe" init --config "<data-dir>\service.config.json"`. Use new folders. If a folder was copied from the old machine nevertheless, delete its `engine-api-key` **before** Step 5, because `init` leaves an existing key unchanged.
-   4. `docs/runbooks/workstation-install.md`, Steps 7 to 10: move the configuration, check the permissions, install the release and check the result. Leave the `backup` section out for now, because the new service would write a backup of its empty database beside the old ones.
+   4. `docs/runbooks/workstation-install.md`, Steps 7 to 10: move the configuration, check the permissions, install the release and check the result. Leave the `backup` section out for now, because the new service would write a backup of its empty database beside the old ones. Leave out `booking_site_url` too: without the file `booking-site-key`, which is in no backup, the service does not start with it.
 
    Do **not** create an admin account on the new machine, and skip Step 11. The restore brings back the accounts, and it would replace a new one.
 2. Restore the newest backup from before the loss, with the `irl-keys` file of its key id, as in Part 3 and with `--keys`. The new machine has a student ID key of its own, and without the old one no student ID would match.
@@ -294,7 +296,7 @@ The disk is not encrypted (D-36). Whoever has it can read the names, the usage h
    ```
 
    Expected: `Student ID: Account <n> is <your name> (admin).`, then the code. With the number of the account, `--user <n>` does the same without the dialog.
-7. The engine's API key was replaced in item 1. Make sure that no other machine still accepts the old one.
+7. The engine's API key was replaced in item 1. Make sure that no other machine still accepts the old one. If the booking page is used, create its key again with Part 1 of `docs/runbooks/booking-site.md`, put the new hash on the page's server, and then do Part 3 of the same runbook.
 8. Revoke the DNS token and the TLS key. How this is done waits for Q-04.
 9. Tell the key holders. Their private keys were never on the workstation, so the backups stay safe.
 

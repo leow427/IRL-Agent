@@ -29,7 +29,7 @@ export const ChatCompletionRequest = z.object({
   messages: z.array(ChatMessage).min(1),
   stream: z.boolean().optional(),
   stream_options: z.object({ include_usage: z.boolean().optional() }).optional(),
-  // Any integer: the gateway turns values Strata reads as "no cap" into the configured cap.
+  // Any integer: the gateway turns values the engine reads as "no cap" into the configured cap.
   max_tokens: z.number().int().optional(),
   max_completion_tokens: z.number().int().optional(),
   temperature: z.number().optional(),

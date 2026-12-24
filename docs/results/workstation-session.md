@@ -1,7 +1,7 @@
 # Workstation session
 
 - **Date run:** 2026-11-30
-- **Engine change:** These results are for Strata. Basalt replaced Strata on 2026-12-08 (ARCHITECTURE.md D-55). They stay as a record, and the engine tests are repeated on Basalt.
+- **Engine change:** These results are for Strata. Basalt replaced Strata on 2026-12-08 (ARCHITECTURE.md D-55). They stay as a record. By 2026-12-24, V-02 and V-15 with the service in the path had been repeated on Basalt 0.7.2, but not V-03, V-04 and V-15 for the engine alone. The model and the output cap have changed since (D-49, D-50), and the sections of ARCHITECTURE.md named below now describe Basalt.
 - **Versions:** Strata v0.2.23 (Terminal build 0.1.70, engine 0.1.70 `windows-x86_64-cuda-cuda13`), Bun v1.4.5, NVIDIA driver 621.40, Windows build 26200 (version 10.0.26200)
 - **Model:** Qwen3.8-Flash-Next, IQ3_S (file `Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S`, two GGUF shards; Strata model ID `qwen3.8-flash-next-iq3_s`), context 262,144 tokens, output limit 32,768 tokens (gateway cap, owner's decision; Strata's own stated limit is 262,136 tokens)
 - **Procedure:** docs/plans/phase-0-benchmark-and-core-tests.md, Task 8
@@ -166,7 +166,7 @@ The owner chose the cap from three options, 16,384, 32,768 and 65,536, weighing 
   - Section 13.1 (Proposed): the Strata task runs with "Run with highest privileges" and normal priority, as Strata's documentation requires for a fast model load.
     - **Decision (owner, 2026-11-30):** Approved. Applied to the same paragraph of section 13.1.
   - Added at close-out (Task 18): the Strata account reads the model, pack and draft files and the desktop application's control folder from the owner's profile. The service therefore depends on that profile, and an update of the desktop application can change files that the running task uses.
-    - **Decision (owner, 2026-11-30):** Recorded in section 13.1, together with the Strata Terminal, which is also in the owner's profile. Whether the files move to a shared folder is open question Q-22 in section 18.1.
+    - **Decision (owner, 2026-11-30):** Recorded in section 13.1, together with the Strata Terminal, which is also in the owner's profile. Whether the files move to a shared folder is open question Q-22 in section 18.1 (since resolved, section 18.2).
   - Section 8, secrets (Proposed): Strata's configuration holds no key. Strata reads `STRATA_API_KEY` from its environment, which the start script fills from a file readable by the Strata account and the owner only.
     - **Decision (owner, 2026-11-30):** Approved. Applied to section 8.6.
   - V-02 stays open. The first restart that happens anyway completes it, with the Step 11 checks and the ready file's time compared against the first logon.
@@ -274,6 +274,8 @@ The owner chose the cap from three options, 16,384, 32,768 and 65,536, weighing 
     - **Decision (owner, 2026-11-30):** Changed. Section 12.6 requires a finding to be fixed or added to section 12.5. The conversation cache's disk tier is kept inactive by an account permission, not by a setting, so it is added to section 12.5. The page-file bullet in section 12.5 also records the observed memory use (56.7 of 64 GB with the model loaded) and that the page file has not yet been searched.
 
 ## What stays open
+
+This list is the state of 2026-11-30. By 2026-12-24, Basalt had passed V-02 at a restart (`docs/results/phase-2-acceptance.md`), and Strata was no longer installed, so the settings under its task no longer matter. Two administrator accounts were enabled, both used by the owner. The page file had still not been read offline.
 
 - **V-02 cold restart.** At the first restart that happens anyway, run Step 11's checks and compare the ready file's time with the first logon. Use a RustDesk logon for that, because `query user` does not show SSH logons.
 - **Part F, the page file read offline.** It needs someone at the machine (Steps 21 to 23). It also needs the seed from the owner's paper, because the offline scan searches for today's markers too.

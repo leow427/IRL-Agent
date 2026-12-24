@@ -13,10 +13,12 @@ It does not start the next phase.
 1. Take the next task from the plan, in order. Run one task at a time.
 2. Note the base commit, then start a new worker for the task (model opus,
    effort medium, the ponytail skill at level full). Give it this file, the
-   project guide, the task and any spec it names. Every task gets a new worker.
+   project guide (README.md and ARCHITECTURE.md), the task and any spec it
+   names. Every task gets a new worker.
 3. When the worker says the task is built and its tests pass, start a fresh
-   reviewer (model opus, effort xhigh). Give it this file, the task, the
-   reviewer brief and the base commit. Don't give it the worker's summary.
+   reviewer (model opus, effort xhigh, the ponytail skill at level full). Give it
+   this file, the task, the reviewer brief and the base commit. Don't give it
+   the worker's summary.
 4. After every review round, tell the owner in a sentence or two what each
    Blocker and Should fix is, then send them all to the worker to fix:
    - After round 1: if every finding was small (wording, a missing test, a
@@ -50,7 +52,9 @@ It does not start the next phase.
 
 **Rules:**
 - Git: one commit, at the end. No stash, checkout, reset, clean or rebase.
-  Stay inside the task.
+  Stay inside the task. A branch reaches `main` through a pull request, merged
+  only when every CI check has passed. After a push, `main` is merged into the
+  branch, and nothing pushed is rewritten.
 - If the task and the spec disagree, or the code doesn't match the task, stop
   and ask the owner. Never edit a spec; propose changes in your report.
 - Never delete, skip or weaken a test. Tests stay offline and deterministic

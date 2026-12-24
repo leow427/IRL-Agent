@@ -2,9 +2,10 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. WORKFLOW.md overrides both skills where they differ: each task below is one WORKFLOW task, built test-first, reviewed by a fresh reviewer, and committed once at its end.
 
-- **Status:** Built. Tasks 1 to 13 are committed. The owner's acceptance run on the workstation (Task 13, Step 8) is pending. The owner decisions made during the build are recorded under Owner Decisions Recorded (OQ-4 to OQ-20), and the plan text below follows them.
+- **Status:** Built. Tasks 1 to 13 are committed. The acceptance run on the workstation (Task 13, Step 8) passed on 2026-12-11 with Basalt 0.7.2, with one finding (`docs/results/phase-1-acceptance.md`, F-1). The owner decisions made during the build are recorded under Owner Decisions Recorded (OQ-4 to OQ-20), and the plan text below follows them.
 - **Engine change (2026-12-08):** Basalt replaced Strata (ARCHITECTURE.md D-55). The plan stays as the record of what was built against Strata. The Strata facts it relies on are checked again on Basalt, as listed in `docs/plans/phase-1-progress.md`, "Engine change". The Strata names in this plan were renamed in the code on the same day: `strata` to `engine`, `StrataClient` to `EngineClient`, `startFakeStrata` to `startFakeEngine`, and the rest as that section lists.
-- **Last updated:** 2026-12-08
+- **Changed since (2026-12-24):** This plan is a record, and `ARCHITECTURE.md` holds the present design. A reader should know these later changes: `MACHINE_BUSY_STATUS` is 423, not 409 (V-05, PA-62). The first-byte timeout is 300 seconds by default, not 180 (F-1). The bookings, the queue and the turn timers of Phase 2 changed walk-up turns and the end of a turn. The model and its limits changed on 2026-12-23 and 2026-12-24 (`docs/results/release-0.6.0-install.md`). An assumption that a later plan changed says so in its row.
+- **Last updated:** 2026-12-24, for the status and the remarks on later changes only.
 
 **Goal:** Build the control service core on the workstation so that the owner can enroll a device and use the model through the service.
 
@@ -1127,7 +1128,7 @@ test("usage says that a student ID hash is stored and never returns it", async (
 
 - [x] **Step 7: Verify and commit.** Full suite, whole diff, `git status`, and a check that the runbook contains no real paths, hostnames, addresses or student IDs. Commit: `test(service): add Phase 1 end-to-end test and acceptance runbook`.
 
-- [ ] **Step 8: Owner acceptance.** The owner runs the runbook on the workstation. Any failure becomes a follow-up task. Phase 1 is complete when every runbook step passes.
+- [x] **Step 8: Owner acceptance.** The owner runs the runbook on the workstation. Any failure becomes a follow-up task. Phase 1 is complete when every runbook step passes. *Passed on 2026-12-11. The owner delegated the run. The roster import (Part 6) and the optional OpenCode check (Step 19) were not run.*
 
 ## Owner Decisions Recorded
 
@@ -1155,7 +1156,7 @@ OQ-4 to OQ-20 record the decisions made during the build, numbered 1 to 17 in `d
 
 **OQ-13. Audit details of an enrollment (Task 6). Resolved.** `device.enrolled` records `device_id`, `platform` and `with_code`, with no device name.
 
-**OQ-14. Strata key (Task 7). Resolved.** Strata reads its API key from `STRATA_API_KEY`, which its start script fills from a key file. `init` tells the owner to copy the key into that file and to restart the scheduled task "IRL Strata". No reboot is needed.
+**OQ-14. Strata key (Task 7). Resolved.** Strata reads its API key from `STRATA_API_KEY`, which its start script fills from a key file. `init` tells the owner to copy the key into that file and to restart the scheduled task "IRL Strata". No reboot is needed. *Amended on 2026-12-11:* Basalt reads the key from the file named by `--api-key-file`, and `init` says so.
 
 **OQ-15. Elevation check (Task 7). Resolved.** On Windows the setup command runs `%SystemRoot%\System32\whoami.exe /groups` and requires the High Mandatory Level SID `S-1-16-12288`. This replaces `net session`, which needs the Server service.
 
@@ -1163,15 +1164,15 @@ OQ-4 to OQ-20 record the decisions made during the build, numbered 1 to 17 in `d
 
 **OQ-17. Request records (Task 11). Decided by the orchestrator where the plan is silent. Proposed.** `busy_ms` in `daily_totals` adds only the time from the dispatch to Strata until the reply ends, and nothing for a request that never reached Strata. `duration_ms` in `requests` is the whole time from arrival. A request whose turn ended while it waited is recorded as `refused` with `turn_ended`. Strata 401 and 403 become `model_unavailable`. A reply that the service cuts off is answered `turn_ended` for an active account and recorded as `cancelled`.
 
-**OQ-18. Always stream upstream (Task 11). Resolved.** The gateway always sends `stream: true` to Strata. For a client that asked for a plain reply, it assembles the standard chat completion JSON in memory. This reverses the earlier choice to send plain requests to Strata as plain requests. An event that carries an error inside Strata's stream is answered `model_unavailable` (503) to a plain client and recorded as an error for every client. Only that flag is kept, never the message. The assembled plain reply drops tool calls that the output cap cut off, as Strata does. `gateway.stall_timeout_seconds` defaults to 60 (amending PA-06) and bounds the silence once Strata has sent its first byte. A new setting, `gateway.first_byte_timeout_seconds` (default 180), bounds the wait for the first byte, so a model load after an engine crash still succeeds. A hang is therefore detected within 60 seconds once a reply has started, and within 180 seconds before it starts.
+**OQ-18. Always stream upstream (Task 11). Resolved.** The gateway always sends `stream: true` to Strata. For a client that asked for a plain reply, it assembles the standard chat completion JSON in memory. This reverses the earlier choice to send plain requests to Strata as plain requests. An event that carries an error inside Strata's stream is answered `model_unavailable` (503) to a plain client and recorded as an error for every client. Only that flag is kept, never the message. The assembled plain reply drops tool calls that the output cap cut off, as Strata does. `gateway.stall_timeout_seconds` defaults to 60 (amending PA-06) and bounds the silence once Strata has sent its first byte. A new setting, `gateway.first_byte_timeout_seconds` (default 180), bounds the wait for the first byte, so a model load after an engine crash still succeeds. A hang is therefore detected within 60 seconds once a reply has started, and within 180 seconds before it starts. *Amended on 2026-12-11:* the default of `gateway.first_byte_timeout_seconds` is 300, because Basalt took about 222 seconds to load the model again (F-1 of the Phase 1 acceptance run).
 
-**OQ-19. Reload after an engine crash. Resolved.** Deferred to Phase 5, with the watchdog and the detailed health check (Gaps, item 8). Reviewers do not report its absence.
+**OQ-19. Reload after an engine crash. Resolved.** Deferred to Phase 5, with the watchdog and the detailed health check (Gaps, item 8). Reviewers do not report its absence. *Built since,* as Gaps, item 8 states.
 
 **OQ-20. V-15 through the gateway (Task 13). Resolved.** The plain-aborted markers cannot run through the gateway, because `bench markers` polls Strata's `/v1/telemetry`, which the gateway does not pass through. The owner accepted this as a known gap. The runbook marks those indices as expected failures and explains why. The bench is not changed.
 
 ## Plan Assumptions
 
-Each item is a decision where the spec is silent. All are Proposed and await the owner's confirmation.
+Each item is a decision where the spec is silent. The owner accepted them as Proposed defaults under D-46, except where a row says that a point still awaits confirmation.
 
 | ID | Assumption |
 |---|---|
@@ -1180,7 +1181,7 @@ Each item is a decision where the spec is silent. All are Proposed and await the
 | PA-03 | The stable public model name is `irl`. |
 | PA-04 | `/healthz` reports the service process and its database only. See Gaps, item 1. |
 | PA-05 | Amended by OQ-11: every attempt that reaches the account lookup counts, successful or not. As built, an attempt refused by a limit does not count, which awaits the owner's confirmation. Enrollment rate limits count attempts in a sliding 15-minute window: 5 per submitted student ID (`enroll.id_max_failures`) and 50 across the service. The per-ID count applies whether or not the ID belongs to an account, so the limit itself reveals nothing. It is kept in memory, keyed by the keyed hash of the submitted ID, and resets when the service restarts. The service-wide count is read from `security_events` (failures) and from the `device.enrolled` audit entries (successes), and survives a restart. This is how the plan reads "limited for each account" in section 5.6. |
-| PA-06 | Amended by OQ-18. The first-byte timeout is 180 seconds from the dispatch to Strata, and the stall timeout is 60 seconds without an upstream byte once the first byte has arrived, for streamed and plain replies alike. Amended by PA-451. |
+| PA-06 | Amended by OQ-18. The first-byte timeout is 180 seconds from the dispatch to Strata, and the stall timeout is 60 seconds without an upstream byte once the first byte has arrived, for streamed and plain replies alike. Amended on 2026-12-11: the first-byte timeout is 300 seconds (F-1 of the Phase 1 acceptance run). Amended by PA-451. |
 | PA-07 | Chat request bodies are limited to 16 MiB and other API bodies to 64 KiB. |
 | PA-08 | A student ID is 5 to 12 digits, with surrounding whitespace removed before hashing. |
 | PA-09 | Device keys have the form `irld_` plus base64url of 32 random bytes, hashed with unkeyed SHA-256. |
@@ -1202,14 +1203,14 @@ Each item is a decision where the spec is silent. All are Proposed and await the
 
 ## Gaps and Contradictions in the Architecture
 
-1. **`/healthz` and the watchdog.** Section 8.2 says `/healthz` reports "up or down, with no details". Section 13.1 says the watchdog reads the service's health endpoint to decide when to restart Strata, which needs Strata's state. Phase 1 implements the service-only reading. The owner decides before Phase 5 whether `/healthz` includes Strata or a second endpoint is added.
-2. **V-14 cannot run in Phase 0.** Section 16 lists V-14 (kill the service mid-reply, restart mid-booking) among the tests that gate the build, but it needs the service and bookings, which exist only after Phase 2.
+1. **`/healthz` and the watchdog.** Section 8.2 says `/healthz` reports "up or down, with no details". Section 13.1 says the watchdog reads the service's health endpoint to decide when to restart Strata, which needs Strata's state. Phase 1 implements the service-only reading. The owner decides before Phase 5 whether `/healthz` includes Strata or a second endpoint is added. *Resolved in Phase 5:* `/healthz` is unchanged, and the detailed check is `/health/detail` on a loopback port of its own (`listen.health_port`, 8788 by default).
+2. **V-14 cannot run in Phase 0.** Section 16 lists V-14 (kill the service mid-reply, restart mid-booking) among the tests that gate the build, but it needs the service and bookings, which exist only after Phase 2. *Resolved:* V-14 was split into two parts, and both passed on 2026-12-11, in the Phase 1 and Phase 2 acceptance runs.
 3. **New-device notices have no table.** Section 5.6 requires notices that wait for a device that is offline. Section 8.4 has no table for them. This plan derives them from `devices` with a `notices_seen_at` column.
 4. **Per-account limits for unknown IDs.** Section 5.6 limits attempts "for each account", but an attempt with an unknown ID has no account, and a limit that applied only to real accounts would reveal which IDs exist. PA-05 limits each submitted ID instead.
 5. **Who sees the student ID hash (OQ-3).** Resolved. No API returns it, and section 11.4 was corrected to match section 11.2.
 6. **Unstated values.** The spec gives no stall timeout, body size limit, rate-limit numbers, key or code formats, student ID format, or error codes outside the gateway. PA-01 to PA-10 fill them.
-7. **Daily totals by project.** Section 11.2 keeps request records by project. Projects arrive in Phase 3, and adding a project column to the `daily_totals` primary key then requires rebuilding that table in a migration.
-8. **Reload after an engine crash.** Sections 13.1 and 13.3 now say that when Strata's model list is empty, the service starts the reload itself and answers `model_unavailable` until the model is loaded, and that the watchdog allows one model load before it restarts Strata. Both were added after this plan was written. The owner deferred them to Phase 5, with the watchdog and the detailed health check in item 1. Phase 1 still works after an engine crash: the next chat request makes Strata load the model again, which takes about 150 seconds, and the 180-second first-byte timeout (PA-06, as amended by OQ-18) covers it. The person waits for a slow first reply and sees no loading message.
+7. **Daily totals by project.** Section 11.2 keeps request records by project. Projects arrive in Phase 3, and adding a project column to the `daily_totals` primary key then requires rebuilding that table in a migration. *Resolved in a later phase:* the totals by project have a table of their own, `daily_project_totals`, so `daily_totals` was not rebuilt.
+8. **Reload after an engine crash.** Sections 13.1 and 13.3 now say that when Strata's model list is empty, the service starts the reload itself and answers `model_unavailable` until the model is loaded, and that the watchdog allows one model load before it restarts Strata. Both were added after this plan was written. The owner deferred them to Phase 5, with the watchdog and the detailed health check in item 1. Phase 1 still works after an engine crash: the next chat request makes Strata load the model again, which takes about 150 seconds, and the 180-second first-byte timeout (PA-06, as amended by OQ-18) covers it. The person waits for a slow first reply and sees no loading message. *Resolved:* since 2026-12-11 the service itself sends a minimal request that makes Basalt reload (F-1 of `docs/results/phase-2-acceptance.md`), and Phase 5 added the watchdog.
 
 ## Self-Review
 

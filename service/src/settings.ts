@@ -29,7 +29,7 @@ export const SETTINGS = {
   // PA-06 (amended): the longest silence once the engine has sent its first byte. Both timeouts are bounded well below
   // the 2^31-1 ms where timers overflow to 1 ms.
   "gateway.stall_timeout_seconds": setting(int(1, 3600), 60),
-  // The longest wait for the engine's first byte after dispatch; covers Basalt's model reload of about 222 s after an engine crash.
+  // The longest wait for the engine's first byte after dispatch; covers a reload of the model after an engine crash, about 222 s in the phase 1 run.
   "gateway.first_byte_timeout_seconds": setting(int(1, 3600), 300),
   "client.min_version": setting(version, null),
   // PA-79.
