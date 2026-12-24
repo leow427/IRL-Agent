@@ -191,7 +191,7 @@ The service tries again every 10 seconds. No alert reports a lost connection.
 
 ## Part 5: Update the page
 
-Signing in with a student ID needs a release after 0.6.1 on the workstation, and the page of the same release. A page from before it shows only the field for a code, which then takes a student ID as well.
+Signing in with a student ID needs release 0.6.2 or later on the workstation, and the page of the same release. A page from before it shows only the field for a code, which then takes a student ID as well.
 
 The page changes only when `booking-site/`, the messages in `shared/src/api/booking-site.ts`, the look that it shares with the managers' dashboard (`service/src/dashboard/assets.ts` and `layout.ts`), or the choices and times that it shares with the client (`plugin/src/view/booking.ts` and `time.ts`) change. When both sides change, install the release on the workstation first. Then repeat Steps 2 and 3, and restart the page.
 

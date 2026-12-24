@@ -47,7 +47,7 @@
     },
     "service": {
       "name": "@irl/service",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "dependencies": {
         "@irl/shared": "workspace:*",
         "hono": "4.13.27",
