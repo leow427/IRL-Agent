@@ -209,6 +209,7 @@ signing(title("irl-update installs a newer release, asks nothing and keeps the p
   expect(c.state.questions).toEqual([]);
   // The earlier yes to VS Code stands.
   expect(existsSync(join(home, "vscode/irl.irl-agent-0.6.0.vsix"))).toBe(true);
+  expect(c.state.printed[0]).toBe("Downloading IRL Agent 0.6.0.");
   expect(c.state.printed.at(-1)).toBe("IRL Agent 0.6.0 is installed.");
   expect(own()).toEqual(before);
   expect(text("bin/irl-update")).toBe("installer 0.6.0");
@@ -223,8 +224,9 @@ signing(title("irl-update installs a newer release, asks nothing and keeps the p
   expect(readdirSync(join(home, "opencode"))).toEqual(["2.6.0"]);
 
   c.state.fetched = [];
+  c.state.printed = [];
   expect(await c.update()).toBe(0);
-  expect(c.state.printed.at(-1)).toBe("IRL Agent 0.7.0 is up to date.");
+  expect(c.state.printed).toEqual(["IRL Agent 0.7.0 is up to date."]);
   expect(c.state.fetched).toEqual([`${LAB}/install/release.txt`, `${LAB}/install/releases/0.7.0/release.txt.sig`]);
 }, SLOW);
 
@@ -239,6 +241,8 @@ signing(title("a changed file or a redirect stops an update, and the installed v
     expect(r === 1 ? c.state.printed.at(-1) : r).toBe(`${path} does not match the signed release. Nothing was changed.`);
     expect(snapshot()).toEqual(before);
   }
+  // The last one stopped at the installer itself, and the person was told of the download before it.
+  expect(c.state.printed.at(-1)).toBe("Downloading IRL Agent 0.6.0.");
   // A download of OpenCode that differs from the pin.
   c.state.release = await release("0.6.0", { opencode: "2.6.0" });
   c.state.release.pin.opencode.assets["darwin-arm64"]!.sha256 = sha("another");
@@ -560,7 +564,9 @@ signing(title("PA-441: while irl is open an update, an older version and a new a
       expect(await c.update(...step), step.join(" ")).toBe(1);
       expect({ record: record(), config: config() }).toEqual(before);
       expect(c.state.questions).toEqual([OPEN_QUESTION]);
-      expect(c.state.printed.splice(0)).toEqual(["IRL Agent is open on this computer.", "Nothing was changed. Close irl, then run the same command again."]);
+      // Only a newer release is downloaded.
+      const downloading = step.length === 0 ? ["Downloading IRL Agent 0.6.0."] : [];
+      expect(c.state.printed.splice(0)).toEqual([...downloading, "IRL Agent is open on this computer.", "Nothing was changed. Close irl, then run the same command again."]);
       // On Windows a running program's folder cannot be replaced, which these versions share.
       c.state.answer = "y";
       expect(await c.update(...step), step.join(" ")).toBe(0);
@@ -590,7 +596,7 @@ signing(title("PA-441: without ps the update asks too, and an irl of another ins
   const ps = (stdout: string, status = 0): Run => (cmd, args, o) => (cmd === "ps" ? Promise.resolve({ status, stdout, stderr: "" }) : spawnRun(cmd, args, o));
   c.state.check = ps("", 127);
   expect(await c.update()).toBe(1);
-  expect(c.state.printed).toEqual(["IRL Agent may be open on this computer.", "Nothing was changed. Close irl, then run the same command again."]);
+  expect(c.state.printed).toEqual(["Downloading IRL Agent 0.6.0.", "IRL Agent may be open on this computer.", "Nothing was changed. Close irl, then run the same command again."]);
   // One that hangs tells as little.
   c.state.check = (cmd, args, o) => (cmd === "ps" ? new Promise(() => {}) : spawnRun(cmd, args, o));
   c.state.checkLimitMs = 2000;

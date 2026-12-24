@@ -58,7 +58,7 @@ The client lies in `~/.irl-agent`, or in `%LOCALAPPDATA%\irl-agent` on Windows.
 irl-update
 ```
 
-It installs the lab's current release when that is newer. The sign-in, the conversations and the personal settings stay. Close `irl` first. Otherwise a request that waits or runs there is stopped, so `irl-update` asks before it changes anything, and any answer but `y` leaves everything as it is. With `irl` closed it asks nothing.
+It installs the lab's current release when that is newer. The download is about 90 to 115 MB and can take a minute or longer. An `irl-update` of release 0.6.2 or earlier shows nothing during it, and later ones say `Downloading IRL Agent <version>.` The sign-in, the conversations and the personal settings stay. Close `irl` first. Otherwise a request that waits or runs there is stopped, so `irl-update` asks before it changes anything, and any answer but `y` leaves everything as it is. With `irl` closed it asks nothing.
 
 To go back to the version before the last update, which needs no network:
 
