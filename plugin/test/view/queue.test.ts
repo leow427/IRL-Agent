@@ -74,7 +74,7 @@ test("no queue line is wider than 80 columns with 80-character names", () => {
 });
 
 test("PA-423: without a phase or a status that this client knows, the screen says so and offers no place", () => {
-  const MISMATCH = "The versions of this client and the lab service do not match. Run irl-update in a terminal.";
+  const MISMATCH = "The versions of this client and the lab service do not match. Start irl again, or run irl-update.";
   const drawn = queueScreen(status({ machine: { phase: "unknown" } }), NOW).join("\n").replaceAll("\n", " ");
   expect(drawn).toContain(`What the machine does is not known. ${MISMATCH}`);
   expect(drawn).not.toContain("j: join");

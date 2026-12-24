@@ -243,7 +243,7 @@ test("O-8: a version from an earlier reading, as with only the engine stopped, i
 });
 
 test("PA-423: a certificate, a backup state or a reason of a later release is called not known", () => {
-  const NOT_KNOWN = "not known. The versions of this client and the lab service do not match. Run irl-update in a terminal.";
+  const NOT_KNOWN = "not known. The versions of this client and the lab service do not match. Start irl again, or run irl-update.";
   expect(text({ backup: { state: "unknown" } })).toContain(`Last backup: ${NOT_KNOWN}`);
   expect(text({ certificate: { state: "unknown" } })).toContain(`Certificate expiry: ${NOT_KNOWN}`);
   expect(text({ backup: { state: "failing", since: "2020-12-20T09:05:00.000Z", error: "unknown", last_ok_at: null } })).toContain("for a reason that this client does not know");

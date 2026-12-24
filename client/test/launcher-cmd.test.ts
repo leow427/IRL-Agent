@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,9 +8,11 @@ const LAUNCHER = readFileSync(join(import.meta.dir, "../launcher/irl.cmd"), "utf
 test("irl.cmd is ASCII with CRLF endings, and runs nothing by a bare name", () => {
   expect(LAUNCHER).toMatch(/^[\t\r\n\x20-\x7e]*$/);
   expect(LAUNCHER.replaceAll("\r\n", "")).not.toMatch(/[\r\n]/);
-  const builtin = /^(@echo|rem|set|setlocal|call|if|for|exit|goto|pushd|popd|cd|\)|\(|:|>&2 (set|echo) |$)/;
+  const builtin = /^(@echo|rem|set|setlocal|call|if|for|exit|goto|pushd|popd|cd|\)|\(|:|>&2 (set|echo) |"!IRL_HOME!\\bin\\(irl-update\.exe" --auto <nul >&2|irl\.cmd")$|$)/;
   for (const line of LAUNCHER.split("\r\n")) expect(line.trim()).toMatch(builtin);
-  expect(LAUNCHER.match(/\.exe/g)).toHaveLength(1);
+  // OpenCode, and the updater where its file is looked for and where it runs, each by its full path.
+  expect(LAUNCHER.match(/\.exe/g)).toHaveLength(3);
+  expect(LAUNCHER.match(/"!IRL_HOME!\\bin\\irl-update\.exe"/g)).toHaveLength(2);
   expect(LAUNCHER).toContain('"!IRL_HOME!\\opencode\\{{OPENCODE_VERSION}}\\opencode.exe"');
 });
 
@@ -26,39 +28,66 @@ let fake: string;
 
 // Compiling the fake OpenCode takes longer than Bun's default on a loaded runner.
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "irl-cmd-"));
+  // In full: CI's temporary folder on Windows has a short name, and a program reports its long one.
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), "irl-cmd-")));
   if (process.platform !== "win32") return;
   home = join(root, "Person A & B! 100% (x)^", "irl-agent");
   const source = join(root, "fake.ts");
-  writeFileSync(source, 'console.log(JSON.stringify({ args: process.argv.slice(2), env: process.env, cwd: process.cwd() }));\nif (process.env.FAKE_WAIT) await Bun.stdin.text();\nprocess.exit(Number(process.env.FAKE_EXIT ?? 0));\n');
+  // As irl-update.exe it notes how it was called, and puts the launcher in new.cmd in its place, as an update does.
+  writeFileSync(
+    source,
+    `import { appendFileSync, existsSync, renameSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+const bin = dirname(process.execPath);
+if (basename(process.execPath) === "irl-update.exe") {
+  appendFileSync(join(bin, "calls"), JSON.stringify([process.argv.slice(2), await Bun.stdin.text(), process.env.XDG_DATA_HOME ?? null]) + "\\n");
+  console.log("said");
+  if (existsSync(join(bin, "new.cmd"))) renameSync(join(bin, "new.cmd"), join(bin, "irl.cmd"));
+  process.exit(Number(process.env.FAKE_UPDATE_EXIT ?? 0));
+}
+console.log(JSON.stringify({ args: process.argv.slice(2), env: process.env, cwd: process.cwd(), program: process.execPath }));
+if (process.env.FAKE_WAIT) await Bun.stdin.text();
+process.exit(Number(process.env.FAKE_EXIT ?? 0));
+`,
+  );
   fake = join(root, "fake.exe");
   const built = Bun.spawnSync([process.execPath, "build", "--compile", source, "--outfile", fake]);
   if (built.exitCode !== 0) throw new Error(built.stderr.toString());
   mkdirSync(join(home, "opencode/2.5.1"), { recursive: true });
   copyFileSync(fake, join(home, "opencode/2.5.1/opencode.exe"));
+  mkdirSync(join(home, "opencode/2.6.0"));
+  copyFileSync(fake, join(home, "opencode/2.6.0/opencode.exe"));
   mkdirSync(join(home, "bin"));
 }, 60_000);
 afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 beforeEach(() => {
   if (process.platform !== "win32") return;
   writeFileSync(join(home, "bin/irl.cmd"), LAUNCHER.replace("{{OPENCODE_VERSION}}", "2.5.1"));
+  for (const name of ["irl-update.exe", "new.cmd", "calls"]) rmSync(join(home, "bin", name), { force: true, maxRetries: 5 });
   work = mkdtempSync(join(root, "work-"));
 });
 
-type Result = { code: number; started: boolean; args: string[]; env: Record<string, string>; err: string };
+type Result = { code: number; started: boolean; args: string[]; env: Record<string, string>; cwd?: string; program?: string; err: string };
 
-/** Types `irl <line>` at a command prompt in `cwd`. */
-function irl(line: string, o: { cwd?: string; env?: Record<string, string>; input?: string; command?: string } = {}): Result {
+type Typed = { cwd?: string; env?: Record<string, string>; input?: string };
+
+/** Types this line at a command prompt in `cwd`. */
+function prompt(line: string, o: Typed) {
   const env = { SystemRoot: process.env.SystemRoot!, COMSPEC: CMD, TEMP: root, TMP: root, PATH: `${home}\\bin`, PATHEXT: ".COM;.EXE;.BAT;.CMD", ...o.env };
-  const r = Bun.spawnSync([CMD, "/d", "/s", "/c", `"${o.command ?? "irl"} ${line}"`], {
+  const r = Bun.spawnSync([CMD, "/d", "/s", "/c", `"${line}"`], {
     cwd: o.cwd ?? work,
     env,
     stdin: o.input === undefined ? "ignore" : Buffer.from(o.input),
     windowsVerbatimArguments: true,
   });
-  const out = r.stdout.toString();
+  return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
+}
+
+/** Types `irl <line>` there. */
+function irl(line: string, o: Typed & { command?: string } = {}): Result {
+  const { code, out, err } = prompt(`${o.command ?? "irl"} ${line}`, o);
   const started = out.startsWith("{");
-  return { code: r.exitCode, started, ...(started ? JSON.parse(out) : { args: [], env: {} }), err: r.stderr.toString() };
+  return { code, started, ...(started ? JSON.parse(out) : { args: [], env: {} }), err };
 }
 
 windows(name("irl.cmd sets the client's own folders and runs the pinned binary"), () => {
@@ -114,6 +143,67 @@ windows(name("irl.cmd leaves --standalone out for the commands that refuse it, a
   expect(irl("mcp add notes --global -- npx").args).toEqual(["mcp", "add", "notes", "--global", "--", "npx"]);
   expect(irl("mcp add").args).toEqual(["mcp", "add", "--global"]);
 });
+
+/** Adds an irl-update that brings the launcher of 2.6.0, or one that brings nothing. Returns how it was called. */
+function updatable(brings = true) {
+  // Not over a copy that has just run, which Windows may still hold.
+  if (!existsSync(join(home, "bin/irl-update.exe"))) copyFileSync(fake, join(home, "bin/irl-update.exe"));
+  // Its lines are moved, so a cmd that went on reading the replaced file would be seen.
+  if (brings) writeFileSync(join(home, "bin/new.cmd"), LAUNCHER.replace("{{OPENCODE_VERSION}}", "2.6.0").replace("@echo off\r\n", `@echo off\r\n${"rem another line\r\n".repeat(200)}`));
+  return () => (existsSync(join(home, "bin/calls")) ? readFileSync(join(home, "bin/calls"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+}
+
+windows(name("D-64: irl.cmd updates first and opens the new version with the same arguments, folder, environment and exit code"), () => {
+  const line = '--x "two words" "" "a & b | c" "%PATH%x" wow! --flag=a,b;c "caret ^ here" a^^^^b "c^^d" 100%';
+  const env = { XDG_DATA_HOME: "D:\\own & data!", FAKE_EXIT: "7", IRL_ARGS: "own" };
+  // Without irl-update.exe, as an installation from the repository.
+  const plain = irl(line, { env });
+  expect(plain).toMatchObject({ code: 7, started: true, err: "" });
+  expect(plain.args.slice(0, 5)).toEqual(["--standalone", "--x", "two words", "", "a & b | c"]);
+  for (const command of ["irl", `"${home}\\bin\\irl.cmd"`]) {
+    writeFileSync(join(home, "bin/irl.cmd"), LAUNCHER.replace("{{OPENCODE_VERSION}}", "2.5.1"));
+    rmSync(join(home, "bin/calls"), { force: true });
+    const calls = updatable();
+    const r = irl(line, { env, command, input: "typed ahead\r\n" });
+    expect(r, command).toMatchObject({ code: 7, started: true, args: plain.args, cwd: plain.cwd, program: join(home, "opencode\\2.6.0\\opencode.exe"), err: "said\n" });
+    // The second start records the person's own values, not the client's, and OpenCode does not see the guard.
+    expect(r.env.IRL_ORIGINAL_XDG_DATA_HOME).toBe("D:\\own & data!");
+    expect(r.env.IRL_UPDATED).toBeUndefined();
+    expect(calls()).toEqual([[["--auto"], "", "D:\\own & data!"]]);
+  }
+}, 30_000);
+
+windows(name("D-64: whatever the update ends with, irl.cmd starts the installed version, and the update runs once"), () => {
+  for (const code of ["0", "1"]) {
+    rmSync(join(home, "bin/calls"), { force: true });
+    const calls = updatable(false);
+    expect(irl("", { env: { FAKE_UPDATE_EXIT: code } })).toMatchObject({ code: 0, args: ["--standalone"], program: join(home, "opencode\\2.5.1\\opencode.exe") });
+    expect(calls()).toHaveLength(1);
+  }
+}, 30_000);
+
+windows(name("D-64: a subcommand, --version and OpenCode's own update never start an update"), () => {
+  const calls = updatable();
+  for (const line of ["run go", "mini", "mcp list", "acp", "serve", "models", "--version", "--help", "update", "upgrade"]) irl(line);
+  expect(calls()).toEqual([]);
+}, 30_000);
+
+windows(name("D-64: after irl.cmd has ended no variable of it stays in the window, and the next start there checks again with its own arguments"), () => {
+  for (const brings of [true, false]) {
+    writeFileSync(join(home, "bin/irl.cmd"), LAUNCHER.replace("{{OPENCODE_VERSION}}", "2.5.1"));
+    rmSync(join(home, "bin/calls"), { force: true });
+    const calls = updatable(brings);
+    const after = prompt("irl x & set IRL_", {});
+    // Only OpenCode's one line, and `set` ends with 1 because it found nothing.
+    expect(after.out.trim().split(/\r?\n/)).toHaveLength(1);
+    expect(JSON.parse(after.out).args).toEqual(["--standalone", "x"]);
+    expect(after.code).toBe(1);
+    expect(calls()).toHaveLength(1);
+    const lines = prompt('irl x & irl run "two words" & irl y', {}).out.trim().split(/\r?\n/);
+    expect(lines.map((l) => JSON.parse(l).args)).toEqual([["--standalone", "x"], ["--standalone", "run", "two words"], ["--standalone", "y"]]);
+    expect(calls()).toHaveLength(3);
+  }
+}, 30_000);
 
 const QUESTION = "This folder holds OpenCode plugins that would run with your rights. Start IRL Agent anyway? [y/N]";
 const plugin = (folder: string, sub = "x") => mkdirSync(join(folder, ".opencode/plugins", sub), { recursive: true });

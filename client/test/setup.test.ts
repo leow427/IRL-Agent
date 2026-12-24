@@ -83,6 +83,13 @@ test("a checksum mismatch stops setup before anything is unpacked", async () => 
   expect(existsSync(f.home)).toBe(false);
 });
 
+test("an archive that cannot be unpacked, as on a full disk, leaves nothing behind", async () => {
+  const f = fixture();
+  const { run } = f.deps;
+  await expect(runSetup({ ...f.deps, run: async (...c) => (await run(...c), c[0][0] === "unzip" ? 50 : 0) })).rejects.toThrow("unzip failed with exit code 50.");
+  expect(tree(join(f.home, "opencode"))).toEqual([]);
+});
+
 test("setup lays out the plugin with server.js, tui.tsx, rpc.ts and src/, and no package.json", async () => {
   const f = fixture();
   await runSetup(f.deps);

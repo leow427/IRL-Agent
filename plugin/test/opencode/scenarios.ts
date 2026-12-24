@@ -247,7 +247,7 @@ export const scenarios: Record<string, Scenario> = {
     sends(() => ({ machine: "of another shape" }));
     await w.lineShows(MISMATCH);
     await w.send("/queue");
-    await w.shows("Run irl-update");
+    await w.shows("run irl-update");
     w.keys("Escape");
     sends(null);
     await w.lineShows("free");

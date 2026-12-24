@@ -48,7 +48,7 @@ test("every row of the status line table, first match wins", () => {
     [line(state({ service: "not_started", status: null, account: null })), "IRL · not started by the irl command"],
     [line(state({ service: "connecting", status: null })), "IRL · connecting to the lab service"],
     [line(state({ service: "signed_out", status: null, account: null })), "IRL · not signed in · send a message to sign in"],
-    [line(state({ service: "client_too_old", status: null })), "IRL · update needed · run irl-update"],
+    [line(state({ service: "client_too_old", status: null })), "IRL · update needed · start irl again or run irl-update"],
     [line(state({ service: "certificate", status: null })), "IRL · the lab's certificate was not accepted · retrying"],
     [line(state({ service: "unreachable", status: null, hold: { mode: "paused", count: 1 } })), "IRL · cannot reach the lab service · retrying"],
     [line(state({ hold: { mode: "paused", count: 1 }, status: status({ machine: { phase: "maintenance" } }) })), "IRL · paused · your turn ended · press Enter to rejoin"],

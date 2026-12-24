@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -170,6 +170,75 @@ test.skipIf(!posix)("update and upgrade name irl-update and start nothing", () =
   const { home } = fakeHome();
   for (const args of [["update"], ["upgrade", "2.6.0"]]) expect(launchIn(home, home, "closed", args)).toEqual({ code: 1, started: false, err: "Run irl-update to update IRL Agent.\n" });
 });
+
+/** An installed client whose irl-update is this script. It gets the launcher that a new release would bring as $NEW. */
+function updatable(script: string) {
+  const { home, irlHome } = fakeHome();
+  const bin = join(irlHome, "bin");
+  mkdirSync(join(irlHome, "opencode/2.6.0"), { recursive: true });
+  mkdirSync(bin);
+  const program = (path: string, data: string) => (writeFileSync(path, data), chmodSync(path, 0o755));
+  program(join(irlHome, "opencode/2.6.0/opencode"), readFileSync(join(irlHome, "opencode/2.5.1/opencode"), "utf8").replace("env", "echo NEWER=1; echo PWD=$(pwd -P); env"));
+  const installed = readFileSync(LAUNCHER, "utf8");
+  program(join(bin, "irl"), installed);
+  // Its lines are moved, so a shell that went on reading the replaced file would be seen.
+  program(join(home, "new"), installed.replaceAll("2.5.1", "2.6.0").replace("set -eu", `set -eu\n${"# another line\n".repeat(200)}`));
+  program(join(bin, "irl-update"), `#!/bin/sh\necho "$* [\${XDG_DATA_HOME-unset}]" >> "${home}/calls"\nNEW="${home}/new" BIN="${bin}"\n${script}\n`);
+  const calls = () => (existsSync(join(home, "calls")) ? readFileSync(join(home, "calls"), "utf8") : "");
+  return { home, irl: join(bin, "irl"), calls };
+}
+const SHELLS = ["sh", "dash", "bash", "busybox"].flatMap((name) => Bun.which(name) ?? []).map((path) => (path.endsWith("busybox") ? [path, "sh"] : [path]));
+const REPLACE = 'mv "$NEW" "$BIN/irl"';
+
+for (const shell of posix ? SHELLS : [])
+  test(`D-64: with ${shell.join(" ")}, a start of the full client updates first and opens the new version with the same arguments, folder and environment`, () => {
+    const { home, irl, calls } = updatable(`${REPLACE}; echo said; cat`);
+    const args = ["two words", "", "a'quote\"mix", "--flag=$HOME", "*"];
+    const cwd = realpathSync(home);
+    const r = Bun.spawnSync([...shell, irl, ...args], { cwd, env: { PATH: "/usr/bin:/bin", HOME: home, XDG_DATA_HOME: "/own data" }, stdin: Buffer.from("typed ahead") });
+    const lines = r.stdout.toString().split("\n");
+    expect(r.exitCode).toBe(0);
+    expect(lines.filter((l) => l.startsWith("ARG="))).toEqual(["--standalone", ...args].map((a) => `ARG=${a}`));
+    expect(lines).toContain("NEWER=1");
+    expect(lines).toContain(`PWD=${cwd}`);
+    // The second start records the person's own values, not the client's.
+    expect(lines).toContain("IRL_ORIGINAL_XDG_DATA_HOME=/own data");
+    expect(r.stdout.toString()).not.toContain("IRL_UPDATED");
+    // It runs once, before the person's variables are cleared, reads nothing that was typed, and leaves the output alone.
+    expect(calls()).toBe("--auto [/own data]\n");
+    expect(r.stderr.toString()).toBe("said\n");
+  });
+
+test.skipIf(!posix)("D-64: whatever the update ends with, the installed version starts, and the update runs once", () => {
+  for (const script of ["exit 0", "exit 1", "kill -9 $$"]) {
+    const { home, irl, calls } = updatable(script);
+    const r = Bun.spawnSync(["sh", irl], { env: { PATH: "/usr/bin:/bin", HOME: home } });
+    expect(r.exitCode, script).toBe(0);
+    expect(r.stdout.toString(), script).toStartWith("ARG=--standalone\n");
+    expect(r.stdout.toString(), script).not.toContain("NEWER");
+    expect(calls(), script).toBe("--auto [unset]\n");
+  }
+});
+
+test.skipIf(!posix)("D-64: a subcommand, --version and OpenCode's own update never start an update", () => {
+  const { home, irl, calls } = updatable(REPLACE);
+  for (const args of [["run", "go"], ["mini"], ["mcp", "list"], ["acp"], ["serve"], ["models"], ["--version"], ["--help"], ["update"], ["upgrade"]]) {
+    const r = Bun.spawnSync(["sh", irl, ...args], { env: { PATH: "/usr/bin:/bin", HOME: home, IRL_UPDATED: "own" } });
+    expect(r.stdout.toString()).not.toContain("IRL_UPDATED");
+  }
+  expect(calls()).toBe("");
+});
+
+for (const shell of posix ? SHELLS : [])
+  test(`D-64: with ${shell.join(" ")}, Ctrl+C skips the update and the installed version starts`, async () => {
+    const { home, irl } = updatable("echo ready; exec sleep 20");
+    // Detached, so that the signal reaches this group alone, as a terminal sends it to all of its programs.
+    const child = Bun.spawn([...shell, irl], { env: { PATH: "/usr/bin:/bin", HOME: home }, stdout: "pipe", stderr: "pipe", detached: true });
+    await child.stderr.getReader().read();
+    process.kill(-child.pid, "SIGINT");
+    expect(await new Response(child.stdout).text()).toStartWith("ARG=--standalone\n");
+    expect(await child.exited).toBe(0);
+  });
 
 const QUESTION = "This folder holds OpenCode plugins that would run with your rights. Start IRL Agent anyway? [y/N]";
 
