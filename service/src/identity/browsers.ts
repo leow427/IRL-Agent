@@ -5,7 +5,7 @@ import { appendAudit, type AuditActor } from "../records/audit";
 import { recordSecurityEvent } from "../records/security-events";
 import { CODE_TTL_MS } from "./codes";
 import { DEVICE_IDLE_EXPIRY_MS, type DeviceRow } from "./devices";
-import { normalizeStudentId } from "./student-id";
+import { hashStudentId, normalizeStudentId } from "./student-id";
 import { generateOneTimeCode, hashToken, normalizeOneTimeCode } from "./tokens";
 import { findActiveUserByStudentId, getUser, type UserRow } from "./users";
 
@@ -44,25 +44,29 @@ function signInWithCode(ctx: ServiceContext, typed: string): string | null {
   });
 }
 
-/** The page's own count in the enrollment limiter, whose other keys are hashes. */
+/** The page's own counts in the enrollment limiter: this one of all failures, and one for each student ID. */
 const PAGE_KEY = "booking page";
 
 /**
- * D-63. The limit is the one of laptop sign-ins with a count of its own, so that guesses on a public page never pause
- * laptops. It counts failures only: without a second factor there is nothing to guess for an ID that works.
+ * D-63. The limits are those of laptop sign-ins with counts of their own, so that guesses on a public page never pause
+ * laptops. The one for the whole page counts failures only, so that a room full of people can sign in at once.
  */
 function signInWithStudentId(ctx: ServiceContext, typed: string): string | null {
   const studentId = normalizeStudentId(typed);
   if (studentId === null) return null;
   const now = ctx.clock.now();
   const since = now - ctx.settings.get("enroll.window_minutes") * 60_000 + 1;
-  if (ctx.enrollmentLimiter.attempts(PAGE_KEY, since).count >= ctx.settings.get("enroll.service_max_failures"))
+  const idKey = `${PAGE_KEY} ${hashStudentId(ctx.studentIdKey, studentId)}`;
+  const reached = (key: string, max: number) => ctx.enrollmentLimiter.attempts(key, since).count >= max;
+  if (reached(PAGE_KEY, ctx.settings.get("enroll.service_max_failures")) || reached(idKey, ctx.settings.get("enroll.id_max_failures")))
     throw new ApiError("enrollment_rate_limited", "Too many sign-in attempts with a student ID. Try again later, or use a code: type /browser in IRL Agent.");
+  // Also when it works: each sign-in is stored and audited, and anyone may repeat one with an ID that they know.
+  ctx.enrollmentLimiter.recordAttempt(idKey, now);
   const user = findActiveUserByStudentId(ctx, studentId);
   // Admins need no code here, unlike on a laptop: the page has no admin functions.
   if (user && !user.require_code) return ctx.db.transaction(() => startSession(ctx, user.id, null));
   ctx.enrollmentLimiter.recordAttempt(PAGE_KEY, now);
-  if (!user) recordSecurityEvent(ctx.db, ctx.clock, "browser_no_match", null);
+  recordSecurityEvent(ctx.db, ctx.clock, user ? "browser_code_missing" : "browser_no_match", user?.id ?? null);
   return null;
 }
 

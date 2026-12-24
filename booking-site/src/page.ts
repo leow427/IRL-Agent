@@ -49,7 +49,7 @@ export const signInPage = (base: string, problem?: string, withCode = false) =>
 <h2>Book the lab's machine</h2>
 <form method="post" action="${base}/sign-in">
 <label for="student-id">Student ID</label>
-<input id="student-id" name="student_id" required maxlength="40" inputmode="numeric" pattern="\\s*[0-9]{5,12}\\s*" title="5 to 12 digits" autocomplete="username">
+<input id="student-id" name="student_id" required maxlength="40" inputmode="numeric" pattern="\\s*[0-9]{5,12}\\s*" title="5 to 12 digits" autocomplete="off">
 <button type="submit">Sign in</button>
 </form>
 <details${withCode ? html` open` : ""}>

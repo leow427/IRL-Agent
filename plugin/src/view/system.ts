@@ -18,6 +18,7 @@ export const SECURITY_EVENT_TEXT: Record<SecurityEventType, (name: string, detai
   enroll_rate_limited: (_, { scope }) =>
     `Sign-ins paused after too many attempts${scope === "service" ? ", for everyone" : scope === "id" ? ", for one student ID" : ""}.`,
   browser_no_match: () => "Sign-in to the booking page refused: the student ID matched no account.",
+  browser_code_missing: (name) => `Sign-in to the booking page refused for ${name}: this account needs a one-time code.`,
 };
 
 function eventSentence(e: Events[number], names: ReadonlyMap<number, string> | null): string {

@@ -152,8 +152,33 @@ test("a person who wants codes for new devices needs one for a browser, and an a
   setRequireCode(t.ctx, a.user.id, true, SETUP);
   expect(signInBrowser(t.ctx, "0000001")).toBeNull();
   expect(browserUser(t.ctx, signIn(a.device.id))?.id).toBe(a.user.id);
+  // Admins see whose student ID was tried.
+  expect(listSecurityEvents(t.ctx.db, { limit: 5 })).toMatchObject([{ type: "browser_code_missing", user_id: a.user.id }]);
   const admin = seedUser(t.ctx, { studentId: "0000002", role: "admin" });
   expect(browserUser(t.ctx, signInBrowser(t.ctx, "0000002")!)?.id).toBe(admin.id);
+});
+
+test("a person who starts to want codes signs out the browsers that needed only the student ID", () => {
+  const a = person();
+  const [byId, byCode] = [signInBrowser(t.ctx, "0000001")!, signIn(a.device.id)];
+  setRequireCode(t.ctx, a.user.id, false, SETUP);
+  expect(browserUser(t.ctx, byId)?.id).toBe(a.user.id);
+  setRequireCode(t.ctx, a.user.id, true, SETUP);
+  expect(browserUser(t.ctx, byId)).toBeNull();
+  expect(browserUser(t.ctx, byCode)?.id).toBe(a.user.id);
+});
+
+test("one student ID signs in a few browsers in a row and no more, on the page only", () => {
+  const a = person();
+  person("Person B", "0000002");
+  const allowed = t.ctx.settings.get("enroll.id_max_failures");
+  for (let i = 0; i < allowed; i++) expect(signInBrowser(t.ctx, "0000001")).not.toBeNull();
+  expect(() => signInBrowser(t.ctx, "0000001")).toThrow("Too many sign-in attempts");
+  expect(countBrowsers(t.ctx, a.user.id)).toBe(allowed);
+  expect(signInBrowser(t.ctx, "0000002")).not.toBeNull();
+  expect(enroll(t.ctx, { student_id: "0000001", device_name: "laptop", platform: "macos" }).user.id).toBe(a.user.id);
+  t.clock.advance(WINDOW_MS);
+  expect(signInBrowser(t.ctx, "0000001")).not.toBeNull();
 });
 
 test("guessing student IDs pauses the page's sign-ins with an ID, and neither codes nor laptops", () => {
@@ -172,8 +197,9 @@ test("guessing student IDs pauses the page's sign-ins with an ID, and neither co
 });
 
 test("laptop sign-ins that are paused do not pause the page, and people who sign in do not use up its limit", () => {
-  person();
-  for (let i = 0; i < t.ctx.settings.get("enroll.service_max_failures"); i++) expect(() => enroll(t.ctx, { student_id: String(7_000_000 + i), device_name: "laptop", platform: "macos" })).toThrow();
-  expect(() => enroll(t.ctx, { student_id: "0000001", device_name: "laptop", platform: "macos" })).toThrow("Too many enrollment attempts");
-  for (let i = 0; i <= t.ctx.settings.get("enroll.service_max_failures"); i++) expect(signInBrowser(t.ctx, "0000001")).not.toBeNull();
+  const limit = t.ctx.settings.get("enroll.service_max_failures");
+  for (let i = 0; i <= limit; i++) seedUser(t.ctx, { studentId: String(1_000_000 + i) });
+  for (let i = 0; i < limit; i++) expect(() => enroll(t.ctx, { student_id: String(7_000_000 + i), device_name: "laptop", platform: "macos" })).toThrow();
+  expect(() => enroll(t.ctx, { student_id: "1000000", device_name: "laptop", platform: "macos" })).toThrow("Too many enrollment attempts");
+  for (let i = 0; i <= limit; i++) expect(signInBrowser(t.ctx, String(1_000_000 + i))).not.toBeNull();
 });

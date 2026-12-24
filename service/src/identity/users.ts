@@ -163,6 +163,8 @@ export function setRequireCode(ctx: ServiceContext, userId: number, enabled: boo
   return ctx.db.transaction(() => {
     requireActiveUser(ctx.db, userId);
     ctx.db.run("UPDATE users SET require_code = ? WHERE id = ?", enabled ? 1 : 0, userId);
+    // Someone else may have signed them in with the student ID, which can be the reason for the change (D-63).
+    if (enabled) ctx.db.run("DELETE FROM browser_sessions WHERE user_id = ? AND device_id IS NULL", userId);
     appendAudit(ctx.db, ctx.clock, { actor, action: "require_code.changed", targetKind: "user", targetId: String(userId), details: { enabled } });
     return getUser(ctx.db, userId)!;
   });

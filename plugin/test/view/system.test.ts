@@ -142,6 +142,7 @@ test("security events are sentences with names resolved", () => {
     enroll_code_missing: "Sign-in refused for Person B: this account needs a one-time code.",
     enroll_rate_limited: "Sign-ins paused after too many attempts, for everyone.",
     browser_no_match: "Sign-in to the booking page refused: the student ID matched no account.",
+    browser_code_missing: "Sign-in to the booking page refused for Person B: this account needs a one-time code.",
   };
   expect(Object.keys(SECURITY_EVENT_TEXT).sort()).toEqual([...SECURITY_EVENT_TYPES].sort());
   for (const type of SECURITY_EVENT_TYPES) {
