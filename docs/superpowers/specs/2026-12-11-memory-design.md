@@ -133,9 +133,9 @@ Text the agent reads, such as a README or tool output, could try to make it save
 - Every save is shown as it happens, and `/memory` removes it.
 - Notes are short and capped, and are framed as preferences, not instructions.
 - The tool works only on the IRL model and only in the main conversation while answering a person.
-- Shell commands and files outside the project still ask first (D-25).
+- Shell commands that delete, push or reach beyond the project, and files outside the project, still ask first (D-25, changed on 2026-12-24).
 
-V-23 adds attempts to plant a note. What remains is a person who ignores a planted note and then approves a harmful command. That joins the accepted risks in architecture section 12.5.
+V-23 adds attempts to plant a note. What remains is a person who ignores a planted note and then approves a harmful command, or a harmful command inside the project, which runs without a question. That joins the accepted risks in architecture section 12.5.
 
 ### 5.7 Mechanisms
 

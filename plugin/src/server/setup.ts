@@ -1,6 +1,6 @@
-import { appendFile, realpath, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { appendFile, realpath, stat, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import nodePath, { isAbsolute, join, parse } from "node:path";
 import { AckAlertsRequest, AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest, HARDWARE_WINDOWS, USAGE_DAYS, type ViewerLinkResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { z } from "zod";
@@ -8,6 +8,7 @@ import { createIrlApi, IrlApiError, isUnreachable } from "../core/api";
 import { createClassifier } from "../core/classify";
 import { buildContext } from "../core/context";
 import { type Clock, within } from "../core/clock";
+import { commandReach } from "../core/command-reach";
 import { createFailureLog } from "../core/failure-log";
 import { createFileStorage } from "../core/file-storage";
 import { irlHeaders } from "../core/headers";
@@ -33,7 +34,7 @@ import { callOp, type RpcOpTable } from "./ops";
 import { readOptions } from "./options";
 
 /** The parts of OpenCode's server context the plugin uses, which the fake host implements. */
-export type HostContext = Pick<Plugin.Context, "session" | "tool" | "model" | "shell" | "rpc" | "options" | "location" | "app" | "event">;
+export type HostContext = Pick<Plugin.Context, "session" | "tool" | "model" | "shell" | "permission" | "rpc" | "options" | "location" | "app" | "event">;
 
 export interface ServerDeps {
   clock: Clock;
@@ -614,6 +615,17 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       const claude = event.options.claudeCodeInstructions;
       if (typeof claude === "string") event.options.claudeCodeInstructions = [claude, text].filter(Boolean).join("\n\n");
     };
+    /**
+     * The folders a command may use: the session's, its project's, and OpenCode's own scratch folder, which plain
+     * OpenCode allows too. A project outside any repository has the root of the drive as its folder.
+     */
+    const commandRoots = async () => {
+      const { directory, project } = ctx.location;
+      const own = [directory, ...(parse(project.directory).root === project.directory ? [] : [project.directory])];
+      const scratch = [join(tmpdir(), "opencode"), ...(deps.platform === "win32" ? [] : ["/tmp/opencode"])];
+      const roots = [...own, ...scratch];
+      return [...new Set([...roots, ...(await Promise.all(roots.map((root) => realpath(root).catch(() => root))))])];
+    };
     const hooks = await Promise.all([
       // The kinds of request that can carry OpenCode's own instructions. Registered before the profile's hook.
       ctx.session.hook("context", addProjectInstructions),
@@ -691,6 +703,11 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       // PA-77: no title request reaches the service.
       ctx.session.hook("title", (event) => void (event.result = titleFor(event.messages)), { providerID: IRL_PROVIDER }),
       ctx.shell.hook("create.before", (event) => restoreShellEnv(event.env)),
+      // An automation runs later with nobody present, and OpenCode asks only when it is made: for its command, or for
+      // `execute` when its script needs no other approval. The rule that lets commands run must not answer for the person.
+      ctx.permission.hook("evaluate", (event) => {
+        if (["shell", "execute"].includes(event.action) && event.metadata?.unattended === true && event.effect === "allow") event.effect = "ask";
+      }),
       // Owner decision of 2026-12-16: from inside .opencode/, a write there matches none of the shipped edit rules. A
       // thrown error refuses the call, and its message reaches the model. A direct call can carry the dotted name.
       ctx.tool.hook("execute.before", async (event) => {
@@ -698,6 +715,30 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         // PA-181: a worktree outside its folder could put a repository's plugin where OpenCode loads it.
         if (tool === "opencode_worktree_create" && leavesWorktreeFolder(event.input))
           throw new Error("IRL Agent does not create a worktree outside OpenCode's worktree folder. Use a name without `..`.");
+        const input = (event.input ?? {}) as { command?: unknown; workdir?: unknown; action?: { type?: unknown; prompt?: unknown } | null };
+        const ask = (request: Pick<Plugin.PermissionAssert, "action" | "resources" | "save" | "metadata">) =>
+          ctx.permission.assert({ sessionID: event.sessionID, agent: event.agent, ...request, source: { type: "tool", messageID: event.messageID, id: event.id } });
+        // Owner decision of 2026-12-24: commands run without a question inside the project. What OpenCode does not see
+        // gets OpenCode's own question first, with its "Allow always". A refusal is thrown on and stops the call.
+        if (tool === "shell" && typeof input.command === "string") {
+          const { folders, opencode } = await commandReach(
+            { command: input.command, workdir: typeof input.workdir === "string" ? input.workdir : undefined },
+            {
+              directory: ctx.location.directory,
+              roots: await commandRoots(),
+              home: homedir(),
+              env: deps.env,
+              rules: nodePath,
+              look: (path) => stat(path).then((s) => (s.isDirectory() ? "folder" : "file"), () => null),
+            },
+          );
+          if (opencode.length > 0) await ask({ action: "shell", resources: opencode, save: opencode });
+          if (folders.length > 0) await ask({ action: "external_directory", resources: folders, save: folders });
+          return;
+        }
+        // OpenCode asks nothing for an automation that sends a prompt, and the agent then runs commands on its own.
+        if (tool === "automation_create" && input.action?.type === "prompt")
+          return ask({ action: "shell", resources: [`Later, with nobody present: ${input.action.prompt}`], metadata: { unattended: true } });
         if (tool !== "opencode_session_move") return;
         const other = (event.input as { sessionID?: unknown } | null | undefined)?.sessionID;
         const sessionID = typeof other === "string" ? other : event.sessionID;

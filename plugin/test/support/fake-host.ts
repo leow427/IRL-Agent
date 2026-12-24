@@ -7,9 +7,9 @@ type ModelInfo = Plugin.ModelInfo;
 type ListedTool = Plugin.ListedTool;
 
 /** The parts of OpenCode's server context the plugin uses, from the local declarations of the 2.5.1 API (PA-101). */
-export type FakeHostContext = Pick<Ctx, "session" | "tool" | "model" | "shell" | "rpc" | "options" | "location" | "app" | "event">;
+export type FakeHostContext = Pick<Ctx, "session" | "tool" | "model" | "shell" | "permission" | "rpc" | "options" | "location" | "app" | "event">;
 
-type Hook = { domain: "session" | "tool" | "shell"; name: string; callback: (event: any) => Promise<void> | void; providerID?: string };
+type Hook = { domain: "session" | "tool" | "shell" | "permission"; name: string; callback: (event: any) => Promise<void> | void; providerID?: string };
 
 export interface FakeHostOptions {
   options?: Ctx["options"];
@@ -31,6 +31,8 @@ export function createFakeHost(opts: FakeHostOptions = {}) {
   const rpcEvents: Array<{ id: string; name: string; data: unknown }> = [];
   let models: ModelInfo[] = structuredClone(opts.models ?? []);
   let reloads = 0;
+  const asked: Plugin.PermissionAssert[] = [];
+  let refusal: Error | null = null;
   const subscribers = new Set<{ types?: readonly string[]; push(e: Plugin.OpenCodeEvent): void }>();
 
   const registration = (remove: () => void): Plugin.Registration => ({ dispose: async () => remove() });
@@ -88,6 +90,13 @@ export function createFakeHost(opts: FakeHostOptions = {}) {
         })()) as Ctx["event"]["subscribe"],
     },
     shell: { hook: ((name: string, callback: Hook["callback"]) => addHook("shell", name, callback)) as Ctx["shell"]["hook"] },
+    permission: {
+      hook: ((name: string, callback: Hook["callback"]) => addHook("permission", name, callback)) as Ctx["permission"]["hook"],
+      assert: async (input) => {
+        asked.push(input);
+        if (refusal) throw refusal;
+      },
+    },
     rpc: {
       register: (async (definition: { id: string }, handlers: Record<string, (input: any, context: any) => Promise<unknown>>) => {
         const entry = { id: definition.id, handlers };
@@ -168,6 +177,16 @@ export function createFakeHost(opts: FakeHostOptions = {}) {
     /** Makes models available, as a provider becoming available does (F-11). */
     setModels: (next: ModelInfo[]) => void (models = structuredClone(next)),
     reloads: () => reloads,
+    /** The effect that the plugin leaves on a permission OpenCode has evaluated. */
+    async evaluate(event: Omit<Plugin.PermissionEvaluation, "sessionID">) {
+      const evaluation = { sessionID: "ses_1", ...event };
+      await fire("permission", "evaluate", evaluation);
+      return evaluation.effect;
+    },
+    /** The permissions that the plugin asked for. */
+    asked: () => asked,
+    /** Every later permission is refused with this error. */
+    refuse: (error: Error) => void (refusal = error),
     addSession: (s: SessionInfo) => void sessions.set(s.id, s),
     /** Calls a registered RPC method as the TUI part would. */
     async rpcCall(id: string, method: string, input: unknown): Promise<unknown> {

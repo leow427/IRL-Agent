@@ -803,9 +803,18 @@ Proposed (D-25).
 | Web search | Off by default | It sends queries to outside search services. |
 | Fetching a web page | Ask first | The address goes to an outside server, and the page can steer the agent. |
 | Pairing OpenCode's server with another device | Refused | It would open the local server to others (section 9.5). |
-| Shell commands | Ask first | A local model makes more mistakes than a frontier one. |
-| Files outside the project folder | Ask first | Same reason. |
+| Shell commands in the project | Run without a question | A question before every command interrupts the work, and people then approve without reading. |
+| Shell commands that delete, push, use administrator rights, name a web address or touch `.opencode` | Ask first | A local model makes more mistakes than a frontier one, and these are hard to undo or reach beyond the project. |
+| Files outside the project folder, also in a shell command | Ask first | Same reason. |
 | Files inside a `.opencode/` folder | Ask first before an edit | A plugin written there runs with the person's rights (section 9.7). |
+
+**Shell commands.** The owner decided on 2026-12-24 that commands in the project run without a question. Release 0.6.2 will be the first with this change. Up to release 0.6.1, every shell command asks first. Three parts work together:
+
+- **The shipped rules.** One rule allows every command, and the rules after it ask before the exceptions. They cover `rm` and its Windows counterparts, `find -delete` and `--delete`, the `git` commands that discard work, `git push`, `sudo` and `runas`, an address with `://`, programs that contact another computer (`curl`, `wget`, `ssh`, `scp`, `rsync` to a host and their PowerShell counterparts), and any mention of `.opencode`. The `git` commands are `clean`, `reset --hard`, `restore`, a forced `checkout` or `switch`, `checkout` with `--` or `.`, `branch -D`, and `stash drop` and `clear`. `git checkout <file>` without `--` looks like a change of branch and does not ask. OpenCode matches each command of a line on its own, so `npm test && rm -rf build` asks.
+- **The question for other folders.** OpenCode looks only at the folder a command starts in and at its `cd`. The client's plugin therefore also reads the paths in the command, and in a command that is passed to another shell. For a path outside the session's folder and its project it asks OpenCode's own question for that folder, whose "Always allow" lasts for the project. The scratch folder of OpenCode and the devices in `/dev` need no question. The plugin also asks before a command that runs inside a `.opencode/` folder, because the shipped rules see neither its start folder nor its `cd`.
+- **Automations.** An OpenCode automation runs later, with nobody present. The plugin makes OpenCode ask once when the agent creates one, whether it stores a command, a script or a prompt. The commands that a prompt then leads to follow the same rules as any other.
+
+These rules read the text of a command. They guard against mistakes and are not a sandbox. A script or program that a command starts can still delete files, reach the network and use other folders without a question, and so can a command that hides a path in a variable. The second and third part need the client's plugin. If it does not load, the IRL model does not work, and with another model only the shipped rules apply. A person who wants a question before every command sets it as `docs/runbooks/client-settings.md` describes.
 
 The permission settings are defaults, and a person can relax them on their own machine. A person's own `opencode.json` can loosen the client's rules on that person's laptop. Its permission rules for an agent come after the shared rules of the shipped file, and its policies come before the shipped ones, so it can also allow pairing. This is accepted, because the client is not trusted (section 4.5): the service enforces its own limits whatever the client's configuration says. For the default model, web search, the `experimental` settings and the permission rules shared by every agent, the shipped file is read last and wins.
 
@@ -850,7 +859,7 @@ A stolen key works only from makerspace Wi-Fi, and the person or an admin can re
 
 The agent can run commands on the laptop. Text that it reads, such as a README or a web page, can attempt to steer it.
 
-The defaults that ask before shell commands are the main safeguard (section 9.3). The client never places the device key in the model's context. A link in a repository can still lead the agent to it ("Limits that remain" below).
+The questions before the commands that do the most harm are the main safeguard (section 9.3). Other commands in the project run without one, which the owner accepted on 2026-12-24. The client never places the device key in the model's context. A link in a repository can still lead the agent to it ("Limits that remain" below).
 
 **Project and Claude Code configuration.** The launcher keeps most project configuration out of the client (section 9.4).
 
@@ -867,7 +876,7 @@ The launcher therefore looks for them before it opens the full client. Commands 
 The shipped configuration therefore asks before any edit to a path inside `.opencode/` (section 9.3).
 
 - **Rules.** Two `edit` rules, for `.opencode/*` and `*/.opencode/*`, come after the other shared permission rules.
-- **Tools.** The tools that write a file the agent names ask for the `edit` permission, among them edit, write, patch and the file writes of code the agent runs. Shell commands have their own question (section 9.3).
+- **Tools.** The tools that write a file the agent names ask for the `edit` permission, among them edit, write, patch and the file writes of code the agent runs. A shell command that names `.opencode` has its own question (section 9.3).
 - **New worktrees.** OpenCode's tool that creates a worktree checks out files without asking, in a folder of its own. A name with `..` would place the checkout elsewhere, such as in `.opencode/plugins/`, so the client's plugin refuses such a name.
 - **Paths.** The tools give the path relative to the session's working folder, resolved without following links, or the full path when it is outside the project. From a working folder outside `.opencode/`, the rules therefore match plain, `./`, `../` and full paths. On macOS and Windows they also match other cases, such as `.OpenCode/`.
 - **Session moves.** OpenCode lets the agent move a session to another folder, and from inside `.opencode/` a path no longer names that folder. The client's plugin therefore refuses a move into an `.opencode/` folder, including through a link. Other moves work as before.
@@ -876,6 +885,7 @@ The shipped configuration therefore asks before any edit to a path inside `.open
 
 **Limits that remain.**
 
+- A shell command in the project runs without a question, and so does what it starts, such as a script of the repository or the install step of a package. Text that steers the agent can therefore cause harm that no rule sees (section 9.3).
 - A plugin that reaches those folders while the client runs, by any route other than an edit the rules match, loads without a question.
 - The edit rules do not match a path that reaches `.opencode/` through a link, such as `lnk/plugins/x/tui.js` where `lnk` points at `.opencode/`.
 - When a person starts `irl` inside an `.opencode/` folder, paths are relative to that folder, so the edit rules do not match there.
@@ -1142,7 +1152,7 @@ This design collects no conversation content in normal operation, keeps all code
 | The entry point is compromised. | It sees only encrypted bytes and holds no service credential. | It can drop traffic. |
 | Another device on the Wi-Fi, or a web page, tries to reach the client's local server on a laptop. | The local server listens on loopback only and requires its password (V-16). | A flaw in OpenCode's local server. |
 | The DNS account or token is stolen. | Two-factor sign-in on the DNS account. The token is limited to the challenge record. The attacker would still need to be on makerspace Wi-Fi. | A forged certificate used from inside the Wi-Fi. |
-| Text in a repository or web page steers the agent on a laptop. | The client asks before shell commands and other risky actions. The client never places the device key in the model's context. | A person who approves a harmful command. A link in a repository that leads the agent's `read` tool to a private file (section 9.7). |
+| Text in a repository or web page steers the agent on a laptop. | The client asks before a command that deletes, pushes, uses administrator rights, names a web address or names a folder outside the project, and before other risky actions (section 9.3). The client never places the device key in the model's context. | A harmful command inside the project, or a script it starts, which runs without a question. A person who approves a harmful command. A link in a repository that leads the agent's `read` tool to a private file (section 9.7). |
 | Someone uses the model for harmful or off-policy work. | The rules are shown at first sign-in. Every turn is named, in the lab, and on a calendar that everyone sees. | No technical detection, by decision D-07. A turn taken through an impostor's enrollment carries the wrong name (section 12.5). |
 | The database or a backup is stolen. | It holds no passwords and no conversation content. Device keys and one-time codes are stored as hashes, and student IDs as keyed hashes. Backups are encrypted with a key kept elsewhere. | Names, usage history and profile files. A stolen disk also exposes the stored secrets, and the student IDs can then be recovered (section 11.7). |
 
@@ -1516,7 +1526,7 @@ V-07, V-08 and V-10 are withdrawn and keep their rows.
 | D-22 | The model is selected by a benchmark on the workstation. Superseded by D-49. | Superseded | 7.3 |
 | D-23 | Staff devices use one hostname, set in the client's shipped configuration. DNS points it at the address that the current path uses, and at the workstation's makerspace address after the move. | Proposed | 6.4 |
 | D-24 | The installer adds a shortcut that opens the browser interface. The desktop app is deferred. Superseded by D-37. | Superseded | 15.8 |
-| D-25 | The client starts on the IRL model and asks before running shell commands. Other providers stay available (D-44). | Proposed | 9.3 |
+| D-25 | The client starts on the IRL model. Shell commands in the project run without a question, and those that delete, push, use administrator rights, or reach the web or another folder ask first. Other providers stay available (D-44). | Proposed. The rule for shell commands is Confirmed (2026-12-24). | 9.3 |
 | D-26 | Client releases are signed, and the service can refuse clients that are too old. On macOS and Linux the installer offers once to add `irl` to the `PATH`. | Proposed. The offer is Confirmed. | 9.4 |
 | D-27 | Backups are encrypted with a key that is not kept on the workstation. A backup made by hand leaves that morning's in place until the next night's run, and a backup with a broken audit chain can be restored with an explicit option. | Proposed. The rules on backups by hand and on a broken chain are Confirmed. | 11.6 |
 | D-28 | The audit log is tamper-evident. | Proposed | 8.4 |
