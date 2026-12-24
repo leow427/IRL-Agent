@@ -5,6 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import type { Clock } from "../../service/src/clock";
+import { normalizeStudentId } from "../../service/src/identity/student-id";
 import { PAGE_JS, STYLE_CSS } from "./assets";
 import { bookingPage, messagePage, signInPage, type Chosen } from "./page";
 import type { Relay } from "./relay";
@@ -14,6 +15,8 @@ const COOKIE = "irl_booking";
 const COOKIE_SECONDS = 30 * 86_400;
 /** Requests that reach the workstation, from one address in one minute. A lab may share one address. */
 export const ASKS_PER_MINUTE = 120;
+/** Wrong student IDs from one address in 15 minutes. Below the workstation's limit for the whole page, which one visitor could use up. */
+export const REFUSED_IDS = 20;
 
 const HEADERS = {
   "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -25,7 +28,9 @@ const HEADERS = {
 
 const OFFLINE = "The lab's machine cannot be reached right now, so nothing was changed. Try again in a few minutes.";
 const NO_ANSWER = "The lab's machine did not answer in time. Check your bookings before you try again.";
+const BAD_ID = "That student ID does not work here. Check it for a typing mistake. If your account asks for a code on new devices, use a code instead.";
 const BAD_CODE = "That code does not work. Check it for a typing mistake. Only the newest code works, once and for 10 minutes. Type /browser in IRL Agent for a new one.";
+const TOO_MANY_IDS = "Too many wrong student IDs came from your network. Try again in 15 minutes, or use a code instead.";
 const TOO_MANY = "Too many requests came from your network. Wait a minute and try again.";
 const STILL_KNOWN = "This browser is signed out, but the lab's machine did not confirm it. To be sure, type /browser in IRL Agent and sign your browsers out there.";
 /** After a change, on a page that cannot show the bookings: it claims nothing, because anyone can write that address. */
@@ -45,20 +50,26 @@ export function createSite(opts: { url: string; keySha256: string; relay: Relay;
     for (const [name, value] of Object.entries(HEADERS)) c.header(name, value);
   });
 
-  const counts = new Map<string, number>();
-  let minute = 0;
-  /** The proxy adds the address that it saw at the end, so a visitor cannot write that entry. */
-  function tooMany(c: Context): boolean {
-    const now = Math.floor(clock.now() / 60_000);
-    if (now !== minute) counts.clear();
-    minute = now;
-    const address = c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim() ?? "";
-    // One IPv6 connection has 64 bits of addresses of its own, so only the first half of an address counts.
-    const from = address.includes(".") ? address : address.split("::")[0]!.split(":").slice(0, 4).join(":");
-    const n = (counts.get(from) ?? 0) + 1;
-    counts.set(from, n);
-    return n > ASKS_PER_MINUTE;
+  /** Adds to the count of the visitor's address, which starts again with each window of time, and returns it. */
+  function counter(windowMs: number): (c: Context, add: number) => number {
+    const counts = new Map<string, number>();
+    let current = 0;
+    return (c, add) => {
+      const window = Math.floor(clock.now() / windowMs);
+      if (window !== current) counts.clear();
+      current = window;
+      // The proxy adds the address that it saw at the end, so a visitor cannot write that entry.
+      const address = c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim() ?? "";
+      // One IPv6 connection has 64 bits of addresses of its own, so only the first half of an address counts.
+      const from = address.includes(".") ? address : address.split("::")[0]!.split(":").slice(0, 4).join(":");
+      const n = Math.max(0, (counts.get(from) ?? 0) + add);
+      counts.set(from, n);
+      return n;
+    };
   }
+  const asks = counter(60_000);
+  const refusedIds = counter(15 * 60_000);
+  const tooMany = (c: Context) => asks(c, 1) > ASKS_PER_MINUTE;
 
   const cookie = { httpOnly: true, sameSite: "Lax", path: home, secure: protocol === "https:" } as const;
   const signOut = (c: Context) => void deleteCookie(c, COOKIE, cookie);
@@ -108,15 +119,21 @@ export function createSite(opts: { url: string; keySha256: string; relay: Relay;
 
   app.post("/sign-in", ...form, async (c) => {
     if (tooMany(c)) return c.html(signInPage(base, TOO_MANY), 429);
-    const answer = await askSession({ type: "sign_in", code: (await field(c, "code")).slice(0, 40) });
+    const [id, code] = [await field(c, "student_id"), await field(c, "code")];
+    // The workstation takes a student ID in either field.
+    const isId = normalizeStudentId(id || code) !== null;
+    // Counted before the workstation is asked and taken back unless it says no, so that guesses sent at once count too.
+    if (isId && refusedIds(c, 1) > REFUSED_IDS) return c.html(signInPage(base, TOO_MANY_IDS), 429);
+    const answer = await askSession({ type: "sign_in", code: (id || code).slice(0, 40) });
+    if (isId && answer.type !== "signed_out") refusedIds(c, -1);
     if (answer.type === "signed_in") {
       setCookie(c, COOKIE, answer.session, { ...cookie, maxAge: COOKIE_SECONDS });
       return c.redirect(home, 303);
     }
-    if (answer.type === "signed_out") return c.html(signInPage(base, BAD_CODE), 401);
+    if (answer.type === "signed_out") return c.html(id ? signInPage(base, BAD_ID) : signInPage(base, BAD_CODE, true), 401);
     // A code is used up by an answer that got lost, so the person needs to know that a new one may be needed.
-    const problem = answer.type === "refused" ? answer.message : answer.type === "no_answer" ? "The lab's machine did not answer in time. Try the code again, or get a new one with /browser." : OFFLINE;
-    return c.html(signInPage(base, problem), 503);
+    const problem = answer.type === "refused" ? answer.message : answer.type === "offline" ? OFFLINE : `The lab's machine did not answer in time. ${id ? "Try again in a moment." : "Try the code again, or get a new one with /browser."}`;
+    return c.html(signInPage(base, problem, !id), 503);
   });
 
   app.post("/sign-out", ...form, async (c) => {

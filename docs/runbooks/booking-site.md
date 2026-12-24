@@ -17,7 +17,7 @@ This runbook puts the booking page on a server that the lab already rents, and c
 ## Before you start
 
 - **The workstation runs release 0.6.0 or a later one** (`docs/runbooks/upgrades.md`, Part 1). An earlier release refuses to start with the new setting in its configuration. For the same reason, remove the setting before going back to an earlier release.
-- Staff have the client of the same release, because `/browser` is new in it.
+- Staff who want to use a code have a client of release 0.6.0 or later, which has `/browser`. A student ID needs no client.
 - The server runs 64-bit Linux on an Intel or AMD processor (`uname -m` prints `x86_64`) with systemd, and a web server such as Caddy or nginx already serves https on it. For an ARM server (`aarch64`), Step 2 has another command.
 - Choose the public address. Both kinds work:
   - a name of its own, such as `https://book.example.org`
@@ -143,7 +143,7 @@ location ~ ^/book(/|$) {
 
 Check the web server's configuration and reload it (`caddy validate` or `nginx -t`). Do not open port 8790 in the server's firewall.
 
-Expected: `<page-url>` shows `Book the lab's machine` and a field for a code.
+Expected: `<page-url>` shows `Book the lab's machine` and a field for a student ID.
 
 ## Part 3: Connect the workstation
 
@@ -171,8 +171,8 @@ The service needs no firewall rule. It calls the page over https, and the page n
 
 ## Part 4: Check it
 
-1. In a client, type `/browser`. Expected: the address of the page and a code.
-2. Open the address on a phone that is not on the makerspace Wi-Fi, and enter the code. Expected: today's bookings, with your name at the top.
+1. Open the address on a phone that is not on the makerspace Wi-Fi, and sign in with your student ID. Expected: today's bookings, with your name at the top. If your account requires a code for new devices, do item 2 first.
+2. In a client, type `/browser`. Expected: the address of the page and a code. Sign out on the phone, choose `Use a code instead`, and enter the code.
 3. Book a time. Expected: `Booked:` with the day and the times in place of the form, and the same booking under `/book` in the client.
 4. Cancel it on the phone.
 
@@ -191,6 +191,8 @@ The service tries again every 10 seconds. No alert reports a lost connection.
 
 ## Part 5: Update the page
 
+Signing in with a student ID needs a release after 0.6.1 on the workstation, and the page of the same release. A page from before it shows only the field for a code, which then takes a student ID as well.
+
 The page changes only when `booking-site/`, the messages in `shared/src/api/booking-site.ts`, the look that it shares with the managers' dashboard (`service/src/dashboard/assets.ts` and `layout.ts`), or the choices and times that it shares with the client (`plugin/src/view/booking.ts` and `time.ts`) change. When both sides change, install the release on the workstation first. Then repeat Steps 2 and 3, and restart the page.
 
 ```
@@ -208,10 +210,10 @@ A restart signs nobody out. The workstation connects again within about 10 secon
 3. On the server, change `IRL_SITE_KEY_SHA256` in the unit file, then run `sudo systemctl daemon-reload` and `sudo systemctl restart irl-booking-site`.
 4. Repeat Step 7, so that the service reads the new key.
 
-**If someone else had control of the server,** do Part 7 first and set the server up again from nothing. Whoever controlled it may hold the sessions of people who used the page meanwhile. Each of them types `/browser` and chooses to sign their browsers out before the page is used again. Look through the calendar for bookings that nobody made.
+**If someone else had control of the server,** do Part 7 first and set the server up again from nothing. Whoever controlled it may hold the sessions and student IDs of people who used the page meanwhile. Each of them types `/browser` and chooses to sign their browsers out before the page is used again. Look through the calendar for bookings that nobody made.
 
 ## Part 7: Turn it off
 
 Remove `booking_site_url` from the configuration and repeat Step 7. The service makes no more requests to the page, so nothing on it works, and `/browser` says that the page is not set up. On the server, run `sudo systemctl disable --now irl-booking-site`.
 
-After a restore of the database, every browser is signed out, and people sign in again with `/browser`. The key is not part of a backup. On a new workstation, repeat Part 1 and change the hash on the server.
+After a restore of the database, every browser is signed out, and people sign in again. The key is not part of a backup. On a new workstation, repeat Part 1 and change the hash on the server.

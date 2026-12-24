@@ -311,6 +311,20 @@ CREATE TABLE browser_sessions (
 );
 CREATE INDEX browser_sessions_device_id ON browser_sessions (device_id);
 `,
+  // 0014: sign-in to the booking site with a student ID (D-63). Such a browser belongs to the account and to no device.
+  `
+CREATE TABLE browser_sessions_new (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  device_id INTEGER REFERENCES devices(id) ON DELETE CASCADE,
+  last_used_at INTEGER NOT NULL
+);
+INSERT INTO browser_sessions_new SELECT s.token_hash, d.user_id, s.device_id, s.last_used_at FROM browser_sessions s JOIN devices d ON d.id = s.device_id;
+DROP TABLE browser_sessions;
+ALTER TABLE browser_sessions_new RENAME TO browser_sessions;
+CREATE INDEX browser_sessions_user_id ON browser_sessions (user_id);
+CREATE INDEX browser_sessions_device_id ON browser_sessions (device_id);
+`,
 ];
 
 /**

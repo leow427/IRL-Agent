@@ -34,9 +34,9 @@ function makeCopy(file: string, version = MIGRATIONS.length, id = parseInt(idOf(
     raw.run("INSERT INTO viewer_links VALUES (3, 'HASH-OF-A-LINK', 99999999999999)");
     raw.run("INSERT INTO viewer_sessions VALUES ('HASH-OF-A-SESSION', 3, 1)");
   }
-  if (version >= 13) {
+  if (version >= 14) {
     raw.run("INSERT INTO browser_codes VALUES (1, 'HASH-OF-A-BROWSER-CODE', 99999999999999)");
-    raw.run("INSERT INTO browser_sessions VALUES ('HASH-OF-A-BROWSER', 1, 99999999999999)");
+    raw.run("INSERT INTO browser_sessions (token_hash, user_id, device_id, last_used_at) VALUES ('HASH-OF-A-BROWSER', 1, 1, 99999999999999)");
   }
   const db = { get: (q: string) => raw.query(q).get() ?? undefined, run: (q: string, ...p: string[]) => raw.query(q).run(...p), transaction: (fn: () => unknown) => fn() } as unknown as Db;
   for (const action of ["setup.admin_created", "setup.code_issued"] as const) appendAudit(db, { now: () => at0 }, { actor: { kind: "setup" }, action });

@@ -131,7 +131,7 @@ export const PEOPLE_COPY = {
   addRole: "Their role",
   studentId: (name: string) => ({
     title: "Correct the student ID",
-    description: `The right student ID of ${cut(name)}, 5 to 12 digits. The stored one cannot be shown. Their devices stay, and their unused codes are cancelled.`,
+    description: `The right student ID of ${cut(name)}, 5 to 12 digits. The stored one cannot be shown. Their devices stay. Their unused codes are cancelled, and browsers that signed in with a student ID are signed out.`,
   }),
   studentIdSaved: (name: string) => `Saved. ${cut(name)} signs in on a new laptop with this student ID.`,
   rename: { title: "Rename the person", description: "A name of 1 to 80 characters." },

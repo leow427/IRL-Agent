@@ -132,6 +132,8 @@ export function updateUser(ctx: ServiceContext, id: number, patch: { displayName
       // PA-437: the devices stay. A code issued while the account had the other ID ends, since that ID can be a colleague's.
       ctx.db.run("UPDATE users SET student_id_hash = ? WHERE id = ?", hashStudentId(ctx.studentIdKey, studentId), id);
       const codes_removed = ctx.db.run("DELETE FROM enrollment_codes WHERE user_id = ? AND used_at IS NULL", id).changes;
+      // For the same reason, and the person signs in again with the new ID at once.
+      ctx.db.run("DELETE FROM browser_sessions WHERE user_id = ? AND device_id IS NULL", id);
       appendAudit(ctx.db, ctx.clock, { actor, action: "user.student_id_changed", targetKind: "user", targetId: String(id), details: { codes_removed } });
     }
     return getUser(ctx.db, id)!;
@@ -146,6 +148,7 @@ export function disableUser(ctx: ServiceContext, id: number, actor: AuditActor):
     guardAdminChange(ctx.db, user, { disables: true, removesAdmin: user.role === "admin" }, actor);
     ctx.db.run("UPDATE users SET status = 'disabled', disabled_at = ?, student_id_hash = NULL WHERE id = ?", ctx.clock.now(), id);
     ctx.db.run("DELETE FROM devices WHERE user_id = ?", id);
+    ctx.db.run("DELETE FROM browser_sessions WHERE user_id = ?", id);
     ctx.db.run("DELETE FROM enrollment_codes WHERE user_id = ? AND used_at IS NULL", id);
     // Section 5.7: the profile goes with the account.
     deleteProfile(ctx.db, id);
@@ -160,6 +163,8 @@ export function setRequireCode(ctx: ServiceContext, userId: number, enabled: boo
   return ctx.db.transaction(() => {
     requireActiveUser(ctx.db, userId);
     ctx.db.run("UPDATE users SET require_code = ? WHERE id = ?", enabled ? 1 : 0, userId);
+    // Someone else may have signed them in with the student ID, which can be the reason for the change (D-63).
+    if (enabled) ctx.db.run("DELETE FROM browser_sessions WHERE user_id = ? AND device_id IS NULL", userId);
     appendAudit(ctx.db, ctx.clock, { actor, action: "require_code.changed", targetKind: "user", targetId: String(userId), details: { enabled } });
     return getUser(ctx.db, userId)!;
   });

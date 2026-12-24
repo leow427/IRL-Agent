@@ -3,8 +3,9 @@ import { THEME_CSS } from "../../service/src/dashboard/assets";
 import { seedBooking } from "../../service/test/support/sharing-harness";
 import { answerAsk } from "../../service/src/booking-site/answer";
 import { signInBrowser } from "../../service/src/identity/browsers";
+import { seedUser } from "../../service/test/support/harness";
 import { flush } from "../../service/test/support/wait";
-import { ASKS_PER_MINUTE } from "../src/app";
+import { ASKS_PER_MINUTE, REFUSED_IDS } from "../src/app";
 import { PAGE_JS, STYLE_CSS } from "../src/assets";
 import { readEnv } from "../src/main";
 import { bookingPage } from "../src/page";
@@ -190,6 +191,65 @@ test("times of any length do not take the link down", async () => {
   expect(lab.t.logLines.join("\n")).not.toContain("booking_site.unreachable");
   await Promise.all(junk);
   expect((await browser.go("/book")).status).toBe(200);
+});
+
+test("a wrong entry says what to do, with the form that was used open", async () => {
+  const browser = createBrowser(lab);
+  await browser.go("/book");
+  expect(browser.html()).not.toContain("<details open>");
+  await browser.submit("sign-in", { code: "nothing" });
+  expect(browser.text()).toContain("That code does not work.");
+  expect(browser.html()).toContain("<details open>");
+  await browser.submit("sign-in", { student_id: "7000001" });
+  expect(browser.text()).toContain("That student ID does not work here.");
+  expect(browser.html()).not.toContain("<details open>");
+  expect(lab.t.logLines.join()).not.toContain("7000001");
+});
+
+test("wrong student IDs from one address stop that address only, and a code still works there", async () => {
+  const person = lab.t.user("Person A");
+  seedUser(lab.t.ctx, { displayName: "Person B", studentId: "7000099" });
+  const send = async (field: Record<string, string>, by = "203.0.113.5") => {
+    const res = await lab.site.request("/book/sign-in", { method: "POST", headers: { origin: "https://lab.example.org", "x-forwarded-for": by }, body: new URLSearchParams(field) });
+    return [res.status, await res.text()] as const;
+  };
+  for (let i = 0; i < REFUSED_IDS; i++) expect((await send({ student_id: String(7_000_000 + i) }))[0]).toBe(401);
+  const [status, html] = await send({ student_id: "7000099" });
+  expect(status).toBe(429);
+  expect(html).toContain("Too many wrong student IDs came from your network. Try again in 15 minutes, or use a code instead.");
+  // The workstation takes a student ID in the other field too.
+  expect((await send({ code: "7000099" }))[0]).toBe(429);
+  expect((await send({ code: lab.code(person.device.id) }))[0]).toBe(303);
+  expect((await send({ student_id: "7000099" }, "203.0.113.6"))[0]).toBe(303);
+  // One address stays below the workstation's limit for the whole page.
+  expect(REFUSED_IDS).toBeLessThan(lab.t.ctx.settings.get("enroll.service_max_failures") / 2);
+  lab.t.clock.advance(15 * 60_000);
+  await flush();
+  expect((await send({ student_id: "7000099" }))[0]).toBe(303);
+});
+
+test("wrong student IDs sent all at once do not get past the limit of their address", async () => {
+  seedUser(lab.t.ctx, { displayName: "Person B", studentId: "7000099" });
+  const send = async (student_id: string, by: string) =>
+    (await lab.site.request("/book/sign-in", { method: "POST", headers: { origin: "https://lab.example.org", "x-forwarded-for": by }, body: new URLSearchParams({ student_id }) })).status;
+  const all = await Promise.all(Array.from({ length: 60 }, (_, i) => send(String(7_000_000 + i), "203.0.113.5")));
+  expect(all.filter((status) => status === 401)).toHaveLength(REFUSED_IDS);
+  expect(all.filter((status) => status === 429)).toHaveLength(60 - REFUSED_IDS);
+  expect(await send("7000099", "203.0.113.6")).toBe(303);
+});
+
+test("people behind one address who sign in with the right student ID do not use up its limit", async () => {
+  for (let i = 0; i <= REFUSED_IDS; i++) {
+    seedUser(lab.t.ctx, { studentId: String(7_000_100 + i) });
+    const res = await lab.site.request("/book/sign-in", { method: "POST", headers: { origin: "https://lab.example.org", "x-forwarded-for": "203.0.113.5" }, body: new URLSearchParams({ student_id: String(7_000_100 + i) }) });
+    expect(res.status).toBe(303);
+  }
+});
+
+test("a shared computer does not offer the student IDs that were typed on it", async () => {
+  const browser = createBrowser(lab);
+  await browser.go("/book");
+  expect(browser.html()).toMatch(/<input id="student-id"[^>]* autocomplete="off">/);
 });
 
 test("one IPv6 connection counts as one address", async () => {

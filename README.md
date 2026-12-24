@@ -26,11 +26,11 @@ flowchart LR
 - **The agent runs on your own laptop.** It reads and edits your files there. The workstation never holds your code or runs your commands.
 - **One workstation runs the model.** It uses [Basalt](https://github.com/jesdga95/basalt), an inference engine built for NVIDIA Blackwell GPUs such as the RTX 5090. Basalt is a fork of [Strata](https://github.com/Niko1221/Strata), which the project used until 2026-12-08.
 - **One person uses the model at a time.** You can book time in advance, or start working when the machine is free.
-- **You sign in once per laptop with your student ID.** You can also require a one-time code before a new device is added to your account. There are no passwords.
+- **You sign in once per laptop with your student ID.** You can also require a one-time code before a new device or browser is added to your account. There are no passwords.
 - **The lab's model works only on makerspace Wi-Fi.**
 - **Other models stay available.** The client keeps most of what OpenCode offers, and you can connect a Codex or Claude Code subscription of your own. Turns and bookings apply to the lab's model only.
 
-You use the agent in a terminal, including the terminal inside VS Code. Booking, the calendar, the queue, your usage records and the admin screens are in the same terminal interface. You can also book from your phone or any other browser: type `/browser` in the client to sign it in. For now, only devices in the owner's private network can reach the booking page for this. The lab's managers get a read-only web dashboard. The client is [OpenCode](https://github.com/anomalyco/opencode) at a pinned version, with an IRL plugin. It is not built by the OpenCode team.
+You use the agent in a terminal, including the terminal inside VS Code. Booking, the calendar, the queue, your usage records and the admin screens are in the same terminal interface. You can also book from your phone or any other browser, where you sign in with your student ID. Release 0.6.1 still asks for a code from `/browser` there. For now, only devices in the owner's private network can reach the booking page for this. The lab's managers get a read-only web dashboard. The client is [OpenCode](https://github.com/anomalyco/opencode) at a pinned version, with an IRL plugin. It is not built by the OpenCode team.
 
 ## Sharing the machine
 

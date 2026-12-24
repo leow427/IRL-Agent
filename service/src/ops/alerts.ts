@@ -255,7 +255,7 @@ export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: Read
     )!;
     const scope = pauses.at === null ? undefined : pauses.every ? "service" : "id";
     // A wrong or missing code is not counted: its student ID matched, and the limit per ID pauses a run of them.
-    const unmatchedAfter = (after: number) => db.get<{ count: number; at: number }>("SELECT COUNT(*) AS count, MAX(at) AS at FROM security_events WHERE type = 'enroll_no_match' AND at > ?", after)!;
+    const unmatchedAfter = (after: number) => db.get<{ count: number; at: number }>("SELECT COUNT(*) AS count, MAX(at) AS at FROM security_events WHERE type IN ('enroll_no_match', 'browser_no_match') AND at > ?", after)!;
     const open = openAlert("enroll_failures");
     const known = open && (JSON.parse(open.details) as Details["enroll_failures"]).unmatched;
     const counted = unmatchedAfter(since);
