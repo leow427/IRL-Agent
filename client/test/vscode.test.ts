@@ -146,16 +146,20 @@ test("the manifest names IRL Agent, three irl commands and no OpenCode icon", ()
     main: "./dist/extension.js",
   });
   expect(manifest.contributes.commands).toEqual([
-    { command: "irl.openTerminal", title: "Open IRL Agent" },
+    { command: "irl.openTerminal", title: "Open IRL Agent", icon: "$(hubot)" },
     { command: "irl.openNewTerminal", title: "Open IRL Agent in a new tab" },
     { command: "irl.addFilepathToTerminal", title: "Add file path to IRL Agent" },
   ]);
+  expect(manifest.contributes.menus).toEqual({ "editor/title": [{ command: "irl.openTerminal", group: "navigation" }] });
   expect(manifest.contributes.keybindings).toEqual([
     { command: "irl.openTerminal", key: "cmd+escape", mac: "cmd+escape", win: "ctrl+escape", linux: "ctrl+escape" },
+    { command: "irl.openTerminal", key: "ctrl+alt+a", mac: "cmd+alt+a", win: "ctrl+alt+a", linux: "ctrl+alt+a" },
     { command: "irl.openNewTerminal", key: "cmd+shift+escape", mac: "cmd+shift+escape", win: "ctrl+shift+escape", linux: "ctrl+shift+escape" },
     { command: "irl.addFilepathToTerminal", key: "cmd+alt+k", mac: "cmd+alt+k", win: "ctrl+alt+K", linux: "ctrl+alt+K" },
   ]);
-  expect(text).not.toContain("icon");
+  // Only VS Code's own icons, so the copy holds no OpenCode artwork.
+  for (const { icon } of manifest.contributes.commands) if (icon !== undefined) expect(icon).toMatch(/^\$\([a-z-]+\)$/);
+  expect(manifest.icon).toBeUndefined();
   expect(text).not.toContain("images/");
   expect(text.toLowerCase()).not.toContain("opencode");
 });

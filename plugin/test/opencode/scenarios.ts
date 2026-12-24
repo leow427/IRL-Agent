@@ -320,6 +320,7 @@ export const scenarios: Record<string, Scenario> = {
   /**
    * The shipped rules on the agent's commands. One in the project runs at once. One that deletes, pushes, names a folder
    * outside the project or is stored for later asks first, and a refusal stops it. "Always allow" for a folder lasts.
+   * The web tools ask nothing, and a script's web request asks only when it sends data.
    */
   commands: scenario(async (x) => {
     const { lab } = x;
@@ -379,6 +380,26 @@ export const scenarios: Record<string, Scenario> = {
     await agent(...shell("cd .opencode && touch note.txt"), refused);
     await agent("shell", { command: "touch note.txt", workdir: ".opencode", description: "a command of the check" }, refused);
     expect(!existsSync(join(one, ".opencode/note.txt")), "no new file in .opencode");
+
+    // The web tools ask nothing (PA-74). A request that sends data still does.
+    const methods: string[] = [];
+    const page = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (r) => (methods.push(r.method), new Response("a page of the check")) });
+    const fetched = () => JSON.stringify(lab.asked.at(-1)!.messages.at(-1)).includes("a page of the check");
+    try {
+      await agent("webfetch", { url: page.url.href }, runs);
+      expect(fetched(), "the page that the agent fetched");
+      const script = (init: object) => ({ code: `return await (await fetch(${JSON.stringify(page.url.href)}, ${JSON.stringify(init)})).text()` });
+      await agent("execute", script({ method: "GET" }), runs);
+      expect(fetched(), "the page that the script fetched");
+      // The refusal goes to the script, as below.
+      await agent("execute", script({ method: "post", body: "data" }), async (answered) => {
+        await refuse();
+        await until("the script's result", answered);
+      });
+      expect(!fetched() && methods.join() === "GET,GET", `that the refused request was not sent, not: ${methods.join()}`);
+    } finally {
+      await page.stop(true);
+    }
 
     const trigger = { type: "every", every: "1 hour" };
     for (const action of [{ type: "shell", command: "echo later" }, { type: "prompt", prompt: "Run echo later" }, { type: "code", code: "return { prompt: 'Run echo later' }" }])

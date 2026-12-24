@@ -36,7 +36,7 @@ For a plugin in a local folder, add the full path of the folder to the `plugins`
 Settings use the format of OpenCode's `opencode.json`. The client reads `opencode.json` first and the shipped `opencode.jsonc` second, which has these effects:
 
 - A setting that only `opencode.json` holds applies.
-- `model`, `websearch` and `experimental` keep the shipped values, because the shipped file sets them too. The model for a session is chosen in the client.
+- `model`, `websearch` and `experimental` keep the shipped values, because the shipped file sets them too. The model for a session is chosen in the client. To limit web search, use a rule for an agent ("Choose whether the agent uses the web" below).
 - For `permissions`, the last matching rule applies, and the shipped rules come last. To change a shipped rule, set it for an agent. This example lets the Build agent run `git push` without a question:
 
   ```json
@@ -79,3 +79,30 @@ The questions guard against mistakes. A script that a command starts can still d
   ```
 
 - **No questions at all.** Start the client with `irl --auto` for one session, or open `/settings` in the client and set `Permissions` to `auto accept`, which `irl-update` keeps. It then answers every question with yes, including those before deleting files.
+
+## Choose whether the agent uses the web
+
+From the next release on, the agent fetches web pages and searches the web without a question. Up to release 0.6.2, every page fetch asks first and web search is off.
+
+A search query goes to an outside search company. When Claude Agent is connected, a search can also go to Anthropic through your own Claude plan, and a rule against web search prevents that. The address of a page goes to the server of that page. Both can carry text from the project. A page can also try to steer the agent.
+
+- **A question before every fetch and search.** Add these rules to `opencode.json`, and repeat them for each other agent in use, such as `general`, `plan` or `explore`:
+
+  ```json
+  {
+    "agents": {
+      "build": {
+        "permissions": [
+          { "action": "webfetch", "resource": "*", "effect": "ask" },
+          { "action": "websearch", "resource": "*", "effect": "ask" }
+        ]
+      }
+    }
+  }
+  ```
+
+- **No web access through these tools.** Use the same rules with `"deny"` in place of `"ask"`. To limit only one of the two, leave out the other rule.
+
+A script that the agent runs can also make web requests, under the `webfetch` rules. The client asks before each one that sends data, which is any method other than `GET` and `HEAD`. A rule of your own with `"allow"`, or "Always allow" in the question, does not turn this question off. A rule with `"deny"` refuses the request.
+
+The rules apply only to the agents that have them. They do not cover shell commands. A command that names a web address, or uses a program such as `curl`, has its own question.

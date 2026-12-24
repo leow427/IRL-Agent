@@ -223,6 +223,19 @@ test("a command that an automation will run with nobody present always asks when
   expect(await host.evaluate({ ...command, action: "read", metadata: { unattended: true } })).toBe("allow");
 });
 
+test("a web request that sends data asks, and one that only reads keeps the answer of the rules", async () => {
+  const { host } = await client();
+  const url = "https://example.test/x";
+  const web = { action: "webfetch", resources: [url], effect: "allow" } as const;
+  // The webfetch tool only reads, and names no method. `fetch` in a script names it in capitals.
+  expect(await host.evaluate(web)).toBe("allow");
+  expect(await host.evaluate({ ...web, metadata: { url, format: "markdown" } })).toBe("allow");
+  for (const method of ["GET", "HEAD"]) expect([method, await host.evaluate({ ...web, metadata: { method, url } })]).toEqual([method, "allow"]);
+  for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) expect([method, await host.evaluate({ ...web, metadata: { method, url } })]).toEqual([method, "ask"]);
+  expect(await host.evaluate({ ...web, effect: "deny", metadata: { method: "POST", url } })).toBe("deny");
+  expect(await host.evaluate({ ...web, action: "read", metadata: { method: "POST" } })).toBe("allow");
+});
+
 test("an automation with a prompt asks when it is made, because its commands run later with nobody present", async () => {
   const { host } = await client();
   const make = (action: unknown) => host.fireTool("execute.before", { tool: "automation.create", input: { name: "n", action }, codemode: true, sessionID: "ses_1", agent: "build", messageID: "msg_1", id: "call_1" });

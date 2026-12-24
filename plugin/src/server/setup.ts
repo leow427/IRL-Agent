@@ -707,6 +707,9 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       // `execute` when its script needs no other approval. The rule that lets commands run must not answer for the person.
       ctx.permission.hook("evaluate", (event) => {
         if (["shell", "execute"].includes(event.action) && event.metadata?.unattended === true && event.effect === "allow") event.effect = "ask";
+        // `fetch` in a script has the permission of the webfetch tool, which only reads and names no method. OpenCode
+        // gives the method in capitals.
+        if (event.action === "webfetch" && event.effect === "allow" && !["GET", "HEAD"].includes(String(event.metadata?.method ?? "GET"))) event.effect = "ask";
       }),
       // Owner decision of 2026-12-16: from inside .opencode/, a write there matches none of the shipped edit rules. A
       // thrown error refuses the call, and its message reaches the model. A direct call can carry the dotted name.

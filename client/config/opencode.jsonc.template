@@ -10,7 +10,7 @@
     }
   },
   "plugins": [{ "package": "{{PLUGIN_DIR}}", "options": { "service_url": "{{SERVICE_URL}}", "client_version": "{{IRL_VERSION}}", "greeting_typing": true } }],
-  "websearch": false,
+  "websearch": { "provider": "random" },
   "permissions": [
     { "action": "shell", "resource": "*", "effect": "allow" },
     { "action": "shell", "resource": "rm *", "effect": "ask" },
@@ -74,7 +74,6 @@
     { "action": "shell", "resource": "*Invoke-RestMethod*", "effect": "ask" },
     { "action": "shell", "resource": "*.opencode*", "effect": "ask" },
     { "action": "external_directory", "resource": "*", "effect": "ask" },
-    { "action": "webfetch", "resource": "*", "effect": "ask" },
     { "action": "edit", "resource": ".opencode/*", "effect": "ask" },
     { "action": "edit", "resource": "*/.opencode/*", "effect": "ask" }
   ],

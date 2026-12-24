@@ -290,6 +290,6 @@ test("a corrupt or out-of-range stored value reads as the default and set repair
 
 test("the default notice names admins and the lab's managers", () => {
   expect(NOTICE_DEFAULT).toBe(
-    "IRL Agent records when you use the lab's model, for how long, and for which project. Admins and the lab's managers can see this. Admins can also see your other usage records. The service also stores your profile file, which admins can read and edit. The IRL service never stores your prompts, replies or code. Work you send to another model goes to that provider and is handled under its terms. Type /records to see everything the service holds about you.",
+    "IRL Agent records when you use the lab's model, for how long, and for which project. Admins and the lab's managers can see this. Admins can also see your other usage records. The service also stores your profile file, which admins can read and edit. The IRL service never stores your prompts, replies or code. Work you send to another model goes to that provider and is handled under its terms. The agent can search the web and open pages without asking you, and what it looks up goes to outside companies. Type /records to see everything the service holds about you.",
   );
 });
