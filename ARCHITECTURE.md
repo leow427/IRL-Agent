@@ -808,7 +808,7 @@ Proposed (D-25).
 | Files outside the project folder, also in a shell command | Ask first | Same reason. |
 | Files inside a `.opencode/` folder | Ask first before an edit | A plugin written there runs with the person's rights (section 9.7). |
 
-**Shell commands.** The owner decided on 2026-12-24 that commands in the project run without a question. Release 0.6.2 will be the first with this change. Up to release 0.6.1, every shell command asks first. Three parts work together:
+**Shell commands.** The owner decided on 2026-12-24 that commands in the project run without a question. Release 0.6.2 is the first with this change. Up to release 0.6.1, every shell command asks first. Three parts work together:
 
 - **The shipped rules.** One rule allows every command, and the rules after it ask before the exceptions. They cover `rm` and its Windows counterparts, `find -delete` and `--delete`, the `git` commands that discard work, `git push`, `sudo` and `runas`, an address with `://`, programs that contact another computer (`curl`, `wget`, `ssh`, `scp`, `rsync` to a host and their PowerShell counterparts), and any mention of `.opencode`. The `git` commands are `clean`, `reset --hard`, `restore`, a forced `checkout` or `switch`, `checkout` with `--` or `.`, `branch -D`, and `stash drop` and `clear`. `git checkout <file>` without `--` looks like a change of branch and does not ask. OpenCode matches each command of a line on its own, so `npm test && rm -rf build` asks.
 - **The question for other folders.** OpenCode looks only at the folder a command starts in and at its `cd`. The client's plugin therefore also reads the paths in the command, and in a command that is passed to another shell. For a path outside the session's folder and its project it asks OpenCode's own question for that folder, whose "Always allow" lasts for the project. The scratch folder of OpenCode and the devices in `/dev` need no question. The plugin also asks before a command that runs inside a `.opencode/` folder, because the shipped rules see neither its start folder nor its `cd`.
@@ -990,7 +990,7 @@ Proposed.
 
 Staff can book from a phone or any other browser, on campus or off it (D-62). That the page exists, that it runs on a server the lab already rents, and that the workstation only makes outgoing requests are Confirmed. The other details in this section are Proposed.
 
-**Where it runs today.** The page is built, and it is not on a public server yet. On 2026-12-23 the owner decided to run it on the workstation for now, for the owner's private network only. It listens on loopback there. Since 2026-12-24, `tailscale serve` passes `/book` on to it, so the devices in that network can open it. No booking has been made through it yet (`docs/results/release-0.6.1-install.md`). The diagram shows the plan. The installed release is 0.6.1, whose page asks for a code from `/browser`. Sign-in with a student ID comes with the next release.
+**Where it runs today.** The page is built, and it is not on a public server yet. On 2026-12-23 the owner decided to run it on the workstation for now, for the owner's private network only. It listens on loopback there. Since 2026-12-24, `tailscale serve` passes `/book` on to it, so the devices in that network can open it. No booking has been made through it yet (`docs/results/release-0.6.1-install.md`). The diagram shows the plan. The installed release is 0.6.1, whose page asks for a code from `/browser`. Sign-in with a student ID comes with release 0.6.2.
 
 ```mermaid
 flowchart LR
