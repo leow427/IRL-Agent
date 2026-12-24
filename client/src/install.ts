@@ -182,6 +182,8 @@ export async function update(deps: InstallerDeps, o: { service?: string } = {}):
       deps.print(`IRL Agent ${m.version} is up to date.`);
       return 0;
     }
+    // As the script of the first install says it. The installer alone is 90 to 115 MB.
+    deps.print(`Downloading IRL Agent ${m.version}.`);
     const installer = join(dir, basename(installerPath(deps)));
     writeFileSync(installer, await releaseFile(deps, service, m, installerPath(deps)));
     chmodSync(installer, 0o755);
