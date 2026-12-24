@@ -29,7 +29,7 @@ Choose folders below `C:\ProgramData`. The command refuses a folder when another
 
 If only SSH is available, start Step 4 and Step 9 through WMI. Such a process does not belong to the SSH session, so the signature check finishes (`docs/results/phase-5-acceptance.md`, F-2). Use an elevated session, and write the output into the closed folder of Step 1. `<parent>` is that folder, the one that holds `<release-dir>`. The other steps run in the session itself, but Notepad opens no window there, so edit the configuration of Step 7 in another way.
 
-The commands of items 1 and 2 were run in this form on 2026-12-23, for release 0.5.0 (`docs/results/release-0.5.0-install.md`), and releases 0.6.0 and 0.6.1 were installed in the same way on 2026-12-24 (`docs/results/release-0.6.0-install.md`, `docs/results/release-0.6.1-install.md`).
+The commands of items 1 and 2 were run in this form on 2026-12-23, for release 0.5.0 (`docs/results/release-0.5.0-install.md`), and releases 0.6.0, 0.6.1 and 0.6.2 were installed in the same way on 2026-12-24 (`docs/results/release-0.6.0-install.md`, `docs/results/release-0.6.1-install.md`, `docs/results/release-0.6.2-install.md`).
 
 1. Prepare the command. For Step 4:
 
