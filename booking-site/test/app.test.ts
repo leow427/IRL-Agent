@@ -228,6 +228,24 @@ test("wrong student IDs from one address stop that address only, and a code stil
   expect((await send({ student_id: "7000099" }))[0]).toBe(303);
 });
 
+test("wrong student IDs sent all at once do not get past the limit of their address", async () => {
+  seedUser(lab.t.ctx, { displayName: "Person B", studentId: "7000099" });
+  const send = async (student_id: string, by: string) =>
+    (await lab.site.request("/book/sign-in", { method: "POST", headers: { origin: "https://lab.example.org", "x-forwarded-for": by }, body: new URLSearchParams({ student_id }) })).status;
+  const all = await Promise.all(Array.from({ length: 60 }, (_, i) => send(String(7_000_000 + i), "203.0.113.5")));
+  expect(all.filter((status) => status === 401)).toHaveLength(REFUSED_IDS);
+  expect(all.filter((status) => status === 429)).toHaveLength(60 - REFUSED_IDS);
+  expect(await send("7000099", "203.0.113.6")).toBe(303);
+});
+
+test("people behind one address who sign in with the right student ID do not use up its limit", async () => {
+  for (let i = 0; i <= REFUSED_IDS; i++) {
+    seedUser(lab.t.ctx, { studentId: String(7_000_100 + i) });
+    const res = await lab.site.request("/book/sign-in", { method: "POST", headers: { origin: "https://lab.example.org", "x-forwarded-for": "203.0.113.5" }, body: new URLSearchParams({ student_id: String(7_000_100 + i) }) });
+    expect(res.status).toBe(303);
+  }
+});
+
 test("a shared computer does not offer the student IDs that were typed on it", async () => {
   const browser = createBrowser(lab);
   await browser.go("/book");

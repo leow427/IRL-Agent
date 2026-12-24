@@ -62,8 +62,8 @@ export function createSite(opts: { url: string; keySha256: string; relay: Relay;
       const address = c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim() ?? "";
       // One IPv6 connection has 64 bits of addresses of its own, so only the first half of an address counts.
       const from = address.includes(".") ? address : address.split("::")[0]!.split(":").slice(0, 4).join(":");
-      const n = (counts.get(from) ?? 0) + add;
-      if (add > 0) counts.set(from, n);
+      const n = Math.max(0, (counts.get(from) ?? 0) + add);
+      counts.set(from, n);
       return n;
     };
   }
@@ -122,16 +122,15 @@ export function createSite(opts: { url: string; keySha256: string; relay: Relay;
     const [id, code] = [await field(c, "student_id"), await field(c, "code")];
     // The workstation takes a student ID in either field.
     const isId = normalizeStudentId(id || code) !== null;
-    if (isId && refusedIds(c, 0) >= REFUSED_IDS) return c.html(signInPage(base, TOO_MANY_IDS), 429);
+    // Counted before the workstation is asked and taken back unless it says no, so that guesses sent at once count too.
+    if (isId && refusedIds(c, 1) > REFUSED_IDS) return c.html(signInPage(base, TOO_MANY_IDS), 429);
     const answer = await askSession({ type: "sign_in", code: (id || code).slice(0, 40) });
+    if (isId && answer.type !== "signed_out") refusedIds(c, -1);
     if (answer.type === "signed_in") {
       setCookie(c, COOKIE, answer.session, { ...cookie, maxAge: COOKIE_SECONDS });
       return c.redirect(home, 303);
     }
-    if (answer.type === "signed_out") {
-      if (isId) refusedIds(c, 1);
-      return c.html(id ? signInPage(base, BAD_ID) : signInPage(base, BAD_CODE, true), 401);
-    }
+    if (answer.type === "signed_out") return c.html(id ? signInPage(base, BAD_ID) : signInPage(base, BAD_CODE, true), 401);
     // A code is used up by an answer that got lost, so the person needs to know that a new one may be needed.
     const problem = answer.type === "refused" ? answer.message : answer.type === "offline" ? OFFLINE : `The lab's machine did not answer in time. ${id ? "Try again in a moment." : "Try the code again, or get a new one with /browser."}`;
     return c.html(signInPage(base, problem, !id), 503);
