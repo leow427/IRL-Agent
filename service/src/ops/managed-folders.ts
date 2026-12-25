@@ -1,9 +1,9 @@
-import { closeSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { rename, type Run, writeNew } from "@irl/shared";
+import { type Run, writeNew } from "@irl/shared";
 import { z } from "zod";
 import type { ServiceConfig } from "../config";
-import { isRealFolder } from "./admin-files";
+import { isRealFolder, renameFlushed } from "./admin-files";
 import { powershell } from "./windows";
 import { SERVICE_NAME, serviceSid } from "./windows-service";
 
@@ -34,23 +34,6 @@ export function readRecord(configPath: string): FolderRecord | null {
   } catch {
     throw new Error(`${file} cannot be read.`);
   }
-}
-
-function flush(path: string, flags: "r" | "r+"): void {
-  const fd = openSync(path, flags);
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-
-/** Gives a finished file its name once its content is on the disk, so that a power cut leaves no half of it under that name. */
-export function renameFlushed(from: string, to: string): void {
-  flush(from, "r+");
-  rename(from, to);
-  // Windows opens no folder this way. NTFS keeps a journal of its names.
-  if (process.platform !== "win32") flush(dirname(to), "r");
 }
 
 export function writeRecord(configPath: string, record: FolderRecord): void {

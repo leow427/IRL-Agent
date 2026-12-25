@@ -1,11 +1,12 @@
 import { Database } from "bun:sqlite";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { AdminSystemResponse, RunBackupResponse, type Run } from "@irl/shared";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../../src/db/sqlite";
-import { BACKUP_DEADLINE_MS, backupName, backupsToDelete, BACKUP_WORK_DIR, installBackups, keyId, keysBackupName, type Backups } from "../../src/ops/backup";
+import { BACKUP_DEADLINE_MS, BACKUP_GIVE_UP_MS, backupName, backupsToDelete, BACKUP_WORK_DIR, installBackups, keyId, keysBackupName, type Backups } from "../../src/ops/backup";
 import { appendAudit, verifyAuditChain } from "../../src/records/audit";
 import { decrypted, encrypted, HEADER } from "../support/fake-age";
 import { FakeClock } from "../support/fake-clock";
@@ -263,6 +264,103 @@ test("an encryption that hangs is ended after the deadline, and stop() ends one 
     expect([files(), clock.pendingTimers(), existsSync(work())]).toEqual([[], timers, false]);
     setUp();
   }
+});
+
+/** Lets a run that does not end reach its deadline and the few seconds after it. */
+const giveUp = () => clock.advance(BACKUP_DEADLINE_MS + BACKUP_GIVE_UP_MS);
+
+test("a run whose program never ends counts as failed, and its late end does no harm to the next one", async () => {
+  const ends: ((status: number) => void)[] = [];
+  const started: string[] = [];
+  age = (file) => (started.push(file), new Promise((resolve) => ends.push(resolve)));
+  backups.start();
+  clock.advance(HOUR);
+  await until(() => ends.length === 1);
+  giveUp();
+  await until(() => rows().length === 1);
+  expect(rows()).toEqual([{ ok: 0, file: null, error: "encrypt_failed" }]);
+  expect(backups.state()).toMatchObject({ state: "failing", error: "encrypt_failed" });
+
+  // The next one is in the middle of its work when the old program ends as if nothing had happened.
+  clock.advance(HOUR - BACKUP_DEADLINE_MS);
+  await until(() => ends.length === 2);
+  writeFileSync(started[1]!, encrypted(runs[1]!.plain));
+  writeFileSync(started[0]!, encrypted(runs[0]!.plain));
+  ends[0]!(0);
+  await until(() => !existsSync(started[0]!));
+  expect(existsSync(started[1]!)).toBe(true);
+  age = () => undefined;
+  ends[1]!(0);
+  await until(() => rows().length === 2);
+  const name = rows()[1]!.file!;
+  expect(rows()[1]).toMatchObject({ ok: 1, error: null });
+  expect(files()).toEqual([name, KEYS_BACKUP_FILE]);
+  expect(decrypt(name).length).toBeGreaterThan(0);
+  // No two runs ever write under one name, that of the key file included.
+  const outputs = runs.map((r) => r.args.at(-1));
+  expect(new Set(outputs).size).toBe(outputs.length);
+});
+
+test("a key file that an earlier program still holds is not written to", async () => {
+  // Stands for a file that Windows does not delete.
+  mkdirSync(join(dest, `${KEYS_BACKUP_FILE}.partial`));
+  expect(await backups.request({ kind: "setup" })).toEqual({ ok: false, error: "destination_unavailable" });
+  expect(runs).toEqual([]);
+});
+
+test("a destination that never answers fails the run, and a rotation that never ends does not", async () => {
+  const real = fs.readdir;
+  const hang = (from: number) => {
+    let calls = 0;
+    return spyOn(fs, "readdir").mockImplementation(((dir: string) => (++calls >= from ? new Promise(() => {}) : real(dir))) as unknown as typeof fs.readdir);
+  };
+  let spy = hang(1);
+  try {
+    const first = backups.request({ kind: "setup" });
+    giveUp();
+    expect(await first).toEqual({ ok: false, error: "destination_unavailable" });
+    spy.mockRestore();
+    // The first call deletes what earlier runs left, and the second one is the rotation's.
+    spy = hang(2);
+    backups.start();
+    clock.advance(HOUR);
+    await until(() => existsSync(join(dest, nameOf("2026-12-12", "0334"))));
+    await until(() => spy.mock.calls.length === 2);
+    giveUp();
+    await until(() => rows().length === 2);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(rows()[1]).toEqual({ ok: 1, file: nameOf("2026-12-12", "0334"), error: null });
+});
+
+test("after three runs that never ended, no other one starts until one of them ends", async () => {
+  const ends: ((status: number) => void)[] = [];
+  age = () => new Promise((resolve) => ends.push(resolve));
+  for (let i = 1; i <= 3; i++) {
+    const run = backups.request({ kind: "setup" });
+    await until(() => ends.length === i);
+    giveUp();
+    expect(await run).toEqual({ ok: false, error: "encrypt_failed" });
+  }
+  await expect(backups.request({ kind: "setup" })).rejects.toMatchObject({ details: { reason: "backup_running" } });
+  age = () => undefined;
+  ends[0]!(1);
+  let next = null;
+  while (!next) {
+    await Bun.sleep(1);
+    next = await backups.request({ kind: "setup" }).catch(() => null);
+  }
+  expect(next).toMatchObject({ ok: true });
+});
+
+test("a backup that is overdue is not called so while it runs", async () => {
+  clock.advance(40 * HOUR);
+  expect(backups.state()).toMatchObject({ error: "overdue" });
+  backups.start();
+  expect(backups.state()).toEqual({ state: "pending" });
+  await idle();
+  expect(backups.state()).toMatchObject({ state: "ok" });
 });
 
 test("the state is pending, then overdue after 36 hours without a run, and a failure is told from its first run", async () => {

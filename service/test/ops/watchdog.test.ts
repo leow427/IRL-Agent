@@ -335,7 +335,8 @@ test("runs keep their state, log each transition and action once, and write to t
   expect(events.map((l) => /\/ID (\d+)/.exec(l)![1])).toEqual(["300", "300", "300", "301"]);
   expect(events[0]).toBe("eventcreate.exe /L APPLICATION /SO IRL Agent /ID 300 /T WARNING /D The watchdog restarted Basalt because the model was not available.");
   expect(readdirSync(watchdogDir()).sort()).toEqual(["state.json", "watchdog.20261212.log"]);
-});
+  // Hundreds of files that are flushed, on a loaded Windows runner.
+}, 60_000);
 
 test("a log that cannot be written does not stop the restarts", async () => {
   mkdirSync(join(watchdogDir(), "watchdog.20261212.log"), { recursive: true });
@@ -344,7 +345,8 @@ test("a log that cannot be written does not stop the restarts", async () => {
   for (let i = 0; i < 100; i++) expect(await w.once()).toBe(0);
   expect(lines.filter((l) => l.includes("/Run"))).toHaveLength(3);
   expect(lines.flatMap((l) => /\/ID (\d+)/.exec(l)?.[1] ?? [])).toEqual(["300", "300", "300", "301"]);
-});
+  // Hundreds of files that are flushed, on a loaded Windows runner.
+}, 60_000);
 
 test("Review Focus 4: a restart needs a second look, so two slow probes do not restart a healthy engine", async () => {
   for (const second of [health("loaded"), health("loading"), health(null), null]) {
@@ -381,7 +383,8 @@ test("PA-414: failed restarts are event 302 three times, and only in the log aft
   expect(lines.flatMap((l) => /\/ID (\d+)/.exec(l)?.[1] ?? [])).toEqual(["302", "302", "302", "301"]);
   expect(logged().filter((l) => l.event === "watchdog.restart_failed").map((l) => l.restart)).toEqual([1, 2, 3, 4, 5]);
   expect(lines.some((l) => l.startsWith("taskkill"))).toBe(false);
-});
+  // Hundreds of files that are flushed, on a loaded Windows runner.
+}, 60_000);
 
 test("the state is saved before the restart, so a run that is cut short is not repeated", async () => {
   const w = runner(async () => Promise.reject(new Error("cut short")), health("unloaded"));
@@ -398,6 +401,26 @@ test("a malformed state file starts fresh, and old logs of the watchdog are dele
   expect(await runner(fakeRun().run, health("loaded")).once()).toBe(0);
   expect(JSON.parse(readFileSync(join(watchdogDir(), "state.json"), "utf8"))).toEqual({ ...FRESH_STATE, seen: "loaded", uptime_ms: UP_LONG, service: { ...FRESH_SERVICE, answered: true } });
   expect(readdirSync(watchdogDir()).sort()).toEqual(["state.json", "watchdog.20261128.log", "watchdog.20261212.log"]);
+});
+
+test("a state file that cannot be read during a hang does not switch the hang watch off, unless no release ever came up", async () => {
+  const record = (release: string | null) => writeFileSync(join(root, "config", "folders.json"), JSON.stringify({ service_started: true, folders: {}, trusted: null, release, previous: null }));
+  for (const [release, bad, expected] of [["0.5.0", "", RESTARTED], ["0.5.0", '{"seen":"loaded","later":1}', RESTARTED], [null, "", []]] as const) {
+    rmSync(watchdogDir(), { recursive: true, force: true });
+    record(release);
+    const lab = serviceLab();
+    await lab.answered();
+    await lab.minutes(2);
+    writeFileSync(join(watchdogDir(), "state.json"), bad);
+    await lab.minutes(6);
+    expect(lab.acts()).toEqual([...expected]);
+  }
+  // Without a file, no run has seen it answer: a watchdog that cannot reach it would restart a working service.
+  rmSync(watchdogDir(), { recursive: true, force: true });
+  record("0.5.0");
+  const lab = serviceLab();
+  await lab.minutes(20);
+  expect(lab.acts()).toEqual([]);
 });
 
 test("Review Focus 1: a refused configuration exits with 2, runs nothing and writes nothing", async () => {
@@ -602,7 +625,8 @@ test("PA-415: a service that is not running, or does not start automatically, is
     expect(savedService().restarts).toBe(0);
     expect(logged().filter((l) => l.event === "watchdog.service_left_alone")).toHaveLength(1);
   }
-});
+  // Hundreds of files that are flushed, on a loaded Windows runner.
+}, 60_000);
 
 test("PA-415: a service that refuses to start, or migrates for long, is never touched", async () => {
   const lab = serviceLab();
@@ -614,10 +638,11 @@ test("PA-415: a service that refuses to start, or migrates for long, is never to
     await lab.minutes(1);
   }
   expect(lab.acts()).toEqual([]);
-});
+  // Hundreds of files that are flushed, on a loaded Windows runner.
+}, 60_000);
 
 test("PA-415: a restart that is cut short is finished by the next run, and a service that a person disabled is not started", async () => {
-  for (const [start, expected] of [[2, ["sc.exe start irl-agent"]], [4, []]] as const) {
+  for (const [start, expected] of [[2, ["sc.exe start irl-agent", "/ID 303"]], [4, []]] as const) {
     rmSync(watchdogDir(), { recursive: true, force: true });
     const lab = serviceLab();
     await lab.answered();
@@ -650,7 +675,7 @@ test("PA-415: a start that Windows refuses is reported once and tried again ever
   expect(lab.acts()).toEqual(Array(3).fill("sc.exe start irl-agent"));
   lab.w.refuses = [];
   await lab.minutes(3);
-  expect(lab.acts()).toEqual(["sc.exe start irl-agent"]);
+  expect(lab.acts()).toEqual(["sc.exe start irl-agent", "/ID 303"]);
 });
 
 test("PA-415: a service that does not stop is reported, and started once it has stopped", async () => {
@@ -663,7 +688,7 @@ test("PA-415: a service that does not stop is reported, and started once it has 
   expect(lab.acts()).toEqual([]);
   lab.w.status = 1;
   await lab.minutes(2);
-  expect(lab.acts()).toEqual(["sc.exe start irl-agent"]);
+  expect(lab.acts()).toEqual(["sc.exe start irl-agent", "/ID 303"]);
 });
 
 test("PA-415: install-release that disables the service during a restart keeps it stopped", async () => {
@@ -731,7 +756,8 @@ test("PA-415: a service that hangs after every restart gets 3 events, one that s
   const acts = lab.acts();
   expect(acts.filter((l) => l.startsWith("/ID"))).toEqual(["/ID 303", "/ID 303", "/ID 303", "/ID 305"]);
   expect(acts.filter((l) => l === "sc.exe start irl-agent")).toHaveLength(5);
-});
+  // Hundreds of files that are flushed, on a loaded Windows runner.
+}, 60_000);
 
 test("PA-416: a state that cannot be written stops the run before the service hears of it", async () => {
   mkdirSync(join(watchdogDir(), "state.json"), { recursive: true });

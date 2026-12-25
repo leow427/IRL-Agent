@@ -650,6 +650,56 @@ test("nothing is published and no release is removed when the service does not c
   expect(installedReleases()).toEqual(["0.5.1", "0.6.0"]);
 });
 
+/** 0.4.0 and 0.5.0 came up, and 0.5.1 is in place but was not up within the 60 seconds. */
+async function lateRelease(): Promise<void> {
+  await install("0.4.0");
+  await install("0.5.0");
+  w.healthy = false;
+  await refused("0.5.1", "did not answer within 60 seconds");
+  expect(record()).toMatchObject({ release: "0.5.0", previous: "0.4.0" });
+}
+const copyOf = (from: string, to: string) => at("admin", "pre-upgrade", copies().filter((name) => name.startsWith(`irl-${from}-to-${to}-`)).sort().at(-1)!);
+
+test("a release that came up late is the release before the next one, which keeps its folder", async () => {
+  await lateRelease();
+  w.healthy = true;
+  await install("0.6.0");
+  expect(record()).toMatchObject({ release: "0.6.0", previous: "0.5.1" });
+  expect(installedReleases()).toEqual(["0.5.1", "0.6.0"]);
+});
+
+test("a release that came up late is named as the way back, with its own copy, also by a second run", async () => {
+  await lateRelease();
+  w.healthy = true;
+  // Cut short once the service is stopped, when nobody can see any more that it worked.
+  w.on = (change) => (change.includes("obj=") ? 5 : undefined);
+  deps.portAnswers = async () => w.changes.includes("stop");
+  await refused("0.6.0", "Another program answers");
+  deps.portAnswers = async () => false;
+  w.on = (change) => (change === "event source" ? 5 : undefined);
+  for (let i = 0; i < 2; i++) {
+    await install("0.6.0", { code: 1 });
+    expect(out).toContain(`To go back to release 0.5.1, follow docs/runbooks/upgrades.md. The database from before is in ${copyOf("0.5.1", "0.6.0")}.`);
+    expect(out).not.toContain("0.5.0");
+  }
+  expect(installedReleases()).toEqual(["0.4.0", "0.5.0", "0.5.1", "0.6.0"]);
+});
+
+test("a release that never came up is not the way back, but its folder and its copy are kept and named", async () => {
+  await lateRelease();
+  for (const state of ["Running", "Stopped"]) {
+    w.service!.state = state;
+    await refused("0.6.0", "did not answer within 60 seconds");
+    expect(out).toContain(`To go back to release 0.5.0, follow docs/runbooks/upgrades.md. The database from before is in ${copyOf("0.5.0", "0.5.1")}. The database as release 0.5.1 left it is in ${copyOf("0.5.1", "0.6.0")}.`);
+    // As before that run.
+    await refused("0.5.1", "did not answer within 60 seconds", { older: true });
+  }
+  w.on = (change) => void (change === "start" && (w.healthy = true));
+  await install("0.6.0");
+  expect(record()).toMatchObject({ release: "0.6.0", previous: "0.5.0" });
+  expect(installedReleases()).toEqual(["0.5.0", "0.5.1", "0.6.0"]);
+});
+
 test("an answer from before this start does not count, and a first install says how to go back", async () => {
   deps.readHealth = async () => ({ status: "ok", now: "2026-12-20T15:00:00Z", started_at: "2026-12-20T15:00:00Z", model: "available", engine: null, maintenance: false });
   await refused("0.5.0", "did not answer within 60 seconds");
@@ -665,7 +715,47 @@ test("a program that still answers on the service's port, or a service that does
   deps.portAnswers = portAnswers;
   await install("0.5.0");
   w.pending = 1000;
-  expect(await refused("0.5.1", "did not stop within 30 seconds")).toEqual(["config start= disabled", "stop"]);
+  expect(await refused("0.5.1", "did not stop within 30 seconds")).toEqual(["config start= disabled", "stop", "config start= auto"]);
+});
+
+test("a stop that fails leaves the start type as it was, or says how to set it", async () => {
+  await install("0.5.0");
+  const stop = (auto: number) => (w.on = (change) => (change === "stop" ? 5 : change === "config start= auto" ? auto : undefined));
+  stop(0);
+  await refused("0.5.1", "did not stop within 30 seconds");
+  expect(w.service).toMatchObject({ state: "Running", start: "Auto" });
+  expect(out).not.toContain("is disabled");
+  stop(5);
+  await refused("0.5.1", "did not stop within 30 seconds. The service irl-agent may still run, but it is disabled, so Windows would not start it again after a crash or a restart. Run sc.exe config irl-agent start= auto, also while it runs.");
+  expect(w.service).toMatchObject({ state: "Running", start: "Disabled" });
+  // It is still disabled from the run before.
+  stop(0);
+  await refused("0.5.1", "did not stop within 30 seconds");
+  expect(w.service).toMatchObject({ state: "Running", start: "Auto" });
+  // Going back starts with a service that the runbook has disabled and stopped. Windows does not say so any more.
+  w.on = () => {};
+  Object.assign(w.service!, { state: "Stopped", start: "Disabled" });
+  deps.run = async (cmd, args, o) => (w.changes.length > 0 && args.at(-1)!.includes("Win32_Service") ? { status: 1, stdout: "", stderr: "no answer" } : w.run(cmd, args, o));
+  expect(await refused("0.5.0", "no answer", { older: true })).toEqual(["config start= disabled"]);
+});
+
+test("an irl-agent.xml that cannot be read is refused with its remedy, which keeps the release before", async () => {
+  await install("0.5.0");
+  await install("0.5.1");
+  const file = at("program", "winsw", "irl-agent.xml");
+  const before = record();
+  for (const bad of ["", "\0".repeat(900)]) {
+    writeFileSync(file, bad);
+    expect(await refused("0.6.0", `${file} cannot be read. Do not delete it, because install-release would then forget the release before. Follow "When irl-agent.xml is missing or cannot be read" in docs/runbooks/workstation-install.md.`)).toEqual([]);
+    // The line of that runbook. PowerShell 5.1 writes a byte order mark.
+    const line = /-Value '(<service>.*<\/service>)'/.exec(readFileSync(join(import.meta.dir, "../../../docs/runbooks/workstation-install.md"), "utf8"))![1]!;
+    writeFileSync(file, `\ufeff${line.replace("C:\\Program Files\\IRL Agent", at("program")).replace("<version>", "0.5.1").replace("<config-dir>\\service.config.json", configPath())}\r\n`);
+    expect(readInstalled(at("program"))).toEqual({ version: "0.5.1", configPath: configPath() });
+    await install("0.5.1");
+    expect(record()).toEqual(before);
+    expect(installedReleases()).toEqual(["0.5.0", "0.5.1"]);
+    expect(readFileSync(file, "utf8")).toContain("<id>irl-agent</id>");
+  }
 });
 
 const OLDER = MIGRATIONS.length - 1;
@@ -712,12 +802,12 @@ test("a setup program of another release does not install one with another schem
   expect(w.service!.state).toBe("Running");
 });
 
-test("the copy, the record and the trust file are on the disk before they get their names", async () => {
+test("the files that a later run reads are on the disk before they get their names", async () => {
   const real = fs.fsyncSync;
   const flushed: string[] = [];
   const spy = spyOn(fs, "fsyncSync").mockImplementation((fd) => {
     // What has a temporary name now has just been written.
-    for (const dir of [at("config"), at("admin", "pre-upgrade")]) if (existsSync(dir)) flushed.push(...readdirSync(dir).filter((name) => /\.(new|partial)$/.test(name)));
+    for (const dir of [at("config"), at("admin", "pre-upgrade"), at("program", "winsw"), at("install")]) if (existsSync(dir)) flushed.push(...readdirSync(dir).filter((name) => /\.(new|partial)$/.test(name)));
     real(fd);
   });
   try {
@@ -725,7 +815,7 @@ test("the copy, the record and the trust file are on the disk before they get th
   } finally {
     spy.mockRestore();
   }
-  expect([...new Set(flushed)]).toEqual(["folders.json.new", `${copies()[0]}.partial`, "allowed_signers.new"]);
+  expect([...new Set(flushed)].sort()).toEqual(["allowed_signers.new", "folders.json.new", "install.ps1.new", "install.sh.new", "irl-agent.exe.new", "irl-agent.xml.new", `${copies()[0]}.partial`, "release.txt.new"]);
 });
 
 test("a signature check that never ends is stopped, says to use the desktop, and leaves the service running", async () => {

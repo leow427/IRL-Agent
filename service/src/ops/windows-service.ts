@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { rename, type Run, writeNew } from "@irl/shared";
-import { isRealFolder } from "./admin-files";
+import { type Run, writeNew } from "@irl/shared";
+import { isRealFolder, renameFlushed } from "./admin-files";
 import { escapeXml, powershell, setupLimited, system32 } from "./windows";
 
 export const SERVICE_NAME = "irl-agent";
@@ -121,8 +121,8 @@ export function writeWinsw(installRoot: string, o: { releaseDir: string; configP
   if (!isRealFolder(folder)) throw new Error(`${folder} must be a folder, and neither it nor a folder above it may be a link.`);
   writeNew(exe, readFileSync(join(o.releaseDir, "service", "winsw.exe")));
   writeNew(xml, winswXml(o));
-  rename(`${exe}.new`, exe);
-  rename(`${xml}.new`, xml);
+  renameFlushed(`${exe}.new`, exe);
+  renameFlushed(`${xml}.new`, xml);
 }
 
 /** Creates the Windows service, which must not exist yet. */
@@ -131,6 +131,8 @@ export async function createService(run: Run, installRoot: string): Promise<void
   const r = await run(winswFile(installRoot, "exe"), ["install"]);
   if (!(await queryService(run))) throw new Error(`WinSW did not install the service ${SERVICE_NAME} (status ${r.status}). ${r.stderr.trim()}`);
 }
+
+export const WINSW_REMEDY = 'Follow "When irl-agent.xml is missing or cannot be read" in docs/runbooks/workstation-install.md.';
 
 /** The release and the configuration that the WinSW file names, or null when there is no such file. */
 export function readInstalled(installRoot: string): { version: string; configPath: string } | null {
@@ -146,6 +148,6 @@ export function readInstalled(installRoot: string): { version: string; configPat
     (new RegExp(`<${name}>(.*)</${name}>`).exec(xml)?.[1] ?? "").replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&");
   const version = /[\\/]releases[\\/](\d+\.\d+\.\d+)[\\/]service[\\/]irl-service\.exe$/.exec(value("executable"))?.[1];
   const configPath = /^--config "(.+)"$/.exec(value("arguments"))?.[1];
-  if (!version || !configPath) throw new Error(`${file} cannot be read.`);
+  if (!version || !configPath) throw new Error(`${file} cannot be read. Do not delete it, because install-release would then forget the release before. ${WINSW_REMEDY}`);
   return { version, configPath };
 }
