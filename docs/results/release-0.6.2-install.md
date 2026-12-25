@@ -3,6 +3,7 @@
 - **Date:** 2026-12-24. All times are in UTC.
 - **Procedure:** `docs/runbooks/release.md`, then `docs/runbooks/upgrades.md`, Part 1, with "When only SSH is available" of `docs/runbooks/workstation-install.md`, as for release 0.6.1.
 - **Versions:** tag `v0.6.2` on commit `c950b52`, database schema 14, OpenCode 2.5.1. The release before it was 0.6.1, with schema 13.
+- **Later state:** Release 0.7.0 replaced this release on 2026-12-25 (`docs/results/release-0.7.0-install.md`).
 - **Result:** Installed and running. The booking page asks for a student ID. The configuration, the engine and the model are unchanged. `docs/results/release-0.6.0-install.md` describes them.
 
 `<public-url>` stands for the https address of the service.
