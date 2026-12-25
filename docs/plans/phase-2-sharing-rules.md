@@ -937,7 +937,7 @@ test("retention never deletes a scheduled or active booking", () => { /* ... */ 
   - Routes `POST /api/client/here` and `POST /api/client/still-here`. `DELETE /api/client/bookings/:id` now also handles reserved and active bookings through `cancelBooking`.
 
 Action and listener semantics:
-- `continue_as_walk_up`: `engine.endTurn(id, "booking_ended_continued")`, then `engine.admit(holder)`, which starts a `walk_up` turn (S-16, PA-33).
+- `continue_as_walk_up`: `engine.endTurn(id, "booking_ended_continued")`, then `engine.admit(holder)`, which starts a `walk_up` turn (S-16, PA-33). Since PA-465, `engine.replaceTurn` does both in one transaction, here and in the next line.
 - `start_own_booking`: `engine.endTurn(id, reason)` with `booking_started_own` for a walk-up turn or `booking_chained` for a booked one, then `engine.admit(holder)`, which `reservedRule` turns into a `booked` turn (PA-32).
 - `close_unstarted_booking`: `finishBooking(id, "no_show", min(now, end_at), "no_show")`.
 - `turn_started` with kind `booked`: `markBookingStarted` on the derived booking.
@@ -1267,7 +1267,7 @@ Each item is a value or behavior this plan chose where the spec gives none. Unde
 
 | ID | Assumption |
 |---|---|
-| PA-22 | The heartbeat is written every 5 seconds. A restart records a service outage from the last heartbeat to startup, including after a clean stop. A heartbeat later than the current time (the clock moved back) records no outage. |
+| PA-22 | The heartbeat is written every 5 seconds. A restart records a service outage from the last heartbeat to startup, including after a clean stop. A heartbeat later than the current time (the clock moved back) records no outage. Amended by PA-464. |
 | PA-23 | Model availability comes from probing the engine's `GET /v1/models` with the engine key every 5 seconds, with a 3-second timeout. A probe succeeds when the reply is 2xx and the list names the configured model with `status.value` `loaded`, or with no `status` object, for an engine that does not report one. A model that is loading or unloaded is down, so a reload after an engine crash pauses the timers. The model is down after 2 consecutive failures, from the time of the first, and up after 1 success. Amended on 2026-12-11 (F-1 of the Phase 2 acceptance run): Basalt reloads a stopped engine only when a request arrives. While the model is down, the service therefore keeps one minimal request in flight to the engine, at most one every 30 seconds and none during maintenance. |
 | PA-24 | Quiet time (S-09, S-11) does not run while a reply is in flight. The quiet clock restarts when the last reply ends. Without this, a reply longer than 10 minutes would end its own walk-up turn. |
 | PA-25 | A booking is charged for the time it held the machine, minus outage overlap: start to end when it runs out, start to release for an early end, a quiet release or an admin end, start to release (the no-show window) for a no-show, and nothing for a cancellation before its start. |
