@@ -31,6 +31,9 @@ rem recheck when the pin is raised.
 set "IRL_FULL=1"
 for %%C in (uninstall acp api debug auth login mcp plugin models stats mini run session service reload machine pair serve --version -v --help -h) do if "!IRL_ARG1!"=="%%C" set "IRL_FULL="
 
+rem An update that stops while it replaces the updater leaves the earlier one under this name.
+if defined IRL_FULL if not exist "!IRL_HOME!\bin\irl-update.exe" if exist "!IRL_HOME!\bin\irl-update.exe.old" ren "!IRL_HOME!\bin\irl-update.exe.old" irl-update.exe >nul 2>&1
+
 rem The full client first installs a newer release (D-64). An update replaces this file, and cmd has read the whole block
 rem before it starts. Its last line has no call, so nothing here runs after the installed launcher, which starts OpenCode.
 if defined IRL_FULL if not defined IRL_UPDATED if exist "!IRL_HOME!\bin\irl-update.exe" (
