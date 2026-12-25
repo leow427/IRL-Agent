@@ -847,9 +847,9 @@ Proposed (D-26). Everything in this section is built. Release 0.5.0 was the firs
   - The check trusts the same keys and refuses the same releases as `irl-update`. It installs only a release that is newer than every one installed on the laptop so far, so a release that a person left with `irl-update --previous` does not come back by itself.
   - The check ends after 4 seconds at most. The limit does not cover the download of a newer release, which holds up the start. Ctrl+C skips the update.
   - It asks nothing. While another `irl` is open, or when the laptop cannot tell, nothing is installed, and the next start tries again.
-  - After a failure the installed version starts, and one line names the cause. A laptop that cannot reach the service gets no message. A download that receives nothing for 30 seconds ends.
+  - After a failure the installed version starts, and one line names the cause. A laptop that cannot reach the service, or whose network is too slow for the check, gets no message. A download that receives nothing for 30 seconds ends.
   - A release whose download or installation failed is not tried again by itself for a day, because each try downloads about 100 MB. `irl-update` tries it at once. An update that the person skipped, or that another open `irl` stopped, is tried again at the next start.
-  - Of two starts at the same moment, one updates and the other waits for it. In a folder that cannot lock files, such as some network drives, nothing is updated by itself, and `irl-update` works as before.
+  - Of two starts at the same moment, one updates and the other waits for it. Every other command that changes the installation, such as `irl-update --previous`, also waits its turn (PA-489). In a folder that cannot lock files, such as some network drives, nothing is updated by itself, and `irl-update` works as before.
   - An installation from the repository, and a first installation whose questions are still open, are left alone.
 
 ### 9.5 Editor integration
