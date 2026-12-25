@@ -11,7 +11,7 @@ import { toStamp } from "./admin-files";
 import { keyId, keysBackupName } from "./backup";
 import { DB_SUFFIXES, type InstallDeps, messageOf, requireQuietPorts } from "./install-release";
 import { checkOwners, isClosed, isOrdinaryFile, managedFolders, requireRealFolder } from "./managed-folders";
-import { queryService, readInstalled, SERVICE_NAME, setStartType } from "./windows-service";
+import { queryService, readInstalled, SERVICE_NAME, setStartType, WINSW_REMEDY } from "./windows-service";
 
 type Write = (text: string) => void;
 
@@ -78,7 +78,7 @@ async function isInstalledService(d: InstallDeps, config: ServiceConfig, configP
   let theirPath: string;
   try {
     const installed = readInstalled(d.installRoot);
-    if (!installed) throw new Error("The file of WinSW that names it is missing.");
+    if (!installed) throw new Error(`The file of WinSW that names it is missing. ${WINSW_REMEDY}`);
     theirPath = installed.configPath;
     requireRealFolder("The configuration folder", dirname(theirPath));
     theirs = loadConfig(theirPath);

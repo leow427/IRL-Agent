@@ -216,8 +216,11 @@ test("the installed service is recognised by its data folder, not by the path of
 
 test("an installed service whose configuration cannot be read is refused", async () => {
   rmSync(join(root, "program", "winsw", "irl-agent.xml"));
-  await refused("its configuration cannot be read");
+  const remedy = 'Follow "When irl-agent.xml is missing or cannot be read" in docs/runbooks/workstation-install.md.';
+  await refused(`its configuration cannot be read, so this command cannot tell whether the database is in use. The file of WinSW that names it is missing. ${remedy}`);
   expect(w.changes).toEqual([]);
+  writeFileSync(join(root, "program", "winsw", "irl-agent.xml"), "");
+  await refused(remedy);
 });
 
 test("a drill beside the running service leaves it alone, and must not share a folder with it", async () => {

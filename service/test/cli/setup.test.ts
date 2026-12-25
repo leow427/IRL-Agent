@@ -292,6 +292,22 @@ test("init finishes a database that an earlier init left without a table", async
   await withApp(f, async (ctx) => expect(listUsers(ctx.db)).toEqual([]));
 });
 
+test("the init that finishes a first set-up still says to copy the engine key", async () => {
+  const f = createSetupFixture();
+  const opened = spyOn(sqlite, "openDb").mockImplementation(() => {
+    throw new Error("cut short");
+  });
+  try {
+    await runSetup(["init", "--config", f.configPath], f.io);
+  } finally {
+    opened.mockRestore();
+  }
+  expect(f.output()).not.toContain("Copy the engine API key");
+  f.clearOutput();
+  expect(await runSetup(["init", "--config", f.configPath], f.io)).toBe(0);
+  expect(f.output()).toContain("Copy the engine API key");
+});
+
 test("init writes both keys before it creates the database, so the service can finish one that was cut short", async () => {
   const f = createSetupFixture();
   const { db, studentIdKey, engineKey } = paths(f.configPath);

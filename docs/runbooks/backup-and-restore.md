@@ -65,7 +65,7 @@ On the key holder's own machine, never on the workstation.
 5. Look in the destination. Expected: that file, `irl-keys-<key id>.age`, and usually one earlier backup, which the service made when it started in item 3.
 6. Each key holder decrypts the file that `b` named and the `irl-keys` file once, as in Part 3, items 1 and 2, and deletes the result. A backup that nobody has opened is not yet a backup.
 
-From then on the service makes a backup each night after 3:00 AM in the lab's time zone (`lab_time_zone`), which can differ from the time zone of Windows. A backup made with `b` deletes no other one. The nightly run removes what is no longer kept: of each day before it, only the newest backup stays. After an accident, copy that morning's backup to another folder before the next night. The System screen shows the last one, and admins get an alert when one fails.
+From then on the service makes a backup each night after 3:00 AM in the lab's time zone (`lab_time_zone`), which can differ from the time zone of Windows. A backup made with `b` deletes no other one. The nightly run removes what is no longer kept: of each day before it, only the newest backup stays. After an accident, copy that morning's backup to another folder before the next night. The System screen shows the last one, and admins get an alert when one fails. A backup that has not ended after about 4 minutes counts as failed, also when `age` or the destination does not answer at all, and the service tries again every hour. After three backups that never ended, it starts no other one until one of them ends or the service is restarted. `b` then says that a backup is already running, and the alert stays.
 
 ## Part 3: Restore a backup
 
@@ -110,6 +110,7 @@ From then on the service makes a backup each night after 3:00 AM in the lab's ti
    Expected: `Database restored. The replaced files are in <admin-dir>\replaced-<time>. Every manager needs a new dashboard link.` and `The service irl-agent is disabled.` The command has deleted the decrypted files from `restore\`.
 
    If it prints `Restore failed:`, the text names the cause.
+   - **With `irl-agent.xml` or `The file of WinSW`:** the command cannot tell which configuration the service uses. Follow "When irl-agent.xml is missing or cannot be read" in `docs/runbooks/workstation-install.md`.
    - **With `Nothing was moved`:** the old database is still in place. Correct the cause and run the same command again, or start the service again with the two commands that the text gives.
    - **Without it:** do not start the service before a restore has succeeded, because its database may be missing. Correct the cause and run the same command again, which finishes a restore that stopped halfway.
    - **When a file could not be moved or deleted:** a process that was left behind may hold it open. Run `sc.exe config irl-agent start= disabled`, restart the workstation, and run the restore again.

@@ -1,13 +1,14 @@
-import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { limited, type Run } from "@irl/shared";
 import { z } from "zod";
 import { loadConfig, type ServiceConfig } from "../config";
 import { createLogger } from "../log";
 import { localDay } from "../records/requests";
-import { isRealFolder, pruneAdminDir } from "./admin-files";
+import { isRealFolder, pruneAdminDir, renameFlushed } from "./admin-files";
 import { HealthDetail } from "./health-detail";
 import { logFilesToDelete } from "./logs";
+import { readRecord } from "./managed-folders";
 import { system32, writeEvent } from "./windows";
 import { SERVICE_CODES, SERVICE_NAME, type ServiceCodes, serviceCodes } from "./windows-service";
 
@@ -277,11 +278,21 @@ export function watchdogFolder(adminDir: string): string {
   return dir;
 }
 
-function readState(file: string): WatchdogState {
+/** Whether install-release saw a release come up with this configuration. */
+function cameUp(configPath: string): boolean {
+  try {
+    return (readRecord(configPath)?.release ?? null) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function readState(file: string, configPath: string): WatchdogState {
   try {
     return WatchdogState.parse(JSON.parse(readFileSync(file, "utf8")));
   } catch {
-    return { ...FRESH_STATE, uptime_ms: null, service: FRESH_SERVICE };
+    // A damaged file must not switch the hang watch off while the service hangs. A missing one is that of a first run.
+    return { ...FRESH_STATE, uptime_ms: null, service: { ...FRESH_SERVICE, answered: existsSync(file) && cameUp(configPath) } };
   }
 }
 
@@ -296,15 +307,7 @@ function writeState(file: string, state: WatchdogState): void {
   const temporary = `${file}.tmp`;
   rmSync(temporary, { force: true });
   writeFileSync(temporary, JSON.stringify(state), { flag: "wx" });
-  for (let tries = 1; ; tries++) {
-    try {
-      return renameSync(temporary, file);
-    } catch (e) {
-      // A virus scanner can hold the file for a moment.
-      if (tries === 5) throw e;
-      Bun.sleepSync(100);
-    }
-  }
+  renameFlushed(temporary, file);
 }
 
 export type WatchdogDeps = {
@@ -349,7 +352,7 @@ export async function runWatchdog(configPath: string, given: WatchdogDeps): Prom
     if (!(await writeEvent(deps.run, { id, type, text }))) log.warn("watchdog.event_failed", { id });
   };
   const stateFile = join(dir, "state.json");
-  const before = sinceBoot(readState(stateFile), deps.uptimeMs());
+  const before = sinceBoot(readState(stateFile, configPath), deps.uptimeMs());
 
   // First, so that a full disk gets its space back before the state is written.
   const pruned = pruneAdminDir(config.admin_dir, deps.now(), (names) => logFilesToDelete(names, today).filter((n) => n.startsWith("watchdog.")));
@@ -363,6 +366,7 @@ export async function runWatchdog(configPath: string, given: WatchdogDeps): Prom
     log.error("watchdog.service_restart_failed", { reason: failure });
     await event(304, "ERROR", `The watchdog could not restart the control service. ${reason}`);
   };
+  const reportRestarted = () => event(303, "WARNING", "The watchdog restarted the control service because it did not answer for 5 minutes.");
   if (start_due !== "no") {
     // An earlier run was cut short, or its start failed. A stopped service would otherwise stay stopped.
     const now = await serviceCodes(deps.run);
@@ -372,6 +376,7 @@ export async function runWatchdog(configPath: string, given: WatchdogDeps): Prom
       if (failure === null) {
         log.info("watchdog.service_started");
         start_due = "no";
+        if (!before.service.gave_up) await reportRestarted();
       } else if (start_due === "yes") {
         await reportService(failure, SERVICE_FAILURES[failure]);
         start_due = "reported";
@@ -422,7 +427,7 @@ export async function runWatchdog(configPath: string, given: WatchdogDeps): Prom
     writeState(stateFile, state);
     if (failure === null) {
       log.info("watchdog.service_restarted", { restart: restarts });
-      if (!gave_up) await event(303, "WARNING", "The watchdog restarted the control service because it did not answer for 5 minutes.");
+      if (!gave_up) await reportRestarted();
     } else if (failure === "taken_over") log.warn("watchdog.service_left_alone", { reason: failure });
     else await reportService(failure, SERVICE_FAILURES[failure]);
   }
