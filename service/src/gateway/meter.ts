@@ -91,6 +91,8 @@ export function createSseMeter(onEvent?: (event: object) => void): SseMeter {
         start = nl + 1;
         if (skipping || partialBytes + piece.length > MAX_SSE_LINE_BYTES) {
           skipping = false;
+          // A plain reply is built from the events, so one that lost an event has failed.
+          if (onEvent) failed = true;
         } else {
           line(partial.length === 0 ? piece : Buffer.concat([...partial, piece]), at);
         }
@@ -103,6 +105,7 @@ export function createSseMeter(onEvent?: (event: object) => void): SseMeter {
         partial = [];
         partialBytes = 0;
         skipping = true;
+        if (onEvent) failed = true;
       } else {
         // A copy: the caller passes the same chunk on to the client.
         partial.push(rest.slice());

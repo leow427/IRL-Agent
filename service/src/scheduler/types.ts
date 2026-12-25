@@ -39,7 +39,7 @@ export interface Turn {
   lastRequestAt: number | null;
 }
 
-/** Phase 2 adds fields. */
+/** Phase 2 adds fields. `now` is the admission's one reading of the clock: a rule never takes its own. */
 export interface AdmissionContext {
   now: number;
   userId: number;

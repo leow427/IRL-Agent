@@ -519,3 +519,149 @@ test("an admin's cancellation of a scheduled booking notifies the owner and ende
   const other = seedBooking(t, b.user.id, at(19), at(20));
   expect(() => t.sharing.scheduler.cancelBooking(other.id, { kind: "owner", userId: a.user.id })).toThrow(expect.objectContaining({ code: "not_found" }));
 });
+
+/** From its nth reading on, the clock shows a millisecond more, as a real one can inside one call. Returns the reset. */
+function stepClockAfter(reads: number) {
+  const now = t.clock.now.bind(t.clock);
+  let n = 0;
+  t.clock.now = () => now() + (n++ < reads ? 0 : 1);
+  return () => {
+    t.clock.now = now;
+    return n;
+  };
+}
+/** Runs `fn` on a new context for each reading of the clock inside its stepped call. */
+function forEachStep(fn: (reads: number) => number) {
+  for (let reads = 0; ; reads++) {
+    t.cleanup();
+    t = createSharingTestContext();
+    [a, b, c] = [t.user("Person A"), t.user("Person B"), t.user("Person C")];
+    if (fn(reads) <= reads) return;
+  }
+}
+
+test("S-16 and PA-32: a turn that goes on ends and starts in one write, so a failure leaves the holder the turn and its reply", () => {
+  for (const kind of ["booked", "walk_up"] as const) {
+    t.cleanup();
+    t = createSharingTestContext();
+    a = t.user("Person A");
+    seedBooking(t, a.user.id, at(16), at(17));
+    // At 16:00 the own booking starts, at 17:00 it ends with nothing next.
+    const boundary = kind === "walk_up" ? at(16) : at(17);
+    goTo(kind === "walk_up" ? at(15, 55) : at(16));
+    admitTurn(a);
+    keepActive(a, boundary - MIN);
+    const turn = lastTurn();
+    const finish = t.startReply(turn.id);
+    t.ctx.db.exec("CREATE TRIGGER broken BEFORE INSERT ON turns BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    goTo(boundary + 1000);
+    expect(lastTurn()).toMatchObject({ id: turn.id, end_reason: null });
+    expect(t.events(a.user.id).filter((e) => e.type === "turn_ended")).toEqual([]);
+    t.ctx.db.exec("DROP TRIGGER broken");
+    t.sharing.scheduler.reconcile();
+    expect(endReasons()).toEqual([kind === "walk_up" ? "booking_started_own" : "booking_ended_continued", null]);
+    expect(lastTurn().kind).toBe(kind === "walk_up" ? "booked" : "walk_up");
+    // The next turn counts the reply as its own.
+    expect(t.sharing.scheduler.view().turn!.inflight).toBe(1);
+    finish();
+  }
+});
+
+test("S-16: a block that starts just as a booking ends stops the reply with the grace, at whatever moment the clock moves", () => {
+  forEachStep((reads) => {
+    seedBooking(t, a.user.id, at(16), at(17));
+    goTo(at(16));
+    admitTurn(a);
+    keepActive(a, at(16, 59));
+    t.startReply(lastTurn().id);
+    // Written directly, because a block starts on a whole minute and here it starts a millisecond after the end.
+    t.ctx.db.run(
+      "INSERT INTO maintenance_blocks (start_at, end_at, created_by_user_id, created_at) VALUES (?, ?, ?, ?)",
+      at(17) + 1,
+      at(18),
+      a.user.id,
+      at(16),
+    );
+    t.clock.jump(at(17) - t.clock.now());
+    const reset = stepClockAfter(reads);
+    t.sharing.scheduler.reconcile();
+    const n = reset();
+    t.clock.advance(1);
+    t.sharing.scheduler.reconcile();
+    // The booked turn ended for the block, or it went on and the walk-up turn did.
+    expect(["booking_ended", "maintenance"]).toContain(lastTurn().end_reason!);
+    expect([reads, t.sharing.scheduler.phase()]).toEqual([reads, "handover"]);
+    t.clock.advance(MIN);
+    expect([reads, t.abortedReplies()]).toEqual([reads, 1]);
+    return n;
+  });
+});
+
+test("S-14: an admission reads the clock once, so a booked turn always has its booking", () => {
+  forEachStep((reads) => {
+    const booking = seedBooking(t, a.user.id, at(16), at(17));
+    goTo(at(16) - 1);
+    const reset = stepClockAfter(reads);
+    t.engine.admit(a.user.id);
+    const n = reset();
+    t.clock.advance(1);
+    t.sharing.scheduler.reconcile();
+    expect([reads, t.sharing.scheduler.view().turn]).toMatchObject([reads, { kind: "booked", bookingId: booking.id }]);
+    expect([reads, getBooking(t.ctx.db, booking.id)!.state]).toEqual([reads, "active"]);
+    return n;
+  });
+});
+
+test("a deadline that the clock reaches during a pass still has its wake timer", () => {
+  forEachStep((reads) => {
+    admitTurn(a);
+    t.clock.advance(10 * MIN - 1);
+    const reset = stepClockAfter(reads);
+    t.sharing.scheduler.reconcile();
+    const n = reset();
+    t.clock.advance(1);
+    expect([reads, t.engine.current()]).toEqual([reads, null]);
+    return n;
+  });
+});
+
+test("S-18: joining again just as the own offer runs out gives a new place", () => {
+  forEachStep((reads) => {
+    admitTurn(b);
+    join(a);
+    t.engine.release(b.user.id);
+    t.clock.jump(t.sharing.scheduler.deadlines().offerExpiresAt! - 1 - t.clock.now());
+    const reset = stepClockAfter(reads);
+    expect(t.sharing.scheduler.joinQueue(a.user.id)).toEqual({ position: 1, offered: true });
+    return reset();
+  });
+});
+
+test("A-4: a release after the booking's end closes it as completed, also when the wake is late", () => {
+  goTo(at(16));
+  admitTurn(a);
+  keepActive(a, at(17, 55));
+  t.clock.jump(at(18) + 500 - t.clock.now());
+  t.engine.release(a.user.id);
+  expect(getBooking(t.ctx.db, b1.id)).toMatchObject({ state: "completed", ended_at: at(18) });
+  expect(endReasons()).toEqual(["booking_ended_continued", "released"]);
+});
+
+test("PA-43: a longer quiet time takes the card away and shows it again at its new time", () => {
+  goTo(at(16));
+  admitTurn(a);
+  t.clock.advance(25 * MIN);
+  expect([cards(a).length, t.sharing.scheduler.cardShowing()]).toEqual([1, true]);
+  t.ctx.settings.set("booking.quiet_release_minutes", 60, { kind: "setup" });
+  expect(t.sharing.scheduler.cardShowing()).toBe(false);
+  t.clock.advance(30 * MIN);
+  expect([cards(a).length, t.sharing.scheduler.cardShowing()]).toEqual([2, true]);
+});
+
+test("PA-452: a disabled account's booking ends no earlier than it started, although the clock was set back", () => {
+  goTo(at(16));
+  admitTurn(a);
+  t.clock.jump(-2 * MIN);
+  disableUser(t.ctx, a.user.id, { kind: "setup" });
+  expect(getBooking(t.ctx.db, b1.id)).toMatchObject({ state: "cancelled", started_at: at(16), ended_at: at(16) });
+});

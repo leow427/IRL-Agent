@@ -257,6 +257,50 @@ test("a client that leaves in the tick its slot is granted never reaches the eng
   expect(fake.received.length).toBe(0);
 });
 
+const lastRow = () => t.ctx.db.get("SELECT turn_id, outcome, error_code, http_status FROM requests ORDER BY id DESC LIMIT 1");
+
+test("a client that has gone before admission starts no turn", async () => {
+  const fake = await useFake(REPLY);
+  const { aliceKey } = people();
+  const gone = new AbortController();
+  gone.abort();
+  expect((await chat(aliceKey, minimalChat, gone.signal)).status).toBe(499);
+  expect([turnRows(), fake.received.length]).toEqual([0, 0]);
+  expect(lastRow()).toEqual({ turn_id: null, outcome: "cancelled", error_code: "client_disconnected", http_status: 499 });
+});
+
+test("a client that leaves before the engine answers is recorded at once, as at a stop of the service", async () => {
+  const fake = await useFake({ kind: "hang" });
+  const { aliceKey } = people();
+  const ac = new AbortController();
+  const p = chat(aliceKey, minimalChat, ac.signal).catch(() => null);
+  await until(() => fake.received.length === 1);
+  ac.abort();
+  // With no await between.
+  expect(lastRow()).toMatchObject({ outcome: "cancelled", error_code: "client_disconnected", http_status: 499 });
+  await p;
+  expect(t.ctx.db.get<{ n: number }>("SELECT count(*) AS n FROM requests")!.n).toBe(1);
+});
+
+test("a waiting request whose device was removed or account disabled is refused as signed out", async () => {
+  for (const how of ["device", "account"]) {
+    const fake = await useFake(REPLY);
+    const user = seedUser(t.ctx, { studentId: how === "device" ? "0000000" : "0000001" });
+    const { key, device } = seedDevice(t.ctx, user.id);
+    const release = await t.ctx.upstreamSlot.acquire(new AbortController().signal);
+    const p = chat(key);
+    await until(() => t.ctx.upstreamSlot.waiting() === 1);
+    if (how === "device") removeDevice(t.ctx, device.id, { kind: "setup" });
+    else disableUser(t.ctx, user.id, { kind: "setup" });
+    release();
+    const res = await p;
+    expect([res.status, (await res.json()).error.code]).toEqual([401, "account_disabled"]);
+    expect(fake.received.length).toBe(0);
+    expect(lastRow()).toEqual({ turn_id: null, outcome: "refused", error_code: "account_disabled", http_status: 401 });
+    t.ctx.turns.release(user.id);
+  }
+});
+
 test("a waiting request whose turn ended receives turn_ended", async () => {
   const fake = await useFake({ kind: "hang" });
   const { aliceKey } = people();

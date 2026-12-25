@@ -18,6 +18,8 @@ import { buildUpstreamBody } from "./sanitize";
 const UNAVAILABLE = "The model is not available right now.";
 /** Ends a reply that was cut off, in the form of an engine's own error. The empty line first ends the event before it. */
 const CUT_OFF_EVENT = new TextEncoder().encode(`\n\ndata: ${JSON.stringify({ error: { code: "model_unavailable", message: UNAVAILABLE } })}\n\n`);
+/** Ends the event before it, should its empty line not have come. */
+const END_OF_EVENT = new TextEncoder().encode("\n\n");
 /** PA-407: OpenCode waits this long before each of its 10 retries, in place of 2 to 10 seconds. That outlasts a watchdog restart and the load after it. */
 const LOADING_RETRY_SECONDS = 45;
 /** The client has gone, so nobody reads this; 499 is the "client closed request" convention. */
@@ -54,7 +56,13 @@ export function registerChatRoute(app: Hono<AppEnv>, ctx: ServiceContext): void 
       if (!auth) throw new ApiError("account_disabled", SIGN_IN_AGAIN);
       // Section 11.4 and PA-83: the declared project is recorded only when it names an active one, and never refuses.
       const projectId = activeProjectId(ctx.db, c.req.header(PROJECT_HEADER));
+      const signal = c.req.raw.signal;
       const request = { userId: auth.user.id, startedAt: ctx.clock.now(), stream: parsed.data.stream === true, clientVersion: c.var.clientVersion, projectId };
+      // A client that has already gone starts no turn.
+      if (signal.aborted) {
+        save(ctx, { ...request, ...NO_COUNTS, turnId: null, durationMs: 0, busyMs: 0, outcome: "cancelled", errorCode: "client_disconnected", httpStatus: CLIENT_CLOSED });
+        return new Response(null, { status: CLIENT_CLOSED });
+      }
       const admission = ctx.turns.admit(auth.user.id);
       if (!admission.ok) {
         const { message, details } = machineBusyBody(ctx, admission);
@@ -68,7 +76,7 @@ export function registerChatRoute(app: Hono<AppEnv>, ctx: ServiceContext): void 
         maxOutputTokens: ctx.config.model.max_output_tokens,
         requestStreamUsage: request_stream_usage,
       });
-      return forwardToEngine(ctx, c.req.raw.signal, { ...request, turnId: admission.turn.id }, body, logEnd);
+      return forwardToEngine(ctx, signal, { ...request, turnId: admission.turn.id }, body, () => authenticateRequest(c) !== null, logEnd);
     },
   );
 }
@@ -117,24 +125,31 @@ type Pending = Pick<RequestRecord, "userId" | "turnId" | "startedAt" | "stream" 
  * as it arrives, to a plain client assembled into one completion, and a non-stream reply once read in full. The slot, the in-flight registration and the stall timer are held until
  * the reply ends, errors or is cancelled, and `end` then releases them and writes the request record, exactly once.
  */
-async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pending, body: Record<string, unknown>, logEnd: LogEnd): Promise<Response> {
+async function forwardToEngine(
+  ctx: ServiceContext,
+  signal: AbortSignal,
+  r: Pending,
+  body: Record<string, unknown>,
+  keyWorks: () => boolean,
+  logEnd: LogEnd,
+): Promise<Response> {
   let turnId = r.turnId;
   let metered: MeterResult = { firstTokenAt: null, promptTokens: null, completionTokens: null };
   let dispatchedAt: number | null = null;
   let engineStatus: number | null = null;
   const cleanups: Array<() => void> = [];
   let ended = false;
+  const failed = (event: string, err: unknown) => ctx.log.error(event, { error_name: err instanceof Error ? err.name : typeof err });
   const end = (outcome: RequestOutcome, errorCode: RecordErrorCode | null, httpStatus: number) => {
     if (ended) return;
     ended = true;
-    // Every cleanup runs even if one throws (an inflight_drained listener); the first error is rethrown after the record.
-    let failed = false;
-    let first: unknown;
+    // Every cleanup runs even if one throws (an inflight_drained listener). Logged, not rethrown: the end can come from a
+    // timer or an abort listener, where an error would end the process.
     for (const f of cleanups) {
       try {
         f();
       } catch (e) {
-        if (!failed) [failed, first] = [true, e];
+        failed("requests.cleanup_failed", e);
       }
     }
     const now = ctx.clock.now();
@@ -146,7 +161,6 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
     const busyMs = dispatchedAt === null ? 0 : between(dispatchedAt, now);
     save(ctx, { ...r, turnId, durationMs, busyMs, ttftMs, promptTokens: metered.promptTokens, completionTokens: metered.completionTokens, outcome, errorCode, httpStatus });
     logEnd(errorCode, engineStatus, durationMs);
-    if (failed) throw first;
   };
   const fail = (code: ErrorCode, message: string, outcome: RequestOutcome, errorCode: RecordErrorCode = code): ApiError => {
     end(outcome, errorCode, ERROR_HTTP_STATUS[code]);
@@ -168,6 +182,11 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
     }
     // The client may have left between the grant and this continuation.
     if (signal.aborted) return clientGone();
+    // The account or the device can be gone after a long wait, as after a slow body.
+    if (!keyWorks()) {
+      turnId = null;
+      throw fail("account_disabled", SIGN_IN_AGAIN, "refused");
+    }
     // A-3: the caller must hold the open turn now, which may be a later turn than the one it was admitted under.
     const held = ctx.turns.current();
     if (held?.holderUserId !== r.userId) {
@@ -181,13 +200,22 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
     cleanups.push(() => upstream.abort());
     // Declared wide: TypeScript would otherwise keep it narrowed to null across the awaits that set it.
     let cause = null as Cause | null;
-    // What else a stop must do in the current phase: cancel the body being read, or fail the client's stream.
-    let onStop = () => {};
+    // What else a stop must do in the current phase: cancel the body being read, or fail the client's stream. While the
+    // engine has not answered, a client that left is recorded at once: at a stop of the service nothing runs later.
+    let onStop = () => {
+      if (cause === "client") clientGone();
+    };
     const stop = (why: Cause) => {
       if (cause || ended) return;
       cause = why;
-      upstream.abort();
-      onStop();
+      // Called by timers and abort listeners, where an error would end the process.
+      try {
+        upstream.abort();
+        onStop();
+      } catch (e) {
+        failed("requests.stop_failed", e);
+        end("error", "internal_error", engineStatus ?? ERROR_HTTP_STATUS.internal_error);
+      }
     };
     cleanups.push(ctx.turns.trackInflight(held.id, () => stop("cut")));
     const onClientGone = () => stop("client");
@@ -256,10 +284,24 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
         metered = meter.result();
         end(outcome, errorCode, res.status);
       };
-      /** PA-449: tells the client that the engine failed, because OpenCode reads a broken stream as a lost network. */
+      /**
+       * PA-449: tells the client that the engine failed, because OpenCode reads a broken stream as a lost network. An error of
+       * the engine's own has already told it.
+       */
       const tellCutOff = () => {
-        client.enqueue(CUT_OFF_EVENT);
+        client.enqueue(meter.failed() ? END_OF_EVENT : CUT_OFF_EVENT);
         client.close();
+      };
+      /** PA-449: ends a reply that was already whole when the engine broke off or went silent, as a success. False if it was not. */
+      const endWhole = () => {
+        const before = meter.complete();
+        meter.end(ctx.clock.now());
+        if (!meter.complete() || meter.failed()) return false;
+        finish("ok", null);
+        // The line that made it whole, if its newline did not come. After that line the rest is half an event.
+        if (!before) client.enqueue(rest);
+        client.close();
+        return true;
       };
       /**
        * PA-15 and PA-457: a reply that stalled or broke never looks complete. Once the person's turn has ended without going on, the
@@ -271,6 +313,7 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
       };
       onStop = () => {
         void reader.cancel().catch(() => {});
+        if (cause === "stall" && endWhole()) return;
         try {
           finish(...stopRecord());
         } finally {
@@ -291,7 +334,7 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
             if (started) armStall();
             chunk = await reader.read();
           } catch {
-            if (ended) return;
+            if (ended || endWhole()) return;
             finish("error", "model_unavailable");
             failClient();
             return;
@@ -345,6 +388,7 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
     const meter = assembler ? createSseMeter((e) => assembler.push(e)) : null;
     const chunks: Uint8Array[] = [];
     onStop = () => void reader?.cancel().catch(() => {});
+    let broke = false;
     try {
       for (;;) {
         const chunk = await reader?.read();
@@ -354,11 +398,13 @@ async function forwardToEngine(ctx: ServiceContext, signal: AbortSignal, r: Pend
         armStall();
       }
     } catch {
-      return stopped();
+      broke = true;
     }
-    if (cause) return stopped();
+    meter?.end(ctx.clock.now());
+    // PA-449: a reply that was already whole when the engine broke off or went silent is a success.
+    const whole = meter !== null && meter.complete() && !meter.failed() && (cause === null || cause === "stall");
+    if ((broke || cause) && !whole) return stopped();
     if (assembler && meter) {
-      meter.end(ctx.clock.now());
       metered = meter.result();
       const reply = assembler.result();
       if (!meter.failed() && !meter.complete()) throw fail("model_unavailable", UNAVAILABLE, "error", "cut_off");
