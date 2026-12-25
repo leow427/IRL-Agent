@@ -133,6 +133,6 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
     const turn = ctx.turns.current();
     if (turn_started_at !== undefined && turn?.holderUserId === c.var.user.id && turn.startedAt !== Date.parse(turn_started_at))
       throw new ApiError("invalid_state", "Another turn of yours has begun since you were asked, so nothing was ended.", { reason: "turn_not_current" });
-    return c.json({ released: ctx.turns.release(c.var.user.id) !== null } satisfies ReleaseResponse);
+    return c.json({ released: ctx.turns.release(c.var.user.id, turn_started_at === undefined ? undefined : turn?.id) !== null } satisfies ReleaseResponse);
   });
 }

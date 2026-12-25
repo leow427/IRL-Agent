@@ -549,7 +549,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       // Every cancellation of a running booking ends its turn: a booked turn whose booking is gone has no end.
       const running = view().turn?.bookingId === b.id ? e.current() : null;
       if (running && by.kind === "owner") {
-        e.release(by.userId);
+        e.release(by.userId, running.id);
       } else {
         db.transaction(() => {
           // Before its start nothing is charged (PA-25): ended_at precedes start_at.

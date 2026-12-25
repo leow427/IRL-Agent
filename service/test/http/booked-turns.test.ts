@@ -106,3 +106,25 @@ test("S-05: a release that names the walk-up turn leaves the own booking that st
   expect(res.status).toBe(409);
   expect(t.ctx.turns.current()).toMatchObject({ holderUserId: pa.user.id, kind: "booked" });
 });
+
+test("S-05: a release that names a booked turn leaves the own booking that starts while the request is answered", async () => {
+  const b2 = seedBooking(t, pa.user.id, at(18), at(19));
+  goTo(at(16));
+  t.engine.admit(pa.user.id);
+  while (t.clock.now() < at(18) - 1) {
+    t.clock.advance(Math.min(9 * MIN, at(18) - 1 - t.clock.now()));
+    t.engine.admit(pa.user.id);
+  }
+  // The second booking's start is reached right after the route has checked which turn it ends.
+  const now = t.clock.now.bind(t.clock);
+  const { current } = t.ctx.turns;
+  t.ctx.turns.current = () => {
+    t.clock.now = () => now() + 1;
+    return current();
+  };
+  const res = await call(t.app, "POST", "/api/client/release", { key: pa.key, body: { turn_started_at: iso(at(16)) } });
+  t.clock.now = now;
+  t.ctx.turns.current = current;
+  expect(await res.json()).toEqual({ released: false });
+  expect(getBooking(t.ctx.db, b2.id)).toMatchObject({ state: "active", ended_at: null });
+});

@@ -637,6 +637,27 @@ test("S-18: joining again just as the own offer runs out gives a new place", () 
   });
 });
 
+test("A-4: a cancellation just as the booking ends leaves the own booking that follows it", () => {
+  forEachStep((reads) => {
+    const first = seedBooking(t, a.user.id, at(16), at(17));
+    const next = seedBooking(t, a.user.id, at(17), at(18));
+    goTo(at(16));
+    admitTurn(a);
+    keepActive(a, at(17) - 1);
+    const reset = stepClockAfter(reads);
+    try {
+      t.sharing.scheduler.cancelBooking(first.id, { kind: "owner", userId: a.user.id });
+    } catch (e) {
+      // It had ended before the cancellation looked at it.
+      expect(e).toMatchObject({ code: "invalid_state" });
+    }
+    const n = reset();
+    expect([reads, getBooking(t.ctx.db, next.id)]).toMatchObject([reads, { ended_at: null }]);
+    expect(getBooking(t.ctx.db, first.id)!.ended_at).not.toBeNull();
+    return n;
+  });
+});
+
 test("A-4: a release after the booking's end closes it as completed, also when the wake is late", () => {
   goTo(at(16));
   admitTurn(a);

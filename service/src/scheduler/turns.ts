@@ -7,7 +7,8 @@ export interface TurnEngine {
   current(): Turn | null;
   admit(userId: number): Admission;
   isCurrent(turnId: number): boolean;
-  release(userId: number): Turn | null;
+  /** Ends the person's turn, or only the turn `turnId` when the caller has checked which one it is. */
+  release(userId: number, turnId?: number): Turn | null;
   /** `at` dates the end earlier than now; a later `at` is now. */
   endTurn(turnId: number, reason: TurnEndReason, opts?: { abortInflight?: boolean; at?: number }): Turn | null;
   /**
@@ -119,11 +120,11 @@ export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionR
 
     isCurrent: (turnId) => current?.id === turnId,
 
-    release(userId) {
+    release(userId, turnId) {
       // A-4: a turn whose end is already due ends for that reason, not as released.
       deps.beforeAdmit?.();
       // PA-21: a released holder's reply in progress continues.
-      return current?.holderUserId === userId ? engine.endTurn(current.id, "released") : null;
+      return current?.holderUserId === userId && (turnId ?? current.id) === current.id ? engine.endTurn(current.id, "released") : null;
     },
 
     endTurn(turnId, reason, opts) {

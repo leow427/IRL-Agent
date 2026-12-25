@@ -456,10 +456,11 @@ export function createHoldController(deps: HoldDeps): HoldController {
 
   /** The person waits and has no place. One whose join was lost never had it, and joins again after a while. */
   function noPlace(): void {
-    if (!held.some((e) => e.joined && e.lost)) return pause();
+    const lost = () => held.some((e) => e.joined && e.lost);
+    if (!lost()) return pause();
     joinAgain ??= clock.setTimeout(() => {
       joinAgain = null;
-      if (waiting()) void join();
+      if (lost()) void join();
     }, CHECK_RETRY_MS);
   }
 

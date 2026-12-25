@@ -851,6 +851,20 @@ test("PA-449: an error of the engine is the only one the client gets, also when 
   }
 });
 
+test("PA-449: an error of the engine reaches the client when the engine breaks off or goes silent within its last line", async () => {
+  const { aliceKey } = people();
+  for (const stall of [true, false]) {
+    const up = controlledEngine();
+    const text = (await chat(aliceKey, streamChat)).text();
+    up.send(HI + ENGINE_ERROR.trimEnd());
+    await Bun.sleep(5);
+    if (stall) t.clock.advance(60_000);
+    else up.fail();
+    expect(await text).toBe(HI + ENGINE_ERROR);
+    await slotFree();
+  }
+});
+
 test("an error while a reply is stopped leaves no timer or abort, and the slot is freed", async () => {
   const { aliceKey } = people();
   const failing = (event: string) => t.logLines.map((l) => JSON.parse(l)).filter((l) => l.event === event).map((l) => l.error_name);

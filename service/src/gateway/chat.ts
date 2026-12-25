@@ -294,12 +294,14 @@ async function forwardToEngine(
       };
       /** PA-449: ends a reply that was already whole when the engine broke off or went silent, as a success. False if it was not. */
       const endWhole = () => {
-        const before = meter.complete();
+        const [whole, told] = [meter.complete(), meter.failed()];
         meter.end(ctx.clock.now());
+        // The last line, if its newline did not come: the engine's own error, or below the one that made the reply whole.
+        if (!told && meter.failed()) client.enqueue(rest);
         if (!meter.complete() || meter.failed()) return false;
         finish("ok", null);
-        // The line that made it whole, if its newline did not come. After that line the rest is half an event.
-        if (!before) client.enqueue(rest);
+        // After the line that made it whole the rest is half an event.
+        if (!whole) client.enqueue(rest);
         client.close();
         return true;
       };
