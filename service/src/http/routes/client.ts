@@ -128,6 +128,8 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
 
   app.post("/api/client/release", async (c) => {
     const { turn_started_at } = await parseBody(c, ReleaseRequest);
+    // A-4: what is due comes first, so that the check sees the turn that would end.
+    sharingOf(ctx).scheduler.reconcile();
     const turn = ctx.turns.current();
     if (turn_started_at !== undefined && turn?.holderUserId === c.var.user.id && turn.startedAt !== Date.parse(turn_started_at))
       throw new ApiError("invalid_state", "Another turn of yours has begun since you were asked, so nothing was ended.", { reason: "turn_not_current" });

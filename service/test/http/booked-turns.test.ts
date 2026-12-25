@@ -96,3 +96,13 @@ test("during maintenance I'm here and I'm still here return invalid_state with t
     expect((await res.json()).error).toMatchObject({ code: "invalid_state", details: { reason: "maintenance" } });
   }
 });
+
+test("S-05: a release that names the walk-up turn leaves the own booking that starts at that moment", async () => {
+  goTo(at(15, 55));
+  t.ctx.turns.admit(pa.user.id);
+  // The booking's start is due, but its timer has not run yet.
+  t.clock.jump(5 * MIN);
+  const res = await call(t.app, "POST", "/api/client/release", { key: pa.key, body: { turn_started_at: iso(at(15, 55)) } });
+  expect(res.status).toBe(409);
+  expect(t.ctx.turns.current()).toMatchObject({ holderUserId: pa.user.id, kind: "booked" });
+});

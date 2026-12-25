@@ -37,10 +37,13 @@ export function requestCounts(db: Db, from: number, to: number, points: number):
 /** The fine samples, in the columns of the hourly rows. */
 const FINE_ROWS = `SELECT at, 1 AS samples, gpu_util_pct AS gpu_util_avg, gpu_util_pct AS gpu_util_max, vram_used_mib AS vram_used_avg, vram_used_mib AS vram_used_max,
   vram_total_mib, gpu_temp_c AS gpu_temp_avg, gpu_temp_c AS gpu_temp_max, gpu_power_w AS gpu_power_avg, gpu_power_w AS gpu_power_max FROM hardware_samples`;
-/** The hourly rows, by their hour's start, and the fine samples of the hours not rolled up yet. No sample counts twice. */
-const HOURLY_ROWS = `SELECT hour AS at, samples, gpu_util_avg, gpu_util_max, vram_used_avg, vram_used_max,
+/**
+ * The hourly rows, by their hour's start, and the fine samples of the hours not rolled up yet. No sample counts twice. A row
+ * after `to`, which a clock that was ahead left, does not count as the newest one.
+ */
+const hourlyRows = (to: number) => `SELECT hour AS at, samples, gpu_util_avg, gpu_util_max, vram_used_avg, vram_used_max,
   vram_total_mib, gpu_temp_avg, gpu_temp_max, gpu_power_avg, gpu_power_max FROM hardware_hourly
-  UNION ALL ${FINE_ROWS} WHERE at >= (SELECT COALESCE(MAX(hour) + ${HOUR_MS}, 0) FROM hardware_hourly)`;
+  UNION ALL ${FINE_ROWS} WHERE at >= (SELECT COALESCE(MAX(hour) + ${HOUR_MS}, 0) FROM hardware_hourly WHERE hour < ${to})`;
 
 /**
  * The graphics card's energy in [from, to), and the time its power readings cover (PA-231). Each reading stands for one
@@ -49,14 +52,14 @@ const HOURLY_ROWS = `SELECT hour AS at, samples, gpu_util_avg, gpu_util_max, vra
 export function gpuEnergy(db: Db, from: number, to: number): { wh: number; coveredMs: number } {
   const sum = db.get<{ watts: number; samples: number }>(
     `SELECT COALESCE(SUM(gpu_power_avg * samples), 0) AS watts, COALESCE(SUM(samples), 0) AS samples
-     FROM (${HOURLY_ROWS}) WHERE at >= ? AND at < ? AND gpu_power_avg IS NOT NULL`,
+     FROM (${hourlyRows(to)}) WHERE at >= ? AND at < ? AND gpu_power_avg IS NOT NULL`,
     from,
     to,
   )!;
   return { wh: (sum.watts * HARDWARE_SAMPLE_INTERVAL_MS) / HOUR_MS, coveredMs: sum.samples * HARDWARE_SAMPLE_INTERVAL_MS };
 }
 
-/** The GPU series over FINE_ROWS or HOURLY_ROWS (PA-208). */
+/** The GPU series over FINE_ROWS or hourlyRows (PA-208). */
 function gpuSeries(db: Db, from: number, to: number, source: string) {
   const metric = (name: string) => {
     const rows = db.all<{ point: number; avg: number; max: number }>(
@@ -107,7 +110,7 @@ export function hardwareStats(ctx: ServiceContext, window: HardwareWindow): Admi
   const from = to - SPAN_MS[window];
   const bucketMs = SPAN_MS[window] / HARDWARE_POINTS;
   // Not by the fine retention setting: raising it brings no deleted sample back. Its minimum is a day.
-  const gpu = gpuSeries(db, from, to, SPAN_MS[window] <= DAY_MS ? FINE_ROWS : HOURLY_ROWS);
+  const gpu = gpuSeries(db, from, to, SPAN_MS[window] <= DAY_MS ? FINE_ROWS : hourlyRows(to));
 
   // The first point that the request retention covers whole. Request rows before it are left out of every figure.
   const keptDays = settings.get("retention.requests_days");
