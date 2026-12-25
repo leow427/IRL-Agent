@@ -21,6 +21,11 @@ export interface InstallRecord extends Installed {
   previous: Installed | null;
   /** What the installer added to a shell's start-up file, or false when it added nothing. Absent until it is decided. */
   path?: PathLine | false;
+  /**
+   * What is still to do for VS Code in an installation that works: "question" when nobody could answer it without a
+   * terminal, and "extension" while a yes is carried out. Absent when nothing is, as in every record up to 0.7.0.
+   */
+  open?: "question" | "extension";
 }
 
 /** Files by their path in a release, such as client/plugin/server.js. */

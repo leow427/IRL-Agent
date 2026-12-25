@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { VSCODE_FILES } from "../../client/src/setup";
@@ -150,6 +150,28 @@ building("a tag that moves during the build leaves no release", async () => {
   const b = builder(root, { during });
   await expect(b.build()).rejects.toThrow("changed during the build");
   expect(left(b.out)).toEqual([]);
+});
+
+building("Ctrl+C during the build leaves neither its folder nor its temporary copy", async () => {
+  const { root } = await repository();
+  let copy = "";
+  const exit = spyOn(process, "exit").mockImplementation((() => {
+    throw new Error("ended");
+  }) as never);
+  // While the programs are compiled, so both folders are there.
+  const program = () => {
+    expect([left(b.out).length, existsSync(copy)]).toEqual([1, true]);
+    expect(() => process.emit("SIGINT")).toThrow("ended");
+    expect([left(b.out), existsSync(copy)]).toEqual([[], false]);
+    throw new Error("stop here");
+  };
+  const b = builder(root, { during: async (source) => (copy = source), program });
+  try {
+    await expect(b.build()).rejects.toThrow("stop here");
+    expect(exit).toHaveBeenCalledWith(130);
+  } finally {
+    exit.mockRestore();
+  }
 });
 
 building("another version of Bun than the repository's stops the build", async () => {

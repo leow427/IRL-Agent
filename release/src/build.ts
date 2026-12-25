@@ -71,6 +71,16 @@ async function unzip(deps: BuildDeps, archive: Uint8Array, member: string, work:
 export async function buildRelease(deps: BuildDeps): Promise<string> {
   const temp = realpathSync.native(mkdtempSync(join(tmpdir(), "irl-release-")));
   let staged: string | undefined;
+  const clean = () => {
+    if (staged) removeIfFree(staged);
+    removeIfFree(temp);
+  };
+  // Ctrl+C ends a process without its finally blocks.
+  const stop = () => {
+    clean();
+    process.exit(130);
+  };
+  process.once("SIGINT", stop);
   try {
     const [source, work, noConfig] = [join(temp, "source"), join(temp, "work"), join(temp, "gitconfig")];
     mkdirSync(work);
@@ -155,8 +165,8 @@ export async function buildRelease(deps: BuildDeps): Promise<string> {
     announce(deps, version, dir);
     return dir;
   } finally {
-    if (staged) removeIfFree(staged);
-    removeIfFree(temp);
+    process.off("SIGINT", stop);
+    clean();
   }
 }
 

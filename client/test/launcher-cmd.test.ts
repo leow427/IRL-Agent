@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,9 +10,12 @@ test("irl.cmd is ASCII with CRLF endings, and runs nothing by a bare name", () =
   expect(LAUNCHER.replaceAll("\r\n", "")).not.toMatch(/[\r\n]/);
   const builtin = /^(@echo|rem|set|setlocal|call|if|for|exit|goto|pushd|popd|cd|\)|\(|:|>&2 (set|echo) |"!IRL_HOME!\\bin\\(irl-update\.exe" --auto <nul >&2|irl\.cmd")$|$)/;
   for (const line of LAUNCHER.split("\r\n")) expect(line.trim()).toMatch(builtin);
-  // OpenCode, and the updater where its file is looked for and where it runs, each by its full path.
-  expect(LAUNCHER.match(/\.exe/g)).toHaveLength(3);
-  expect(LAUNCHER.match(/"!IRL_HOME!\\bin\\irl-update\.exe"/g)).toHaveLength(2);
+  // OpenCode, and the updater where its file is looked for, where it runs and where the earlier one gets its name back,
+  // each by its full path. Only the new name in `ren` has none, which cmd does not allow there.
+  expect(LAUNCHER.match(/\.exe/g)).toHaveLength(7);
+  expect(LAUNCHER.match(/"!IRL_HOME!\\bin\\irl-update\.exe"/g)).toHaveLength(3);
+  expect(LAUNCHER.match(/"!IRL_HOME!\\bin\\irl-update\.exe\.old"/g)).toHaveLength(2);
+  expect(LAUNCHER.match(/ ren "[^"]*" irl-update\.exe >nul 2>&1\r\n/g)).toHaveLength(1);
   expect(LAUNCHER).toContain('"!IRL_HOME!\\opencode\\{{OPENCODE_VERSION}}\\opencode.exe"');
 });
 
@@ -63,7 +66,7 @@ afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 beforeEach(() => {
   if (process.platform !== "win32") return;
   writeFileSync(join(home, "bin/irl.cmd"), LAUNCHER.replace("{{OPENCODE_VERSION}}", "2.5.1"));
-  for (const name of ["irl-update.exe", "new.cmd", "calls"]) rmSync(join(home, "bin", name), { force: true, maxRetries: 5 });
+  for (const name of ["irl-update.exe", "irl-update.exe.old", "new.cmd", "calls"]) rmSync(join(home, "bin", name), { force: true, maxRetries: 5 });
   work = mkdtempSync(join(root, "work-"));
 });
 
@@ -186,6 +189,16 @@ windows(name("D-64: a subcommand, --version and OpenCode's own update never star
   const calls = updatable();
   for (const line of ["run go", "mini", "mcp list", "acp", "serve", "models", "--version", "--help", "update", "upgrade"]) irl(line);
   expect(calls()).toEqual([]);
+}, 30_000);
+
+windows(name("an updater that a stopped update left under its .old name gets its name back and runs"), () => {
+  const calls = updatable();
+  renameSync(join(home, "bin/irl-update.exe"), join(home, "bin/irl-update.exe.old"));
+  irl("run go");
+  expect(existsSync(join(home, "bin/irl-update.exe"))).toBe(false);
+  expect(irl("x")).toMatchObject({ code: 0, started: true, args: ["--standalone", "x"] });
+  expect(calls()).toHaveLength(1);
+  expect(existsSync(join(home, "bin/irl-update.exe.old"))).toBe(false);
 }, 30_000);
 
 windows(name("D-64: after irl.cmd has ended no variable of it stays in the window, and the next start there checks again with its own arguments"), () => {
