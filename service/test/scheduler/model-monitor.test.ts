@@ -372,6 +372,29 @@ test("F-1: wakes are at least MODEL_WAKE_MIN_INTERVAL_MS apart", async () => {
   m.stop();
 });
 
+test("F-1: wakes go on at their interval after the clock was set back", async () => {
+  const { m, wakes } = wakeMonitor();
+  probe.setUp(false);
+  m.start();
+  await tick();
+  await tick();
+  wakes[0]!.settle();
+  await flush();
+  clock.jump(-3_600_000);
+  // The timers of the fake clock follow the wall time, so the probe is run by hand.
+  await m.probeOnce();
+  expect(wakes).toHaveLength(2);
+  wakes[1]!.settle();
+  await flush();
+  clock.jump(MODEL_WAKE_MIN_INTERVAL_MS - 1);
+  await m.probeOnce();
+  expect(wakes).toHaveLength(2);
+  clock.jump(1);
+  await m.probeOnce();
+  expect(wakes).toHaveLength(3);
+  m.stop();
+});
+
 test("F-1: no wake while the model is up or while canWake is false", async () => {
   let allowed = false;
   const { m, wakes } = wakeMonitor(() => allowed);

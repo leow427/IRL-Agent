@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { Db } from "../../src/db/sqlite";
-import { createHeartbeat, HEARTBEAT_INTERVAL_MS, recordRestartGap } from "../../src/scheduler/heartbeat";
+import { createHeartbeat, HEARTBEAT_GAP_MS, HEARTBEAT_INTERVAL_MS, recordRestartGap } from "../../src/scheduler/heartbeat";
 import { createPauseLedger } from "../../src/scheduler/pause";
 import { FakeClock } from "../support/fake-clock";
+import { createSharingTestContext } from "../support/sharing-harness";
 import { cleanupTestDbs, openTestDb } from "../support/test-db";
 
 const MIN = 60_000;
@@ -109,4 +110,55 @@ test("a throwing onTick or a failed beat does not escape the timer or stop the h
   clock.advance(HEARTBEAT_INTERVAL_MS);
   expect(heartbeatAt()).toBe(clock.now());
   hb.stop({ graceful: false });
+});
+
+test("S-22: a gap between two ticks is a service outage, and a late tick or a failed beat is none", () => {
+  const ledger = createPauseLedger(db, clock);
+  const hb = createHeartbeat(db, clock, ledger);
+  hb.start();
+  clock.advance(HEARTBEAT_INTERVAL_MS);
+  // Late by as much as is allowed.
+  clock.jump(HEARTBEAT_GAP_MS);
+  clock.advance(0);
+  db.exec("CREATE TRIGGER broken BEFORE UPDATE OF heartbeat_at ON scheduler_state BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+  clock.advance(10 * MIN);
+  db.exec("DROP TRIGGER broken");
+  expect(outageRows()).toEqual([]);
+
+  const last = clock.now();
+  clock.jump(4 * MIN);
+  // A gap whose write fails is recorded by a later tick, and pauses nothing meanwhile.
+  db.exec("CREATE TRIGGER broken BEFORE INSERT ON outages BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+  clock.advance(0);
+  expect([outageRows(), ledger.outages(0, Infinity)]).toEqual([[], []]);
+  db.exec("DROP TRIGGER broken");
+  clock.advance(HEARTBEAT_INTERVAL_MS);
+  expect(outageRows()).toEqual([{ kind: "service", started_at: last, ended_at: clock.now() }]);
+  expect(ledger.isPaused()).toBe(false);
+  // Set back, the clock leaves no gap, and neither does a stop.
+  clock.jump(-60 * MIN);
+  clock.advance(65 * MIN);
+  hb.stop({ graceful: false });
+  clock.advance(10 * MIN);
+  hb.start();
+  clock.advance(MIN);
+  expect(outageRows()).toHaveLength(1);
+  hb.stop({ graceful: false });
+});
+
+test("S-22: time in which the process stood still counts against nobody, whatever runs first afterwards", () => {
+  for (const first of ["timer", "request"]) {
+    const t = createSharingTestContext({ background: true });
+    const [a, b] = [t.user("Person A").user.id, t.user("Person B").user.id];
+    t.engine.admit(a);
+    t.clock.advance(5 * MIN);
+    // Longer than what is left of the 10 quiet minutes.
+    t.clock.jump(20 * MIN);
+    if (first === "request") expect(t.engine.admit(b)).toMatchObject({ ok: false, reason: "held" });
+    t.clock.advance(5 * MIN - 1);
+    expect([first, t.engine.current()?.holderUserId]).toEqual([first, a]);
+    t.clock.advance(1);
+    expect([first, t.engine.current()]).toEqual([first, null]);
+    t.cleanup();
+  }
 });

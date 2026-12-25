@@ -10,6 +10,11 @@ export interface TurnEngine {
   release(userId: number): Turn | null;
   /** `at` dates the end earlier than now; a later `at` is now. */
   endTurn(turnId: number, reason: TurnEndReason, opts?: { abortInflight?: boolean; at?: number }): Turn | null;
+  /**
+   * Ends the turn and starts its holder's next one at `now`, both or neither, so that nobody is told that they keep a
+   * machine they have lost. No admission rule is asked: the caller has decided on its view at `now`.
+   */
+  replaceTurn(turnId: number, reason: TurnEndReason, next: { kind: TurnKind; endedAt?: number; now: number }): void;
   /** Returns an untrack function, safe to call more than once and after abortInflight. */
   trackInflight(turnId: number, abort: () => void): () => void;
   inflight(turnId: number): number;
@@ -64,6 +69,17 @@ export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionR
     throw new Error("no admission rule decided");
   };
 
+  /** Inside the caller's transaction. */
+  const start = (userId: number, kind: TurnKind, now: number): Turn => {
+    const { lastInsertRowid: id } = db.run("INSERT INTO turns (holder_user_id, kind, started_at, last_request_at) VALUES (?, ?, ?, ?)", userId, kind, now, now);
+    const turn: Turn = { id, holderUserId: userId, kind, startedAt: now, endedAt: null, endReason: null, lastRequestAt: now };
+    db.afterCommit(() => {
+      current = turn;
+      emit({ type: "turn_started", turn });
+    });
+    return turn;
+  };
+
   const engine: TurnEngine = {
     current: () => current,
 
@@ -97,25 +113,15 @@ export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionR
           });
           return { ok: true, turn, started: false };
         }
-        const { lastInsertRowid: id } = db.run(
-          "INSERT INTO turns (holder_user_id, kind, started_at, last_request_at) VALUES (?, ?, ?, ?)",
-          userId,
-          d.kind,
-          now,
-          now,
-        );
-        const turn: Turn = { id, holderUserId: userId, kind: d.kind, startedAt: now, endedAt: null, endReason: null, lastRequestAt: now };
-        db.afterCommit(() => {
-          current = turn;
-          emit({ type: "turn_started", turn });
-        });
-        return { ok: true, turn, started: true };
+        return { ok: true, turn: start(userId, d.kind, now), started: true };
       });
     },
 
     isCurrent: (turnId) => current?.id === turnId,
 
     release(userId) {
+      // A-4: a turn whose end is already due ends for that reason, not as released.
+      deps.beforeAdmit?.();
       // PA-21: a released holder's reply in progress continues.
       return current?.holderUserId === userId ? engine.endTurn(current.id, "released") : null;
     },
@@ -136,6 +142,13 @@ export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionR
           }
         });
         return turn;
+      });
+    },
+
+    replaceTurn(turnId, reason, next) {
+      db.transaction(() => {
+        const ended = engine.endTurn(turnId, reason, { at: next.endedAt });
+        if (ended) start(ended.holderUserId, next.kind, next.now);
       });
     },
 

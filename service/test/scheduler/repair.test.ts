@@ -79,3 +79,55 @@ test("PA-435: a start whose second write failed is completed on the next pass", 
   s().reconcile();
   expect(getBooking(t.ctx.db, mine.id)).toMatchObject({ state: "active", started_at: t.clock.now() });
 });
+
+test("a reply whose end cannot be written counts as over, and the quiet clock runs from its end", () => {
+  const turn = t.engine.admit(a);
+  if (!turn.ok) throw new Error("not admitted");
+  const finish = t.startReply(turn.turn.id);
+  t.clock.advance(9 * MIN);
+  t.ctx.db.exec("CREATE TRIGGER broken BEFORE UPDATE OF last_reply_end_at ON turns BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+  expect(finish).not.toThrow();
+  t.ctx.db.exec("DROP TRIGGER broken");
+  expect(t.engine.inflight(turn.turn.id)).toBe(0);
+  expect(t.logLines.map((l) => JSON.parse(l)).filter((l) => l.level === "error")).toEqual([
+    { ts: expect.any(String), level: "error", event: "scheduler.turn_write_failed", error_name: "SQLiteError" },
+  ]);
+  expect(s().deadlines().quietReleaseAt).toBe(start + 19 * MIN);
+  t.clock.advance(10 * MIN - 1);
+  expect(t.engine.current()).not.toBeNull();
+  t.clock.advance(1);
+  expect(t.engine.current()).toBeNull();
+});
+
+test("a turn's end is told and its grace runs out although no write of its booking works", () => {
+  const mine = seedBooking(t, a, start, start + 120 * MIN);
+  const r = t.engine.admit(a);
+  if (!r.ok) throw new Error("not admitted");
+  t.startReply(r.turn.id);
+  t.ctx.db.exec("CREATE TRIGGER broken BEFORE UPDATE ON bookings BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+  expect(t.engine.release(a)).toMatchObject({ endReason: "released" });
+  expect(t.events(a).at(-1)).toEqual({ type: "turn_ended", turn_id: r.turn.id, reason: "released", grace_until: new Date(start + MIN).toISOString() });
+  t.clock.advance(MIN - 1);
+  expect([s().phase(), t.abortedReplies()]).toEqual(["handover", 0]);
+  t.clock.advance(1);
+  expect([s().phase() === "handover", t.abortedReplies()]).toEqual([false, 1]);
+  t.ctx.db.exec("DROP TRIGGER broken");
+  s().reconcile();
+  expect(getBooking(t.ctx.db, mine.id)).toMatchObject({ state: "released", end_reason: "early_end", ended_at: start });
+});
+
+test("S-13: at the end of the grace each turn's replies are cut, although another's abort throws", () => {
+  seedBooking(t, a, start, start + 15 * MIN);
+  const first = t.engine.admit(a);
+  if (!first.ok) throw new Error("not admitted");
+  t.startReply(first.turn.id);
+  t.clock.advance(15 * MIN);
+  const second = t.engine.current()!;
+  expect(second.kind).toBe("walk_up");
+  t.engine.trackInflight(second.id, () => {
+    throw new Error("abort failed");
+  });
+  t.engine.release(a);
+  t.clock.advance(MIN);
+  expect([t.abortedReplies(), t.engine.inflight(first.turn.id), s().phase()]).toEqual([1, 0, "free"]);
+});

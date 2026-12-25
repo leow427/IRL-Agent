@@ -807,6 +807,89 @@ test("PA-449: either sign makes a reply complete, and it goes through unchanged"
   expect(new Set(rows().map((r) => r.outcome))).toEqual(new Set(["ok"]));
 });
 
+test("PA-449: a reply that is already whole stays a success when the engine then breaks off or goes silent", async () => {
+  const { aliceKey } = people();
+  // The end of a reply, and what of it the client gets.
+  const ends: Array<[string, string]> = [
+    [FINISH, FINISH],
+    [`${FINISH}data: [DONE]\n\n`, `${FINISH}data: [DONE]\n\n`],
+    ["data: [DONE]", "data: [DONE]"],
+    [FINISH + HI.slice(0, 30), FINISH],
+  ];
+  for (const [sent, got] of ends) {
+    for (const stall of [true, false]) {
+      for (const body of [streamChat, minimalChat]) {
+        const up = controlledEngine();
+        const reply = Promise.resolve(chat(aliceKey, body)).then((r) => r.text());
+        await until(() => up.dispatched() === 1);
+        up.send(HI + sent);
+        await Bun.sleep(5);
+        if (stall) t.clock.advance(60_000);
+        else up.fail();
+        if (body === streamChat) expect(await reply).toBe(HI + got);
+        else expect(JSON.parse(await reply).choices[0].message.content).toBe("hi");
+        expect(rows().at(-1)).toMatchObject({ outcome: "ok", error_code: null, http_status: 200 });
+        await slotFree();
+      }
+    }
+  }
+  expect(failureLines()).toEqual([]);
+});
+
+test("PA-449: an error of the engine is the only one the client gets, also when the engine then breaks off or goes silent", async () => {
+  const { aliceKey } = people();
+  for (const stall of [true, false]) {
+    const up = controlledEngine();
+    const text = (await chat(aliceKey, streamChat)).text();
+    up.send(HI + ENGINE_ERROR);
+    await Bun.sleep(5);
+    if (stall) t.clock.advance(60_000);
+    else up.fail();
+    expect((await text).trimEnd()).toBe((HI + ENGINE_ERROR).trimEnd());
+    expect(rows().at(-1)).toMatchObject({ outcome: "error", error_code: stall ? "stalled" : "model_unavailable" });
+    await slotFree();
+  }
+});
+
+test("an error while a reply is stopped leaves no timer or abort, and the slot is freed", async () => {
+  const { aliceKey } = people();
+  const failing = (event: string) => t.logLines.map((l) => JSON.parse(l)).filter((l) => l.event === event).map((l) => l.error_name);
+  const start = async () => {
+    const up = controlledEngine();
+    const reader = (await chat(aliceKey, streamChat)).body!.getReader();
+    up.send(HI);
+    await reader.read();
+    return reader.read();
+  };
+  // A listener of the end of the reply fails.
+  const unsubscribe = t.ctx.turns.subscribe((e) => {
+    if (e.type === "inflight_drained") throw new TypeError("listener failed");
+  });
+  const stalled = start();
+  await Bun.sleep(5);
+  expect(() => t.clock.advance(60_000)).not.toThrow();
+  expect((await stalled).value).toBeDefined();
+  unsubscribe();
+  expect(failing("requests.cleanup_failed")).toEqual(["TypeError"]);
+  await slotFree();
+  // The account cannot be read when its reply is cut off.
+  const cut = start();
+  cut.catch(() => {});
+  await Bun.sleep(5);
+  const { get } = t.ctx.db;
+  t.ctx.db.get = () => {
+    throw new TypeError("disk failed");
+  };
+  try {
+    expect(() => t.ctx.turns.abortInflight(t.ctx.turns.current()!.id)).not.toThrow();
+  } finally {
+    t.ctx.db.get = get;
+  }
+  await expect(cut).rejects.toBeDefined();
+  expect(failing("requests.stop_failed")).toEqual(["TypeError"]);
+  await slotFree();
+});
+
 test("PA-451: a client that stops reading is recorded as the client's doing, and frees the slot after the same time", async () => {
   const up = controlledEngine();
   const { aliceKey } = people();
