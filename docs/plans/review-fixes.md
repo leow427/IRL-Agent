@@ -1,6 +1,6 @@
 # Review Fixes Plan
 
-- **Status:** Approved by the owner on 2026-12-21, with every recommendation under "Owner decisions" accepted. All tasks are built and merged into main. Release 0.5.0, installed on the workstation on 2026-12-23, was the first that holds these changes. Step 26a of `docs/runbooks/phase-5-acceptance.md` passed with it, and so did the offer of Step 13 to add `irl` to the `PATH`, on a Mac with zsh, and Step 27a except for one check (`docs/results/release-0.5.0-install.md`). The workstation has run release 0.6.2 since 2026-12-24 (`docs/results/release-0.6.2-install.md`). The lists below state what is open on that day.
+- **Status:** Approved by the owner on 2026-12-21, with every recommendation under "Owner decisions" accepted. All tasks are built and merged into main. Release 0.5.0, installed on the workstation on 2026-12-23, was the first that holds these changes. Step 26a of `docs/runbooks/phase-5-acceptance.md` passed with it, and so did the offer of Step 13 to add `irl` to the `PATH`, on a Mac with zsh, and Step 27a except for one check (`docs/results/release-0.5.0-install.md`). The workstation has run release 0.7.0 since 2026-12-25 (`docs/results/release-0.7.0-install.md`). The lists below state what was open on 2026-12-24.
 - **Open steps that check these changes:**
   - `docs/runbooks/phase-5-acceptance.md`:
     - Step 27a (an upgrade across a change of the schema): only the check that the System screen shows the new schema, which is 13 with release 0.6.0.
