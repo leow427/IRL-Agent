@@ -9,7 +9,7 @@ import type { Scope } from "./booking-scope";
 import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
 import { modal } from "./screen";
-import { createTextEditor } from "./text-editor";
+import { createTextEditor, type TextEdit } from "./text-editor";
 
 type Data = RpcOps["admin_settings"]["output"];
 type Ctx = ListCtx<Data, string>;
@@ -21,7 +21,7 @@ type Ctx = ListCtx<Data, string>;
  */
 export function createAdminSettingsScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope) {
   const { busy, once, confirmed, reset } = createListActions(ctx, irl, choice, scope);
-  const editor = createTextEditor(ctx, (spec) => void ask(ctx, choice, scope, spec.text, spec.initial ?? 0).then((button) => button !== undefined && spec.choose(button)));
+  const editor = createTextEditor(ctx, choice, (spec) => void ask(ctx, choice, scope, spec.text, spec.initial ?? 0).then((button) => button !== undefined && spec.choose(button)));
   /** Whether a dialog may open: none is on screen, and the admin has not left for another screen. */
   const canAsk = () => !modal(ctx) && list.isOpen();
 
@@ -29,11 +29,12 @@ export function createAdminSettingsScreen(ctx: Plugin.Context, irl: IrlClient, c
    * Changes a setting, after a question where one is needed. Returns why it was not changed, or null when it was, when
    * it holds that value already, when the admin chose to keep it or when the account changed. `base` is the text that an
    * edit started from: one that another admin changed since is refused once, and the next save replaces it knowingly.
+   * `kept` is false once that edit was discarded: then nothing more is sent, and what was sent already is reported.
    */
-  async function save(c: Ctx, key: string, value: unknown, base?: { text: unknown }): Promise<string | null> {
+  async function save(c: Ctx, key: string, value: unknown, base?: { text: unknown }, kept = () => true): Promise<string | null> {
     // The question is about the value as it is now: another admin may have changed it since the list was read.
     const now = await irl.call("admin_settings", {});
-    if (scope.account() !== c.at) return null;
+    if (scope.account() !== c.at || !kept()) return null;
     if (!now.ok) return now.message;
     const { catalog, client_version } = now.output;
     const s = catalog.find((x) => x.key === key)!;
@@ -46,15 +47,21 @@ export function createAdminSettingsScreen(ctx: Plugin.Context, irl: IrlClient, c
       }
       const r = await irl.call("admin_set_setting", { user_id: c.at, key, value });
       if (scope.account() !== c.at) return null;
-      if (!r.ok) return void c.reload(), refusalText(s, r);
+      if (!r.ok) {
+        void c.reload();
+        const why = refusalText(s, r);
+        return kept() ? why : (c.say(COPY.refusedAnyway(why)), null);
+      }
+      if (base !== undefined) base.text = value;
+      if (!kept()) ctx.ui.toast.show({ message: COPY.savedAnyway, variant: "info" });
     }
     void c.reload();
     return null;
   }
 
-  const parseAndSave = async (c: Ctx, s: SettingInfo, text: string, base?: { text: unknown }): Promise<string | null> => {
+  const parseAndSave = async (c: Ctx, s: SettingInfo, text: string, base?: { text: unknown }, kept?: () => boolean): Promise<string | null> => {
     const parsed = parseSettingInput(s, text);
-    return parsed.ok ? save(c, s.key, parsed.value, base) : parsed.message;
+    return parsed.ok ? save(c, s.key, parsed.value, base, kept) : parsed.message;
   };
 
   /** Asks for the value until it is taken or the prompt is closed. A refusal is also the next prompt's description. */
@@ -75,13 +82,14 @@ export function createAdminSettingsScreen(ctx: Plugin.Context, irl: IrlClient, c
 
   function editText(c: Ctx, s: SettingInfo): void {
     const base = { text: s.value };
-    editor.open({
+    const edit: TextEdit = {
       title: s.label,
       note: allowedRange(s) ?? undefined,
       body: settingInput(s),
-      onSave: async (text) => (text === base.text ? (void c.reload(), null) : parseAndSave(c, s, text, base)),
+      onSave: async (text) => (text === base.text ? (void c.reload(), null) : parseAndSave(c, s, text, base, () => editor.editing() === edit)),
       onClose: () => void c.reload(),
-    });
+    };
+    editor.open(edit);
   }
 
   async function restore(c: Ctx, s: SettingInfo): Promise<void> {

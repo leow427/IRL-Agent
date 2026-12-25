@@ -105,20 +105,22 @@ export function cardText(card: CardInput, ctx: CardContext): CardText {
 }
 
 /**
- * The card to show now, if any: the Rejoin card while a hold is paused, the still-there card while the status holds
+ * The card to show now, if any: the offer card while a hold is paused, since a paused agent does not wake on an offer
+ * (PA-105) and its person has to start, else the Rejoin card while a hold is paused, the still-there card while the status holds
  * one, the I'm here or offer card while it is true and no request is held, because a held request is sent at once
  * (S-25), and last a new device on the account. Every card but Rejoin needs a status, for the lab's time zone. In a phase or
  * state of a later release the machine is not offered (PA-423).
  */
 export function activeCard(s: ClientState): DialogCard | null {
-  if (s.hold?.mode === "paused") return { type: "rejoin", ...(s.status?.machine.agents_may_resume !== undefined && { resumes: true }) };
+  const offer = s.status && isKnown(s.status) && s.status.machine.offer?.to_you ? ({ type: "offer", expires_at: s.status.machine.offer.expires_at } as const) : null;
+  if (s.hold?.mode === "paused") return offer ?? { type: "rejoin", ...(s.status?.machine.agents_may_resume !== undefined && { resumes: true }) };
   const st = s.status;
   if (!st) return null;
   const still = st.cards.find((c) => c.type === "still_there");
   if (still) return still;
   if (s.hold) return null;
   if (isKnown(st) && st.machine.reserved?.yours) return { type: "here", no_show_at: st.machine.reserved.no_show_at };
-  if (isKnown(st) && st.machine.offer?.to_you) return { type: "offer", expires_at: st.machine.offer.expires_at };
+  if (offer) return offer;
   // PA-111: the oldest notice first, one card each, so "It was me" acknowledges only the device it names.
   const device = s.deviceNotices[0];
   return device ? { type: "device_notice", device } : null;

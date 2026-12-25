@@ -45,9 +45,14 @@ export function createQueueScreen(ctx: Plugin.Context, irl: IrlClient, choice: C
       if (!turn && !isKnown(status)) return error(notRead);
       if (!turn) return ctx.ui.toast.show({ message: BOOKING_COPY.notHolding, variant: "info" });
       const at = scope.account();
+      const asked = status.machine.turn?.started_at;
       const pressed = await ask(ctx, choice, scope, releaseText(turn.kind), 1);
       if (pressed !== 0 || at === null || scope.account() !== at) return;
-      const r = await irl.call("release", { user_id: at });
+      // The person's own booking may have started meanwhile, and the question was not about it. The service checks it too,
+      // but one before `turn_started_at` ends whatever turn there is.
+      const now = state()?.status;
+      if (now?.your_turn && now.machine.turn?.started_at !== asked) return ctx.ui.toast.show({ message: BOOKING_COPY.otherTurn, variant: "info" });
+      const r = await irl.call("release", { user_id: at, turn_started_at: asked });
       if (!r.ok) return error(r.message);
       if (!r.output.released) ctx.ui.toast.show({ message: BOOKING_COPY.notHolding, variant: "info" });
     },

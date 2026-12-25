@@ -6,6 +6,8 @@ import { cutName, wrapText } from "./width";
 
 /** D-51 and section 5.6 of the client plugin design: the sign-in dialog's two lines, each over its input. */
 export const SIGN_IN = { studentId: "Enter student ID for IRL Agent", code: "One-time code, if your account needs one (Enter to skip)" } as const;
+/** Enter in a sign-in dialog opened again while an earlier try is on its way. */
+export const SIGN_IN_UNDER_WAY = "Your first try has not been answered yet. Try again in a moment.";
 
 /** PA-78: "Hello, " right after the account's first enrollment ever, "Hello again, " otherwise. The name is cut to 40. */
 export const greetingText = (firstDevice: boolean, name: string): string => `${firstDevice ? "Hello, " : "Hello again, "}${cutName(name, 40)}`;

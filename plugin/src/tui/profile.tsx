@@ -39,18 +39,19 @@ export function showChoice(
 /**
  * Saves an edit over the copy with the digest `base.digest`, and returns why it was not saved, or null. A profile that
  * changed elsewhere is refused with who changed it and when, and `base` becomes that copy: the next save replaces it
- * knowingly, and one more change in between is refused again (PA-426).
+ * knowingly, and one more change in between is refused again (PA-426). After a save `base` is the copy saved, for an editor
+ * that stays open.
  */
 export async function saveProfile(
   base: { digest: string },
-  save: (digest: string) => Promise<CallResult>,
+  save: (digest: string) => Promise<CallResult<ProfileResponse>>,
   reread: () => Promise<ProfileResponse | null>,
   change: (p: ProfileResponse) => string | null,
 ): Promise<string | null> {
   const r = await save(base.digest);
   // Saved or refused, the screen behind the editor shows the service's copy again, so `e` starts from it.
   const reading = reread();
-  if (r.ok) return null;
+  if (r.ok) return (base.digest = r.output.digest), null;
   const p = r.details?.reason === "profile_changed" ? await reading : null;
   if (p === null) return r.message;
   base.digest = p.digest;
@@ -73,16 +74,17 @@ export function createProfileScreen(ctx: Plugin.Context, irl: IrlClient, choice:
   const show = (spec: ChoiceSpec, size: "medium" | "large", closed = () => {}, fit?: (rows: number) => CardText): void =>
     void scope.dialog(() => new Promise<void>((done) => showChoice(ctx, choice, spec, size, () => (done(), closed()), fit)));
 
-  const editor = createTextEditor(ctx, (spec) => show(spec, "medium"));
+  const editor = createTextEditor(ctx, choice, (spec) => show(spec, "medium"));
 
   /** Section 9.7: shows the change and asks the person to accept it. "Not now" is selected first. */
   function review(ask: ProfileAsk, done?: () => void, accepted = () => {}): void {
     const choose = async (button: number) => {
       if (button !== 0) return;
       const r = await irl.call("accept_profile", { digest: ask.profile.digest });
-      if (!r.ok) return error(r.message);
+      if (!r.ok) error(r.message);
+      // Read again after a refusal too: the profile may have changed once more.
       if (screen.isOpen()) await screen.load();
-      accepted();
+      if (r.ok && screen.isOpen()) accepted();
     };
     const zone = tz();
     show({ text: acceptanceText(ask.accepted, ask.profile, zone), initial: 1, choose }, "large", done, (rows) =>

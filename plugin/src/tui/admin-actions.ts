@@ -12,14 +12,14 @@ import { modal } from "./screen";
 
 type Ctx = ListCtx<any, any>;
 
-/** What the actions of an admin list share: one at a time, for the account shown, and no dialog over another. */
+/** What the actions of an admin list share: one at a time, for the account shown, and no dialog over another or over another screen. */
 export function createListActions(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope) {
   let running: object | null = null;
   const busy = () => running !== null || modal(ctx);
 
   /** What was typed, or undefined when the prompt was closed, left empty or the account changed. */
   async function typed(c: Ctx, prompt: { title: string; description: string; value?: string }): Promise<string | undefined> {
-    if (modal(ctx)) return undefined;
+    if (modal(ctx) || !c.isOpen()) return undefined;
     const text = (await scope.dialog(() => ctx.ui.dialog.prompt(prompt)))?.trim();
     return text && scope.account() === c.at ? text : undefined;
   }
@@ -49,8 +49,9 @@ export function createListActions(ctx: Plugin.Context, irl: IrlClient, choice: C
       void c.reload();
       return r.ok ? r.output : null;
     },
-    /** Asks with the button that is not `yes` selected. A list of `text` is drawn as its lines. */
+    /** Asks with the button that is not `yes` selected, if the admin has not left the list. A list of `text` is drawn as its lines. */
     async confirmed(c: Ctx, title: string, text: string | string[], buttons: string[], yes: 0 | 1 = 0): Promise<boolean> {
+      if (!c.isOpen()) return false;
       const lines = typeof text === "string" ? wrapText(text, choiceTextWidth()) : text;
       const pressed = await ask(ctx, choice, scope, { title, lines, buttons }, 1 - yes);
       return pressed === yes && scope.account() === c.at;

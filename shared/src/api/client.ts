@@ -93,6 +93,14 @@ export type StatusResponse = z.infer<typeof StatusResponse>;
 export const NoticeResponse = z.object({ notice: z.string(), usage_rules: z.string() });
 export type NoticeResponse = z.infer<typeof NoticeResponse>;
 
+/**
+ * POST /api/client/release (S-05). `turn_started_at` is the start of the turn to end, as the status gives it: another turn
+ * of the caller's is refused with `turn_not_current`. A client before it sends no body, which ends the turn there is, and a
+ * service before it reads none.
+ */
+export const ReleaseRequest = z.object({ turn_started_at: z.iso.datetime().optional() }).default({});
+export type ReleaseRequest = z.infer<typeof ReleaseRequest>;
+
 export const ReleaseResponse = z.object({ released: z.boolean() });
 export type ReleaseResponse = z.infer<typeof ReleaseResponse>;
 

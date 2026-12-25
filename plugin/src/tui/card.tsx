@@ -88,10 +88,12 @@ export function showCards(
     const k = cards.shown();
     const button = k === null ? undefined : CARD_BUTTONS[kindOf(k)].buttons[i];
     if (k === null || button === undefined) return;
+    // "Release it now" ends the turn that the card is about, and no later one.
+    const input = button.op === "release" ? { turn_started_at: state()?.status?.machine.turn?.started_at } : {};
     cards.dismiss();
     if (button.open !== undefined) return open(button.open);
     if (button.op === undefined) return;
-    const result = await irl.call(button.op, {});
+    const result = await irl.call(button.op, input);
     if (result.ok) return;
     ctx.ui.toast.show({ message: result.message, variant: "error" });
     cards.restore(k);
