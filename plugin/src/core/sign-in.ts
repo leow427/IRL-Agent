@@ -27,6 +27,8 @@ export interface AccountDeps {
   start(): void;
   /** The service refused the key or the client: stop the live status. */
   stop(): void;
+  /** Removes the device from its account at the service, with its own key, which is not the stored one. */
+  dropDevice(key: string, id: number): Promise<void>;
 }
 
 const PLATFORMS: Partial<Record<NodeJS.Platform, string>> = { darwin: "macOS", win32: "Windows" };
@@ -44,6 +46,8 @@ export function createAccount(d: AccountDeps) {
   const notice = createNotice({ api, storage, store });
   /** The key this window uses, the one a refusal names. */
   let key: string | null = null;
+  /** A key that the service refused and that could not be removed from the state file. It counts as no key. */
+  let refusedKey: string | null = null;
   /** The greeting is "Hello, " (PA-78), and has ended at the run's first IRL request (PA-90). */
   let first = false;
   let ended = false;
@@ -83,6 +87,7 @@ export function createAccount(d: AccountDeps) {
     // the key's account and its stream sends its status and notices.
     if (key !== k) store.update({ service: "connecting", status: null, account: null, greeting: null, deviceNotices: [], noticeDue: false });
     key = k;
+    refusedKey = null;
     stopPolling();
     start();
   }
@@ -108,7 +113,7 @@ export function createAccount(d: AccountDeps) {
           const k = await readKey().catch(() => null);
           poll = null;
           if (disposed || key !== null) return;
-          if (k === null) return watch();
+          if (k === null || k === refusedKey) return watch();
           // The stored account may belong to an earlier key: the account is shown once the service names it.
           begin(k, false);
         })(),
@@ -140,7 +145,9 @@ export function createAccount(d: AccountDeps) {
         if (!(await storage.compareAndRemove("device", stored).catch(() => false))) {
           // Another window stored a newer key while the old one was checked: it is used, and checked in its turn.
           const newer = await readKey().catch(() => null);
-          if (newer !== null) return use(newer);
+          if (newer !== null && newer !== stored) return use(newer);
+          // The file cannot be written, as on a full disk.
+          if (newer !== null) refusedKey = stored;
         } else {
           const a = await readAccount().catch(() => null);
           if (a) await storage.compareAndRemove("account", a).catch(() => false);
@@ -161,6 +168,30 @@ export function createAccount(d: AccountDeps) {
     store.update({ deviceNotices: [...have, ...fresh].sort((a, b) => Date.parse(a.enrolled_at) - Date.parse(b.enrolled_at)) });
   }
 
+  /** Drops the notice of a device that the person removed. */
+  const dropNotice = (id: number) => store.update({ deviceNotices: store.get().deviceNotices.filter((n) => n.id !== id) });
+
+  type SignedIn = { display_name: string; first_device: boolean };
+  /** Signs in with the stored key if the service accepts it. Else returns the key that the state file then holds, if any. */
+  async function adoptStored(): Promise<SignedIn | { stored: string | null }> {
+    // A key read again after a refused one is checked too, so a key another window stored meanwhile is adopted.
+    let stored = await readKey();
+    for (let refused: string | null = null; stored !== null && stored !== refused; stored = await readKey()) {
+      try {
+        const me = await api.me();
+        // A window already using this key keeps its stream and its state (PA-111).
+        if (key !== stored) begin(stored, false);
+        await remember(me.user, me.device.limited_until);
+        return { display_name: me.user.display_name, first_device: false };
+      } catch (e) {
+        if (!(e instanceof IrlApiError && e.code === "account_disabled")) throw e;
+        await storage.compareAndRemove("device", stored);
+        refused = stored;
+      }
+    }
+    return { stored };
+  }
+
   return {
     /** At setup: the stored key and account, so the stored name greets even when the service is down (PA-90). */
     async load(): Promise<boolean> {
@@ -172,21 +203,9 @@ export function createAccount(d: AccountDeps) {
     },
 
     /** RPC `sign_in`. A key another window stored and the service accepts is adopted, so the laptop is enrolled once. */
-    async signIn(input: { student_id: string; code?: string }): Promise<{ display_name: string; first_device: boolean }> {
-      // A key read again after a refused one is checked too, so a key another window stored meanwhile is adopted.
-      for (let stored = await readKey(), refused: string | null = null; stored !== null && stored !== refused; stored = await readKey()) {
-        try {
-          const me = await api.me();
-          // A window already using this key keeps its stream and its state (PA-111).
-          if (key !== stored) begin(stored, false);
-          await remember(me.user, me.device.limited_until);
-          return { display_name: me.user.display_name, first_device: false };
-        } catch (e) {
-          if (!(e instanceof IrlApiError && e.code === "account_disabled")) throw e;
-          await storage.compareAndRemove("device", stored);
-          refused = stored;
-        }
-      }
+    async signIn(input: { student_id: string; code?: string }): Promise<SignedIn> {
+      let found = await adoptStored();
+      if (!("stored" in found)) return found;
       const platform = PLATFORMS[d.platform] ?? "Linux";
       const res = await api.enroll({
         student_id: input.student_id,
@@ -194,10 +213,27 @@ export function createAccount(d: AccountDeps) {
         device_name: d.hostname.trim().slice(0, 64) || platform,
         platform,
       });
+      // Without its key in the state file nobody has the device, so it is removed again. The service refuses that to a
+      // device in its first day, which the key that another window stored may remove.
+      const drop = () => d.dropDevice(res.device_key, res.device.id).catch(() => api.removeDevice(res.device.id)).catch(() => {});
+      try {
+        for (;;) {
+          const held = await storage.get("device");
+          // Anything but a text is no key.
+          if ((typeof held !== "string" || held === found.stored) && (await storage.compareAndSet("device", held, res.device_key))) break;
+          // Another window signed in meanwhile.
+          found = await adoptStored();
+          if ("stored" in found) continue;
+          await drop();
+          return found;
+        }
+      } catch (e) {
+        await drop();
+        throw e;
+      }
       // PA-78 and PA-112: "Hello, " right after the account's first enrollment ever, once per account on this laptop.
       const greeted = `greeted:${res.user.id}`;
       const isFirst = res.first_device && (await storage.get(greeted)) !== true;
-      await storage.set("device", res.device_key);
       await storage.set(greeted, true);
       begin(res.device_key, isFirst);
       await remember(res.user, res.device.limited_until);
@@ -211,10 +247,15 @@ export function createAccount(d: AccountDeps) {
       const v = me.client.recommended_version;
       if (v !== null && Bun.semver.order(v, d.clientVersion) > 0) store.update({ updateAvailable: v });
       await notice.refresh(me.user.id);
-      addNotices((await api.deviceNotices()).notices);
+      const before = store.get().deviceNotices;
+      const { notices } = await api.deviceNotices();
+      // One that the service no longer has was confirmed in another window, or its device was removed.
+      for (const n of before) if (!notices.some((o) => o.id === n.id)) dropNotice(n.id);
+      addNotices(notices);
     },
 
     addNotices,
+    dropNotice,
     notice,
 
     /**
@@ -232,10 +273,13 @@ export function createAccount(d: AccountDeps) {
 
     /**
      * Uses `stored`, the key a model request goes with, in a window that has none yet, as when another folder's
-     * instance signed in a moment ago. A held request then never shows as signed out.
+     * instance signed in a moment ago. A held request then never shows as signed out. Returns false for a refused key that
+     * could not be removed: the person must sign in.
      */
-    adopt(stored: string): void {
+    adopt(stored: string): boolean {
+      if (stored === refusedKey) return false;
       if (!disposed && checking === null && key === null) use(stored);
+      return true;
     },
 
     /** RPC `ack_device_notices`: "It was me" acknowledges the notice on the card, the oldest (PA-111). */

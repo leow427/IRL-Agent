@@ -55,6 +55,8 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
     joinGate: null as Promise<void> | null,
     joinReplyGate: null as Promise<void> | null,
     leaveGate: null as Promise<void> | null,
+    /** Loses every join: before the service hears of it, or with this status from it. */
+    joinFails: null as "network" | number | null,
     statusReplyGate: null as Promise<void> | null,
     /** Replaces these fields of the machine in the replies to status requests, as a service of a later release may. */
     machine: null as object | null,
@@ -89,6 +91,8 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
     if ((path === EVENTS && net.eventsDown) || (path === STATUS && net.statusDown)) throw new TypeError("network down");
     const join = path === QUEUE && req.method === "POST";
     if (join && net.joinGate) await net.joinGate;
+    if (join && net.joinFails === "network") throw new TypeError("network down");
+    if (join && net.joinFails !== null) return envelope(net.joinFails as number, "internal_error", "Broken.");
     if (path === QUEUE && req.method === "DELETE" && net.leaveGate) await net.leaveGate;
     const res = await t.app.fetch(req);
     if (join && net.joinReplyGate) await net.joinReplyGate;
@@ -128,7 +132,7 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
     const api = createIrlApi({ baseUrl: new URL(BASE), clientVersion: TEST_CLIENT_VERSION, clock: t.clock, key: async () => key, fetch });
     const hold = second.createHoldController({ ...holdDeps, api, store, key: async () => key, folder: directory });
     cleanups.push(() => hold.dispose());
-    return { store, hold, send: (signal = new AbortController().signal, kind: RequestClass = "instruction") => hold.send(request(key), kind, signal, () => {}) };
+    return { store, hold, send: (signal = new AbortController().signal, kind: RequestClass = "instruction") => hold.send(request(key), kind, signal, () => {}, "ses_other") };
   };
   const live = createLiveStatus({
     api,
@@ -152,7 +156,7 @@ function harness(opts?: Parameters<typeof startTestService>[0]) {
   /** Sends one request of B's through the hold. `result.res` is set once it is answered. */
   function send(kind: "instruction" | "automatic", signal = new AbortController().signal) {
     const result = { res: null as Response | null, retryAs: null as RequestClass | null };
-    const promise = hold.send(request(), kind, signal, (as) => void (result.retryAs = as)).then((res) => (result.res = res));
+    const promise = hold.send(request(), kind, signal, (as) => void (result.retryAs = as), "ses_1").then((res) => (result.res = res));
     return Object.assign(result, { promise });
   }
   const chatAs = (key: string) => call(t.app, "POST", CHAT, { key, body: BODY });
@@ -1585,4 +1589,118 @@ test("PA-423: a phase of a later release that refuses its own holder is tried on
   await h.run(60_000, 500);
   expect(h.sends).toHaveLength(3);
   expect(r.res).toBeNull();
+});
+
+test("a join that is lost is sent again until the service answers, and the request keeps waiting", async () => {
+  for (const fails of ["network", 500] as const) {
+    const h = harness();
+    await aHolds(h);
+    h.net.joinFails = fails;
+    const r = h.send("instruction");
+    await h.run(25_000);
+    // One try every 10 seconds, whatever the statuses in between say.
+    expect(h.count("POST", QUEUE)).toBe(3);
+    expect(h.store.get().hold).toEqual({ mode: "waiting", count: 1 });
+    h.hold.onEvent({ type: "queue_removed", reason: "contact_timeout" });
+    expect(h.store.get().hold?.mode).toBe("waiting");
+    h.net.joinFails = null;
+    await h.run(10_000);
+    expect((await h.statusOfB()).queue.your_position).toBe(1);
+    // The place is there now, so nothing joins any more, and losing it pauses the request as before.
+    await h.run(30_000);
+    expect(h.count("POST", QUEUE)).toBe(4);
+    await call(h.t.app, "DELETE", QUEUE, { key: h.b.key });
+    await h.run(500);
+    expect([r.res, h.store.get().hold?.mode]).toEqual([null, "paused"]);
+    await h.hold.cancel();
+  }
+});
+
+test("a lost join is not sent again once the service refuses it, or the person stops waiting", async () => {
+  const refused = harness();
+  await aHolds(refused);
+  refused.net.joinFails = 500;
+  refused.send("instruction");
+  await refused.run(500);
+  refused.net.joinFails = 409;
+  await refused.run(30_000);
+  expect([refused.count("POST", QUEUE), refused.store.get().hold?.mode]).toEqual([2, "paused"]);
+  await refused.hold.cancel();
+
+  const stopped = harness();
+  await aHolds(stopped);
+  stopped.net.joinFails = "network";
+  const ac = new AbortController();
+  stopped.send("instruction", ac.signal);
+  await stopped.run(500);
+  ac.abort();
+  stopped.net.joinFails = null;
+  await stopped.run(30_000);
+  expect([stopped.count("POST", QUEUE), (await stopped.statusOfB()).queue.your_position]).toEqual([1, null]);
+});
+
+test("PA-443: the newest instance of a folder joins again for a request whose join the earlier one lost", async () => {
+  for (const lostBefore of [true, false]) {
+    const h = harness();
+    await aHolds(h);
+    const g = gate();
+    if (!lostBefore) h.net.joinGate = g.promise;
+    h.net.joinFails = "network";
+    h.send("instruction");
+    await h.run(500);
+    const next = h.folder(h.b.key, "/work/one");
+    g.open();
+    await h.run(500);
+    h.net.joinFails = null;
+    await h.run(20_000);
+    expect(next.store.get().hold).toEqual({ mode: "waiting", count: 1 });
+    expect((await h.statusOfB()).queue.your_position).toBe(1);
+    await next.hold.cancel();
+    next.hold.dispose();
+  }
+});
+
+/** B holds the machine, and a reply to B's instruction is running. Nothing tells the plugin of the turn's end: it has no stream. */
+async function runningReply() {
+  const h = harness();
+  expect((await h.chatAs(h.b.key)).status).toBe(200);
+  await h.run(1000);
+  const reply = brokenReply();
+  h.scripted.push(() => reply.res);
+  const r = h.send("instruction");
+  await flush();
+  reply.push('data: {"n":1}\n\n');
+  await h.run(1000);
+  const release = () => call(h.t.app, "POST", "/api/client/release", { key: h.b.key });
+  return { h, r, reply, release, read: readAll(r.res!) };
+}
+
+test("PA-404: a reply cut after a turn's end that no event told counts as cut, from the status alone", async () => {
+  const { h, r, reply, release, read } = await runningReply();
+  await release();
+  await h.run(1000);
+  reply.break();
+  expect((await read).text).toContain("Your turn ended before this reply finished.");
+  expect([r.retryAs, h.failed]).toEqual(["automatic", []]);
+});
+
+test("PA-404: with no status at the cut either, the retry finds out, and only a turn that ended before the cut makes it automatic", async () => {
+  for (const endedBefore of [true, false]) {
+    const { h, r, reply, release, read } = await runningReply();
+    h.net.statusDown = true;
+    if (endedBefore) await release();
+    await h.run(1000);
+    reply.break();
+    expect((await read).error).toBe("ECONNRESET");
+    await h.run(1000);
+    if (!endedBefore) await release();
+    expect(r.retryAs).toBeNull();
+    await h.aTakes();
+    h.net.statusDown = false;
+    const retry = h.send("instruction");
+    await h.run(500);
+    expect(retry.retryAs).toBe(endedBefore ? "automatic" : null);
+    expect([h.store.get().hold?.mode, h.count("POST", QUEUE)]).toEqual(endedBefore ? ["paused", 0] : ["waiting", 1]);
+    await h.hold.cancel();
+  }
 });

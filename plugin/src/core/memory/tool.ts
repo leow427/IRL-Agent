@@ -73,6 +73,8 @@ export function createMemory(d: {
   const providers = new Map<string, string>();
   /** Sessions whose turn an automation's prompt started (S-27). */
   const automated = new Set<string>();
+  /** The prompts that OpenCode has not delivered yet, by their message ID (PA-409). */
+  const undelivered = new Map<string, { sessionID: string; automation: boolean }>();
   const session = (id: string) => d.session(id).catch(() => null);
 
   /** The signed-in account's switch, or off when no account is known or the switch cannot be read. */
@@ -137,10 +139,19 @@ export function createMemory(d: {
 
   return {
     tool,
-    onPrompt(e: { sessionID: string; metadata?: Record<string, unknown> }): void {
-      if (e.metadata?.automation !== undefined) automated.add(e.sessionID);
-      else automated.delete(e.sessionID);
+    onPrompt(e: { sessionID: string; messageID: string; metadata?: Record<string, unknown> }): void {
+      undelivered.set(e.messageID, { sessionID: e.sessionID, automation: e.metadata?.automation !== undefined });
     },
+    /** A prompt has reached the agent, and the turn is its sender's from here on (D-54). */
+    delivered(messageID: string): void {
+      const p = undelivered.get(messageID);
+      if (p === undefined) return;
+      undelivered.delete(messageID);
+      if (p.automation) automated.add(p.sessionID);
+      else automated.delete(p.sessionID);
+    },
+    /** A waiting prompt was taken back. */
+    cancelled: (messageID: string) => void undelivered.delete(messageID),
     /** Every model call records its provider, so the tool can tell an IRL session's call. */
     onModelCall(sessionID: string, providerID: string): void {
       providers.set(sessionID, providerID);

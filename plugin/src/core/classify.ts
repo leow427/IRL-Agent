@@ -25,6 +25,8 @@ export function createClassifier(isRootSession: (sessionID: string) => Promise<b
       const sessionID = undelivered.get(messageID);
       if (sessionID !== undefined && undelivered.delete(messageID)) marked.add(sessionID);
     },
+    /** Another model works on the session's prompt now, so no IRL request is that prompt's (S-27). */
+    answeredElsewhere: (sessionID: string) => void marked.delete(sessionID),
     /** The person took a waiting prompt back. */
     cancelled: (messageID: string) => void undelivered.delete(messageID),
     classify({ sessionID, kind }: { sessionID: string; kind: "primary" | "compaction" | "title" | "generate" }): RequestClass {

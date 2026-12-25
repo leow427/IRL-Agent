@@ -2,8 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { call } from "../../../service/test/support/harness";
 import { seedBooking } from "../../../service/test/support/sharing-harness";
-import { until } from "../../../service/test/support/wait";
+import { flush, until } from "../../../service/test/support/wait";
 import { createFileStorage } from "../../src/core/file-storage";
 import { notifyToToast, type ToastEvent } from "../../src/core/notify";
 import type { StreamEvent } from "../../src/core/replies";
@@ -11,6 +12,7 @@ import { IRL_RPC_CONTRACT } from "../../src/rpc";
 import { createServerSetup } from "../../src/server/setup";
 import { createFakeHost } from "../support/fake-host";
 import { startTestService, TEST_CLIENT_VERSION } from "../support/service";
+import { CHAT, pluginService, type PluginService, pluginWindow } from "../support/plugin";
 import { state, status } from "../support/status-fixtures";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -133,4 +135,144 @@ test("the cards' buttons reach the service: I'm here starts the booking, I'm sti
 
   expect(await call("release")).toEqual({ ok: true, output: { released: true } });
   expect((await t.api.status()).your_turn).toBeNull();
+});
+
+const EVENTS = "/api/client/events";
+const BOOKINGS = "/api/client/bookings";
+type Window = Awaited<ReturnType<typeof pluginWindow>>;
+
+/** Person B's laptop with no window open yet, and an admin who cancels B's bookings. */
+async function laptop() {
+  const s = await pluginService(cleanups);
+  const admin = { kind: "admin", userId: s.t.user("Person A").user.id } as const;
+  const run = async (ms: number) => {
+    await flush();
+    for (let done = 0; done < ms; done += 250) {
+      s.t.clock.advance(250);
+      await flush();
+    }
+  };
+  /** A booking of B's, from now plus `from` minutes. */
+  const booking = (from: number) => seedBooking(s.t, s.b.user.id, s.t.clock.now() + from * MIN, s.t.clock.now() + (from + 30) * MIN);
+  const cancel = (id: number) => s.t.sharing.scheduler.cancelBooking(id, admin, { kind: "setup" });
+  /** The streams end and none opens until `back`. */
+  const offline = () => {
+    s.net.down.add(EVENTS).add("/api/client/status");
+    for (const cut of s.cuts.splice(0)) cut();
+  };
+  const back = () => (s.net.down.delete(EVENTS), s.net.down.delete("/api/client/status"));
+  /** Opens a window as the TUI part does, which reads the state once it listens. */
+  const open = async () => {
+    const w = await pluginWindow(s, cleanups);
+    await w.snapshot();
+    await settled(run);
+    return w;
+  };
+  return { s, run, booking, cancel, offline, back, open };
+}
+/** Lets the requests of an opening and the writes of the state file finish. */
+async function settled(run: (ms: number) => Promise<void>) {
+  for (let i = 0; i < 20; i++) {
+    await run(250);
+    await Bun.sleep(1);
+  }
+}
+const told = (w: Window, word = "cancelled") => w.host.rpcEvents().filter((e) => e.name === "toast").map((e) => (e.data as ToastEvent).message).filter((m) => m.includes(word));
+
+test("without a memory only a cancelled booking that would lie ahead is told, and later every new one", async () => {
+  const { s, run, booking, cancel, offline, back, open } = await laptop();
+  const [past, ahead, own, later] = [booking(30), booking(120), booking(200), booking(260)];
+  cancel(past.id);
+  cancel(ahead.id);
+  s.t.sharing.scheduler.cancelBooking(own.id, { kind: "owner", userId: s.b.user.id });
+  s.t.clock.advance(60 * MIN);
+  const w = await open();
+  expect(told(w)).toEqual(["Your booking at 11:00 AM was cancelled by an admin. The time is credited back."]);
+
+  // Cancelled while the laptop sleeps, and read only after its time.
+  offline();
+  cancel(later.id);
+  await run(1000);
+  s.t.clock.advance(300 * MIN);
+  back();
+  await settled(run);
+  await settled(run);
+  expect(told(w)).toHaveLength(2);
+  expect(told(w)[1]).toContain("Your booking at 1:20 PM was cancelled");
+});
+
+test("a cancellation told by a live event is not told again, in this window, another folder or after a restart", async () => {
+  const { run, booking, cancel, offline, back, open } = await laptop();
+  const b = booking(120);
+  const [one, two] = [await open(), await open()];
+  cancel(b.id);
+  await settled(run);
+  expect([told(one).length, told(two).length]).toEqual([1, 1]);
+  offline();
+  await run(1000);
+  back();
+  await settled(run);
+  await settled(run);
+  expect([told(one).length, told(two).length]).toEqual([1, 1]);
+  expect(told(await open())).toEqual([]);
+});
+
+test("instances that open at once tell a missed cancellation with the ID of its live event, by which a window shows it once", async () => {
+  const { s, run, booking, cancel } = await laptop();
+  const b = booking(120);
+  cancel(b.id);
+  const windows = [await pluginWindow(s, cleanups), await pluginWindow(s, cleanups)];
+  await Promise.all(windows.map((w) => w.snapshot()));
+  await settled(run);
+  const ids = windows.flatMap((w) => w.host.rpcEvents()).filter((e) => e.name === "toast").map((e) => (e.data as ToastEvent).event?.id);
+  expect(new Set(ids)).toEqual(new Set([JSON.stringify({ type: "booking_cancelled", booking_id: b.id, by: "admin" })]));
+  expect(windows.every((w) => told(w).length <= 1)).toBe(true);
+});
+
+test("bookings that cannot be read disturb nothing and are read at the next opening, and a run without the TUI part tells nobody", async () => {
+  const { s, run, booking, cancel, offline, back, open } = await laptop();
+  cancel(booking(120).id);
+  // `irl run`: nothing listens for a toast.
+  const headless = await pluginWindow(s, cleanups);
+  await settled(run);
+  await headless.cleanup();
+  expect(told(headless)).toEqual([]);
+  s.net.down.add(BOOKINGS);
+  const w = await open();
+  expect(await w.snapshot()).toMatchObject({ service: "ok", account: { displayName: "Person B" } });
+  expect(told(w)).toEqual([]);
+  s.net.down.delete(BOOKINGS);
+  offline();
+  await run(1000);
+  back();
+  await settled(run);
+  await settled(run);
+  expect(told(w)).toHaveLength(1);
+});
+
+test("S-12: a missed warning is told from the status, the shortest lead only, and none twice", async () => {
+  const { s, run, offline, back, open } = await laptop();
+  const w = await open();
+  const theirs = seedBooking(s.t, s.t.user("Person C").user.id, s.t.clock.now() + 30 * MIN, s.t.clock.now() + 60 * MIN);
+  const chat = async () => expect((await call(s.t.app, "POST", CHAT, { key: s.b.key, body: { model: "irl", messages: [{ role: "user", content: "hello" }] } })).status).toBe(200);
+  await chat();
+  const at = async (left: number) => {
+    while (theirs.start_at - s.t.clock.now() > left) {
+      await run(Math.min(MIN, theirs.start_at - s.t.clock.now() - left));
+      await chat();
+    }
+  };
+  // The warning of 5 minutes comes as an event, and the statuses after it carry it too.
+  await at(4 * MIN);
+  await settled(run);
+  expect(told(w, "Your turn ends in")).toHaveLength(1);
+  offline();
+  await at(MIN - 5000);
+  back();
+  await settled(run);
+  await settled(run);
+  expect(told(w, "Your turn ends in")).toHaveLength(2);
+  expect(told(w, "Your turn ends in 1 minute.")).toHaveLength(1);
+  // Another folder's instance that starts now has nothing new to tell.
+  expect(told(await open(), "Your turn ends in")).toEqual([]);
 });

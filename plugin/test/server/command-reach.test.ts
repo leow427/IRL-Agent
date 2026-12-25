@@ -95,6 +95,7 @@ test("a command that names a path outside the project gives the folder, once eac
     ["(cd a && make) && cat ../../x", ["/home/p/*"]],
     ["(cd a; (cd a)); cat ../../x", ["/home/p/*"]],
     ["echo cd a && cat ../../x", ["/home/p/*"]],
+    ["pushd a && pushd ../b && popd && popd && cat ../../x", ["/home/p/*"]],
     ["cd -P a && cat ../../../x", ["/home/p/*"]],
     ["cd -- a && cat ../../../x", ["/home/p/*"]],
     ["if cd a; then cat ../../../x; fi", ["/home/p/*"]],

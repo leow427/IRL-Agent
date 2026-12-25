@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MACHINE_BUSY_STATUS } from "@irl/shared";
@@ -857,4 +857,110 @@ test("a key another window stored in place of this window's is adopted at the ne
   // So Person A's notice is never acknowledged with Person C's key.
   expect(await w.call("ack_device_notices", {})).toEqual({ ok: true, output: {} });
   expect(s.sent.some((r) => r.path === "/api/client/device-notices/ack")).toBe(false);
+});
+
+/** Every write of the state file fails while a folder stands in the place of its lock, as with a full disk. */
+function unwritable(dir: string) {
+  mkdirSync(join(dir, "state.lock"));
+  return () => rmdirSync(join(dir, "state.lock"));
+}
+
+test("a refused key that cannot be removed from the state file signs the window out, and is not tried again", async () => {
+  const s = service();
+  const dir = tempDir();
+  const a = s.t.user("Person A");
+  await storage(s, dir).set("device", a.key);
+  const w = await window(s, dir);
+  await advanceUntil(s, async () => (await w.snapshot()).service === "ok" && s.sent.some((r) => r.path === "/api/client/device-notices"));
+  const repair = unwritable(dir);
+  removeDevice(s.t.ctx, a.device.id, { kind: "setup" });
+  const before = s.sent.length;
+  s.t.sharing.hub.tick();
+  await advanceUntil(s, async () => (await w.snapshot()).service === "signed_out");
+  for (let i = 0; i < 15; i++) await settle(s);
+  // One check of the key and the few requests around it, and none while the window reads the file every 5 seconds.
+  expect(s.sent.length - before).toBeLessThan(8);
+  expect(states(w).slice(states(w).indexOf("signed_out"))).not.toContain("connecting");
+  // A model request asks the person to sign in, and sends nothing with that key.
+  const sent = s.sent.length;
+  expect((await w.request()).status).toBe(401);
+  expect(s.sent.length).toBe(sent);
+  expect(w.host.rpcEvents().filter((e) => e.name === "ask").map((e) => e.data)).toContainEqual({ kind: "sign_in", data: {} });
+  expect((await w.snapshot()).service).toBe("signed_out");
+  // A key that another window stores is still picked up.
+  repair();
+  await storage(s, dir).set("device", s.t.secondDevice(a.user.id).key);
+  await withinFiveSeconds(s, async () => (await w.snapshot()).service === "ok");
+});
+
+test("a device whose key cannot be stored is removed again, and the next sign-in leaves one device", async () => {
+  const s = service();
+  const dir = tempDir();
+  const w = await window(s, dir);
+  const repair = unwritable(dir);
+  let failed: { ok: boolean } | null = null;
+  void w.call("sign_in", { student_id: STUDENT_ID }).then((r) => (failed = r));
+  await advanceUntil(s, async () => failed !== null);
+  expect(failed!.ok).toBe(false);
+  expect(s.sent.filter((r) => r.path === "/api/device/enroll").length).toBe(1);
+  expect(devicesOf(s, s.c.id)).toBe(0);
+  expect((await w.snapshot()).service).toBe("signed_out");
+  repair();
+  expect(await w.call("sign_in", { student_id: STUDENT_ID })).toMatchObject({ ok: true });
+  expect(devicesOf(s, s.c.id)).toBe(1);
+});
+
+test("two windows that sign in at the same moment leave one device, whose key both use", async () => {
+  const s = service();
+  const dir = tempDir();
+  const windows = [await window(s, dir), await window(s, dir)];
+  // Both have found no key before either is enrolled.
+  let waiting = 0;
+  let open: () => void = () => {};
+  const both = new Promise<void>((resolve) => (open = resolve));
+  s.net.before = async (req) => {
+    if (new URL(req.url).pathname !== "/api/device/enroll") return;
+    if (++waiting === 2) open();
+    await both;
+  };
+  let results: Array<{ ok: boolean }> | null = null;
+  void Promise.all(windows.map((w) => w.call("sign_in", { student_id: STUDENT_ID }))).then((r) => (results = r));
+  await advanceUntil(s, async () => results !== null);
+  expect(results!.map((r) => r.ok)).toEqual([true, true]);
+  expect(devicesOf(s, s.c.id)).toBe(1);
+  await advanceUntil(s, async () => (await Promise.all(windows.map((w) => w.snapshot()))).every((v) => v.service === "ok" && v.account?.displayName === "Person C"));
+  await settle(s);
+  for (const w of windows) expect((await w.snapshot()).service).toBe("ok");
+});
+
+test("a notice goes with its device, and one confirmed in another window goes at the next opening of the stream", async () => {
+  const s = service();
+  const dir = tempDir();
+  const a = s.t.user("Person A");
+  await storage(s, dir).set("device", a.key);
+  s.t.clock.advance(60_000);
+  const [x, y] = [s.t.secondDevice(a.user.id), s.t.secondDevice(a.user.id)];
+  const w = await window(s, dir);
+  const notices = async () => (await w.snapshot()).deviceNotices.map((d) => d.id);
+  await advanceUntil(s, async () => (await notices()).length === 2);
+  expect(await w.call("remove_device", { user_id: a.user.id, id: x.device.id })).toMatchObject({ ok: true });
+  expect(await notices()).toEqual([y.device.id]);
+  const other = await window(s, dir);
+  await advanceUntil(s, async () => (await other.snapshot()).deviceNotices.length === 1);
+  await other.call("ack_device_notices", {});
+  expect(await notices()).toEqual([y.device.id]);
+  const others: Array<{ close(): void }> = [];
+  for (let i = 0; i < MAX_STREAMS_PER_DEVICE; i++) others.push(await openStream(s.t, a.key));
+  cleanups.push(() => others.forEach((o) => o.close()));
+  await advanceUntil(s, async () => (await notices()).length === 0);
+});
+
+test("a stored key that is no text counts as none and is replaced at the sign-in", async () => {
+  const s = service();
+  const dir = tempDir();
+  await storage(s, dir).set("device", { damaged: true });
+  const w = await window(s, dir);
+  expect(await w.call("sign_in", { student_id: STUDENT_ID })).toMatchObject({ ok: true });
+  expect(await storage(s, dir).get("device")).toStartWith("irld_");
+  expect(devicesOf(s, s.c.id)).toBe(1);
 });
