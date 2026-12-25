@@ -10,6 +10,8 @@ export interface ClientStorage {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown): Promise<void>;
   remove(key: string): Promise<void>;
+  /** Stores the value only if the key still holds `expected`, or nothing for undefined, and returns whether it did. */
+  compareAndSet(key: string, expected: unknown, value: unknown): Promise<boolean>;
   /** Removes the key only if it still holds `expected`, and returns whether it did. */
   compareAndRemove(key: string, expected: unknown): Promise<boolean>;
 }
@@ -70,6 +72,8 @@ export function createFileStorage(dir: string, clock: Clock): ClientStorage {
     get: async (key) => (await read())[key],
     set: (key, value) => update((s) => ((s[key] = value), { write: true, result: undefined })),
     remove: (key) => update((s) => (key in s ? (delete s[key], { write: true, result: undefined }) : { write: false, result: undefined })),
+    compareAndSet: (key, expected, value) =>
+      update((s) => (Bun.deepEquals(s[key], expected, true) ? ((s[key] = value), { write: true, result: true }) : { write: false, result: false })),
     compareAndRemove: (key, expected) =>
       update((s) => (key in s && Bun.deepEquals(s[key], expected, true) ? (delete s[key], { write: true, result: true }) : { write: false, result: false })),
   };

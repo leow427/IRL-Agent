@@ -7,6 +7,7 @@ export function createFakeStorage(): ClientStorage {
     get: async (key) => structuredClone(values.get(key)),
     set: async (key, value) => void values.set(key, structuredClone(value)),
     remove: async (key) => void values.delete(key),
+    compareAndSet: async (key, expected, value) => Bun.deepEquals(values.get(key), expected, true) && !!values.set(key, structuredClone(value)),
     compareAndRemove: async (key, expected) => values.has(key) && Bun.deepEquals(values.get(key), expected, true) && values.delete(key),
   };
 }

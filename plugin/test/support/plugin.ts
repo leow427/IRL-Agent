@@ -19,7 +19,7 @@ export const DIR = "/work/project";
 /**
  * The real service with an engine that answers at once and Person B, whose key and account are stored in a temporary
  * data folder, and every request the plugin sends. `net.down` makes every request to a path fail as a network error,
- * and `net.hang` leaves it unanswered.
+ * and `net.hang` leaves it unanswered. Each of `cuts` ends one event stream, as a dropped connection does.
  * `cleanups` collects what the test's `afterEach` runs.
  */
 export async function pluginService(cleanups: Array<() => Promise<void> | void>) {
@@ -35,14 +35,21 @@ export async function pluginService(cleanups: Array<() => Promise<void> | void>)
   await storage.set("account", { userId: b.user.id, displayName: "Person B", role: "staff" });
   const sent: Array<{ method: string; path: string; headers: Record<string, string> }> = [];
   const net = { down: new Set<string>(), hang: new Set<string>() };
+  const cuts: Array<() => void> = [];
   const fetch = async (req: Request) => {
     const path = new URL(req.url).pathname;
     sent.push({ method: req.method, path, headers: Object.fromEntries(req.headers) });
     if (net.down.has(path)) throw new TypeError("network down");
     if (net.hang.has(path)) return new Promise<Response>(() => {});
-    return t.app.fetch(req);
+    const res = await t.app.fetch(req);
+    if (path !== "/api/client/events" || !res.body) return res;
+    const pipe = new TransformStream<Uint8Array, Uint8Array>();
+    const ac = new AbortController();
+    cuts.push(() => ac.abort());
+    res.body.pipeTo(pipe.writable, { signal: ac.signal }).catch(() => {});
+    return new Response(pipe.readable, res);
   };
-  return { t, b, dataDir, storage, sent, net, fetch };
+  return { t, b, dataDir, storage, sent, net, fetch, cuts };
 }
 
 export type PluginService = Awaited<ReturnType<typeof pluginService>>;
