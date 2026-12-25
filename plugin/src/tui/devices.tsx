@@ -34,10 +34,14 @@ export function createDevicesScreen(ctx: Plugin.Context, irl: IrlClient, choice:
     await change("remove_device", { user_id: at, id: d.id });
   }
 
+  /** The account whose code is on its way: a second press would make one that no dialog shows. */
+  let generating: number | null = null;
   /** The code is shown once, in a dialog, and kept nowhere. */
   async function generate(at: number): Promise<void> {
-    if (modal(ctx)) return;
+    if (modal(ctx) || generating === at) return;
+    generating = at;
     const r = await irl.call("issue_code", { user_id: at });
+    if (generating === at) generating = null;
     if (!r.ok) return error(r.message);
     if (scope.account() !== at || modal(ctx)) return;
     const { code, expires_at } = r.output;

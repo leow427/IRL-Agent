@@ -1,4 +1,4 @@
-import { AckNoticesRequest, PutProfileRequest, RequireCodeRequest, type BrowsersResponse, type CodeResponse, type DeviceListResponse, type MeResponse, type NoticeResponse, type ProfileResponse, type ProjectListResponse, type ReleaseResponse, type RequireCodeResponse, type SignOutBrowsersResponse, type StatusResponse, type UsageResponse } from "@irl/shared";
+import { AckNoticesRequest, PutProfileRequest, ReleaseRequest, RequireCodeRequest, type BrowsersResponse, type CodeResponse, type DeviceListResponse, type MeResponse, type NoticeResponse, type ProfileResponse, type ProjectListResponse, type ReleaseResponse, type RequireCodeResponse, type SignOutBrowsersResponse, type StatusResponse, type UsageResponse } from "@irl/shared";
 import type { Context, Hono } from "hono";
 import { sharingOf, type ServiceContext } from "../../context";
 import { ApiError } from "../../errors";
@@ -126,5 +126,11 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
     } satisfies UsageResponse);
   });
 
-  app.post("/api/client/release", (c) => c.json({ released: ctx.turns.release(c.var.user.id) !== null } satisfies ReleaseResponse));
+  app.post("/api/client/release", async (c) => {
+    const { turn_started_at } = await parseBody(c, ReleaseRequest);
+    const turn = ctx.turns.current();
+    if (turn_started_at !== undefined && turn?.holderUserId === c.var.user.id && turn.startedAt !== Date.parse(turn_started_at))
+      throw new ApiError("invalid_state", "Another turn of yours has begun since you were asked, so nothing was ended.", { reason: "turn_not_current" });
+    return c.json({ released: ctx.turns.release(c.var.user.id) !== null } satisfies ReleaseResponse);
+  });
 }

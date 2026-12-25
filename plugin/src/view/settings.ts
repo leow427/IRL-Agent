@@ -129,6 +129,9 @@ export const SETTINGS_COPY = {
   confirmButtons: ["Change it", "Keep it"],
   notEditable: `This client cannot change this setting. ${MISMATCH}`,
   interrupted: "The setting was not changed, because the question about it could not be shown. Try again.",
+  /** For a text discarded while its change was on its way. */
+  savedAnyway: "The text was sent before you discarded it, and it is saved.",
+  refusedAnyway: (why: string) => `The text was sent before you discarded it, and it was not saved: ${why}`,
   changed: "Another admin changed this text since you opened it. Save again to replace it with yours, or press Escape to leave yours and see it.",
 };
 

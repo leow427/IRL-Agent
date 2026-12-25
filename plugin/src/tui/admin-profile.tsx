@@ -21,7 +21,7 @@ export type Person = { id: number; name: string };
  */
 export function createAdminProfileScreen(ctx: Plugin.Context, irl: IrlClient, choice: Choice, scope: Scope, state: () => ClientState | null) {
   let person: Person | null = null;
-  const editor = createTextEditor(ctx, (spec) => void ask(ctx, choice, scope, spec.text, spec.initial ?? 0).then((button) => button !== undefined && spec.choose(button)));
+  const editor = createTextEditor(ctx, choice, (spec) => void ask(ctx, choice, scope, spec.text, spec.initial ?? 0).then((button) => button !== undefined && spec.choose(button)));
 
   const list = adminListScreen<{ person: Person; profile: ProfileResponse }, number>(ctx, scope, {
     name: "admin_profile",

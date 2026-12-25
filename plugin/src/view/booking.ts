@@ -181,6 +181,7 @@ export const BOOKING_COPY = {
   nothingToBook: "Nothing can be booked within the booking horizon.",
   nothingOnDay: "Nothing can be booked on that day.",
   notHolding: "You do not hold the machine.",
+  otherTurn: "Another turn of yours has begun since you were asked, so nothing was ended.",
   holdingUnknown: "The lab service cannot be reached, or you are not signed in. Your turn, if you have one, has not been released.",
   notReleased: "Your turn, if you have one, has not been released.",
   stateUnknown: `This client does not know the state of this booking, so it was left as it is. ${MISMATCH}`,

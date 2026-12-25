@@ -11,6 +11,8 @@ import { createReader, readOp } from "./read-screen";
 import { createScreenText, registerScreen } from "./screen";
 
 const iso = (ms: number) => new Date(ms).toISOString();
+/** Another person's booking that is not the next one changes no status, so the screen reads again by itself. */
+const REFRESH_MS = 60_000;
 
 /**
  * `/calendar` (S-19, V-06): 12 hours of the week in the lab's time zone, from today. Arrows move the cursor, and the
@@ -24,8 +26,15 @@ export function createCalendarScreen(ctx: Plugin.Context, irl: IrlClient, scope:
   let zone: string | null = null;
   /** Whether the view still goes to the lab's current hour, once the lab's zone is known. */
   let place = false;
+  /** The lab's day of the last read. */
+  let today: string | null = null;
+  /** After midnight in the lab the first day is the next one, and the cursor stays on its date. */
+  const follow = (day: string) => {
+    if (today !== null) setView(moveView(view(), (Date.parse(today) - Date.parse(day)) / 86_400_000, 0));
+    today = day;
+  };
   /** The week `week` weeks after today's, on the lab's days. */
-  const { shown, load, waiting, reset } = createReader<{ cal: CalendarResponse; start: string }>(scope, async () => {
+  const { shown, onScreen, reading, load, waiting, reset } = createReader<{ cal: CalendarResponse; start: string; today: string }>(scope, async () => {
     // The lab's zone comes with every calendar, so the first read learns it.
     if (zone === null) {
       const first = await readOp(irl, "calendar", {});
@@ -38,19 +47,21 @@ export function createCalendarScreen(ctx: Plugin.Context, irl: IrlClient, scope:
       const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(now()));
       setView(openView(hour));
     }
-    const start = addDays(labDay(now(), tz), 7 * week);
+    const day = labDay(now(), tz);
+    const start = addDays(day, 7 * week);
     const r = await readOp(irl, "calendar", { from: iso(labInstant(start, 0, tz)), to: iso(labInstant(addDays(start, 7), 0, tz)) });
-    return r.ok ? { ok: true, value: { cal: r.value, start } } : r;
-  });
+    return r.ok ? { ok: true, value: { cal: r.value, start, today: day } } : r;
+  }, (v) => follow(v.today));
   const text = createScreenText("calendar");
 
   const here = () => {
-    const s = shown()?.value;
+    const s = onScreen()?.value;
     if (s === undefined) return null;
     const v = view();
     return { ...s, c: v.cursor, day: addDays(s.start, v.cursor.day), hour: v.fromHour + v.cursor.slot };
   };
   const move = (days: number, hours: number) => {
+    if (waiting() !== null) return text.scrollBy(hours);
     const from = view();
     const to = moveView(from, days, hours);
     setView(to);
@@ -123,6 +134,8 @@ export function createCalendarScreen(ctx: Plugin.Context, irl: IrlClient, scope:
     return text.render({ lines, top, selected: () => top() + view().cursor.slot });
   };
   const screen = registerScreen(ctx, "calendar", render, keys);
+  // Never over a read that has not answered, so its failure is shown.
+  const timer = setInterval(() => void (screen.isOpen() && !reading() && load()), REFRESH_MS);
 
   return {
     /** Opens on today's week, the cursor on today at the lab's current hour. */
@@ -138,6 +151,6 @@ export function createCalendarScreen(ctx: Plugin.Context, irl: IrlClient, scope:
       reset();
       if (screen.isOpen()) void load();
     },
-    unregister: screen.unregister,
+    unregister: () => (clearInterval(timer), screen.unregister()),
   };
 }

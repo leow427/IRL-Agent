@@ -310,10 +310,10 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     ops.leave_queue = { input: z.object({ user_id: userId }), run: forAccount(() => api.leaveQueue()) };
     // S-05: the still-there card's "Release it now" sends no account, as before. `/release` names the account it asked,
     // which must still be the signed-in one.
-    const releaseFor = forAccount(() => api.release());
+    const releaseFor = forAccount((i: { user_id?: number; turn_started_at?: string }) => api.release(i.turn_started_at));
     ops.release = {
-      input: z.object({ user_id: userId.optional() }),
-      run: (i) => (i.user_id === undefined ? keyFirst(() => api.release())(i) : releaseFor(i)),
+      input: z.object({ user_id: userId.optional(), turn_started_at: z.iso.datetime().optional() }),
+      run: (i) => (i.user_id === undefined ? keyFirst(() => api.release(i.turn_started_at))(i) : releaseFor(i)),
     };
 
     // `/records`, `/devices`, `/notice` and `/admin` (section 10.1), scoped as the booking screens are. Nothing reaches the

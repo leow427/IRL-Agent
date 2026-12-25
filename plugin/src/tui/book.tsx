@@ -180,6 +180,7 @@ export function createBookScreen(ctx: Plugin.Context, irl: IrlClient, choice: Ch
     },
     view: (d, selected) => bookScreen(d.list, d.cal.time_zone, selected),
     rows: (d) => d.list.length,
+    rowKey: (d, i) => d.list[i]?.id,
     keys: ({ shown, selected }) => [
       { id: "irl.book.new", title: "Book the machine", bind: "b", run: () => void book() },
       {

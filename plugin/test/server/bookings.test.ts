@@ -1,5 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { pluginService, pluginWindow } from "../support/plugin";
+import type { Plugin } from "@opencode/plugin";
+import { call } from "../../../service/test/support/harness";
+import { flush, until } from "../../../service/test/support/wait";
+import { activeCard } from "../../src/view/cards";
+import { BASE, CHAT, IRL, pluginService, pluginWindow } from "../support/plugin";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -77,4 +81,45 @@ test("signed out, the booking operations refuse and send nothing to the service"
   expect(await w.call("own_bookings", {})).toEqual({ ok: false, code: "invalid_state", message: SIGNED_OUT });
   expect(await w.call("join_queue", { user_id: 1 })).toEqual({ ok: false, code: "invalid_state", message: OTHER_ACCOUNT });
   expect(s.sent.slice(before).filter((r) => r.path.includes("/api/client/"))).toEqual([]);
+});
+
+test("a release passes on the turn it names, and one that names none ends the turn there is", async () => {
+  const { s, w, userId } = await setup();
+  s.t.ctx.turns.admit(userId);
+  const started = new Date(s.t.ctx.turns.current()!.startedAt).toISOString();
+  const other = new Date(Date.parse(started) - 60_000).toISOString();
+  for (const user of [{ user_id: userId }, {}]) {
+    expect(await w.call("release", { ...user, turn_started_at: other })).toMatchObject({ ok: false, code: "invalid_state" });
+    expect(s.t.ctx.turns.current()?.holderUserId).toBe(userId);
+  }
+  expect(await w.call("release", { user_id: userId, turn_started_at: started })).toEqual({ ok: true, output: { released: true } });
+  s.t.ctx.turns.admit(userId);
+  expect(await w.call("release", {})).toEqual({ ok: true, output: { released: true } });
+});
+
+test("PA-105: a paused agent does not start on an offer, and Start now on the offer's card starts the turn and wakes it", async () => {
+  const { s, w, userId } = await setup();
+  const a = s.t.user("Person A");
+  const body = JSON.stringify({ model: "irl", messages: [{ role: "user", content: "hello" }] });
+  const chats = () => s.sent.filter((r) => r.path === CHAT).length;
+  const settled = async () => {
+    for (let i = 0; i < 8; i++) (s.t.clock.advance(250), await flush());
+  };
+  while ((await w.snapshot()).status === null) await settled();
+  s.t.ctx.turns.admit(a.user.id);
+  const event: Plugin.SessionHttpRequest = { sessionID: "ses_root", agent: "build", model: IRL, kind: "primary", request: new Request(`${BASE}${CHAT}`, { method: "POST", body }) };
+  const held = w.host.fireSession("http.request", event);
+  await until(() => chats() === 1);
+  await settled();
+  expect(await w.call("join_queue", { user_id: userId })).toMatchObject({ ok: true });
+  await call(s.t.app, "POST", "/api/client/release", { key: a.key });
+  await settled();
+  const offered = await w.snapshot();
+  expect([offered.hold?.mode, activeCard(offered)?.type, chats()]).toEqual(["paused", "offer", 1]);
+
+  expect(await w.call("here", {})).toMatchObject({ ok: true });
+  await settled();
+  await held;
+  expect([(await w.snapshot()).hold, chats(), event.response?.status]).toEqual([null, 2, 200]);
+  expect(s.t.ctx.turns.current()?.holderUserId).toBe(userId);
 });
