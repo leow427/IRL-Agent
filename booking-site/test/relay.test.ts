@@ -60,3 +60,29 @@ test("a poll whose connection closed gets no question, and a newer poll replaces
   void relay.ask(ASK);
   expect(await current).toHaveLength(1);
 });
+
+test("a poll of which the connection had already closed takes no question with it", async () => {
+  void relay.poll([], never());
+  const [first, second] = [relay.ask(ASK), relay.ask({ type: "sign_in", code: "second" })];
+  expect(await relay.poll([], AbortSignal.abort())).toEqual([]);
+  // Only the first went out, with the poll that waited.
+  expect((await relay.poll([], never())).map((q) => q.ask)).toEqual([{ type: "sign_in", code: "second" }]);
+  clock.advance(ANSWER_WAIT_MS);
+  expect(await Promise.all([first, second])).toEqual([{ type: "no_answer" }, { type: "no_answer" }]);
+});
+
+test("after a poll that was lost without closing, only questions that may be carried out twice are asked again", async () => {
+  const session = "a".repeat(43);
+  const [view, signOut, cancel] = [{ type: "view", session }, { type: "sign_out", session }, { type: "cancel", session, id: 1 }] as const;
+  // The site hands them over, and the workstation never gets them.
+  void relay.poll([], never());
+  const lost = [view, signOut, cancel, ASK].map((ask) => relay.ask(ask));
+  void (await relay.poll([], never()));
+  const next = await relay.poll([], never());
+  expect(next.map((q) => q.ask)).toEqual([view, signOut]);
+  void relay.poll(next.map(({ id }) => ({ id, answer: { type: "signed_out" } })), never());
+  expect(await Promise.all(lost.slice(0, 2))).toEqual([{ type: "signed_out" }, { type: "signed_out" }]);
+  // The others may have been carried out, so nothing more is claimed.
+  clock.advance(ANSWER_WAIT_MS);
+  expect(await Promise.all(lost.slice(2))).toEqual([{ type: "no_answer" }, { type: "no_answer" }]);
+});

@@ -32,6 +32,7 @@ const BAD_ID = "That student ID does not work here. Check it for a typing mistak
 const BAD_CODE = "That code does not work. Check it for a typing mistake. Only the newest code works, once and for 10 minutes. Type /browser in IRL Agent for a new one.";
 const TOO_MANY_IDS = "Too many wrong student IDs came from your network. Try again in 15 minutes, or use a code instead.";
 const TOO_MANY = "Too many requests came from your network. Wait a minute and try again.";
+const NOT_SIGNED_IN = "This browser is not signed in, so nothing was changed. Sign in and try again.";
 const STILL_KNOWN = "This browser is signed out, but the lab's machine did not confirm it. To be sure, type /browser in IRL Agent and sign your browsers out there.";
 /** After a change, on a page that cannot show the bookings: it claims nothing, because anyone can write that address. */
 const CHECK = "Check your bookings before you book again.";
@@ -127,6 +128,9 @@ export function createSite(opts: { url: string; keySha256: string; relay: Relay;
     const answer = await askSession({ type: "sign_in", code: (id || code).slice(0, 40) });
     if (isId && answer.type !== "signed_out") refusedIds(c, -1);
     if (answer.type === "signed_in") {
+      // The session that this browser held before ends, as nobody could use it any more. Nothing waits for that: the new one stands either way.
+      const old = getCookie(c, COOKIE);
+      if (old !== undefined) void askSession({ type: "sign_out", session: old });
       setCookie(c, COOKIE, answer.session, { ...cookie, maxAge: COOKIE_SECONDS });
       return c.redirect(home, 303);
     }
@@ -147,7 +151,7 @@ export function createSite(opts: { url: string; keySha256: string; relay: Relay;
   /** Books or cancels, then shows the page again: from a new address after success, so that a reload does not repeat it. */
   async function change(c: Context, ask: (session: string) => SiteAsk, done: string, chosen: Chosen) {
     const session = getCookie(c, COOKIE);
-    if (session === undefined) return show(c, session);
+    if (session === undefined) return c.html(signInPage(base, NOT_SIGNED_IN), 401);
     if (tooMany(c)) return c.html(messagePage(base, TOO_MANY, chosen), 429);
     const answer = await askSession(ask(session));
     if (answer.type === "done") return c.redirect(`${home}?${new URLSearchParams({ ...(chosen.day ? { day: chosen.day } : {}), ...(chosen.start ? { start: chosen.start } : {}), done })}`, 303);

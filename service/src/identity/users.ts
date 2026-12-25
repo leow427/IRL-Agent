@@ -79,6 +79,10 @@ function guardAdminChange(db: Db, target: UserRow, change: { disables: boolean; 
   }
 }
 
+/** Codes that an admin issued for others end with the admin's rights: the person gets a new one from another admin. */
+const removeIssuedCodes = (db: Db, adminId: number) =>
+  db.run("DELETE FROM enrollment_codes WHERE issued_by_user_id = ? AND issued_by_kind = 'admin' AND used_at IS NULL", adminId);
+
 /** Never quotes the submitted ID. */
 function validStudentId(raw: string): string {
   const normalized = normalizeStudentId(raw);
@@ -124,6 +128,7 @@ export function updateUser(ctx: ServiceContext, id: number, patch: { displayName
       details.devices_removed = ctx.db.run("DELETE FROM devices WHERE user_id = ?", id).changes;
       details.codes_removed = ctx.db.run("DELETE FROM enrollment_codes WHERE user_id = ? AND used_at IS NULL", id).changes;
     }
+    if (user.role === "admin" && role !== "admin") removeIssuedCodes(ctx.db, id);
     const newStudentId = studentId !== undefined && !holder;
     if (!newStudentId || patch.displayName !== undefined || patch.role !== undefined) {
       appendAudit(ctx.db, ctx.clock, { actor, action: "user.updated", targetKind: "user", targetId: String(id), details });
@@ -150,6 +155,7 @@ export function disableUser(ctx: ServiceContext, id: number, actor: AuditActor):
     ctx.db.run("DELETE FROM devices WHERE user_id = ?", id);
     ctx.db.run("DELETE FROM browser_sessions WHERE user_id = ?", id);
     ctx.db.run("DELETE FROM enrollment_codes WHERE user_id = ? AND used_at IS NULL", id);
+    removeIssuedCodes(ctx.db, id);
     // Section 5.7: the profile goes with the account.
     deleteProfile(ctx.db, id);
     // Inside the transaction, so a failing hook leaves the account as it was.

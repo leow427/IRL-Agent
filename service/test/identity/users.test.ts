@@ -354,3 +354,19 @@ test("seedUser defaults to a staff account with student ID 0000000 and can turn 
   expect([u.role, u.require_code]).toEqual(["staff", true]);
   expect(findActiveUserByStudentId(ctx, "0000000")?.id).toBe(u.id);
 });
+
+test("a code that an admin issued for someone else ends with that admin's rights", () => {
+  const [a, b, c] = [seedUser(ctx, { role: "admin" }), seedUser(ctx, { role: "admin", studentId: "0000001" }), seedUser(ctx, { studentId: "0000002" })];
+  thirdAdmin();
+  thirdAdmin();
+  const issue = (kind: "admin" | "self", by: UserRow, forId: number) => normalizeOneTimeCode(issueCode(ctx, forId, { kind, userId: by.id }, as(by)).code)!;
+  const [byDisabled, byDemoted, byOther, own] = [issue("admin", a, c.id), issue("admin", b, c.id), issue("self", c, c.id), issue("self", b, b.id)];
+  disableUser(ctx, a.id, setupActor);
+  expect(consumeCode(ctx, c.id, byDisabled)).toBe(false);
+  updateUser(ctx, b.id, { displayName: "Another Name" }, setupActor);
+  expect(ctx.db.all("SELECT issued_by_user_id AS id FROM enrollment_codes ORDER BY rowid")).toEqual([{ id: b.id }, { id: c.id }, { id: b.id }]);
+  updateUser(ctx, b.id, { role: "staff" }, setupActor);
+  expect(consumeCode(ctx, c.id, byDemoted)).toBe(false);
+  // Staff may issue codes for their own account.
+  expect([consumeCode(ctx, c.id, byOther), consumeCode(ctx, b.id, own)]).toEqual([true, true]);
+});
