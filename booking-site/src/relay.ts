@@ -50,8 +50,12 @@ export function createRelay(clock: Clock) {
       // The workstation has one poll at a time, so an older one is what a lost connection left behind.
       waiting?.([]);
       lastSeen = clock.now();
+      if (gone.aborted) return Promise.resolve([]);
+      // Each poll carries the answers to all questions of the one before, so what is still open was lost on the way. Only
+      // what does no harm when it is done twice is asked again: the workstation may have acted on the rest.
+      for (const q of open.values()) if (q.ask.type === "view" || q.ask.type === "sign_out") q.sent = false;
       const asks = unsent();
-      if (asks.length > 0 || gone.aborted) return Promise.resolve(asks);
+      if (asks.length > 0) return Promise.resolve(asks);
       return new Promise((resolve) => {
         const finish = (found: Asks) => {
           clock.clearTimeout(timer);

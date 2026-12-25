@@ -167,9 +167,15 @@ ${GATE_CSS}
 }
 `;
 
-/** A second press of the sign-in button would find the link used up. Print needs the script, so the page hides it until then. */
+/**
+ * A second press of the sign-in button would find the link used up. The browser's Stop tells the page nothing, so the
+ * button works again after 10 seconds, when the first press has long been answered. Print needs the script, so the
+ * page hides it until then.
+ */
 export const PAGE_JS = `document.querySelector("form")?.addEventListener("submit", (e) => {
-  e.currentTarget.querySelector("button").disabled = true;
+  const button = e.currentTarget.querySelector("button");
+  button.disabled = true;
+  setTimeout(() => { button.disabled = false; }, 10000);
 });
 const printButton = document.querySelector("#print");
 if (printButton) {

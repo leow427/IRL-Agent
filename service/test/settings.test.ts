@@ -293,3 +293,22 @@ test("the default notice names admins and the lab's managers", () => {
     "IRL Agent records when you use the lab's model, for how long, and for which project. Admins and the lab's managers can see this. Admins can also see your other usage records. The service also stores your profile file, which admins can read and edit. The IRL service never stores your prompts, replies or code. Work you send to another model goes to that provider and is handled under its terms. The agent can search the web and open pages without asking you, and what it looks up goes to outside companies. Type /records to see everything the service holds about you.",
   );
 });
+
+test("a setting saved with its default follows the default again, and the change is audited", () => {
+  const rows = () => db.all("SELECT * FROM settings");
+  for (const [key, value] of [["notice.recorded_text", "Another text."], ["walk_up.booking_warning_minutes", [10, 5, 1]], ["client.min_version", "1.2.3"]] as const) {
+    settings.set(key, value, admin);
+    expect(rows()).toHaveLength(1);
+    // A later release may bring another default, which only a setting without a row follows.
+    expect(settings.set(key, SETTINGS[key].default, admin)).toEqual(SETTINGS[key].default);
+    expect(rows()).toEqual([]);
+  }
+  expect(listAudit(db, { limit: 10 }).map((e) => e.details)).toEqual([
+    { old: `${NOTICE_DEFAULT.length} characters`, new: "13 characters" },
+    { old: "13 characters", new: `${NOTICE_DEFAULT.length} characters` },
+    { old: "[5,1]", new: "[10,5,1]" },
+    { old: "[10,5,1]", new: "[5,1]" },
+    { old: "null", new: '"1.2.3"' },
+    { old: '"1.2.3"', new: "null" },
+  ]);
+});

@@ -1,4 +1,5 @@
 import { GATE_CSS, THEME_CSS } from "../../service/src/dashboard/assets";
+import { ANSWER_WAIT_MS } from "./relay";
 
 /** 25 hours of quarter rows, for the day on which the clocks go back. The page's policy allows no style in the page itself. */
 const PLACES = Array.from({ length: 101 }, (_, i) => `.s${i}{grid-row-start:${i + 1}}.e${i}{grid-row-end:${i + 1}}`).join("");
@@ -149,12 +150,16 @@ kbd { font: inherit; font-weight: 600; color: var(--figure); }
 ${PLACES}
 `;
 
+/** Twice the site's wait, for the change and for the page that shows it, and some time for the network. */
+const SENT_MS = 2 * ANSWER_WAIT_MS + 5_000;
+
 /** The page works without this. It narrows the ends to the chosen start, and lets a person choose on the rule itself. */
 export const PAGE_JS = `
-/* A second tap must not send a form again: the second booking would be refused as overlapping the first. */
+/* A second tap must not send a form again: the second booking would be refused as overlapping the first. After the
+   browser's Stop, which tells the page nothing, the form opens again once the first request is over. */
 addEventListener("submit", (e) => {
-  if ("sent" in e.target.dataset) return e.preventDefault();
-  e.target.dataset.sent = "";
+  if (e.timeStamp - e.target.dataset.sent < ${SENT_MS}) return e.preventDefault();
+  e.target.dataset.sent = e.timeStamp;
 });
 addEventListener("pageshow", () => {
   for (const form of document.forms) delete form.dataset.sent;
