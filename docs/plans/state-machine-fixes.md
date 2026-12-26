@@ -1,6 +1,6 @@
 # State Machine Fixes
 
-- **Status:** built on 2026-12-26 at the request of the owner, who delegated the details. Every decision below is Proposed.
+- **Status:** built on 2026-12-26 at the request of the owner, who delegated the details, and merged into main the same day. The owner accepted every decision below on 2026-12-26, so each one is Confirmed.
 - **Origin:** a review of the implicit state machines in the whole code. An implicit state machine is a set of states that the code moves through without naming them, such as "the request to join the queue got no answer, and nobody knows whether the place exists". The review looked for failures, lost messages and simultaneous actions that leave such a set in a state from which nothing leads on, or that tell a person something untrue. The findings on the installer, the installation of releases, the backups and the watchdog are in a change of its own, with its own document.
 
 ## Goal
