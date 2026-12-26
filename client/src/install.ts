@@ -310,7 +310,7 @@ export async function update(deps: InstallerDeps, o: { service?: string; auto?: 
     });
     if (refusesOlder(deps, m.version, record)) return 1;
     // The installer finishes what stopped halfway, and asks what nobody could answer without a terminal.
-    const unfinished = record.vscode === null || record.open === "extension" || (record.open === "question" && deps.terminal) || !holds(home, record, platformOf(deps));
+    const unfinished = record.vscode === null || (record.open === "extension" && deps.which("code") !== null) || (record.open === "question" && deps.terminal) || !holds(home, record, platformOf(deps));
     if (m.version === record.version && !unfinished)
       return locked(deps, home, "person", async () => {
         const now = readRecord(home);

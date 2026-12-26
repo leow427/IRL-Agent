@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { formatManifest } from "../../shared/src/release/manifest";
@@ -85,7 +86,7 @@ const check: Run = (cmd, args, o) => (cmd === "ps" && process.platform === "win3
 /** One computer. Starting a downloaded installer runs `install` with that release's own pin and keys. */
 function computer(r: Release, o: { platform?: NodeJS.Platform; answer?: string; which?: string[]; env?: Record<string, string>; terminal?: boolean } = {}) {
   // Longer than a loaded runner stalls. Only the tests of the limit set a short one.
-  const state = { check, checkLimitMs: 20_000 as number | undefined, stallLimitMs: undefined as number | undefined, onQuestion: (_: string) => {}, release: r, answer: o.answer ?? "", fetched: [] as string[], commands: [] as string[][], questions: [] as string[], printed: [] as string[], installerFails: false, stopAt: "", fetchMs: 0 };
+  const state = { check, checkLimitMs: 20_000 as number | undefined, stallLimitMs: undefined as number | undefined, onQuestion: (_: string) => {}, release: r, answer: o.answer ?? "", fetched: [] as string[], commands: [] as string[][], questions: [] as string[], printed: [] as string[], installerFails: false, codeStatus: 0, stopAt: "", fetchMs: 0 };
   const platform = o.platform ?? "darwin";
   const deps = (of: Release, program: string): InstallerDeps => ({
     home,
@@ -122,6 +123,7 @@ function computer(r: Release, o: { platform?: NodeJS.Platform; answer?: string; 
       if (cmd[0] === state.stopAt) throw new Error("stopped");
       if (cmd[0] === "unzip" || cmd[0] === "tar") writeFileSync(join(cmd.at(-1)!, "opencode"), "#!/bin/sh\nenv\n");
       if (cmd[0]!.endsWith("tar.exe")) writeFileSync(join(cwd!, "opencode.exe"), "binary");
+      if (cmd[0] === "/bin/code") return state.codeStatus;
       if (!/irl-install(\.exe)?$/.test(cmd[0]!)) return 0;
       if (state.installerFails) return 3;
       return run(deps(state.release, cmd[0]!), cmd.slice(1)).catch((e: Error) => (state.printed.push(e.message), 1));
@@ -442,6 +444,30 @@ test("a folder that cannot take its place leaves the old one there", () => {
   expect(() => replace(join(root, "missing"), to)).toThrow("ENOENT");
   expect(readFileSync(join(to, "file"), "utf8")).toBe("old");
   expect(existsSync(`${to}.old`)).toBe(false);
+});
+
+test("the launcher of another window that gives the updater its name back in the middle of the swap does not stop it", () => {
+  const to = join(root, "swap/irl-update.exe");
+  mkdirSync(dirname(to));
+  writeFileSync(to, "old");
+  writeFileSync(`${to}.new`, "new");
+  const real = renameSync;
+  let held = 2;
+  // Windows: a virus scanner holds the new file, irl.cmd renames the old one back and starts it, and nothing replaces a running program.
+  const spy = spyOn(fs, "renameSync").mockImplementation((from, at) => {
+    if (from === `${to}.new` && held-- > 0 && existsSync(`${to}.old`)) real(`${to}.old`, to);
+    if (from === `${to}.new` && existsSync(to)) throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+    real(from, at);
+  });
+  const { platform } = process;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    replace(`${to}.new`, to);
+  } finally {
+    Object.defineProperty(process, "platform", { value: platform });
+    spy.mockRestore();
+  }
+  expect([readFileSync(to, "utf8"), readdirSync(dirname(to))]).toEqual(["new", ["irl-update.exe"]]);
 });
 
 signing(title("irl-update --service saves a new address, also for an equal version"), async () => {
@@ -1167,6 +1193,30 @@ signing(title("a person who took the extension out of VS Code does not get it ba
       expect([installsExtension(c.state.commands), record().vscode, record().open]).toEqual([kept, kept, undefined]);
       expect(c.state.questions).toEqual([]);
     }
+}, SLOW);
+
+signing(title("an extension that could not be installed is no removed one: irl-update and the next release try it again"), async () => {
+  for (const which of [["claude"], ["claude", "code"]]) {
+    home = join(root, `Person A ${++homes}`, ".irl-agent");
+    const o = { answer: "y", which };
+    const c = computer(await release("0.5.0"), o);
+    Object.assign(c.state, { codeStatus: 1, check: listing("") });
+    await c.install();
+    expect([record().vscode, record().open]).toEqual([true, "extension"]);
+    if (!which.includes("code")) {
+      // Nothing could be finished, so nothing is downloaded again.
+      expect(await c.update()).toBe(0);
+      expect(c.state.printed.at(-1)).toBe("IRL Agent 0.5.0 is up to date.");
+    }
+    c.state.release = await release("0.6.0");
+    expect(await c.update("--auto")).toBe(0);
+    expect([record().version, record().vscode, record().open]).toEqual(["0.6.0", true, "extension"]);
+    o.which = ["claude", "code"];
+    Object.assign(c.state, { codeStatus: 0, commands: [], questions: [] });
+    expect(await c.update()).toBe(0);
+    expect([installsExtension(c.state.commands), record().vscode, record().open]).toEqual([true, true, undefined]);
+    expect(c.state.questions).toEqual([]);
+  }
 }, SLOW);
 
 signing(title("an installation without a terminal stores no answer, updates by itself, and is asked by the next irl-update in a terminal"), async () => {

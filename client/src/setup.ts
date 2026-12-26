@@ -199,11 +199,12 @@ async function setUp(deps: SetupDeps): Promise<boolean> {
   if (vscode) {
     const answer = asks ? (await deps.prompt(VSCODE_QUESTION)).trim().toLowerCase() : null;
     const wanted = asks ? answer === "y" : record?.vscode;
-    if (wanted) await installVscode(deps, vscode, home);
+    const missing = wanted === true && !(await installVscode(deps, vscode, home));
     // Recorded last, so that a stop before this has the next run ask or install it again.
     if (record && (asks || record.open === "extension")) {
       const { open: _, ...done } = record;
-      writeRecord(home, { ...done, vscode: wanted === true, ...(answer === "" && !deps.terminal && { open: "question" as const }) });
+      const left = missing ? "extension" : answer === "" && !deps.terminal ? "question" : undefined;
+      writeRecord(home, { ...done, vscode: wanted === true, ...(left && { open: left }) });
     }
   }
   if (!asks) deps.print(`IRL Agent ${version} is installed.`);
@@ -325,8 +326,8 @@ export async function repositoryVscode(deps: Pick<Host, "run">, dir: string): Pr
   return new Map(VSCODE_FILES.map((path) => [`client/vscode/${path}`, readFileSync(join(dir, path))]));
 }
 
-/** PA-99: packs the extension as a VSIX in IRL_HOME and installs it with VS Code's `code`. */
-async function installVscode(deps: Host, files: Files, home: string): Promise<void> {
+/** PA-99: packs the extension as a VSIX in IRL_HOME and installs it with VS Code's `code`. False when VS Code did not take it. */
+async function installVscode(deps: Host, files: Files, home: string): Promise<boolean> {
   const { publisher, name, version } = JSON.parse(new TextDecoder().decode(file(files, "client/vscode/package.json"))) as Record<string, string>;
   // The VSIX's folder is deleted and replaced, so the file name must not reach outside it.
   const folder = join(home, "vscode");
@@ -342,8 +343,9 @@ async function installVscode(deps: Host, files: Files, home: string): Promise<vo
 
   const manual = `In VS Code, run "Extensions: Install from VSIX..." and choose ${vsix}.`;
   const code = deps.which("code");
-  if (!code) deps.print(`The code command was not found. ${manual}`);
-  else if ((await deps.run([code, "--install-extension", vsix])) !== 0) deps.print(`VS Code did not install the extension. ${manual}`);
+  if (code && (await deps.run([code, "--install-extension", vsix])) === 0) return true;
+  deps.print(`${code ? "VS Code did not install the extension." : "The code command was not found."} ${manual}`);
+  return false;
 }
 
 /** A zip of deflated entries with a fixed date, which is all a VSIX needs (PA-178). Bun has no zip writer. */

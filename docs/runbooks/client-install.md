@@ -75,7 +75,7 @@ It installs the lab's current release when that is newer. The download is about 
 
 If an installation or an update was interrupted, run `irl-update`. It finishes what is missing, such as the VS Code extension, and downloads the release again for that. If the command does not exist yet, the first install stopped early: run the line under "Install" again. This is the only exception to the rule at the top.
 
-A person who removed the extension from VS Code and keeps the client does not get it back. The next update asks VS Code whether the extension is still there. If VS Code cannot be asked, because the `code` command is missing or fails, the earlier answer stands.
+A person who removed the extension from VS Code and keeps the client does not get it back. The next update asks VS Code whether the extension is still there. If VS Code cannot be asked, because the `code` command is missing or fails, the earlier answer stands. An extension that could not be installed is tried again by the next update, and by `irl-update` once the `code` command works.
 
 To go back to the version before the last update, which needs no network:
 
