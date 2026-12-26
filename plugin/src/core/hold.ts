@@ -200,6 +200,8 @@ export function createHoldController(deps: HoldDeps): HoldController {
   let retry: number | null = null;
   /** The next try of a join that was lost. */
   let joinAgain: number | null = null;
+  /** How often the person has left with /queue. */
+  let leaves = 0;
   let again = false;
   let leave: Promise<void> = Promise.resolve();
   /** Settles when every join sent so far has its answer. */
@@ -387,6 +389,7 @@ export function createHoldController(deps: HoldDeps): HoldController {
     joinAgain = null;
     // Another instance may hold these by the time of the answer (PA-443).
     const mine = held.filter((e) => e.joined);
+    const before = leaves;
     let lost = false;
     let wakeNow = false;
     try {
@@ -402,7 +405,8 @@ export function createHoldController(deps: HoldDeps): HoldController {
         else if (ending(err.code)) endAllWith(err);
       }
     }
-    for (const e of mine) e.lost = lost;
+    // A person who left with /queue meanwhile does not want the place any more.
+    for (const e of mine) e.lost = lost && leaves === before;
     joining--;
     seq++;
     if (wakeNow) wake();
@@ -570,6 +574,7 @@ export function createHoldController(deps: HoldDeps): HoldController {
     check: () => void check(),
     leaveQueue() {
       // The person gives up waiting, so a lost join is not tried again.
+      leaves++;
       for (const e of held) e.lost = false;
       return leaveQueue();
     },

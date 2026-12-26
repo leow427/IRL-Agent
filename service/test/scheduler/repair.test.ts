@@ -116,6 +116,25 @@ test("a turn's end is told and its grace runs out although no write of its booki
   expect(getBooking(t.ctx.db, mine.id)).toMatchObject({ state: "released", end_reason: "early_end", ended_at: start });
 });
 
+test("the grace runs out although a person who lost contact cannot be taken out of the queue", () => {
+  const r = t.engine.admit(a);
+  if (!r.ok) throw new Error("not admitted");
+  t.startReply(r.turn.id);
+  s().joinQueue(b);
+  t.clock.advance(90_000);
+  t.engine.release(a);
+  t.ctx.db.exec("CREATE TRIGGER broken BEFORE DELETE ON queue_entries BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+  t.clock.advance(MIN - 1);
+  expect([s().phase(), t.abortedReplies()]).toEqual(["handover", 0]);
+  t.clock.advance(1);
+  // The pass after the next heartbeat.
+  expect(() => s().reconcile()).toThrow("disk full");
+  expect([s().phase(), t.abortedReplies()]).toEqual(["free", 1]);
+  t.ctx.db.exec("DROP TRIGGER broken");
+  s().reconcile();
+  expect(listQueue(t.ctx.db)).toEqual([]);
+});
+
 test("S-13: at the end of the grace each turn's replies are cut, although another's abort throws", () => {
   seedBooking(t, a, start, start + 15 * MIN);
   const first = t.engine.admit(a);

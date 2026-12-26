@@ -1653,6 +1653,26 @@ test("a lost join is not sent again after /queue left, also while no status come
   await h.hold.cancel();
 });
 
+test("a join whose answer is lost after /queue left is not sent again", async () => {
+  const h = harness();
+  await aHolds(h);
+  const g = gate();
+  h.net.joinGate = g.promise;
+  h.net.joinFails = "network";
+  h.send("instruction");
+  await h.run(500);
+  await h.hold.leaveQueue();
+  h.net.joinFails = "network";
+  g.open();
+  await h.run(500);
+  h.net.joinFails = null;
+  await h.run(30_000);
+  expect(h.count("POST", QUEUE)).toBe(1);
+  expect((await h.statusOfB()).queue.your_position).toBe(null);
+  expect(h.store.get().hold).toEqual({ mode: "paused", count: 1 });
+  await h.hold.cancel();
+});
+
 test("PA-443: the newest instance of a folder joins again for a request whose join the earlier one lost", async () => {
   for (const lostBefore of [true, false]) {
     const h = harness();
