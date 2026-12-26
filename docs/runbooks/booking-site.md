@@ -201,7 +201,7 @@ sudo systemctl restart irl-booking-site
 
 While the page runs on the workstation, build it with `--target=bun-windows-x64` and `--outfile dist/irl-booking-site.exe`, in the form of the command for an ARM server in Step 2. Then stop the task `IRL Booking Page`, replace the program in `C:\Program Files\IRL Agent Booking`, and start the task again.
 
-A restart signs nobody out. The workstation connects again within about 10 seconds.
+A restart signs nobody out. The workstation connects again within about 10 seconds. While the page runs on the workstation, this took about 35 seconds on 2026-12-24 and on 2026-12-26.
 
 ## Part 6: Replace the key
 

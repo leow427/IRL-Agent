@@ -52,9 +52,9 @@ Smaller corrections: `irl-setup init` repeats the instruction about the engine's
 
 - Each correction has a test that failed on the earlier code.
 - An installer of this version was started by the updater code of release 0.7.0, with records that release wrote.
-- Not tried: a real power cut, a real dead network share and a real hanging `age`, a real VS Code, and the workstation itself. The tests replace them. The lines for Windows run in CI.
+- Not tried: a real power cut, a real dead network share, a real hanging `age` and a real VS Code. The tests replace them. The lines for Windows run in CI.
 
-## Before the next release
+## Checks on real machines
 
-- On a Windows laptop, update from release 0.7.0 to the new release once, and start `irl` twice.
-- On the workstation, run the PowerShell lines of "When irl-agent.xml is missing or cannot be read" against a copy of the file.
+- **Open:** on a Windows laptop, update from release 0.7.0 to release 0.7.1 once, and start `irl` twice. On a Mac this passed on 2026-12-26 (`docs/results/release-0.7.1-install.md`).
+- **Done on 2026-12-26:** the PowerShell lines of "When irl-agent.xml is missing or cannot be read" were run on the workstation against a damaged copy of the file.
