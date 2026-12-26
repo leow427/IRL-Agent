@@ -1,6 +1,6 @@
 # Installer and Operations State Fixes
 
-- **Status:** built on 2026-12-26 at the request of the owner, who delegated the details. Every decision below is Proposed. Not merged: the change touches releases and the installation on the workstation, so the owner decides.
+- **Status:** built on 2026-12-26 at the request of the owner, who delegated the details, and merged into main the same day with the owner's approval, because it touches releases and the installation on the workstation. The owner accepted every decision below on 2026-12-26, so each one is Confirmed.
 - **Origin:** a review of the implicit state machines in the whole code. An implicit state machine is a set of states that the code moves through without naming them, such as "the new files are in place, and the record still names the old version". The review looked for stops, failures and simultaneous actions that leave such a set in a state from which nothing leads on. The findings on the service and the plugin are in `docs/plans/state-machine-fixes.md`, which is a change of its own.
 
 ## Goal
