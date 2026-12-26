@@ -1,4 +1,5 @@
 import type { ServiceContext } from "../context";
+import type { Db } from "../db/sqlite";
 import { ApiError } from "../errors";
 import { appendAudit, type AuditAction, type AuditActor } from "../records/audit";
 import { hashToken } from "./tokens";
@@ -7,6 +8,9 @@ import { hashToken } from "./tokens";
 export const VIEWER_LINK_TTL_MS = 7 * 86_400_000;
 /** PA-234: a browser stays signed in for 180 days after its last visit. */
 export const VIEWER_SESSION_TTL_MS = 180 * 86_400_000;
+
+/** The databases whose last write of a visit failed, so that a full disk is logged once and not for every request. */
+const unwritable = new WeakSet<Db>();
 
 export interface ViewerRow {
   id: number;
@@ -103,14 +107,20 @@ const findSession = (ctx: ServiceContext, session: string) =>
 /** Whether the browser session is valid, without counting as a visit. */
 export const signedIn = (ctx: ServiceContext, session: string): boolean => findSession(ctx, session) !== undefined;
 
-/** The session's viewer, with the visit recorded, or null when it has ended. */
+/** The session's viewer, or null when it has ended. The visit is recorded, and one that cannot be written counts as well. */
 export function visit(ctx: ServiceContext, session: string): { viewerId: number; name: string } | null {
   const now = ctx.clock.now();
-  return ctx.db.transaction(() => {
-    const viewer = findSession(ctx, session);
-    if (!viewer) return null;
-    ctx.db.run("UPDATE viewer_sessions SET last_visit_at = ? WHERE token_hash = ?", now, hashToken(session));
-    ctx.db.run("UPDATE viewers SET last_visit_at = ? WHERE id = ?", now, viewer.viewerId);
-    return viewer;
-  });
+  const viewer = findSession(ctx, session);
+  if (!viewer) return null;
+  try {
+    ctx.db.transaction(() => {
+      ctx.db.run("UPDATE viewer_sessions SET last_visit_at = ? WHERE token_hash = ?", now, hashToken(session));
+      ctx.db.run("UPDATE viewers SET last_visit_at = ? WHERE id = ?", now, viewer.viewerId);
+    });
+    unwritable.delete(ctx.db);
+  } catch (err) {
+    if (!unwritable.has(ctx.db)) ctx.log.error("viewers.visit_not_recorded", { error_name: err instanceof Error ? err.name : typeof err });
+    unwritable.add(ctx.db);
+  }
+  return viewer;
 }

@@ -1,5 +1,6 @@
 import type { Plugin } from "@opencode/plugin/tui";
 import type { CallResult, RpcOps } from "../rpc-ops";
+import { SIGN_IN_UNDER_WAY } from "../view/greeting";
 import type { SignalFactory } from "./signal";
 
 type SignIn = RpcOps["sign_in"];
@@ -19,9 +20,10 @@ export function createSignInForm(deps: {
   const [field, setField] = createSignal<0 | 1>(0);
   const [error, setError] = createSignal<string | null>(null);
   let values = ["", ""];
-  let busy = false;
   /** How often the dialog was opened. */
   let opened = 0;
+  /** The opening whose values have not been answered. Only one is sent at a time: two could add two devices. */
+  let busy: number | null = null;
 
   const close = () => {
     setOpen(false);
@@ -29,13 +31,14 @@ export function createSignInForm(deps: {
   };
   async function submit(): Promise<void> {
     const [id, code] = values.map((v) => v!.trim());
-    if (busy || !isOpen() || !id) return;
-    busy = true;
+    if (!isOpen() || !id || busy === opened) return;
+    if (busy !== null) return void setError(SIGN_IN_UNDER_WAY);
+    const mine = (busy = opened);
     setError(null);
-    const mine = opened;
-    const result = await deps.submit({ student_id: id, ...(code ? { code } : {}) }).finally(() => void (busy = false));
+    const result = await deps.submit({ student_id: id, ...(code ? { code } : {}) }).finally(() => void (busy = null));
     const open = isOpen() && opened === mine;
-    if (!result.ok) return void (open && setError(result.message));
+    // Also in a dialog opened again since, whose Enter waited for this answer.
+    if (!result.ok) return void (isOpen() && setError(result.message));
     if (open) close();
     deps.done(result.output, open);
   }

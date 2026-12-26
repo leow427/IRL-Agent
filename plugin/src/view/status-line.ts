@@ -1,3 +1,4 @@
+import { isKnown } from "../core/replies";
 import type { ClientState } from "../core/store";
 import { unreadAlerts } from "./admin";
 import { formatCountdown, formatLabTime } from "./time";
@@ -57,7 +58,9 @@ function line(s: ClientState, ui: { modelIsIrl: boolean; modelLabel: string }, n
     case "certificate":
       return "IRL · the lab's certificate was not accepted · retrying";
   }
-  if (s.hold?.mode === "paused") return "IRL · paused · your turn ended · press Enter to rejoin";
+  // A paused agent does not wake on an offer (PA-105), so the line names the offer to its person.
+  const offered = s.status !== null && isKnown(s.status) && s.status.machine.offer?.to_you === true;
+  if (s.hold?.mode === "paused" && !offered) return "IRL · paused · your turn ended · press Enter to rejoin";
   // In contact, but the first status has not arrived yet.
   const st = s.status;
   if (!st) return CONNECTING;

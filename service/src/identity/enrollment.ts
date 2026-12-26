@@ -16,8 +16,9 @@ import { codeRequired, findActiveUserByStudentId, type UserRow } from "./users";
 export interface EnrollmentLimiter {
   attempts(idKey: string, since: number): { count: number; oldestAt: number | null };
   recordAttempt(idKey: string, at: number): void;
-  /** True only for the first refusal of a lockout. A lockout is named by its scope key and the oldest attempt it counts. */
-  firstRefusal(scopeKey: string, periodStart: number): boolean;
+  /** Whether the lockout's event is written. A lockout is named by its scope key and the oldest attempt it counts. */
+  isNoted(scopeKey: string, periodStart: number): boolean;
+  note(scopeKey: string, periodStart: number): void;
 }
 
 export function createEnrollmentLimiter(): EnrollmentLimiter {
@@ -38,11 +39,8 @@ export function createEnrollmentLimiter(): EnrollmentLimiter {
     recordAttempt(idKey, at) {
       byId.set(idKey, [...(byId.get(idKey) ?? []), at]);
     },
-    firstRefusal(scopeKey, periodStart) {
-      if (noted.get(scopeKey) === periodStart) return false;
-      noted.set(scopeKey, periodStart);
-      return true;
-    },
+    isNoted: (scopeKey, periodStart) => noted.get(scopeKey) === periodStart,
+    note: (scopeKey, periodStart) => void noted.set(scopeKey, periodStart),
   };
 }
 
@@ -52,7 +50,7 @@ const LIMITED_MESSAGE = "Too many enrollment attempts. Try again later.";
 const FAILURE_TYPES: SecurityEventType[] = ["enroll_no_match", "enroll_bad_code", "enroll_code_missing"];
 
 type Enrolled = { key: string; device: DeviceRow; user: UserRow; firstDevice: boolean };
-type Outcome = ({ ok: true } & Enrolled) | { ok: false; error: ApiError; counted: boolean };
+type Outcome = ({ ok: true } & Enrolled) | { ok: false; error: ApiError; counted: boolean; lockout?: [scopeKey: string, periodStart: number] };
 
 export function enroll(ctx: ServiceContext, input: EnrollRequest): Enrolled {
   const now = ctx.clock.now();
@@ -68,11 +66,10 @@ export function enroll(ctx: ServiceContext, input: EnrollRequest): Enrolled {
   const out = ctx.db.transaction((): Outcome => {
     const limited = (oldestAt: number, scope: "service" | "id"): Outcome => {
       // Once per lockout, so a flood of refused attempts writes one row (owner decision).
-      if (ctx.enrollmentLimiter.firstRefusal(scope === "id" ? idKey : "service", oldestAt)) {
-        recordSecurityEvent(ctx.db, ctx.clock, "enroll_rate_limited", null, { scope });
-      }
+      const lockout: [string, number] = [scope === "id" ? idKey : "service", oldestAt];
+      if (!ctx.enrollmentLimiter.isNoted(...lockout)) recordSecurityEvent(ctx.db, ctx.clock, "enroll_rate_limited", null, { scope });
       const retry = Math.ceil((oldestAt + windowMs - now) / 1000);
-      return { ok: false, counted: false, error: new ApiError("enrollment_rate_limited", LIMITED_MESSAGE, { retry_after_seconds: retry }) };
+      return { ok: false, counted: false, lockout, error: new ApiError("enrollment_rate_limited", LIMITED_MESSAGE, { retry_after_seconds: retry }) };
     };
     const failed = (type: SecurityEventType, userId: number | null): Outcome => {
       recordSecurityEvent(ctx.db, ctx.clock, type, userId);
@@ -118,6 +115,8 @@ export function enroll(ctx: ServiceContext, input: EnrollRequest): Enrolled {
   });
 
   if (out.ok || out.counted) ctx.enrollmentLimiter.recordAttempt(idKey, now);
+  // After the commit, so that a lockout whose event could not be written is not taken for noted.
+  if (!out.ok && out.lockout) ctx.enrollmentLimiter.note(...out.lockout);
   if (!out.ok) throw out.error;
   return { key: out.key, device: out.device, user: out.user, firstDevice: out.firstDevice };
 }

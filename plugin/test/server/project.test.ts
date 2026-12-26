@@ -123,3 +123,39 @@ test("a request that waits in the queue asks once it is answered, and not when t
     expect(w.asks("project")).toEqual(meanwhile ? [] : [{ directory: DIR }]);
   }
 });
+
+test("a project that is active again is declared again in the same run", async () => {
+  const s = await pluginService(cleanups);
+  const arm = createProject(s.t.ctx, "Robot arm", SETUP);
+  const w = await pluginWindow(s, cleanups);
+  await w.call("set_project", { directory: DIR, project_id: arm.id });
+  updateProject(s.t.ctx, arm.id, { active: false }, SETUP);
+  const next = await pluginWindow(s, cleanups);
+  await next.request();
+  await until(() => next.asks("project").length === 1);
+  updateProject(s.t.ctx, arm.id, { active: true }, SETUP);
+  const checks = () => s.sent.filter((r) => r.path === "/api/client/projects").length;
+  await next.request();
+  await until(() => checks() === 2);
+  await flush();
+  expect((await next.request())["x-irl-project"]).toBe(String(arm.id));
+  // It was asked about once, and an active project needs no further check.
+  expect([next.asks("project").length, checks()]).toEqual([1, 2]);
+});
+
+test("a check that ends after the person has given another answer asks nothing", async () => {
+  const s = await pluginService(cleanups);
+  const [arm, conveyor] = [createProject(s.t.ctx, "Robot arm", SETUP), createProject(s.t.ctx, "Conveyor", SETUP)];
+  const w = await pluginWindow(s, cleanups);
+  await w.call("set_project", { directory: DIR, project_id: arm.id });
+  updateProject(s.t.ctx, arm.id, { active: false }, SETUP);
+  let open: () => void = () => {};
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  const next = await pluginWindow({ ...s, fetch: async (req) => (new URL(req.url).pathname === "/api/client/projects" && (await gate), s.fetch(req)) }, cleanups);
+  await next.request();
+  await next.call("set_project", { directory: DIR, project_id: conveyor.id });
+  open();
+  await until(() => s.sent.some((r) => r.path === "/api/client/projects"));
+  await flush();
+  expect(next.asks("project")).toEqual([]);
+});

@@ -87,9 +87,9 @@ export function createAdminBookingsScreen(ctx: Plugin.Context, irl: IrlClient, c
     if (await confirmed(c, COPY.modeTitle, maintenanceConfirm(on), COPY.modeButtons(on))) await change(c, "admin_set_maintenance_mode", { user_id: c.at, on });
   }
 
-  /** The option picked, or undefined when the select was closed, another dialog is open or the account changed. */
+  /** The option picked, or undefined when the select was closed, another dialog is open, the admin left the list or the account changed. */
   async function pick<V>(c: Ctx, title: string, options: Array<{ title: string; value: V }>): Promise<V | undefined> {
-    if (modal(ctx)) return undefined;
+    if (modal(ctx) || !c.isOpen()) return undefined;
     const value = await scope.dialog(() => ctx.ui.dialog.select<V>({ title, options }));
     return scope.account() === c.at ? value : undefined;
   }

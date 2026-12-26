@@ -16,6 +16,8 @@ export interface PauseLedger {
   /** Does nothing if an outage of this kind is already open. */
   open(kind: OutageKind, at: number): void;
   close(kind: OutageKind, at: number): void;
+  /** An outage that is already over, in one write. */
+  record(kind: OutageKind, from: number, to: number): void;
   activeElapsed(fromWall: number, toWall: number): number;
   overlap(fromWall: number, toWall: number): number;
   /** null while paused, else now once the duration has elapsed, else when it will elapse if nothing else pauses. */
@@ -73,6 +75,10 @@ export function createPauseLedger(db: Db, clock: Clock): PauseLedger {
       const end = Math.max(at, o.startedAt);
       db.run("UPDATE outages SET ended_at = ? WHERE id = ?", end, o.id);
       o.endedAt = end;
+    },
+    record(kind, from, to) {
+      const { lastInsertRowid } = db.run("INSERT INTO outages (kind, started_at, ended_at) VALUES (?, ?, ?)", kind, from, to);
+      list.push({ id: lastInsertRowid, kind, startedAt: from, endedAt: to });
     },
     activeElapsed,
     overlap,

@@ -12,6 +12,9 @@ const ROW = 15 * MIN;
 /** Of a person's own bookings, the ones that show at once. More of them would push the day off a phone's screen. */
 const SHOWN = 2;
 
+/** Why a booking was cancelled that the person did not cancel, by its `end_reason`. */
+const CANCELLED: Record<string, string> = { admin: "Cancelled by an admin.", maintenance: "Cancelled for maintenance.", outage: "Cancelled. The machine was not available." };
+
 /** What the person chose: from the address, or from a form that was refused. Any text can be in it. */
 export type Chosen = Partial<Record<"day" | "start" | "end" | "project" | "done", string>>;
 
@@ -151,6 +154,7 @@ export function bookingPage(base: string, view: SiteView, over: { problem?: stri
     const [s, e] = [Date.parse(b.start_at), Date.parse(b.end_at)];
     const text = html`<b>${formatDay(s, tz)}</b> ${formatLocalTime(s, tz)} to ${formatLabTime(e, tz, s)}`;
     if (b.state === "no_show") return html`<li><p>${text}<br><span class="late">Missed. It was not started in time.</span></p></li>`;
+    if (b.state === "cancelled") return html`<li><p>${text}<br><span class="late">${CANCELLED[b.end_reason ?? ""] ?? "Cancelled."}</span></p></li>`;
     return html`<li><p>${text}${b.state === "active" ? ", running now" : ""}${b.project ? html`<br><span class="for">${nameText(b.project.name)}</span>` : ""}${
       b.state === "scheduled" && s <= now
         ? html`<br><span class="late">Started. Open IRL Agent and press I'm here ${
@@ -166,9 +170,9 @@ ${
     : html`<details><summary><span class="shut">Cancel</span><span class="keep">Keep it</span></summary><form method="post" action="${base}/cancel"><input type="hidden" name="id" value="${b.id}"><input type="hidden" name="day" value="${day}"><button type="submit" class="danger">Cancel this booking</button></form></details>`
 }</li>`;
   };
-  // One whose time has come is the first. The latest missed one stands last, beside the fold and not in place of one that is coming.
+  // One whose time has come is the first. The latest one that was missed or cancelled stands last, beside the fold and not in place of one that is coming.
   const coming = upcoming(own, now);
-  const missed = own.bookings.filter((b) => b.state === "no_show").toSorted((a, b) => Date.parse(b.start_at) - Date.parse(a.start_at));
+  const missed = own.bookings.filter((b) => b.state === "no_show" || b.state === "cancelled").toSorted((a, b) => Date.parse(b.start_at) - Date.parse(a.start_at));
   const shown = [...coming.slice(0, SHOWN), ...missed.slice(0, 1)];
   const folded = [...coming.slice(SHOWN), ...missed.slice(1)];
   const left = choices.left(day);

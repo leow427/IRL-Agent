@@ -99,12 +99,13 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   });
   // Run on each state and each second, which also sees a change of the selected model.
   const reactNow = () => {
-    react(state(), ctx.ui.model.current());
     const moved = labMoved();
     if (bookings.set(userId())) (book.account(), calendar.account());
     // O-5: an admin's change to the bookings shows in the status, and the booking screens on screen read again.
     else if (moved) (book.refresh(), calendar.refresh());
     if (records.set(userId())) (profile.account(), memory.account(), usage.account(), devices.account(), noticeScreen.account(), admin.account());
+    // After the scopes: a change of account closes their dialogs, which would take the sign-in dialog opened here with them.
+    react(state(), ctx.ui.model.current());
     admin.alerts();
     cards.update();
     noticeNow();
@@ -232,7 +233,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
       if (!ready()) return askNotice(at), done();
       noticed.add(at);
       const title = welcome !== null && welcome === state()?.account?.displayName ? NOTICE_TITLE : RECORDS_TITLE;
-      const spec = { text: noticeText(n, title), choose: () => void irl.call("notice_seen", { user_id: at, notice: n.notice }) };
+      const spec = { text: noticeText(n, title), choose: () => void irl.call("notice_seen", { user_id: at, notice: n.notice }).then((r) => r.ok || ctx.ui.toast.show({ message: r.message, variant: "error" })) };
       noticeOpen = true;
       showChoice(ctx, choice, spec, "medium", () => ((noticeOpen = false), done()), (rows) => noticeText(n, title, rows));
     }, ready);
@@ -284,8 +285,10 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     followColumns();
     greeting.dispose();
     questions.dispose();
-    if (form.isOpen() || choice.spec() !== null || questions.isOpen() || bookings.isDialogOpen() || records.isDialogOpen())
-      ctx.ui.dialog.clear();
+    // With no account their dialogs close, and a read still under way asks nothing once it answers.
+    bookings.set(null);
+    records.set(null);
+    if (form.isOpen() || choice.spec() !== null || questions.isOpen()) ctx.ui.dialog.clear();
     profile.unregister();
     memory.unregister();
     book.unregister();

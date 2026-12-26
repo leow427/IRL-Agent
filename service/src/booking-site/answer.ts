@@ -7,7 +7,7 @@ import { listProjects, toProjectInfo } from "../records/projects";
 import { createBooking, getBooking } from "../scheduler/bookings";
 import { deadlines, reservedBooking } from "../scheduler/machine";
 
-/** How long the page tells a person that they missed a booking. */
+/** How long the page tells a person that they missed a booking, or that someone else cancelled it. */
 const MISSED_MS = 24 * 3_600_000;
 
 function decide(ctx: ServiceContext, ask: SiteAsk): SiteAnswer {
@@ -47,8 +47,8 @@ function decide(ctx: ServiceContext, ask: SiteAsk): SiteAnswer {
     display_name: user.display_name,
     now: new Date(now).toISOString(),
     calendar: calendarFor(ctx, user.id),
-    // The page shows no other history, so none leaves the workstation.
-    own: { ...own, bookings: own.bookings.filter((b) => b.state === "scheduled" || b.state === "active" || (b.state === "no_show" && Date.parse(b.ended_at!) > now - MISSED_MS)) },
+    // The page shows no other history, so none leaves the workstation. A page of release 0.6.2 leaves the cancelled ones out.
+    own: { ...own, bookings: own.bookings.filter((b) => b.state === "scheduled" || b.state === "active" || ((b.state === "no_show" || (b.state === "cancelled" && b.end_reason !== "owner")) && Date.parse(b.ended_at!) > now - MISSED_MS)) },
     start_by: startBy === null ? null : new Date(startBy).toISOString(),
     projects: listProjects(ctx.db, { activeOnly: true }).map(toProjectInfo),
   };

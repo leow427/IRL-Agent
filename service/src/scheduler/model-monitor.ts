@@ -56,7 +56,9 @@ export function createModelMonitor(deps: {
 
   const maybeWake = () => {
     const wake = deps.wake;
-    if (up || !wake || waking || clock.now() - lastWakeAt < MODEL_WAKE_MIN_INTERVAL_MS) return;
+    const sinceWake = clock.now() - lastWakeAt;
+    // Negative after the clock was set back: the last wake's time then says nothing, and waiting for it could take hours.
+    if (up || !wake || waking || (sinceWake >= 0 && sinceWake < MODEL_WAKE_MIN_INTERVAL_MS)) return;
     if (deps.canWake && !deps.canWake()) return;
     lastWakeAt = clock.now();
     const controller = new AbortController();

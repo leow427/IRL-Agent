@@ -170,6 +170,7 @@ export const PROFILE_EDITOR = {
   title: "Edit your profile",
   keys: "Ctrl+S: save · Escape: stop editing",
   saved: "Your profile is saved. Your agent receives it from now on.",
+  typedSince: "What you typed after Ctrl+S is not saved yet. Press Ctrl+S again to save it.",
 } as const;
 
 /** Escape in the editor with unsaved changes. "Keep editing" is selected first, so a stray Enter loses nothing. */

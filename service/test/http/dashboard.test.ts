@@ -141,6 +141,22 @@ test("a session ends 180 days after its last visit", async () => {
   expect((await get(path, { cookie })).status).toBe(404);
 });
 
+test("the dashboard answers when the visit cannot be written, which is logged once until a write works again", async () => {
+  const cookie = await signIn(add().path);
+  const lines = () => t.logLines.filter((l) => l.includes("viewers.visit_not_recorded"));
+  for (const failures of [1, 2]) {
+    t.clock.advance(DAY);
+    t.ctx.db.exec("PRAGMA query_only = ON");
+    for (let i = 0; i < 2; i++) expect((await get("/dashboard", { cookie })).status).toBe(200);
+    expect((await get("/dashboard", { cookie: "irl_dashboard=unknown" })).status).toBe(401);
+    t.ctx.db.exec("PRAGMA query_only = OFF");
+    expect(lines()).toHaveLength(failures);
+    expect((await get("/dashboard", { cookie })).status).toBe(200);
+    expect(t.ctx.db.get("SELECT last_visit_at FROM viewers")).toEqual({ last_visit_at: t.clock.now() });
+  }
+  expect(Object.keys(JSON.parse(lines()[0]!)).sort()).toEqual(["error_name", "event", "level", "ts"]);
+});
+
 test("a visit renews the session of that browser only", async () => {
   const a = add();
   const used = await signIn(a.path);
@@ -267,6 +283,21 @@ test("the script disables the button at the first press, and does nothing on a p
   submit!({ currentTarget: form });
   expect(button.disabled).toBe(true);
   expect(() => run(null)).not.toThrow();
+});
+
+test("the script enables the button again after a while, for a person who stopped the loading", () => {
+  const button = { disabled: false };
+  const timers: Array<[() => void, number]> = [];
+  let submit: ((e: unknown) => void) | undefined;
+  const form = { querySelector: () => button, addEventListener: (_: string, f: (e: unknown) => void) => void (submit = f) };
+  new Function("document", "setTimeout", PAGE_JS)({ querySelector: (s: string) => (s === "form" ? form : null) }, (f: () => void, ms: number) => timers.push([f, ms]));
+  const press: { currentTarget: unknown } = { currentTarget: form };
+  submit!(press);
+  // The browser clears it after the event.
+  press.currentTarget = null;
+  expect([button.disabled, timers.map(([, ms]) => ms)]).toEqual([true, [10_000]]);
+  timers[0]![0]();
+  expect(button.disabled).toBe(false);
 });
 
 test("a viewer's name with markup or direction marks stays isolated text", async () => {

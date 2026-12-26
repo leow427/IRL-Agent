@@ -5442,3 +5442,384 @@ test("PA-430: /book reads and offers from the service's clock when the laptop's 
   expect(d.shown.selects[0]!.options[0]!.value).toBe(labDay(NOW + ahead, LAB));
   d.cleanup();
 });
+
+/** Presses the button that is not selected first, as "Discard" and "End my turn". */
+const pressFirst = (d: Driven) => (d.key("irl.choice.left", "left"), d.key("irl.choice.press", "return"));
+
+test("text typed between Ctrl+S and the answer stays in the editor, and the next save starts from what was saved", async () => {
+  const reads = heldReads();
+  const bodies = { profile: { accepted: ACCEPTED, current: CURRENT }, admin_profile: PROFILE_C } as Record<string, unknown>;
+  const answer = (op: string) => (op === "save_profile" || op === "admin_put_profile" ? reads.answer() : op in bodies ? { ok: true, output: bodies[op] } : undefined);
+  const own = await drive({ answer });
+  own.send(state());
+  own.command("irl.profile");
+  await settle();
+  const other = await withPersonProfile(answer);
+  const screens = [
+    { d: own, name: "profile", op: "save_profile", key: (id: string, k: string) => own.key(`irl.profile.${id}`, k) },
+    { d: other.d, name: "admin_profile", op: "admin_put_profile", key: other.on },
+  ];
+  for (const { d, name, op, key } of screens) {
+    reads.calls.length = 0;
+    const editing = () => d.screen(name).props.when != null;
+    key("edit", "e");
+    const area = editor(d, name);
+    area.type("First.");
+    key("save", "ctrl+s");
+    await until(() => reads.calls.length === 1);
+    area.type("First. Second.");
+    reads.calls[0]!({ ...CURRENT, digest: "saved", body: "First." });
+    await settle();
+    expect([name, editing(), editor(d, name).initial]).toEqual([name, true, "First. Second."]);
+    expect(d.shown.toasts.at(-1)).toEqual({ message: PROFILE_EDITOR.typedSince, variant: "info" });
+    // What was typed since is a change, so Escape asks.
+    key("back", "escape");
+    expect(titles(d).at(-1)).toBe(DISCARD_TEXT.title);
+    d.key("irl.choice.press", "return");
+    key("save", "ctrl+s");
+    await until(() => reads.calls.length === 2);
+    expect(inputs(d, op).map((i) => [i.body, i.base_digest])).toEqual([["First.", expect.any(String)], ["First. Second.", "saved"]]);
+    reads.calls[1]!({ ...CURRENT, digest: "later", body: "First. Second." });
+    await until(() => !editing());
+    d.cleanup();
+  }
+});
+
+test("a setting's text typed after Ctrl+S stays, and its next save is not taken for another admin's change", async () => {
+  const key = "notice.usage_rules_text";
+  let reply: (() => void) | undefined;
+  let hold = true;
+  const { d, values, press, select, sent, editing } = await withSettings((op, input) => {
+    if (op !== "admin_set_setting" || !hold) return undefined;
+    hold = false;
+    return new Promise((r) => (reply = () => ((values[key] = input.value), r({ ok: true, output: {} }))));
+  });
+  select(key);
+  press("enter", "return");
+  const area = editor(d, "admin_settings");
+  area.type("First.");
+  press("save", "ctrl+s");
+  await until(() => reply !== undefined);
+  area.type("First. Second.");
+  reply!();
+  await settle();
+  expect([editing(), editor(d, "admin_settings").initial]).toEqual(["Usage rules", "First. Second."]);
+  press("save", "ctrl+s");
+  await until(() => editing() === null);
+  expect(sent().map((i) => i.value)).toEqual(["First.", "First. Second."]);
+  expect(d.shown.toasts).toEqual([{ message: PROFILE_EDITOR.typedSince, variant: "info" }]);
+  d.cleanup();
+});
+
+test("a setting's text discarded while it is read again is not saved, and one already sent is reported", async () => {
+  const answers = { admin_settings: "", saved: "The text was sent before you discarded it, and it is saved.", refused: "The text was sent before you discarded it, and it was not saved: No." };
+  for (const [held, end, told] of [["admin_settings", true, ""], ["admin_set_setting", true, answers.saved], ["admin_set_setting", false, answers.refused]] as const) {
+    let reply: ((r?: unknown) => void) | undefined;
+    let hold = false;
+    const { d, press, select, sent, editing } = await withSettings((op) => {
+      if (!hold || op !== held) return undefined;
+      hold = false;
+      return new Promise((r) => (reply = r));
+    });
+    const catalog = JSON.parse(JSON.stringify(settingsCatalog(Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.default])) as Record<SettingKey, unknown>)));
+    select("notice.usage_rules_text");
+    press("enter", "return");
+    editor(d, "admin_settings").type("Not this.");
+    hold = true;
+    press("save", "ctrl+s");
+    await until(() => reply !== undefined);
+    press("back", "escape");
+    await until(() => d.open());
+    pressFirst(d);
+    await until(() => editing() === null);
+    reply!(end ? { ok: true, output: { settings: {}, catalog, client_version: "0.3.0" } } : { ok: false, code: "invalid_request", message: "No." });
+    await settle();
+    expect([held, sent().length]).toEqual([held, held === "admin_settings" ? 0 : 1]);
+    expect(d.shown.toasts.map((t: any) => t.message)).toEqual(told === "" ? [] : [told]);
+    d.cleanup();
+  }
+});
+
+test("the question about discarding closes once the save it was asked over succeeds", async () => {
+  const reads = heldReads();
+  const d = await drive({ answer: (op) => (op === "save_profile" ? reads.answer() : op === "profile" ? { ok: true, output: { accepted: ACCEPTED, current: CURRENT } } : undefined) });
+  d.send(state());
+  d.command("irl.profile");
+  await settle();
+  d.key("irl.profile.edit", "e");
+  editor(d).type("Changed.");
+  d.key("irl.profile.save", "ctrl+s");
+  await until(() => reads.calls.length === 1);
+  d.key("irl.profile.back", "escape");
+  expect(d.open()).toBe(true);
+  reads.calls[0]!(CURRENT);
+  await settle();
+  expect([d.open(), screenLines(d) === null]).toEqual([false, false]);
+  d.cleanup();
+});
+
+test("while a reading screen shows only why it could not read, no key acts on a row, and r and Escape still work", async () => {
+  const FAIL = { ok: false, code: "network", message: "Refused." };
+  let failing = false;
+  const down = (op: string) => (failing && ["admin_projects", "devices", "memory", "usage", "calendar", "own_bookings", "profile"].includes(op) ? FAIL : undefined);
+  const notes = { ok: true, output: { user_id: 2, enabled: true, notes: NOTES, problem: null, budgets: { style: 2000, project: 2000 } } };
+  const waiting = { ok: true, output: { accepted: ACCEPTED, current: NEWER } };
+  const extra = (op: string) => down(op) ?? (op === "memory" ? notes : op === "profile" ? waiting : undefined);
+  const screens: Array<[name: string, keys: Array<[id: string, bind: string]>]> = [
+    ["admin_projects", [["archive", "x"], ["rename", "n"], ["add", "a"]]],
+    ["devices", [["remove", "d"], ["code", "c"], ["generate", "g"]]],
+    ["memory", [["edit", "e"], ["delete", "d"], ["clear", "p"], ["forget", "f"], ["toggle", "o"]]],
+    ["records", [["save", "s"]]],
+    ["profile", [["accept", "a"], ["edit", "e"]]],
+    ["book", [["cancel", "c"]]],
+    ["calendar", [["book", "b"], ["cancel", "c"], ["details", "return"]]],
+  ];
+  for (const [name, keys] of screens) {
+    failing = false;
+    const { d } = name === "book" || name === "calendar" ? await withBookings([booking(5, "Person B", at(0), at(60 * MIN), { yours: true })], extra) : await withRecords("admin", extra);
+    if (name === "admin_projects") (d.command("irl.admin"), d.key("irl.admin.open", "4"));
+    else d.command(`irl.${name}`);
+    await until(() => loaded(d, name));
+    await settle();
+    if (d.open()) d.escape();
+    failing = true;
+    d.key(`irl.${name}.refresh`, "r");
+    await until(() => lines(d, name)[0] === "Refused.");
+    const before = [d.shown.calls.length, d.shown.dialogs, d.shown.prompts.length, d.shown.alerts.length];
+    for (const [id, bind] of keys) expect([name, id, d.key(`irl.${name}.${id}`, bind)]).toEqual([name, id, false]);
+    d.key(`irl.${name}.down`, "down");
+    await settle();
+    expect([name, d.shown.calls.length, d.shown.dialogs, d.shown.prompts.length, d.shown.alerts.length]).toEqual([name, ...before]);
+    failing = false;
+    d.key(`irl.${name}.refresh`, "r");
+    await until(() => loaded(d, name) && lines(d, name)[0] !== "Refused.");
+    d.key(`irl.${name}.back`, "escape");
+    expect([name, d.route().name]).not.toEqual([name, name]);
+    d.cleanup();
+  }
+});
+
+test("/release names the turn it asked about, and ends nothing once another turn has begun", async () => {
+  const { d } = await withBookings();
+  const holding = (kind: "walk_up" | "booked", since: number) =>
+    state({
+      status: status({
+        machine: { state: "held", held_by_you: true, holder: { display_name: "Person B" }, phase: kind, turn: { kind, started_at: at(since) } },
+        your_turn: { kind, ends_at: null, limit_at: null, quiet_release_at: null, still_here: false },
+      }),
+    });
+  d.send(holding("walk_up", -10 * MIN));
+  d.command("irl.release");
+  // The person's own booking starts while the question is on screen.
+  d.send(holding("booked", 0));
+  pressFirst(d);
+  await settle();
+  expect(d.shown.calls).not.toContain("release");
+  expect(d.shown.toasts).toEqual([{ message: BOOKING_COPY.otherTurn, variant: "info" }]);
+  d.command("irl.release");
+  pressFirst(d);
+  await until(() => d.shown.calls.includes("release"));
+  expect(inputs(d, "release")).toEqual([{ user_id: 2, turn_started_at: at(0) }]);
+  d.cleanup();
+});
+
+test("\"Release it now\" on the still-there card names the turn on screen", async () => {
+  const d = await drive();
+  d.send(state({ status: status({ machine: { state: "held", held_by_you: true, phase: "booked", turn: { kind: "booked", started_at: at(-30 * MIN) } }, cards: [{ type: "still_there", release_at: at(5 * MIN) }] }) }));
+  d.key("irl.card.right", "right");
+  d.key("irl.card.press", "return");
+  await settle();
+  expect(inputs(d, "release")).toEqual([{ turn_started_at: at(-30 * MIN) }]);
+  d.cleanup();
+});
+
+test("a sign-out while a booking or records dialog is open leaves the sign-in dialog open", async () => {
+  const booking = await withBookings();
+  booking.d.command("irl.book");
+  await until(() => booking.d.shown.selects.length === 1);
+  const records = await withRecords();
+  records.d.command("irl.records");
+  await until(() => loaded(records.d, "records"));
+  records.d.key("irl.records.save", "s");
+  await until(() => records.d.open());
+  for (const { d } of [booking, records]) {
+    d.select({ providerID: "irl", modelID: "irl" });
+    d.send(signedOut());
+    await settle();
+    expect(d.open()).toBe(true);
+    expect(d.shown.renders.at(-1)!().props.form.isOpen()).toBe(true);
+    d.cleanup();
+  }
+});
+
+test("an admin who leaves the list before its first read answers is asked nothing", async () => {
+  const turn = { ok: true, output: { turn: TURN_OF_C, now: at(0), time_zone: LAB } };
+  for (const [id, key, op, reply] of [
+    ["end_turn", "e", "admin_current_turn", turn],
+    ["block", "b", "admin_current_turn", turn],
+    ["cancel", "x", "admin_bookings", { ok: true, output: { bookings: [BOOKED(1, 3, "Person C", HOUR, 2 * HOUR)] } }],
+  ] as const) {
+    let answer: (() => void) | undefined;
+    let hold = false;
+    const { d, press } = await withAdminBookings((o) => (hold && o === op ? new Promise((r) => (answer = () => r(reply))) : undefined));
+    hold = true;
+    press(id, key);
+    await until(() => answer !== undefined);
+    press("back", "escape");
+    answer!();
+    await settle();
+    expect([id, d.open(), d.shown.selects.length]).toEqual([id, false, 0]);
+    d.cleanup();
+  }
+  let answer: (() => void) | undefined;
+  let hold = false;
+  const { d, data, press } = await withViewers((o) => (hold && o === "admin_viewers" ? new Promise((r) => (answer = () => r({ ok: true, output: { viewers: [VIEWER(3, "Person C", { browsers: 1 })], notice_is_default: true } }))) : undefined));
+  expect(data.viewers[0]!.id).toBe(3);
+  hold = true;
+  press("new_link", "c");
+  await until(() => answer !== undefined);
+  press("back", "escape");
+  answer!();
+  await settle();
+  expect([d.open(), d.shown.calls.includes("admin_issue_viewer_link")]).toEqual([false, false]);
+  d.cleanup();
+});
+
+test("a paused agent's person sees the offer, and Start now starts the turn", async () => {
+  const d = await drive();
+  const offered = status({ machine: { phase: "offered", offer: { to_you: true, display_name: "Person B", expires_at: at(2 * MIN) } } });
+  d.send(state({ hold: { mode: "paused", count: 1 } }));
+  expect(titles(d)).toEqual(["Your turn has ended"]);
+  d.send(state({ hold: { mode: "paused", count: 1 }, status: offered }));
+  expect(titles(d).at(-1)).toBe("The machine is yours to start");
+  d.key("irl.card.press", "return");
+  await settle();
+  expect(d.shown.calls).toEqual(["here"]);
+  d.cleanup();
+});
+
+test("a notice whose OK cannot be stored says so", async () => {
+  const d = await drive({ answer: (op) => (op === "notice_seen" ? { ok: false, code: "internal_error", message: "It could not be stored." } : undefined) });
+  d.send(state({ noticeDue: true }));
+  await until(() => titles(d).length === 1);
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(d.shown.toasts).toEqual([{ message: "It could not be stored.", variant: "error" }]);
+  d.cleanup();
+});
+
+test("a read that answers after the plugin was closed opens no dialog", async () => {
+  const reads = heldReads();
+  const mine = booking(5, "Person B", at(-45 * MIN), at(15 * MIN), { yours: true, state: "active" });
+  const { d, data } = await withBookings([mine], (op) => (op === "calendar" ? reads.answer() : undefined));
+  d.command("irl.extend");
+  await until(() => reads.calls.length === 1);
+  d.cleanup();
+  reads.calls[0]!(data.cal);
+  await settle();
+  expect([d.open(), d.shown.selects, d.shown.toasts]).toEqual([false, [], []]);
+});
+
+test("/book: a booking that appears above the selected one does not take the selection", async () => {
+  const mine = (id: number, hours: number) => booking(id, "Person B", at(hours * HOUR), at((hours + 1) * HOUR), { yours: true });
+  const { d, data } = await withBookings([mine(1, 3), mine(2, 5)]);
+  d.command("irl.book");
+  await until(() => d.shown.selects.length === 1);
+  d.escape();
+  d.key("irl.book.down", "down");
+  const chosenRow = lines(d, "book").find((l) => l.startsWith(">"))!;
+  data.own.bookings = [mine(3, 1), mine(1, 3), mine(2, 5)];
+  d.key("irl.book.refresh", "r");
+  await until(() => lines(d, "book").filter((l) => /^[> ] .*Dec|^[> ] .*(AM|PM)/.test(l)).length === 3);
+  expect(lines(d, "book").find((l) => l.startsWith(">"))).toBe(chosenRow);
+  d.cleanup();
+});
+
+test("/calendar: the cursor stays on its date when a read after midnight moves the first day on", async () => {
+  const { d } = await withBookings();
+  d.command("irl.calendar");
+  await until(() => loaded(d, "calendar"));
+  d.key("irl.calendar.right", "right");
+  d.key("irl.calendar.right", "right");
+  d.key("irl.calendar.details", "return");
+  d.escape();
+  setSystemTime(new Date(NOW + 24 * HOUR));
+  d.key("irl.calendar.refresh", "r");
+  await until(() => inputs(d, "calendar").at(-1).from === "2026-12-15T06:00:00.000Z");
+  await settle();
+  d.key("irl.calendar.details", "return");
+  const [before, after] = d.shown.alerts as Array<{ title: string }>;
+  expect(after!.title).toBe(before!.title);
+  d.cleanup();
+});
+
+test("/calendar reads again each minute while it is on screen, which shows another person's later booking", async () => {
+  const started = spyOn(globalThis, "setInterval");
+  const { d } = await withBookings();
+  const i = started.mock.calls.findIndex(([, ms]) => ms === MIN);
+  const tick = started.mock.calls[i]?.[0] as () => void;
+  const timer = started.mock.results[i]?.value as ReturnType<typeof setInterval>;
+  started.mockRestore();
+  expect(i).toBeGreaterThanOrEqual(0);
+  tick();
+  expect(count(d, "calendar")).toBe(0);
+  d.command("irl.calendar");
+  await until(() => loaded(d, "calendar"));
+  const reads = count(d, "calendar");
+  tick();
+  // Not over a read that has not answered.
+  tick();
+  await settle();
+  expect(count(d, "calendar")).toBe(reads + 1);
+  const cleared = spyOn(globalThis, "clearInterval");
+  d.cleanup();
+  expect(cleared.mock.calls.map(([t]) => t)).toContain(timer);
+  cleared.mockRestore();
+});
+
+test("/profile reads again after a refused acceptance, and an acceptance that answers after the screen was left edits nothing", async () => {
+  let value: unknown = { accepted: ACCEPTED, current: NEWER };
+  let refuse = true;
+  const reads = heldReads();
+  const d = await drive({
+    answer: (op) => (op === "profile" ? { ok: true, output: value } : op === "accept_profile" ? (refuse ? { ok: false, code: "invalid_state", message: "Changed once more." } : reads.answer()) : undefined),
+  });
+  d.send(state());
+  d.command("irl.profile");
+  await settle();
+  d.key("irl.profile.accept", "a");
+  value = { accepted: ACCEPTED, current: { ...NEWER, digest: "newest" } };
+  pressFirst(d);
+  await settle();
+  refuse = false;
+  d.key("irl.profile.edit", "e");
+  pressFirst(d);
+  await until(() => reads.calls.length === 1);
+  expect(inputs(d, "accept_profile").map((i) => i.digest)).toEqual(["new", "newest"]);
+  d.key("irl.profile.back", "escape");
+  value = { accepted: NEWER, current: NEWER };
+  reads.calls[0]!({});
+  await settle();
+  d.command("irl.profile");
+  await settle();
+  expect(screenLines(d)).not.toBeNull();
+  d.cleanup();
+});
+
+test("/devices: g pressed twice makes one code", async () => {
+  const reads = heldReads();
+  const { d } = await withRecords("staff", (op) => (op === "issue_code" ? reads.answer() : undefined));
+  d.command("irl.devices");
+  await until(() => loaded(d, "devices"));
+  d.key("irl.devices.generate", "g");
+  d.key("irl.devices.generate", "g");
+  await until(() => reads.calls.length > 0);
+  reads.calls[0]!({ code: "123456", expires_at: at(10 * MIN) });
+  await until(() => d.shown.alerts.length === 1);
+  expect(count(d, "issue_code")).toBe(1);
+  d.escape();
+  await settle();
+  d.key("irl.devices.generate", "g");
+  expect(count(d, "issue_code")).toBe(2);
+  d.cleanup();
+});

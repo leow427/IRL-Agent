@@ -417,6 +417,34 @@ test("opening a stream does not renew a queue contact that has already timed out
   sb.close();
 });
 
+test("joining the queue does not renew a queue contact that has already timed out", async () => {
+  t.engine.admit(a.user.id);
+  await join(b);
+  t.clock.advance(MIN);
+  s().setStreaming(c.user.id, true);
+  await join(c);
+  t.clock.jump(2 * MIN);
+  expect(await (await join(b)).json()).toMatchObject({ position: 2 });
+});
+
+test("a stream whose first status or pass fails is closed or goes on, and leaves nobody listed as connected", () => {
+  let closes = 0;
+  const open = () => hub().open(b.user.id, b.device.id, () => {}, () => void closes++);
+  const { all } = t.ctx.db;
+  // Every read of the queue fails from the nth on: the pass before the opening may end the request, the others may not.
+  let reads = 0;
+  t.ctx.db.all = ((sql: string, ...params: never[]) => {
+    if (sql.includes("queue_entries") && reads++ > 0) throw new Error("disk failed");
+    return all(sql, ...params);
+  }) as typeof all;
+  try {
+    open();
+  } finally {
+    t.ctx.db.all = all;
+  }
+  expect([closes, hub().count(), s().streamingUsers()]).toEqual([1, 0, []]);
+});
+
 test("the heartbeat ticks the hub: a removed device's stream closes and contact is written", async () => {
   const bt = createSharingTestContext({ background: true });
   try {

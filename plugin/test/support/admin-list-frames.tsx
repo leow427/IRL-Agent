@@ -144,7 +144,7 @@ out.heading = await seen(1);
 t.renderer.destroy();
 
 // A list with a text area, which takes its place while it edits, is drawn again with the text typed, and gives way.
-const editor = createTextEditor(ctx as never, () => {});
+const editor = createTextEditor(ctx as never, { spec: () => null } as never, () => {});
 const saved: string[] = [];
 let body = "Body";
 const profile = adminListScreen<string, number>(ctx as never, { account: () => 2, banner } as never, {

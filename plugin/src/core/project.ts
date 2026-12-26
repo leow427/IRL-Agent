@@ -30,8 +30,12 @@ export function createProjectChoice(d: { api: IrlApi; storage: ClientStorage; as
     checked.add(dir);
     d.api.projects().then(
       ({ projects }) => {
-        if (projects.some((p) => p.id === id)) return;
+        // The person answered meanwhile.
+        if (last.get(dir) !== id) return;
+        if (projects.some((p) => p.id === id)) return void archived.delete(dir);
         archived.set(dir, id);
+        // Checked at each request from now on, because an admin can make it active again.
+        checked.delete(dir);
         ask(dir);
       },
       // Checked again at the folder's next request.

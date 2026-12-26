@@ -179,6 +179,8 @@ export async function commandReach(input: { command: string; workdir?: string },
     const shell = runsShell(list);
     let base = start;
     let previous = start;
+    /** The folders that `popd` returns to. */
+    const pushed: string[] = [];
     /** The folders to return to at the brackets that are still open. */
     const outer: string[] = [];
     /** What the command being read has shown so far: nothing, its name, or a change of folder without its target. */
@@ -224,7 +226,8 @@ export async function commandReach(input: { command: string; workdir?: string },
         state = "named";
         if (CHANGES_FOLDER.test(word)) {
           opencodeReads = OPENCODE_READS.test(word) && !timed;
-          if (/^pop/i.test(word)) move(previous);
+          if (/^push/i.test(word)) pushed.push(base);
+          if (/^pop/i.test(word)) move(pushed.pop() ?? base);
           else state = "moving";
           continue;
         }

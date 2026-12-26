@@ -4,9 +4,9 @@ import type { JSX } from "@opentui/solid";
 import { createSignal, For, Show } from "solid-js";
 import { DISCARD_TEXT, PROFILE_EDITOR, screenTextWidth } from "../view/profile";
 import { wrapText } from "../view/width";
-import type { ChoiceSpec } from "./choice";
+import type { Choice, ChoiceSpec } from "./choice";
 
-/** One edit of a profile or of a setting's text. `onSave` returns why the text was not saved, or null, which closes the editor. `onClose` runs when it is left without a save. */
+/** One edit of a profile or of a setting's text. `onSave` returns why the text was not saved, or null, which closes the editor unless more was typed meanwhile. `onClose` runs when it is left without a save. */
 export interface TextEdit {
   title: string;
   note?: string;
@@ -20,9 +20,9 @@ const REFUSED_MS = 1000;
 
 /**
  * The full-screen text area of a screen (PA-97, PA-217, PA-221): Ctrl+S saves, and Escape asks before discarding changes. The
- * screen draws itself with `over`, and takes its keys from `keys` and `escape`. `ask` shows the question. The edit outlives the screen's route, which may be left and drawn again.
+ * screen draws itself with `over`, and takes its keys from `keys` and `escape`. `ask` shows the question, with `choice`. The edit outlives the screen's route, which may be left and drawn again.
  */
-export function createTextEditor(ctx: Plugin.Context, ask: (spec: ChoiceSpec) => void) {
+export function createTextEditor(ctx: Plugin.Context, choice: Choice, ask: (spec: ChoiceSpec) => void) {
   const [editing, setEditing] = createSignal<TextEdit | null>(null);
   let textarea: TextareaRenderable | undefined;
   /** The text being edited, kept here so it survives the route being left and drawn again. */
@@ -61,7 +61,13 @@ export function createTextEditor(ctx: Plugin.Context, ask: (spec: ChoiceSpec) =>
       const refusal = await e.onSave(body).finally(() => void (saving === e && (saving = null)));
       // Left or dropped while its save was open: another edit may be in its place.
       if (editing() !== e) return;
-      if (refusal === null) return drop();
+      if (refusal === null) {
+        // What was typed while the save was open is not in it, and stays as an edit of the text saved.
+        if (text() !== body) return (e.body = body), ctx.ui.toast.show({ message: PROFILE_EDITOR.typedSince, variant: "info" });
+        // Escape may have asked meanwhile whether to discard what is saved now.
+        if (choice.spec()?.text === DISCARD_TEXT) ctx.ui.dialog.clear();
+        return drop();
+      }
       refused = { e, at: performance.now() };
       ctx.ui.toast.show({ message: refusal, variant: "error" });
     },

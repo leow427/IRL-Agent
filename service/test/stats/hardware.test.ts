@@ -126,6 +126,15 @@ test("a long window adds the fine samples that no hourly row covers yet", () => 
   expect(hardwareStats(t.ctx, "7d").series.gpu_util_pct.max[71]).toBe(100);
 });
 
+test("an hourly row in the future, which a clock that was ahead left, hides no fine sample", () => {
+  hourly(now + 5 * DAY, 240, 90, 95);
+  hourly(now - 2 * HOUR, 240, 40, 60);
+  sample(now - 1, 70);
+  const { series } = hardwareStats(t.ctx, "7d");
+  expect(series.gpu_util_pct.max.at(-1)).toBe(70);
+  expect(gpuEnergy(t.ctx.db, now - 1, now).coveredMs).toBe(15_000);
+});
+
 test("tokens per second is completion tokens over decode time, from ok requests with a first token", () => {
   request(now - MIN); // 200 tokens in 4 seconds
   request(now - MIN, { outcome: "error", errorCode: "stalled" });

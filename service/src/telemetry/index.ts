@@ -29,7 +29,7 @@ export function installTelemetry(ctx: ServiceContext, opts: { read: EngineStatus
   let latest: { at: number; reading: EngineReading } | null = null;
   let engineVersion: { at: number; version: string } | null = null;
   let failingSince: number | null = null;
-  let lastHour = -Infinity;
+  let lastHour: number | null = null;
   let timer: TimerId | null = null;
   // stop() clears it, so a read that settles afterwards changes nothing.
   let current: AbortController | null = null;
@@ -62,9 +62,10 @@ export function installTelemetry(ctx: ServiceContext, opts: { read: EngineStatus
       failingSince = null;
     }
     insertSample(db, at, reading);
-    // The first sample after a start counts as a later hour, so a restart leaves no complete hour behind.
+    // The first sample after a start counts as another hour, so a restart leaves no complete hour behind. So does an earlier
+    // hour, after the clock was set back.
     const hour = Math.floor(at / HOUR_MS);
-    if (hour > lastHour) {
+    if (hour !== lastHour) {
       rollUpHours(db, at);
       lastHour = hour;
     }

@@ -114,7 +114,9 @@ export function createStreamHub(ctx: ServiceContext, scheduler: Scheduler): Stre
       };
       c.ping = clock.setTimeout(ping, STREAM_PING_MS);
       const status = statusFor(userId);
+      // Without its snapshot the client would show nothing and, with a live stream, not ask either. Closed, it connects again.
       if (status) deliver(c, { type: "status", status });
+      else shut(c);
       return () => void drop(c);
     },
     tick() {

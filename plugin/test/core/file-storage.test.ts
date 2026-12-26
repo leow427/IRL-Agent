@@ -56,6 +56,16 @@ test("compareAndRemove removes the key only when it still holds the expected val
   expect(await s.compareAndRemove("device", { key: "k1", id: 1 })).toBe(false);
 });
 
+test("compareAndSet stores a value only while the key holds the expected one, or nothing", async () => {
+  const s = createFileStorage(tempDir(), new FakeClock());
+  // Of two at once one wins.
+  expect((await Promise.all([s.compareAndSet("device", undefined, "k1"), s.compareAndSet("device", undefined, "k2")])).filter(Boolean)).toHaveLength(1);
+  expect(await s.get("device")).toBe("k1");
+  expect(await s.compareAndSet("device", "k2", "k3")).toBe(false);
+  expect(await s.compareAndSet("device", "k1", "k3")).toBe(true);
+  expect(await s.get("device")).toBe("k3");
+});
+
 test("concurrent writes to different keys are all kept", async () => {
   const dir = tempDir();
   const clock = new FakeClock();

@@ -231,7 +231,7 @@ export function createIrlApi(o: IrlApiOptions) {
     leaveQueue: () => call(QueueLeaveResponse, "DELETE", "/api/client/queue"),
     here: () => call(HereResponse, "POST", "/api/client/here"),
     stillHere: () => call(StillHereResponse, "POST", "/api/client/still-here"),
-    release: () => call(ReleaseResponse, "POST", "/api/client/release"),
+    release: (turn_started_at?: string) => call(ReleaseResponse, "POST", "/api/client/release", turn_started_at === undefined ? undefined : { turn_started_at }),
     calendar: (q?: CalendarQuery) => call(CalendarResponse, "GET", `/api/client/calendar${query(q)}`),
     ownBookings: () => call(OwnBookingsResponse, "GET", "/api/client/bookings"),
     book: (body: CreateBookingRequest) => call(BookingResponse, "POST", "/api/client/bookings", body),

@@ -311,7 +311,7 @@ Clients display the state and send button presses. They never decide who holds t
 
 The gateway never places a sender in the queue as a side effect of a refused request. The client joins the queue through an explicit call, which the plugin makes only when the person submits an instruction, chooses to join with `/queue`, or selects Rejoin. The server cannot verify that a person is present, so S-27 is a cooperative rule among trusted staff, as S-24 is. It is not a security control. Test V-19 confirms that the client can tell an instruction from an automatic request.
 
-Turn state is kept in the database. The service also writes a heartbeat every 5 seconds, so after a restart it knows how long it was down and extends the paused timers by that duration (S-22).
+Turn state is kept in the database. The service also writes a heartbeat every 5 seconds, so after a restart it knows how long it was down and extends the paused timers by that duration (S-22). A pause of the running service of more than 15 seconds, for example while Windows sleeps, counts in the same way (PA-464).
 
 ### 4.6 Status display
 
@@ -325,7 +325,7 @@ IRL · in use until 3:00 PM or later · you're 1st in line
 IRL · paused · your turn ended · press Enter to rejoin
 ```
 
-The last line is the paused state. The client shows it with the Rejoin card when an agent's request is held (S-27), and the person selects Rejoin on the card to join the queue (S-18). The card also says that the agent resumes once the machine is free for 5 minutes. For an admin, the line ends with the number of unread alerts when there are any and the line has room (section 13.5).
+The last line is the paused state. The client shows it with the Rejoin card when an agent's request is held (S-27), and the person selects Rejoin on the card to join the queue (S-18). While the machine is offered to that person, the offer card and the offer line show instead, because a paused agent does not start on an offer (PA-471). The card also says that the agent resumes once the machine is free for 5 minutes. For an admin, the line ends with the number of unread alerts when there are any and the line has room (section 13.5).
 
 The time is followed by "or later" when it can move: a booking can be extended (S-06), and the 15 minutes of a walk-up turn pause during an outage (S-22). The time covers the holder's own bookings that follow directly.
 
@@ -418,7 +418,7 @@ A person can turn on "require a code for new devices" for their own account. The
 - With the setting on, enrolling a new laptop needs a one-time code as well as the student ID.
 - The person generates the code with `/devices` on a laptop that is already signed in.
 - An admin can also issue a code in the admin screens.
-- A code is single use and expires after 10 minutes. The service stores only a hash of it.
+- A code is single use and expires after 10 minutes. The service stores only a hash of it. An unused code that an admin issued also ends when that admin's account is disabled or loses the admin role.
 
 ### 5.4 Admin accounts
 
@@ -1019,12 +1019,12 @@ flowchart LR
 ```
 
 - **What it does.** A signed-in person sees one day at a time with everyone's bookings and names, as in `/calendar`, books a free time, and cancels a booking of their own that is not running. Everything else stays in the terminal interface: extending or releasing a booking, the queue, records and the admin screens.
-- **After a booking.** The page names the booking in place of the form, so a second tap books nothing. It says within how many minutes a booking must be started (S-04). A booking whose time has come shows until when it can be started, and one that was not started in time shows as missed for 24 hours, after those that are coming (PA-463).
+- **After a booking.** The page names the booking in place of the form, so a second tap books nothing. It says within how many minutes a booking must be started (S-04). A booking whose time has come shows until when it can be started, and one that was not started in time shows as missed for 24 hours, after those that are coming (PA-463). One that somebody else cancelled shows for the same time, with the reason (PA-474).
 - **The connection.** The control service sends a request to the page and the page holds it for up to 25 seconds. When a person does something, the page answers that request with the question, and the service's next request carries the answer. The service checks the page's certificate, follows no redirect, and identifies itself with a key of its own. The page's server holds only the SHA-256 of that key.
 - **Authority.** The workstation decides every request by the same rules as a request from the terminal, in the same code. The page offers only times that look free, as `/book` does. The page stores nothing. Each view is what the workstation answers at that moment.
 - **The questions.** There are five: sign in, sign out, show, book and cancel. They are a closed schema in `shared/`. The service answers about 50 a second, and up to 100 at once after a quiet time.
 - **Signing in.** A person types their student ID, and needs no laptop for it (D-63, Confirmed). Only people whom an admin has added can sign in. An admin's student ID is enough as well, unlike on a laptop (section 5.4), because the page has no admin functions. A person who requires a code for new devices (section 5.3) needs a code here too. `/browser` in the terminal shows one that works once within 10 minutes, and anyone may use it in place of the student ID. A device under first-day limits cannot make a code (section 5.6).
-- **The session.** It is a random value in a cookie that scripts cannot read, and the workstation stores its hash. It ends 30 days after its last use, when the person signs out, there or with `/browser`, and when the account is disabled. A session that began with a code also ends when the device that made the code is removed or expires. One that began with a student ID also ends when an admin corrects that number, and when the person starts to require codes. The audit log records each sign-in, and whether it was made with a code. The person's laptops show no notice of it. `/browser` and `/records` show how many browsers are signed in.
+- **The session.** It is a random value in a cookie that scripts cannot read, and the workstation stores its hash. It ends 30 days after its last use, when the person signs out, there or with `/browser`, when somebody signs in again in the same browser, and when the account is disabled. A session that began with a code also ends when the device that made the code is removed or expires. One that began with a student ID also ends when an admin corrects that number, and when the person starts to require codes. The audit log records each sign-in, and whether it was made with a code. The person's laptops show no notice of it. `/browser` and `/records` show how many browsers are signed in.
 - **Limits on student IDs.** Every failed sign-in gets the same answer, whether the student ID is unknown or needs a code, and is recorded as a security event. Within 15 minutes, the workstation takes at most 5 sign-ins with one student ID, whether they succeed or fail, and none with any student ID after 50 failures on the page. These are the numbers of section 5.6 with counts of their own, so what happens on the page never pauses sign-ins on laptops. The page itself refuses student IDs from an address that sent 20 wrong ones within 15 minutes, so that one visitor cannot use up the 50. Codes work throughout, and so do browsers that are signed in.
 - **Without the workstation.** The page says that the machine cannot be reached and that nothing was changed. When the workstation had already received the request and no answer came back, the page asks the person to check their bookings before trying again. "Try again" keeps the day and the choices.
 

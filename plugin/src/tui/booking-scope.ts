@@ -25,7 +25,6 @@ export function createScope(clear: () => void, banner: () => string = () => "") 
       }
     },
     banner,
-    isDialogOpen: () => open > 0,
   };
 }
 

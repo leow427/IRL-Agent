@@ -297,3 +297,10 @@ test("PA-423: in a phase of a later release the line says who has the machine, o
   const mine = { ends_at: null, limit_at: null, quiet_release_at: null, still_here: false };
   expect(drawn({ status: status({ machine: { phase: "unknown", state: "held" }, your_turn: { ...mine, kind: "unknown" } }) })).toBe("IRL · yours · nobody waiting");
 });
+
+test("an offer shows in the line while the agent is paused, but not in a state of a later release", () => {
+  const hold = { mode: "paused" as const, count: 1 };
+  const offer = { to_you: true, display_name: "Person B", expires_at: at(2 * MIN) };
+  expect(line(state({ hold, status: status({ machine: { phase: "offered", offer } }) }))).toBe("IRL · yours to start · 2:00 left to claim");
+  expect(line(state({ hold, status: status({ machine: { phase: "unknown", offer } }) }))).toBe("IRL · paused · your turn ended · press Enter to rejoin");
+});

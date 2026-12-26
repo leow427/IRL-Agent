@@ -21,8 +21,10 @@ import { notifyToToast } from "../core/notify";
 import { createProfile } from "../core/profile";
 import { createProjectChoice } from "../core/project";
 import { projectInstructions } from "../core/project-instructions";
+import type { BookingInfo, NotifyEvent, StatusResponse } from "../core/replies";
 import { createStore, type ClientState } from "../core/store";
 import { titleFor } from "../core/title";
+import { cancelledBookings, createTold } from "../core/told";
 import type { IRL_RPC_CONTRACT } from "../rpc";
 import { ADMIN_ONLY, ADMIN_SIGNED_OUT } from "../view/admin";
 import { UPDATE_DIALOG } from "../view/greeting";
@@ -128,7 +130,9 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       return k;
     };
     const store = createStore();
-    const api = createIrlApi({ baseUrl: options.serviceUrl, clientVersion: options.clientVersion, fetch: deps.fetch, key, clock: deps.clock, onFailure: failures?.record });
+    const apiWith = (key: () => Promise<string | null>) =>
+      createIrlApi({ baseUrl: options.serviceUrl, clientVersion: options.clientVersion, fetch: deps.fetch, key, clock: deps.clock, onFailure: failures?.record });
+    const api = apiWith(key);
     const account = storage
       ? createAccount({
           api,
@@ -141,6 +145,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
           greetingTyping: options.greetingTyping,
           start: () => live.start(),
           stop: () => live.stop(),
+          dropDevice: (k, id) => apiWith(async () => k).removeDevice(id),
         })
       : null;
     const hasKey = (await account?.load()) ?? false;
@@ -149,10 +154,19 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     // Later than that of every earlier instance in this process, even when the laptop's clock is set back.
     const instance = performance.timeOrigin + performance.now();
     const ops: Partial<RpcOpTable> = {};
+    /** Whether the TUI part listens for toasts, which it does before it calls. `irl run` has none, and nothing is told there. */
+    let heard = false;
+    let tellMissed = () => {};
+    const hear = () => {
+      if (heard) return;
+      heard = true;
+      tellMissed();
+    };
     const rpc = await ctx.rpc.register(deps.rpc, {
-      snapshot: async () => ({ ...store.get(), instance }),
+      snapshot: async () => (hear(), { ...store.get(), instance }),
       // The contract's JSON Schema types the input as unknown, so its shape is checked here.
       call: async (request) => {
+        hear();
         const { op, input } = (request ?? {}) as { op?: unknown; input?: unknown };
         const result = await callOp(ops, typeof op === "string" ? op : "", input);
         if (!result.ok && isRefusal(result.code)) refuse(result.code);
@@ -205,6 +219,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         // S-27: the agent never rejoins by itself, and a run has no Rejoin card, so a paused request ends it.
         const lost = waited;
         waited = s.hold?.mode === "waiting";
+        // The next wait writes its line, also at the same place.
+        if (!waited) shown = null;
         if (s.hold?.mode === "paused") return void hold.cancel(`${lost ? "You lost your place in line" : "Your turn ended"}. ${run ? "Run the command again" : "Send a message"} to wait for the machine.`);
         const text = waitLine(s, deps.clock.now() + s.clockOffset);
         // The mismatch line has no place, so it is told by its text.
@@ -307,13 +323,13 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     ops.extend = { input: z.object({ user_id: userId, id: bookingId, end_at: z.iso.datetime() }), run: forAccount((i) => api.extend(i.id, { end_at: i.end_at })) };
     ops.cancel_booking = { input: z.object({ user_id: userId, id: bookingId }), run: forAccount(async (i) => (await api.cancelBooking(i.id), {})) };
     ops.join_queue = { input: z.object({ user_id: userId }), run: forAccount(() => api.joinQueue()) };
-    ops.leave_queue = { input: z.object({ user_id: userId }), run: forAccount(() => api.leaveQueue()) };
+    ops.leave_queue = { input: z.object({ user_id: userId }), run: forAccount(() => hold.leaveQueue()) };
     // S-05: the still-there card's "Release it now" sends no account, as before. `/release` names the account it asked,
     // which must still be the signed-in one.
-    const releaseFor = forAccount(() => api.release());
+    const releaseFor = forAccount((i: { user_id?: number; turn_started_at?: string }) => api.release(i.turn_started_at));
     ops.release = {
-      input: z.object({ user_id: userId.optional() }),
-      run: (i) => (i.user_id === undefined ? keyFirst(() => api.release())(i) : releaseFor(i)),
+      input: z.object({ user_id: userId.optional(), turn_started_at: z.iso.datetime().optional() }),
+      run: (i) => (i.user_id === undefined ? keyFirst(() => api.release(i.turn_started_at))(i) : releaseFor(i)),
     };
 
     // `/records`, `/devices`, `/notice` and `/admin` (section 10.1), scoped as the booking screens are. Nothing reaches the
@@ -363,7 +379,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         return { ...list, require_code: me.user.require_code };
       }),
     };
-    ops.remove_device = { input: z.object({ user_id: userId, id: z.number().int().positive() }), run: forRecords(async (i) => (await api.removeDevice(i.id), {})) };
+    ops.remove_device = { input: z.object({ user_id: userId, id: z.number().int().positive() }), run: forRecords(async (i) => (await api.removeDevice(i.id), account.dropNotice(i.id), {})) };
     ops.set_require_code = { input: z.object({ user_id: userId, enabled: z.boolean() }), run: forRecords((i) => api.setRequireCode(i.enabled)) };
     // The code goes to the screen that shows it and nowhere else.
     ops.issue_code = { input: z.object({ user_id: userId }), run: forRecords(() => api.issueCode()) };
@@ -425,6 +441,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       run: forAdmin(async (i) => {
         const signed_out = (await ownDevice()) === i.id;
         await api.adminRemoveDevice(i.id);
+        account.dropNotice(i.id);
         // As `refuse` does, but awaited, so the client is signed out when the screen hears of it.
         if (signed_out) {
           await account.refused("account_disabled");
@@ -491,13 +508,63 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       if (e instanceof IrlApiError && isRefusal(e.code)) refuse(e.code);
     };
 
-    /** The toast for an S-12 warning, a removal from the queue or a cancelled booking. */
-    const toast = async (e: Parameters<typeof notifyToToast>[0]) => {
-      // Only a cancelled booking needs the person's bookings, for its start time. Without them it is named without it.
-      const bookings = e.type === "booking_cancelled" ? await api.ownBookings().then((r) => r.bookings, () => []) : [];
-      const t = notifyToToast(e, store.get(), (id) => bookings.find((b) => b.id === id)?.start_at ?? null, deps.clock.now() + store.get().clockOffset);
-      if (t) await rpc.events.emit("toast", { ...t, event: { id: JSON.stringify(e), instance } }).catch(() => {});
+    const told = createTold(storage);
+    /** The warnings and cancelled bookings that this instance has told, so an event and a later reply never both do. */
+    const toldHere = new Set<string>();
+    const serviceNow = () => deps.clock.now() + store.get().clockOffset;
+    /** The toast for an S-12 warning, a removal from the queue or a cancelled booking, if it has one. */
+    const toast = (e: NotifyEvent, bookings: BookingInfo[] = []): boolean => {
+      const t = notifyToToast(e, store.get(), (id) => bookings.find((b) => b.id === id)?.start_at ?? null, serviceNow());
+      if (t) void rpc.events.emit("toast", { ...t, event: { id: JSON.stringify(e), instance } }).catch(() => {});
+      return t !== null;
     };
+    /** As `toast`, once for each `id`. One that nobody heard is told again. */
+    const toastOnce = (id: string, e: NotifyEvent, bookings?: BookingInfo[]) => {
+      if (!toldHere.has(id) && toast(e, bookings) && heard) toldHere.add(id);
+    };
+
+    /** Set when a stream opens, until the person's bookings were read for it. */
+    let bookingsDue = false;
+    /**
+     * Tells every cancelled booking that this laptop has not told, and the one of a live event in any case. The service sends
+     * that event only to the streams open at the moment. A failed read is tried again when the next stream opens.
+     */
+    const tellCancelled = async (live?: Extract<NotifyEvent, { type: "booking_cancelled" }>) => {
+      const userId = store.get().account?.userId;
+      const memory = `cancelled:${userId}`;
+      const [bookings, known] = await Promise.all([api.ownBookings().then((r) => r.bookings, () => null), told.read(memory).catch(() => null)]);
+      if (live) toastOnce(`cancelled ${live.booking_id}`, live, bookings ?? []);
+      // Another window may have stored another person's key meanwhile. A person without bookings needs no memory yet.
+      if (!heard || !bookings?.length || userId === undefined || store.get().account?.userId !== userId) return;
+      const { all, fresh } = cancelledBookings(bookings, known, serviceNow());
+      for (const b of fresh) toastOnce(`cancelled ${b.id}`, { type: "booking_cancelled", booking_id: b.id, by: b.end_reason }, bookings);
+      told.add(memory, all.map((b) => b.id));
+    };
+
+    type Warning = Extract<StatusResponse["cards"][number], { type: "booking_warning" }>;
+    const warningId = (c: Warning) => `${c.starts_at} ${c.minutes_before}`;
+    /** S-12: tells a warning, unless this laptop has told it, and remembers it. A live event is told in every window. */
+    const tellWarning = async (card: Warning, isLive: boolean) => {
+      const id = warningId(card);
+      const memory = `warned:${store.get().account?.userId}`;
+      // Told rather than lost when the state file cannot be read.
+      if (!isLive && (await told.read(memory).catch(() => null))?.includes(id)) return void toldHere.add(id);
+      toastOnce(id, { type: "card", card });
+      if (toldHere.has(id)) told.add(memory, [id]);
+    };
+
+    // Both need the account and a status, whose time zone the toasts name, and somebody who listens.
+    tellMissed = () => {
+      const { account, status } = store.get();
+      if (!heard || !account || !status) return;
+      // The status carries every warning that is due. Only the one with the shortest lead still matters (PA-432).
+      const [due] = status.cards.filter((c) => c.type === "booking_warning").sort((a, b) => a.minutes_before - b.minutes_before);
+      if (due && !toldHere.has(warningId(due))) void tellWarning(due, false);
+      if (!bookingsDue) return;
+      bookingsDue = false;
+      void tellCancelled();
+    };
+    store.onChange(() => tellMissed());
 
     let opened = false;
     const live = createLiveStatus({
@@ -506,7 +573,9 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       onEvent: (e) => {
         hold.onEvent(e);
         if (e.type === "device_notice") account.addNotices([e.device]);
-        else if (e.type !== "status") void toast(e);
+        else if (e.type === "booking_cancelled") void tellCancelled(e);
+        else if (e.type === "card" && e.card.type === "booking_warning") void tellWarning(e.card, true);
+        else if (e.type !== "status") toast(e);
       },
       onStatus: (status, reachable, error) => {
         // Only a status just received tells the time: the TUI part gets old ones again.
@@ -520,6 +589,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       onOpen: () => {
         if (opened || !named) loadLimits().catch(() => {});
         opened = true;
+        bookingsDue = true;
         account.refresh().catch(refuseFrom);
       },
     });
@@ -571,7 +641,10 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     const folderOf = (sessionID: string) => ctx.session.get({ sessionID }).then((s) => s.location.directory, () => null);
     // PA-106: at v2.5.1 the hook's request signal never aborts, so an interrupt reaches the hold through this event.
     const interrupts = new Map<string, Set<AbortController>>();
+    const sourceOf = (sessionID: string, kind: Plugin.SessionHttpRequest["kind"]) => `${kind} ${sessionID}`;
     const events = new AbortController();
+    /** A prompt has reached the agent: the request and the memory go by it from now on (PA-409). */
+    const delivered = (messageID: string) => (classifier.delivered(messageID), memory.delivered(messageID));
     void (async () => {
       try {
         const types = [
@@ -584,10 +657,13 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         ] as const;
         for await (const e of ctx.event.subscribe({ types, signal: events.signal })) {
           // OpenCode publishes a retry at least 1.6 seconds before it sends the request again.
-          if (e.type === "session.inbox.delivered") classifier.delivered(e.data.inboxID);
-          else if (e.type === "session.inbox.cancelled") classifier.cancelled(e.data.inboxID);
+          if (e.type === "session.inbox.delivered") delivered(e.data.inboxID);
+          else if (e.type === "session.inbox.cancelled") classifier.cancelled(e.data.inboxID), memory.cancelled(e.data.inboxID);
           else if (e.type === "session.retry.scheduled") classifier.retrying(e.data.sessionID);
-          else classifier.ended(e.data.sessionID);
+          else {
+            classifier.ended(e.data.sessionID);
+            for (const kind of ["primary", "compaction", "generate"] as const) hold.ended(sourceOf(e.data.sessionID, kind));
+          }
           if (e.type === "session.execution.interrupted") for (const ac of interrupts.get(e.data.sessionID) ?? []) ac.abort();
         }
       } catch {
@@ -633,6 +709,10 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       ctx.session.hook("generate", addProjectInstructions),
       // Memory design 5.7: a tool call names no provider, so each session's is recorded at its every model call.
       ctx.session.hook("context", (event) => {
+        // PA-409: OpenCode runs this hook before every primary request, so a delivered prompt is always found in time.
+        // The event serves a prompt that a compaction has already folded into its summary.
+        for (const m of event.messages) if (m.id !== undefined) delivered(m.id);
+        if (event.model.providerID !== IRL_PROVIDER) classifier.answeredElsewhere(event.sessionID);
         memory.onModelCall(event.sessionID, event.model.providerID);
         if (event.model.providerID !== IRL_PROVIDER) delete event.tools[TOOL_NAME];
       }),
@@ -653,17 +733,16 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
               return;
             }
             const k = await key();
-            if (k === null) {
+            if (k === null || !account.adopt(k)) {
               void rpc.events.emit("ask", { kind: "sign_in", data: {} }).catch(() => {});
               event.response = errorReply(401, "account_disabled", "Sign in to IRL Agent to use the lab's model.");
               return;
             }
-            account.adopt(k);
             const folder = await folderOf(event.sessionID);
             const projectId = folder === null ? null : await project.forDirectory(folder).catch(() => null);
             const headers = irlHeaders(event.request.headers, { key: k, clientVersion: options.clientVersion, projectId });
             const signal = AbortSignal.any([event.request.signal, interrupt.signal]);
-            const response = await hold.send(new Request(event.request, { headers }), kind, signal, (as) => event.kind === "primary" && classifier.retryAs(event.sessionID, as));
+            const response = await hold.send(new Request(event.request, { headers }), kind, signal, (as) => event.kind === "primary" && classifier.retryAs(event.sessionID, as), sourceOf(event.sessionID, event.kind));
             event.response = response;
             if (response.ok) {
               void profile.answered();
@@ -688,9 +767,6 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       ctx.session.hook(
         "context",
         async (event) => {
-          // PA-409: OpenCode runs this hook before every primary request, so a delivered prompt is always found in time.
-          // The event serves a prompt that a compaction has already folded into its summary.
-          for (const m of event.messages) if (m.id !== undefined) classifier.delivered(m.id);
           // The key the request goes with is read first, so a key another window stored is adopted before the profile is.
           await key();
           const profileText = await profile.forSession(event.sessionID);
@@ -762,6 +838,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       // OpenCode exits right after the cleanup, so the queue leave is awaited, for a bounded time.
       await within(deps.clock, hold.leaving(), SETUP_WAIT_MS);
       await failures?.settled();
+      await within(deps.clock, told.settled(), SETUP_WAIT_MS);
       for (const h of hooks) await h.dispose();
       await tools.dispose();
       await transform.dispose();

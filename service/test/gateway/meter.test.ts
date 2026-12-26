@@ -57,6 +57,16 @@ test("an over-long line is dropped without unbounded buffering", () => {
   expect(n.result()).toEqual({ firstTokenAt: 4, promptTokens: 5, completionTokens: 6 });
 });
 
+test("an over-long line fails a plain reply, which would miss its text, and not a streamed one", () => {
+  for (const [onEvent, failed] of [[() => {}, true], [undefined, false]] as const) {
+    for (const pieces of [["x".repeat(MAX_SSE_LINE_BYTES + 1), "\n"], ["x".repeat(MAX_SSE_LINE_BYTES + 1) + "\n"]]) {
+      const m = createSseMeter(onEvent);
+      for (const p of [...pieces, "data: [DONE]\n\n"]) m.push(enc(p), 1);
+      expect([m.failed(), m.complete()]).toEqual([failed, true]);
+    }
+  }
+});
+
 test("tool_calls and reasoning_content deltas count as the first token", () => {
   const reasoning = createSseMeter();
   reasoning.push(enc('data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}\n\n'), 8);
