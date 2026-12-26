@@ -193,7 +193,8 @@ function init(config: ServiceConfig, io: SetupIo): number {
     `Database: ${dbPath} (${state(schema > 0 ? "exists" : "created")})\n` +
       `Student ID key file: ${studentIdKeyPath} (${studentIdKey})\n` +
       `Engine API key file: ${config.engine.api_key_file} (${state(engineKey)})\n` +
-      (engineKey === "created"
+      // Also when an earlier init was cut short after the keys, because it never came to say this.
+      (engineKey === "created" || schema === 0
         ? `Copy the engine API key from ${config.engine.api_key_file} into the key file that Basalt reads with --api-key-file.\n` +
           "Then restart the scheduled task that runs Basalt so Basalt reads the new key, ending all of its processes before starting it again. " +
           "No reboot is needed.\n"

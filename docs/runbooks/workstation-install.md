@@ -213,7 +213,7 @@ Get-ScheduledTaskInfo "IRL Agent watchdog" | Format-List LastRunTime, LastTaskRe
 | 300 | Basalt was restarted | Nothing, unless it repeats |
 | 301 | Basalt did not load after 3 restarts. One attempt every 2 hours follows, which only the watchdog's log names | Find the cause in Basalt's log. After the repair, turn maintenance mode on for 2 minutes and off again, or restart Windows, and the watchdog tries again, at the earliest 10 minutes after its last attempt |
 | 302 | Basalt could not be restarted. The sentence says why | If the scheduled task is named, Basalt was not stopped. Correct the task, or `engine_task_name` and run Step 9 again |
-| 303 | The control service was restarted because it did not answer | Nothing, unless it repeats. Replies that were running have ended |
+| 303 | The control service was restarted because it did not answer. After event 304, it says that the service was started after all | Nothing, unless it repeats. Replies that were running have ended |
 | 304 | The control service could not be restarted | The watchdog starts it as soon as Windows allows it. Look at the newest files in `<logs-dir>` |
 | 305 | The control service stopped answering again after 3 restarts. One attempt every 2 hours follows | Find the cause in `<logs-dir>`. Restarting Windows brings the quick attempts back |
 
@@ -246,6 +246,33 @@ Use this when `install-release` says that a folder must let in only certain acco
    Expected: `BUILTIN\Administrators` and `NT AUTHORITY\SYSTEM` with `(OI)(CI)(F)`, the service account with `(OI)(CI)(M)` or `(OI)(CI)(R)`, and nobody else. `icacls /grant` is not used here, because it does not know the account when the first install stopped before it created the service.
 
 3. **Run the same `install-release` command again.** It checks every folder and starts the service.
+
+## When irl-agent.xml is missing or cannot be read
+
+`C:\Program Files\IRL Agent\winsw\irl-agent.xml` says which release is installed and with which configuration. `install-release` refuses to work when it cannot read the file, and `restore` also when the file is missing. A power cut during an upgrade can damage it. **Do not delete the file.** Without it, `install-release` takes the workstation for one without a release, forgets the release before and removes its folder. The only place that asks for its deletion is "Going back to the foreground service".
+
+1. **Find the installed version.** Window A.
+
+   ```powershell
+   Get-Process irl-service -ErrorAction SilentlyContinue | Format-List Path; Select-String -Path "<config-dir>\folders.json" -Pattern '"release"' | ForEach-Object Line; (Get-ChildItem "C:\Program Files\IRL Agent\releases").Name
+   ```
+
+   If a path is shown, the service runs, and `<version>` is the version in that path. Otherwise it is the value of `release`, the last release that came up. If that is `null`, no release has come up yet, and it is the version of the only folder in the list.
+2. **Write the file again.** Window A. If the path of the configuration contains `&`, write `&amp;` in its place.
+
+   ```powershell
+   Set-Content -LiteralPath "C:\Program Files\IRL Agent\winsw\irl-agent.xml" -Encoding UTF8 -ErrorAction Stop -Value '<service><executable>C:\Program Files\IRL Agent\releases\<version>\service\irl-service.exe</executable><arguments>--config "<config-dir>\service.config.json"</arguments></service>'
+   ```
+
+   This is enough for `install-release` and `restore`, but not for the start of the service.
+3. **If the database has to be restored,** do that now, with Part 3 of `docs/runbooks/backup-and-restore.md` or Part 2 of `docs/runbooks/upgrades.md`. In Part 3, do the next item in place of its item 7.
+4. **Install the same version again.** It writes the whole file and starts the service. Leave this out when Part 2 of `docs/runbooks/upgrades.md` has installed the older release.
+
+   ```powershell
+   & "C:\Program Files\IRL Agent\releases\<version>\service\irl-setup.exe" install-release --config "<config-dir>\service.config.json" --release-dir "C:\Program Files\IRL Agent\releases\<version>"
+   ```
+
+   Expected: `Release <version> is installed, and the service irl-agent is running.` After that, an upgrade that was cut short can be repeated.
 
 ## Going back to the foreground service
 

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { keyFingerprint, parseAllowedSigners, parseManifest, parseServiceUrl, removeIfFree, rename, writeNew, writeWhole } from "@irl/shared";
+import { keyFingerprint, parseAllowedSigners, parseManifest, parseServiceUrl, removeIfFree, writeNew, writeWhole } from "@irl/shared";
+import { renameFlushed } from "./admin-files";
 
 // Bytes that are not UTF-8 throw, and a byte order mark stays, so that the parsers refuse it.
 export const decode = (data: Uint8Array) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
@@ -55,7 +56,7 @@ export function publishClient(o: { releaseDir: string; installDir: string; publi
   for (const { path } of m.files) if (/^(client|trust)\//.test(path)) writeWhole(join(releases, m.version, path), read(path));
   writeWhole(join(releases, m.version, "release.txt.sig"), o.signature);
   for (const [name, data] of current) writeNew(join(o.installDir, name), data);
-  for (const [name] of current) rename(join(o.installDir, `${name}.new`), join(o.installDir, name));
+  for (const [name] of current) renameFlushed(join(o.installDir, `${name}.new`), join(o.installDir, name));
 
   // A laptop may still be downloading the release before this one.
   if (before === null || before.version === m.version) return;

@@ -28,7 +28,7 @@ This runbook is for the administrators of the workstation. It covers every later
 | `<new>`, `<old>` | The version that was installed last, and the one before it, such as `0.6.0` and `0.5.0` |
 | `<engine-task>` | The name of the scheduled task that runs Basalt. On the workstation it is `IRL Strata`, a name from before Basalt |
 
-The current release and the one before it are kept in `C:\Program Files\IRL Agent\releases\`. Going back uses the folder there, so the release does not have to be copied again.
+The current release and the one before it are kept in `C:\Program Files\IRL Agent\releases\`. Going back uses the folder there, so the release does not have to be copied again. The release before is the last one that came up. A release that needed more than the 60 seconds that `install-release` waits counts too, if it runs and answers when the next upgrade starts. If it does not, the upgrade keeps its folder as a third one, which the next upgrade removes.
 
 ## Part 1: Upgrade the service
 
@@ -63,9 +63,12 @@ From now on, use the `irl-setup.exe` of the installed release for `create-admin`
 **If the command fails,** it prints one sentence that starts with `Installation failed:`.
 
 - Without `Release <new> is in place`, the installed release was not changed. Do what the sentence says. It names the two commands that start the installed release again when the service is stopped.
+- With `did not stop within 30 seconds`, the command has set the start type of the service back to automatic, so a service that still runs goes on as before. If that failed too, the sentence says that the service may still run but is disabled. Then run the command that it names at once, also while the service runs. Without it, Windows would not start the service again after a crash or a restart. When the service was stopped and disabled before the command, as in Part 2, it stays so.
+- With `irl-agent.xml cannot be read`, nothing was changed. **Do not delete the file.** Follow "When irl-agent.xml is missing or cannot be read" in `docs/runbooks/workstation-install.md`.
 - With `The database cannot be upgraded for this release`, the new release could not take over a copy of the lab's records. Nothing was lost. Start the installed release again with the two commands, and send the sentence to the developers. Only a corrected release or a repaired database helps.
 - With `It did not end within 120 seconds`, a command of Windows hung. Run the same command again. If it hangs again, restart the workstation first.
 - With `Release <new> is in place`, the new release has taken the place of the old one. Correct the cause and run the same command again. If that does not help, go back with Part 2. Do not start the service by hand when the sentence says so.
+- With `The database as release <other> left it is in`, release `<other>` was installed in between and did not answer when this upgrade started. The command cannot tell whether it ever worked. If people worked with it, `<other>` is the release to go back to, and that file is the copy for item 3 of Part 2. The copy that the sentence names first lacks everything that was recorded with `<other>`.
 
 ## Part 2: Go back to the release before
 

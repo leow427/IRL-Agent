@@ -1,5 +1,6 @@
-import { lstatSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
+import { closeSync, fsyncSync, lstatSync, openSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { rename, retryHeldSync } from "@irl/shared";
 
 const DAY_MS = 86_400_000;
 /** PA-327. */
@@ -40,6 +41,24 @@ export function isRealFolder(dir: string): boolean {
   // On Windows, lstat reports a junction to a volume path (\\?\Volume{...}) as an ordinary folder.
   const real = realpathSync.native(full);
   return process.platform === "win32" ? real.toLowerCase() === full.toLowerCase() : real === full;
+}
+
+function flush(path: string, flags: "r" | "r+"): void {
+  // A virus scanner can hold a new file for a moment.
+  const fd = retryHeldSync(() => openSync(path, flags));
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Gives a finished file its name once its content is on the disk, so that a power cut leaves no half of it under that name. */
+export function renameFlushed(from: string, to: string): void {
+  flush(from, "r+");
+  rename(from, to);
+  // Windows opens no folder this way. NTFS keeps a journal of its names.
+  if (process.platform !== "win32") flush(dirname(to), "r");
 }
 
 /**

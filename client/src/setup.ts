@@ -30,6 +30,7 @@ import {
   writeRecord,
   writeVersion,
 } from "./home";
+import { locked } from "./lock";
 import { append, hasLine, pathLine, planLine } from "./shell-path";
 
 export interface Pin {
@@ -67,6 +68,8 @@ export interface SetupDeps extends Host {
     files: Files;
     /** The installer's own program, which becomes irl-update. */
     installer: string;
+    /** Set when the person took the VS Code extension out again. */
+    vscodeRemoved?: boolean;
   };
   /** Asked once everything is downloaded and before the first write. False leaves everything as it is. */
   mayWrite?: () => Promise<boolean>;
@@ -113,6 +116,13 @@ export function oldRecord(home: string): InstallRecord | null {
 
 /** False when `mayWrite` stopped it. */
 export async function runSetup(deps: SetupDeps): Promise<boolean> {
+  const home = resolve(deps.home);
+  // The setup script replaces an installation whose irl-update may be at work. install.ts holds the lock already.
+  if (!deps.release && existsSync(trustFile(home))) return locked(deps, home, "person", () => setUp(deps));
+  return setUp(deps);
+}
+
+async function setUp(deps: SetupDeps): Promise<boolean> {
   const platform = deps.platform ?? process.platform;
   const target = platformName(platform, deps.arch ?? process.arch);
   const serviceUrl = parseServiceUrl(deps.serviceUrl);
@@ -147,14 +157,27 @@ export async function runSetup(deps: SetupDeps): Promise<boolean> {
     const last = old && old.version !== version ? { version: old.version, opencode: old.opencode } : (old?.previous ?? null);
     // A newer one stays recorded without its files too, because `newest` reads it.
     const keep = last && (Bun.semver.order(last.version, version) > 0 || holds(home, last, platform));
-    record = { ...now, platform: target, vscode: old?.vscode ?? null, previous: keep ? last : null, ...(old?.path === undefined ? {} : { path: old.path }) };
+    const vscode = release.vscodeRemoved ? false : (old?.vscode ?? null);
+    // A stop before the end leaves this for irl-update to finish.
+    const open = vscode ? "extension" : old?.open;
+    record = { ...now, platform: target, vscode, previous: keep ? last : null, ...(old?.path === undefined ? {} : { path: old.path }), ...(open && { open }) };
     // Section 9.4: the keys are taken over only from a release newer than every installed one.
     if (!old || !existsSync(trustFile(home)) || Bun.semver.order(version, newest(old)) > 0)
       writeWhole(trustFile(home), `${parseAllowedSigners(new TextDecoder().decode(file(files, "trust/allowed_signers"))).join("\n")}\n`);
+    const updater = join(home, "bin", updaterName(platform));
+    // The large copy comes before the switch, so that a full disk leaves the earlier version whole.
+    copyUpdater(release.installer, updater);
+    if (!old) {
+      // The first installation gets its launcher last. After a stop there is then no `irl` that could never update.
+      replace(`${updater}.new`, updater);
+      writeRecord(home, record);
+    }
     activate(home, now, platform);
+    // The program that runs may be the one that is replaced.
+    if (old) replace(`${updater}.new`, updater);
+    // Written after everything that belongs to the version, so that a stop before this has the update made again.
     writeRecord(home, record);
     removeOthers(home, [record, ...(record.previous ? [record.previous] : [])]);
-    installUpdater(home, release.installer, platform);
   } else {
     activate(home, now, platform);
     // irl-update leaves an installation from the repository alone.
@@ -163,7 +186,8 @@ export async function runSetup(deps: SetupDeps): Promise<boolean> {
   }
 
   // An update asks nothing, unless the first install stopped before its questions were answered.
-  const asks = !release || typeof old?.vscode !== "boolean";
+  // Without a terminal nobody could answer them, so they come at the next run that has one.
+  const asks = !release || typeof old?.vscode !== "boolean" || (old.open === "question" && deps.terminal === true);
   const bin = join(home, "bin");
   let onPath = false;
   if (asks && platform === "win32") onPath = (await deps.run([...POWERSHELL, ADD_TO_PATH], undefined, { IRL_BIN: bin })) === 0;
@@ -173,10 +197,15 @@ export async function runSetup(deps: SetupDeps): Promise<boolean> {
   }
   const vscode = release ? release.files : deps.vscodeDir && (await repositoryVscode(deps, deps.vscodeDir));
   if (vscode) {
-    const wanted = asks ? await yes(deps, VSCODE_QUESTION) : record?.vscode;
-    if (wanted) await installVscode(deps, vscode, home);
-    // Recorded last, so that a stop before this has the next run ask again.
-    if (record && asks) writeRecord(home, { ...record, vscode: wanted === true });
+    const answer = asks ? (await deps.prompt(VSCODE_QUESTION)).trim().toLowerCase() : null;
+    const wanted = asks ? answer === "y" : record?.vscode;
+    const missing = wanted === true && !(await installVscode(deps, vscode, home));
+    // Recorded last, so that a stop before this has the next run ask or install it again.
+    if (record && (asks || record.open === "extension")) {
+      const { open: _, ...done } = record;
+      const left = missing ? "extension" : answer === "" && !deps.terminal ? "question" : undefined;
+      writeRecord(home, { ...done, vscode: wanted === true, ...(left && { open: left }) });
+    }
   }
   if (!asks) deps.print(`IRL Agent ${version} is installed.`);
   else deps.print(onPath ? "Open a new terminal, then run irl." : `Add ${bin} to your PATH, then run irl.`);
@@ -196,6 +225,13 @@ async function offerPath(deps: Host, home: string, bin: string, record: InstallR
   try {
     const plan = planLine(file, line);
     if (hasLine(file, line)) return true;
+    if (record.path) {
+      // A yes whose line is missing, because the run that recorded it was stopped before it wrote the line.
+      record.path = plan;
+      writeRecord(home, record);
+      append(plan);
+      return true;
+    }
     if (!deps.terminal || record.path !== undefined) return false;
     deps.print(`To run irl by its name, its folder must be on your PATH. The installer can add this line to ${file}${plan.created ? ", a new file" : ""}:`);
     deps.print(`  ${line}`);
@@ -248,12 +284,10 @@ async function unpackOpencode(deps: Host, home: string, version: string, name: s
   }
 }
 
-/** The last step of an install. The program that runs may be the one that is replaced. */
-function installUpdater(home: string, installer: string, platform: NodeJS.Platform): void {
-  const path = join(home, "bin", updaterName(platform));
-  copyFileSync(installer, `${path}.new`);
-  chmodSync(`${path}.new`, 0o755);
-  replace(`${path}.new`, path);
+function copyUpdater(installer: string, to: string): void {
+  mkdirSync(dirname(to), { recursive: true });
+  copyFileSync(installer, `${to}.new`);
+  chmodSync(`${to}.new`, 0o755);
 }
 
 /** The plugin as the client loads it (PA-87). Without a package.json OpenCode loads the parts by their file names. */
@@ -292,8 +326,8 @@ export async function repositoryVscode(deps: Pick<Host, "run">, dir: string): Pr
   return new Map(VSCODE_FILES.map((path) => [`client/vscode/${path}`, readFileSync(join(dir, path))]));
 }
 
-/** PA-99: packs the extension as a VSIX in IRL_HOME and installs it with VS Code's `code`. */
-async function installVscode(deps: Host, files: Files, home: string): Promise<void> {
+/** PA-99: packs the extension as a VSIX in IRL_HOME and installs it with VS Code's `code`. False when VS Code did not take it. */
+async function installVscode(deps: Host, files: Files, home: string): Promise<boolean> {
   const { publisher, name, version } = JSON.parse(new TextDecoder().decode(file(files, "client/vscode/package.json"))) as Record<string, string>;
   // The VSIX's folder is deleted and replaced, so the file name must not reach outside it.
   const folder = join(home, "vscode");
@@ -309,8 +343,9 @@ async function installVscode(deps: Host, files: Files, home: string): Promise<vo
 
   const manual = `In VS Code, run "Extensions: Install from VSIX..." and choose ${vsix}.`;
   const code = deps.which("code");
-  if (!code) deps.print(`The code command was not found. ${manual}`);
-  else if ((await deps.run([code, "--install-extension", vsix])) !== 0) deps.print(`VS Code did not install the extension. ${manual}`);
+  if (code && (await deps.run([code, "--install-extension", vsix])) === 0) return true;
+  deps.print(`${code ? "VS Code did not install the extension." : "The code command was not found."} ${manual}`);
+  return false;
 }
 
 /** A zip of deflated entries with a fixed date, which is all a VSIX needs (PA-178). Bun has no zip writer. */

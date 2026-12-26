@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -218,6 +218,19 @@ test.skipIf(!posix)("D-64: whatever the update ends with, the installed version 
     expect(r.stdout.toString(), script).not.toContain("NEWER");
     expect(calls(), script).toBe("--auto [unset]\n");
   }
+});
+
+test.skipIf(!posix)("an updater that a stopped update left under its .old name gets its name back and runs", () => {
+  const { home, irl, calls } = updatable("exit 0");
+  const updater = join(home, ".irl-agent/bin/irl-update");
+  renameSync(updater, `${updater}.old`);
+  const start = (...args: string[]) => Bun.spawnSync(["sh", irl, ...args], { env: { PATH: "/usr/bin:/bin", HOME: home } });
+  start("run", "go");
+  expect(existsSync(updater)).toBe(false);
+  const r = start("x");
+  expect([r.exitCode, r.stdout.toString().split("\n").slice(0, 2), r.stderr.toString()]).toEqual([0, ["ARG=--standalone", "ARG=x"], ""]);
+  expect(calls()).toBe("--auto [unset]\n");
+  expect(existsSync(`${updater}.old`)).toBe(false);
 });
 
 test.skipIf(!posix)("D-64: a subcommand, --version and OpenCode's own update never start an update", () => {

@@ -25,7 +25,7 @@ irm https://<host>/install/install.ps1 | iex
 
 1. The first line of the output is `Release keys:` with the fingerprints. **Compare them with those from the admin.** **If they differ, stop using the laptop and tell an admin.** The installer does not wait for the comparison, so a program that the lab did not sign may already have run. Do not start `irl`, and do not use the laptop for anything until an admin has checked it. Removing IRL Agent is not enough.
 2. The installer checks the signature of the release and downloads the client and OpenCode.
-3. On macOS and Linux it offers to add `irl` to the `PATH`, so that a terminal finds it, and shows the file and the line first. It also asks whether to install Claude Code, when that is missing, and whether to install the VS Code extension. Enter `y` for yes. Any other answer means no. Each question comes once.
+3. On macOS and Linux it offers to add `irl` to the `PATH`, so that a terminal finds it, and shows the file and the line first. It also asks whether to install Claude Code, when that is missing, and whether to install the VS Code extension. Enter `y` for yes. Any other answer means no. Each question comes once. When the installer runs without a terminal, nobody can answer, and the next `irl-update` in a terminal asks instead. The client updates itself in the meantime.
 4. If the last line of the output is `Add ... to your PATH, then run irl.`, do that by hand. Otherwise go on with item 5. On Windows the installer always adds it.
 
    Run the line for the shell in use. macOS uses zsh, and most Linux systems use bash. `echo $SHELL` shows which one it is.
@@ -61,7 +61,7 @@ The client lies in `~/.irl-agent`, or in `%LOCALAPPDATA%\irl-agent` on Windows.
 - During an update, `irl` shows `Updating IRL Agent to <version>. Press Ctrl+C to skip it this time.` The download can take a minute or longer. After Ctrl+C the installed version opens, and the next start tries again. On Windows, the command prompt may ask `Terminate batch job (Y/N)?` first. `N` should then open the installed version, which has not been tried yet. If it does not open, run `irl` again.
 - While another `irl` is open on the laptop, nothing is installed. Close every `irl`, also those in VS Code, and start it again.
 - Commands such as `irl run` and `irl mini` never update.
-- If the service does not answer, the installed version opens after 4 seconds at most.
+- If the service does not answer, or the network is too slow for the check, the installed version opens after 4 seconds at most, without a message.
 - If an update fails, one line says why, and the installed version opens. When the download or the installation failed, `irl` does not try that release again by itself for a day. `irl-update` tries it at once.
 - A download that receives nothing for 30 seconds ends, and counts as failed.
 
@@ -72,6 +72,10 @@ irl-update
 ```
 
 It installs the lab's current release when that is newer. The download is about 90 to 115 MB and can take a minute or longer. An `irl-update` of release 0.6.2 or earlier shows nothing during it, and later ones say `Downloading IRL Agent <version>.` The sign-in, the conversations and the personal settings stay. Close `irl` first. Otherwise a request that waits or runs there is stopped, so `irl-update` asks before it changes anything, and any answer but `y` leaves everything as it is. With `irl` closed it asks nothing.
+
+If an installation or an update was interrupted, run `irl-update`. It finishes what is missing, such as the VS Code extension, and downloads the release again for that. If the command does not exist yet, the first install stopped early: run the line under "Install" again. This is the only exception to the rule at the top.
+
+A person who removed the extension from VS Code and keeps the client does not get it back. The next update asks VS Code whether the extension is still there. If VS Code cannot be asked, because the `code` command is missing or fails, the earlier answer stands. An extension that could not be installed is tried again by the next update, and by `irl-update` once the `code` command works.
 
 To go back to the version before the last update, which needs no network:
 
@@ -122,7 +126,8 @@ An automatic update shows the same messages after `IRL Agent was not updated.`, 
 | `The downloaded OpenCode archive does not match the checksum in pin.json.` | **Stop and tell an admin.** |
 | `The lab's release ... is older than this installation` | Tell an admin. The installed client stays as it is. |
 | `IRL Agent was opened in another window, so it was not updated.` | Nothing. The next start tries again when no other `irl` is open. |
-| `Another window is updating IRL Agent. This one waits for it. Press Ctrl+C to stop waiting.` | Wait, and `irl` opens when the other update has ended. Ctrl+C opens the installed version now, and the other window may then not update. If no other window is updating, press Ctrl+C and tell an admin. |
+| `Another window is updating IRL Agent. This one waits for it. Press Ctrl+C to stop waiting.` | Wait, and `irl` opens when the other update has ended. `irl-update` waits in the same way and then goes on. After `irl`, Ctrl+C opens the installed version now, and the other window may then not update. If no other window is updating, press Ctrl+C and tell an admin. |
+| `Another window has changed IRL Agent meanwhile. Run irl-update again.` | Do that. |
 | `The folder of IRL Agent cannot lock files, so it does not update by itself.` | Close `irl` and run `irl-update`, for this and every later release. This can happen when the home folder is on a network drive. |
 | `... is not an IRL Agent folder: it holds other files.` | Move the files that do not belong to IRL Agent out of its folder. |
 | `The download stopped.` | Check the network, then run `irl-update`. |

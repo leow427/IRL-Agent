@@ -7,14 +7,14 @@ import { holdsData, missingDatabase } from "../db/existing";
 import { MIGRATIONS, migrate } from "../db/migrations";
 import { openBytes, openReadOnly } from "../db/sqlite";
 import { DB_FILE } from "../main";
-import { preUpgradeName } from "./admin-files";
+import { preUpgradeName, renameFlushed } from "./admin-files";
 import type { HealthDetail } from "./health-detail";
-import { EMPTY_RECORD, type FolderRecord, inspectFolders, isOrdinaryFile, managedFolders, readRecord, recordFile, renameFlushed, requireRealFolder, setUpFolders, writeRecord } from "./managed-folders";
+import { EMPTY_RECORD, type FolderRecord, inspectFolders, isOrdinaryFile, managedFolders, readRecord, recordFile, requireRealFolder, setUpFolders, writeRecord } from "./managed-folders";
 import { decode, publishClient, published } from "./publish";
 import { engineTaskProblem, readHealth } from "./watchdog";
 import { installWatchdogTask } from "./watchdog-task";
 import { system32, writeEvent } from "./windows";
-import { checkServiceAccount, createService, hasOwnAccount, INSTALL_ROOT, queryService, readInstalled, SERVICE_NAME, setServiceAccount, setStartType, startWindowsService, stopService, writeWinsw } from "./windows-service";
+import { checkServiceAccount, createService, hasOwnAccount, INSTALL_ROOT, queryService, readInstalled, SERVICE_NAME, type ServiceState, setServiceAccount, setStartType, startWindowsService, stopService, writeWinsw } from "./windows-service";
 
 const HEALTH_WAIT_MS = 60_000;
 /** Without one of these the installation would stop halfway. */
@@ -223,6 +223,26 @@ async function waitForHealth(d: InstallDeps, port: number, since: number): Promi
   throw new Error(`The service did not answer within ${HEALTH_WAIT_MS / 1000} seconds. Its output is in logs_dir.`);
 }
 
+/** Whether the installed service runs and answers. One that has just started gets the time of a start. */
+async function isWorking(d: InstallDeps, port: number): Promise<boolean> {
+  if ((await queryService(d.run))?.state !== "Running") return false;
+  return waitForHealth(d, port, 0).then(() => true, () => false);
+}
+
+/**
+ * After a stop that failed: a service that goes on running must start again by itself, as before. One that the runbook
+ * had stopped and disabled stays so. Returns what a person has to do when this fails too.
+ */
+async function enableAgain(run: Run, before: ServiceState): Promise<string> {
+  if (!hasOwnAccount(before) || (before.start !== "Auto" && before.state !== "Running")) return "";
+  try {
+    await setStartType(run, "auto");
+    return "";
+  } catch {
+    return ` The service ${SERVICE_NAME} may still run, but it is disabled, so Windows would not start it again after a crash or a restart. Run sc.exe config ${SERVICE_NAME} start= auto, also while it runs.`;
+  }
+}
+
 /** Deletes the releases that are not listed, and what an interrupted copy left. */
 function removeReleases(installRoot: string, keep: (string | null)[]): void {
   const releases = join(installRoot, "releases");
@@ -283,13 +303,24 @@ export async function installRelease(o: { configPath: string; releaseDir: string
     const releaseDir = await storeRelease(d, source, release, trustFile);
     const newKeys = parseAllowedSigners(decode(readFileSync(join(releaseDir, "trust/allowed_signers"))));
 
+    // A release that came up too late for its own run is on no record. Saved before the stop, after which nobody can see
+    // that it worked. One that does not answer is not taken for a working one.
+    if (installed && installed !== version && installed !== record.release && (await isWorking(d, config.listen.health_port))) {
+      record.previous = record.release;
+      record.release = installed;
+      save();
+    }
     // Until a release has come up, there is no installed one to go back to. On the way to an older one, a start would
     // bring up the newer release, which migrates a restored copy again.
     const wayBack = record.release === null ? `${RUN_AGAIN} ${FOREGROUND}` : hasOwnAccount(service) && !o.allowOlder ? START_AGAIN : DO_NOT_START;
     advice = wayBack;
     if (service) {
-      await setStartType(d.run, "disabled");
-      await stopService(d);
+      try {
+        await setStartType(d.run, "disabled");
+        await stopService(d);
+      } catch (e) {
+        throw new Error(`${messageOf(e)}${await enableAgain(d.run, service)}`);
+      }
     }
     await requireQuietPorts(d, config);
 
@@ -320,7 +351,9 @@ export async function installRelease(o: { configPath: string; releaseDir: string
     const before = record.release === version ? record.previous : record.release;
     const inPlace = (next: string) => {
       const goBack = record.release === null ? ` ${FOREGROUND}` : before === null ? "" : ` To go back to release ${before}, follow docs/runbooks/upgrades.md.`;
-      return `Release ${version} is in place. ${next}${goBack}${goBack && ` The database from before is in ${copyFor(copies, before ?? "none")}.`}`;
+      // Whether it ever worked is not known, so its records may be the newest ones.
+      const between = copied && installed && installed !== version && installed !== before ? ` The database as release ${installed} left it is in ${copied}.` : "";
+      return `Release ${version} is in place. ${next}${goBack}${goBack && ` The database from before is in ${copyFor(copies, before ?? "none")}.`}${between}`;
     };
     advice = inPlace(DO_NOT_START);
     if (!service) await createService(d.run, d.installRoot);
@@ -361,7 +394,8 @@ export async function installRelease(o: { configPath: string; releaseDir: string
       publishClient({ releaseDir, installDir: install_dir, publicUrl: public_url, manifest: release.bytes, signature: readFileSync(join(releaseDir, "release.txt.sig")) });
       write(`Laptops get release ${version} of the client from ${public_url}.\n`);
     }
-    removeReleases(d.installRoot, [record.release, record.previous]);
+    // Also the one that this run replaced, when it is on no record: it may have worked. The next upgrade removes it.
+    removeReleases(d.installRoot, [record.release, record.previous, installed]);
     return 0;
   } catch (e) {
     write(`Installation failed: ${messageOf(e)}${advice && ` ${advice}`}\n`);

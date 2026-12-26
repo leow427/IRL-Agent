@@ -1,7 +1,8 @@
 /** The layout of IRL_HOME: what an installation holds, and how it is switched from one version to another. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { removeIfFree, rename, writeNew, writeWhole } from "../../shared/src/files";
+import { retryHeldSync } from "../../shared/src/held-files";
 import { renderConfig } from "./render-config";
 import type { PathLine } from "./shell-path";
 
@@ -21,6 +22,11 @@ export interface InstallRecord extends Installed {
   previous: Installed | null;
   /** What the installer added to a shell's start-up file, or false when it added nothing. Absent until it is decided. */
   path?: PathLine | false;
+  /**
+   * What is still to do for VS Code in an installation that works: "question" when nobody could answer it without a
+   * terminal, and "extension" until VS Code has taken it after a yes. Absent when nothing is, as in every record up to 0.7.0.
+   */
+  open?: "question" | "extension";
 }
 
 /** Files by their path in a release, such as client/plugin/server.js. */
@@ -47,13 +53,17 @@ export function checkHome(home: string): void {
 /** Puts a finished folder or program in the place of another one. Windows can rename a running program, not overwrite it. */
 export function replace(from: string, to: string): void {
   const old = `${to}.old`;
-  removeIfFree(old);
-  const replaces = existsSync(to);
-  if (replaces) rename(to, old);
   try {
-    rename(from, to);
+    retryHeldSync(() => {
+      // At each try: a launcher that finds no updater meanwhile gives the old one its name back and starts it.
+      if (existsSync(to)) {
+        removeIfFree(old);
+        renameSync(to, old);
+      }
+      renameSync(from, to);
+    });
   } catch (e) {
-    if (replaces) rename(old, to);
+    if (existsSync(old) && !existsSync(to)) rename(old, to);
     throw e;
   }
   removeIfFree(old);

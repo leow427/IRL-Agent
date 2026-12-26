@@ -3,9 +3,8 @@
  * stays on the computer as irl-update (PA-318), which checks the next release with the keys kept here and starts that
  * release's own installer in the same way. The launcher runs it with --auto before the full client (D-64).
  */
-import { Database } from "bun:sqlite";
-import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -17,6 +16,7 @@ import { parseServiceUrl } from "../../shared/src/service-url";
 import signers from "../../release/allowed_signers" with { type: "text" };
 import pinFile from "../pin.json";
 import { activate, checkHome, type Files, holds, type InstallRecord, launcherName, newest, opencodeName, platformName, readRecord, trustFile, updaterName, writeRecord } from "./home";
+import { locked } from "./lock";
 import { defaultHome, type Host, host, oldRecord, type Pin, runSetup } from "./setup";
 import { remove } from "./shell-path";
 
@@ -45,6 +45,10 @@ const RETRY_MS = 24 * 60 * 60 * 1000;
 /** The installer's exit code when the person stopped it or opened another irl, which is no failure. */
 const SKIPPED = 2;
 const OFFLINE = new Error("The lab service did not answer.");
+/** In an SSH session to Windows it never ends (PA-445). */
+const CHECK_HANGS = new Error("ssh-keygen did not finish the signature check in time. Nothing was changed. Try again in a terminal on this computer itself, not over SSH.");
+/** Its publisher and name in client/vscode/package.json. */
+const EXTENSION_ID = "irl.irl-agent";
 const hash = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 const platformOf = (deps: Host) => deps.platform ?? process.platform;
 const installerPath = (deps: Host) => `client/${platformName(platformOf(deps), deps.arch ?? process.arch)}/irl-install${platformOf(deps) === "win32" ? ".exe" : ""}`;
@@ -97,6 +101,14 @@ async function mayDisturb(deps: InstallerDeps, home: string): Promise<boolean> {
   return false;
 }
 
+/** Whether VS Code says that it does not hold the extension. When it cannot be asked, that is not known. */
+async function lacksExtension(deps: InstallerDeps): Promise<boolean> {
+  const code = deps.which("code");
+  if (!code) return false;
+  const list = await limited(deps.check, deps.checkLimitMs)(code, ["--list-extensions"]);
+  return list.status === 0 && !list.stdout.split(/\r?\n/).some((id) => id.trim().toLowerCase() === EXTENSION_ID);
+}
+
 /** Keeps Ctrl+C and a closed window from ending this process until `resume`, and notes that one of them came. */
 function ignoreStops() {
   const state = {
@@ -125,53 +137,6 @@ function failedToday(home: string, version: string): boolean {
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const printFailure = (deps: Host, e: unknown) => deps.print(`IRL Agent was not updated. ${reason(e)} It is tried again tomorrow, or at once with irl-update.`);
-
-const isBusy = (e: unknown) => (e as { code?: string }).code === "SQLITE_BUSY";
-
-/** Whether files in this folder can be locked. SQLite calls a lock busy also when the file system has no lock service. */
-function canLock(folder: string): boolean {
-  const path = join(folder, `irl-update.${randomUUID()}`);
-  const db = new Database(path);
-  try {
-    db.run("BEGIN IMMEDIATE");
-    return true;
-  } catch (e) {
-    if (!isBusy(e)) throw e;
-    return false;
-  } finally {
-    db.close();
-    removeIfFree(path);
-  }
-}
-
-/**
- * Lets one update at a time work in IRL_HOME. SQLite's lock ends with its process, so a crash leaves none behind.
- * `waited` says that another update has just ended. In a folder that cannot lock, only an update that a person started
- * goes on. The file lies beside the keys, a folder that no update replaces.
- */
-async function locked<T>(deps: Host, home: string, auto: boolean, work: (waited: boolean) => Promise<T>): Promise<T> {
-  mkdirSync(join(home, "trust"), { recursive: true });
-  const db = new Database(join(home, "trust/irl-update.lock"));
-  try {
-    for (let waited = false; ; waited = true) {
-      try {
-        db.run("BEGIN IMMEDIATE");
-      } catch (e) {
-        if (!isBusy(e)) throw e;
-        if (!waited && !canLock(join(home, "trust"))) {
-          if (auto) throw new Error("The folder of IRL Agent cannot lock files, so it does not update by itself. Run irl-update.");
-          return await work(false);
-        }
-        if (!waited) deps.print("Another window is updating IRL Agent. This one waits for it. Press Ctrl+C to stop waiting.");
-        await Bun.sleep(100);
-        continue;
-      }
-      return await work(waited);
-    }
-  } finally {
-    db.close();
-  }
-}
 
 /** The same computer with one short limit for all that it does from now on. A service that cannot be reached is OFFLINE. */
 function hurried(deps: InstallerDeps): InstallerDeps {
@@ -239,8 +204,7 @@ async function releaseFile(deps: Host, service: URL, m: ReleaseManifest, path: s
 async function verified(deps: InstallerDeps, manifest: Uint8Array, signaturePath: string, allowedSignersPath: string): Promise<ReleaseManifest> {
   const run: Run = async (...command) => {
     const r = await limited(deps.check, deps.checkLimitMs)(...command);
-    // In an SSH session to Windows it never ends (PA-445).
-    if (r.status === TIMED_OUT) throw new Error("ssh-keygen did not finish the signature check in time. Nothing was changed. Try again in a terminal on this computer itself, not over SSH.");
+    if (r.status === TIMED_OUT) throw CHECK_HANGS;
     return r;
   };
   if (!(await verifyManifestSignature({ manifest, signaturePath, allowedSignersPath, run })))
@@ -258,9 +222,9 @@ async function inTemp<T>(work: (dir: string) => Promise<T>): Promise<T> {
   }
 }
 
-/** Installs the release that this installer belongs to. With `auto` it asks nothing, and its irl-update holds the lock. */
+/** Installs the release that this installer belongs to. With `auto` it asks nothing. */
 export async function install(deps: InstallerDeps, o: { service: string; manifest: string; signature: string; auto?: boolean }): Promise<number> {
-  if (o.auto) deps = impatient(deps);
+  if (o.auto) deps = { ...impatient(deps), terminal: false };
   const service = parseServiceUrl(o.service);
   const home = resolve(deps.home);
   checkHome(home);
@@ -281,6 +245,8 @@ export async function install(deps: InstallerDeps, o: { service: string; manifes
         ["client/plugin/", "client/config/", "client/vscode/"].some((p) => path.startsWith(p)) || path === `client/launcher/${launcherName(platformOf(deps))}` || path === "trust/allowed_signers";
       const files: Files = new Map();
       for (const { path } of m.files) if (wanted(path)) files.set(path, await releaseFile(deps, service, m, path));
+      // A person who took the extension out of VS Code does not get it back. One that is still to be installed is no such case.
+      const vscodeRemoved = record?.vscode === true && record.open !== "extension" && (await lacksExtension(deps));
       let stops: ReturnType<typeof ignoreStops> | undefined;
       let skipped = false;
       const mayWrite = async () => {
@@ -295,7 +261,7 @@ export async function install(deps: InstallerDeps, o: { service: string; manifes
         return true;
       };
       try {
-        const done = await runSetup({ ...deps, home, serviceUrl: service.origin, pluginDir: "", release: { files, installer: deps.program }, mayWrite });
+        const done = await runSetup({ ...deps, home, serviceUrl: service.origin, pluginDir: "", release: { files, installer: deps.program, vscodeRemoved }, mayWrite });
         if (done) removeIfFree(failedFile(home));
         return done ? 0 : skipped ? SKIPPED : 1;
       } catch (e) {
@@ -306,7 +272,9 @@ export async function install(deps: InstallerDeps, o: { service: string; manifes
         stops?.resume();
       }
     };
-    return o.auto ? write() : locked(deps, home, false, write);
+    if (!o.auto) return locked(deps, home, "person", write);
+    // Another installer goes on without its irl-update, which was killed. As in update, no second attempt follows it.
+    return locked(deps, home, "installer", async (waited) => (waited ? SKIPPED : write()));
   });
 }
 
@@ -335,19 +303,30 @@ export async function update(deps: InstallerDeps, o: { service?: string; auto?: 
     if (o.auto && Bun.semver.order(version, newest(record)) <= 0) return 1;
     if (o.auto && failedToday(home, version)) return 1;
     writeFileSync(signature, await download(check, service, `releases/${version}/release.txt.sig`));
-    const m = await verified(check, bytes, signature, trustFile(home));
+    // When the requests used most of the limit, a check that is cut short says that the network is slow, not what ssh-keygen does.
+    const slow = o.auto && check.checkLimitMs! < (deps.checkLimitMs ?? AUTO_LIMIT_MS) / 4;
+    const m = await verified(check, bytes, signature, trustFile(home)).catch((e: unknown) => {
+      throw slow && e === CHECK_HANGS ? OFFLINE : e;
+    });
     if (refusesOlder(deps, m.version, record)) return 1;
-    // A first install that stopped at its questions is finished by the installer.
-    if (m.version === record.version && record.vscode !== null) {
-      // Only a new address changes the configuration that an open window reads.
-      if (service.origin !== record.service_url && !(await mayDisturb(deps, home))) return 1;
-      // Saves a new address, and finishes a --previous that stopped halfway.
-      const now = { ...record, service_url: service.origin };
-      activate(home, now, platformOf(deps));
-      writeRecord(home, now);
-      deps.print(`IRL Agent ${m.version} is up to date.`);
-      return 0;
-    }
+    // The installer finishes what stopped halfway, and asks what nobody could answer without a terminal.
+    const unfinished = record.vscode === null || (record.open === "extension" && deps.which("code") !== null) || (record.open === "question" && deps.terminal) || !holds(home, record, platformOf(deps));
+    if (m.version === record.version && !unfinished)
+      return locked(deps, home, "person", async () => {
+        const now = readRecord(home);
+        if (now?.version !== record.version) {
+          deps.print("Another window has changed IRL Agent meanwhile. Run irl-update again.");
+          return 1;
+        }
+        // Only a new address changes the configuration that an open window reads.
+        if (service.origin !== now.service_url && !(await mayDisturb(deps, home))) return 1;
+        // Saves a new address, and finishes a --previous that stopped halfway.
+        const saved = { ...now, service_url: service.origin };
+        activate(home, saved, platformOf(deps));
+        writeRecord(home, saved);
+        deps.print(`IRL Agent ${m.version} is up to date.`);
+        return 0;
+      });
     // The installer checks it too, but only after the download.
     checkHome(home);
     const installNew = async (deps: InstallerDeps) => {
@@ -368,7 +347,7 @@ export async function update(deps: InstallerDeps, o: { service?: string; auto?: 
     if (!o.auto) return installNew(deps);
     if ((await isOpen(check, home)) !== false) return 1;
     // The window that waited opens what the other one installed. When that failed, a second attempt would too.
-    return locked(deps, home, true, async (waited) => {
+    return locked(deps, home, "start", async (waited) => {
       if (waited || readRecord(home)?.version !== record.version) return 1;
       const code = await installNew(impatient(deps)).catch((e: unknown) => (printFailure(deps, e), 1));
       if (code !== 0 && code !== SKIPPED) writeFileSync(failedFile(home), m.version);
@@ -390,33 +369,37 @@ async function autoUpdate(deps: InstallerDeps): Promise<number> {
 /** `irl-update --previous`: goes back to the version kept from the last update, without the network. */
 export async function previous(deps: InstallerDeps): Promise<number> {
   const home = resolve(deps.home);
-  const record = readRecord(home);
-  const back = record?.previous;
-  if (!back || newest(record) !== record.version || !holds(home, back, platformOf(deps))) {
-    deps.print("No earlier version is kept on this computer.");
-    return 1;
-  }
-  if (!(await mayDisturb(deps, home))) return 1;
-  const now = { ...record, ...back, previous: { version: record.version, opencode: record.opencode } };
-  activate(home, now, platformOf(deps));
-  writeRecord(home, now);
-  deps.print(`IRL Agent is back on ${back.version}. Run irl-update to return to the newest release.`);
-  return 0;
+  return locked(deps, home, "person", async () => {
+    const record = readRecord(home);
+    const back = record?.previous;
+    if (!back || newest(record) !== record.version || !holds(home, back, platformOf(deps))) {
+      deps.print("No earlier version is kept on this computer.");
+      return 1;
+    }
+    if (!(await mayDisturb(deps, home))) return 1;
+    const now = { ...record, ...back, previous: { version: record.version, opencode: record.opencode } };
+    activate(home, now, platformOf(deps));
+    writeRecord(home, now);
+    deps.print(`IRL Agent is back on ${back.version}. Run irl-update to return to the newest release.`);
+    return 0;
+  });
 }
 
 /** `irl-update --remove-path`: takes the installer's line out of the shell's start-up file, before IRL_HOME is deleted. */
-export function removePath(deps: InstallerDeps): number {
+export async function removePath(deps: InstallerDeps): Promise<number> {
   const home = resolve(deps.home);
-  const record = readRecord(home);
-  const added = record?.path;
-  if (!record || !added) {
-    deps.print("The installer added no line to a start-up file of your shell.");
+  return locked(deps, home, "person", async () => {
+    const record = readRecord(home);
+    const added = record?.path;
+    if (!record || !added) {
+      deps.print("The installer added no line to a start-up file of your shell.");
+      return 0;
+    }
+    const found = remove(added);
+    if (found) writeRecord(home, { ...record, path: false });
+    deps.print(found ? `The installer's line was removed from ${added.file}.` : `${added.file} does not hold the installer's line as it was added. Nothing was changed there.`);
     return 0;
-  }
-  const found = remove(added);
-  if (found) writeRecord(home, { ...record, path: false });
-  deps.print(found ? `The installer's line was removed from ${added.file}.` : `${added.file} does not hold the installer's line as it was added. Nothing was changed there.`);
-  return 0;
+  });
 }
 
 export async function run(deps: Omit<InstallerDeps, "home">, argv: string[]): Promise<number> {

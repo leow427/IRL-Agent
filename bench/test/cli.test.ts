@@ -222,6 +222,17 @@ test("cli: an empty key variable means no key is sent", async () => {
   }
 });
 
+test("cli: cancel sends nothing while the engine works on another request", async () => {
+  fake = await startFakeModelServer({ script: () => ({ kind: "text", content: "1 ".repeat(400), chunkCount: 400, chunkDelayMs: 10 }) });
+  const other = new AbortController();
+  void fetch(`${fake.url}/v1/chat/completions`, { method: "POST", signal: other.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "fake-model", messages: [{ role: "user", content: "x" }], stream: true }) }).catch(() => {});
+  await until(() => fake!.active() >= 1);
+  const io = makeIo({}, async (ms, clock) => void clock.advance(ms));
+  expect(await main(["cancel", "--base-url", fake.url, "--runs", "1"], io)).toBe(2);
+  expect(fake.requestCount()).toBe(1);
+  other.abort();
+});
+
 test("cli: cancel defaults to 5 runs, each aborted after 3000 ms", async () => {
   const waits: number[] = [];
   const sleep = async (ms: number, clock: FakeClock) => {
