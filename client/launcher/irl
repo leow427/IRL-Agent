@@ -19,7 +19,7 @@ esac
 
 # An update that stops while it replaces the updater leaves the earlier one under this name.
 if [ -n "$irl_full" ] && [ ! -e "$IRL_HOME/bin/irl-update" ] && [ -f "$IRL_HOME/bin/irl-update.old" ]; then
-  mv "$IRL_HOME/bin/irl-update.old" "$IRL_HOME/bin/irl-update" 2>/dev/null || true
+  mv -n "$IRL_HOME/bin/irl-update.old" "$IRL_HOME/bin/irl-update" 2>/dev/null || true
 fi
 
 # The full client first installs a newer release (D-64), before the person's variables are changed below. Afterwards the

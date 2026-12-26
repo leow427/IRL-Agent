@@ -807,7 +807,7 @@ test("the files that a later run reads are on the disk before they get their nam
   const flushed: string[] = [];
   const spy = spyOn(fs, "fsyncSync").mockImplementation((fd) => {
     // What has a temporary name now has just been written.
-    for (const dir of [at("config"), at("admin", "pre-upgrade"), at("program", "winsw"), at("install")]) if (existsSync(dir)) flushed.push(...readdirSync(dir).filter((name) => /\.(new|partial)$/.test(name)));
+    for (const dir of [at("config"), at("admin", "pre-upgrade"), at("program", "winsw"), at("install")]) if (existsSync(dir)) flushed.push(...readdirSync(dir).filter((name) => /\.(new|partial)$/.test(name)).sort());
     real(fd);
   });
   try {
@@ -815,7 +815,7 @@ test("the files that a later run reads are on the disk before they get their nam
   } finally {
     spy.mockRestore();
   }
-  expect([...new Set(flushed)].sort()).toEqual(["allowed_signers.new", "folders.json.new", "install.ps1.new", "install.sh.new", "irl-agent.exe.new", "irl-agent.xml.new", `${copies()[0]}.partial`, "release.txt.new"]);
+  expect([...new Set(flushed)]).toEqual(["folders.json.new", `${copies()[0]}.partial`, "irl-agent.exe.new", "irl-agent.xml.new", "allowed_signers.new", "install.ps1.new", "install.sh.new", "release.txt.new"]);
 });
 
 test("a signature check that never ends is stopped, says to use the desktop, and leaves the service running", async () => {
