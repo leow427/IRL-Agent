@@ -82,3 +82,23 @@ test("POST /api/client/release returns released true for the holder", async () =
   const again = await call(t.app, "POST", "/api/client/release", { key: aliceKey });
   expect(ReleaseResponse.parse(await again.json())).toEqual({ released: false });
 });
+
+test("a release that names a turn ends only that one, and one that names none ends the turn there is", async () => {
+  const { alice, aliceKey } = people();
+  const release = (body?: unknown) => call(t.app, "POST", "/api/client/release", { key: aliceKey, body });
+  t.ctx.turns.admit(alice.id);
+  const first = (await status(aliceKey)).machine.turn!.started_at;
+  t.clock.advance(60_000);
+  expect(await (await release({ turn_started_at: first })).json()).toEqual({ released: true });
+  // No turn at all is no refusal, as for a client that names none.
+  expect(await (await release({ turn_started_at: first })).json()).toEqual({ released: false });
+
+  t.ctx.turns.admit(alice.id);
+  const refused = await release({ turn_started_at: first });
+  expect(refused.status).toBe(409);
+  expect((await refused.json()).error).toMatchObject({ code: "invalid_state", details: { reason: "turn_not_current" } });
+  expect(t.ctx.turns.current()?.holderUserId).toBe(alice.id);
+  expect((await release({ turn_started_at: "yesterday" })).status).toBe(400);
+  expect(t.ctx.turns.current()?.holderUserId).toBe(alice.id);
+  expect(await (await release()).json()).toEqual({ released: true });
+});

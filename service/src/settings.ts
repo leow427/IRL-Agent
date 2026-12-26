@@ -108,14 +108,18 @@ export function createSettings(db: Db, clock: Clock): Settings {
       const next = parsed.data as SettingValue<typeof key>;
       return db.transaction(() => {
         const old = get(key);
-        db.run(
-          `INSERT INTO settings (key, value, updated_at, updated_by_user_id) VALUES (?, ?, ?, ?)
-           ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by_user_id = excluded.updated_by_user_id`,
-          key,
-          JSON.stringify(next),
-          clock.now(),
-          actor.kind === "user" ? actor.userId : null,
-        );
+        const value = JSON.stringify(next);
+        // Without a row the setting follows the default again, also one that a later release changes.
+        if (value === JSON.stringify(SETTINGS[key].default)) db.run("DELETE FROM settings WHERE key = ?", key);
+        else
+          db.run(
+            `INSERT INTO settings (key, value, updated_at, updated_by_user_id) VALUES (?, ?, ?, ?)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by_user_id = excluded.updated_by_user_id`,
+            key,
+            value,
+            clock.now(),
+            actor.kind === "user" ? actor.userId : null,
+          );
         // JSON text, so array-valued settings fit the flat audit details.
         const show = (SETTINGS[key].auditValue as ((v: SettingValue<typeof key>) => string) | undefined) ?? JSON.stringify;
         appendAudit(db, clock, {

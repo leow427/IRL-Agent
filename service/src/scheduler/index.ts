@@ -35,7 +35,8 @@ export interface Sharing {
  */
 export function installSharing(ctx: ServiceContext, opts: { probe: Probe; wake?: Wake; background: boolean }): Sharing {
   const ledger = createPauseLedger(ctx.db, ctx.clock);
-  const scheduler = createScheduler({ ctx, ledger });
+  const heartbeat = createHeartbeat(ctx.db, ctx.clock, ledger);
+  const scheduler = createScheduler({ ctx, ledger, checkGap: heartbeat.checkGap });
   // For callbacks whose caller cannot handle a throw: logged here.
   const reconcile = (o?: { changed?: boolean }) => {
     try {
@@ -54,15 +55,15 @@ export function installSharing(ctx: ServiceContext, opts: { probe: Probe; wake?:
   // Section 5.7: runs after endTurnOnDisable inside disableUser's transaction, which has already ended the turn and
   // aborts its replies with no grace. Rows only: the engine's state changes after the commit, so the reconcile waits too.
   ctx.hooks.userDisabled.push((userId) => {
+    // PA-452: never before the time its turn started, even when the clock was set back meanwhile.
     ctx.db.run(
-      "UPDATE bookings SET state = 'cancelled', ended_at = MIN(?, end_at), end_reason = 'account_disabled', cancelled_by_user_id = NULL WHERE owner_user_id = ? AND state IN ('scheduled', 'active')",
+      "UPDATE bookings SET state = 'cancelled', ended_at = MAX(MIN(?, end_at), COALESCE(started_at, 0)), end_reason = 'account_disabled', cancelled_by_user_id = NULL WHERE owner_user_id = ? AND state IN ('scheduled', 'active')",
       ctx.clock.now(),
       userId,
     );
     deleteQueueEntry(ctx.db, userId);
     ctx.db.afterCommit(() => reconcile({ changed: true }));
   });
-  const heartbeat = createHeartbeat(ctx.db, ctx.clock);
   const model = createModelMonitor({
     clock: ctx.clock,
     ledger,

@@ -14,7 +14,7 @@ export const ATTEMPT_TIMEOUT_MS = 3_600_000;
 export const HEADERS_CHECK_MS = 10_000;
 /** PA-405: how long the check before a request may take while the service is known to be away. */
 export const AWAY_CHECK_MS = 1000;
-/** PA-431: a check of held requests whose status fetch failed runs again after this time. */
+/** PA-431: a check of held requests whose status fetch failed runs again after this time, and so does a lost join. */
 export const CHECK_RETRY_MS = 10_000;
 
 /** A reply the plugin makes itself, with the service's error envelope (section 7.2). */
@@ -29,11 +29,13 @@ const away = (e: IrlApiError) => errorReply(503, "model_unavailable", e.message)
  * S-13: at the end of a turn the gateway cuts a reply by breaking its stream. When `turnEnded` says so, the stream ends
  * with an error event in place of the network error, in words for the person. OpenCode takes it for a failed reply and
  * retries it as it does after a network error. Only whole lines are passed on, so a line cut short cannot hide it.
+ * `endMissed` asks the service whether the turn ended with no event to tell of it, once a reply that `turnEnded` knows
+ * nothing about breaks before it is complete.
  * `cut` runs when the reply ends in any way after the turn ended. `broken` runs when the stream fails for any other reason
  * before the reply is complete. OpenCode closes every reply at `[DONE]`, while the next read still waits, so a stream
  * that its reader closed is not a broken one.
  */
-function withPlainCut(res: Response, turnEnded: () => boolean, cut: () => void, broken: (e: unknown) => void): Response {
+function withPlainCut(res: Response, turnEnded: () => boolean, endMissed: () => Promise<boolean>, cut: () => void, broken: (e: unknown) => void): Response {
   if (!res.ok || !res.body || !res.headers.get("content-type")?.includes("text/event-stream")) return res;
   const reader = res.body.getReader();
   let rest = Buffer.alloc(0);
@@ -58,7 +60,9 @@ function withPlainCut(res: Response, turnEnded: () => boolean, cut: () => void, 
         c.enqueue(lines);
       } catch (e) {
         if (closed) return;
-        if (!turnEnded()) {
+        const ended = turnEnded() || (!complete && (await endMissed()));
+        if (closed) return;
+        if (!ended) {
           if (!complete) broken(e);
           return c.error(e);
         }
@@ -93,16 +97,21 @@ export interface HoldDeps {
 export interface HoldController {
   /**
    * `retryAs` sets what OpenCode's retry of this request counts as, when that is no longer `kind`: an instruction once the
-   * person rejoined it, and automatic once their turn ended during its reply (S-27).
+   * person rejoined it, and automatic once their turn ended during its reply (S-27). The next request with the
+   * same `source`, a session and a kind of request, is OpenCode's retry of this one, unless `ended` came first.
    */
-  send(req: Request, kind: RequestClass, signal: AbortSignal, retryAs: (kind: RequestClass) => void): Promise<Response>;
+  send(req: Request, kind: RequestClass, signal: AbortSignal, retryAs: (kind: RequestClass) => void, source: string): Promise<Response>;
+  /** The run of the source ended, so OpenCode sends none of its failed requests again. */
+  ended(source: string): void;
   onEvent(e: StreamEvent): void;
   rejoin(): Promise<void>;
   /** Answers every held request as cancelled, with `message` in place of the usual text. */
   cancel(message?: string): Promise<void>;
   /** Runs the fresh-status check now, as after a refused stream or poll. */
   check(): void;
-  /** Settles when the last queue leave has an answer, or failed. */
+  /** `/queue`: leaves at once. A join that follows waits for the answer (PA-456). */
+  leaveQueue(): ReturnType<IrlApi["leaveQueue"]>;
+  /** Settles when no request is being sent any more, and the last queue leave has an answer, or failed. */
   leaving(): Promise<void>;
   /** Ends the instance: what it holds goes to the newest one left in the folder, or is cancelled when there is none. */
   dispose(): void;
@@ -121,6 +130,9 @@ interface Entry {
   joined: boolean;
   /** A cancelled request left the queue place to this one, which gives it up when it is answered without using it. */
   owes?: boolean;
+  /** Its join of the queue got no answer, so it has no place yet and joins again. */
+  lost?: boolean;
+  source: string;
   retryAs(kind: RequestClass): void;
   resolve(res: Response): void;
   onAbort(): void;
@@ -186,10 +198,23 @@ export function createHoldController(deps: HoldDeps): HoldController {
   let joining = 0;
   let checking = false;
   let retry: number | null = null;
+  /** The next try of a join that was lost. */
+  let joinAgain: number | null = null;
+  /** How often the person has left with /queue. */
+  let leaves = 0;
   let again = false;
   let leave: Promise<void> = Promise.resolve();
   /** Settles when every join sent so far has its answer. */
   let joins: Promise<unknown> = Promise.resolve();
+  /** Every request being sent, until it is answered or held again. */
+  const running = new Set<Promise<void>>();
+  /** The sources whose request came from the queue and got a 5xx: the place stays for OpenCode's retry (PA-456). */
+  const keepsPlace = new Set<string>();
+  /**
+   * The sources whose reply broke while the service could not say whether it had cut it, with the time the reply ran, on
+   * the service's clock. The retry asks again.
+   */
+  const unsure = new Map<string, { from: number; to: number }>();
 
   const waiting = () => held.some((e) => e.joined);
   const publish = () => store.update({ hold: held.length === 0 ? null : { mode: waiting() ? "waiting" : "paused", count: held.length } });
@@ -223,6 +248,20 @@ export function createHoldController(deps: HoldDeps): HoldController {
     return "error" in r && isUnreachable(r.error) ? r.error : null;
   }
 
+  const serviceNow = () => clock.now() + store.get().clockOffset;
+  /**
+   * Whether the person's turn ended between the two times, from the status alone, or null when there is none. A turn that
+   * ended only after the reply broke did not cut it, and neither did one after which the person kept the machine.
+   */
+  async function turnEndedIn({ from, to }: { from: number; to: number }): Promise<boolean | null> {
+    const r = await within(clock, api.status(), AWAY_CHECK_MS);
+    if (r === undefined || "error" in r) return null;
+    const last = r.value.your_last_turn;
+    if (r.value.your_turn !== null || last === null) return false;
+    const at = Date.parse(last.ended_at);
+    return from <= at && at <= to;
+  }
+
   /** One attempt, bounded by the attempt timeout on the clock. Never throws. */
   async function attempt(e: Entry): Promise<Response> {
     if (e.signal.aborted) return cancelled();
@@ -233,7 +272,8 @@ export function createHoldController(deps: HoldDeps): HoldController {
     if (e.signal.aborted) return cancelled();
     if (why) return away(why);
     const ac = new AbortController();
-    e.signal.addEventListener("abort", () => ac.abort(), { once: true });
+    // Settles at once, so an exit need not wait for the connection to end.
+    const aborted = new Promise<Response>((resolve) => e.signal.addEventListener("abort", () => (ac.abort(), resolve(cancelled())), { once: true }));
     let timer = 0;
     const timeout = new Promise<Response>((resolve) => {
       timer = clock.setTimeout(() => {
@@ -257,6 +297,14 @@ export function createHoldController(deps: HoldDeps): HoldController {
     });
     const req = new Request(e.url, { method: e.method, headers: e.headers, body: e.body, signal: ac.signal });
     const before = turnsEnded;
+    const from = serviceNow();
+    const endMissed = async () => {
+      if (e.signal.aborted) return false;
+      const ran = { from, to: serviceNow() };
+      const ended = await turnEndedIn(ran);
+      if (ended === null) unsure.set(e.source, ran);
+      return ended === true;
+    };
     const failure = (err: IrlApiError) => (deps.failed(err.reason), away(err));
     const sent = (async () => {
       const res = await deps.send(req, ac.signal);
@@ -264,10 +312,10 @@ export function createHoldController(deps: HoldDeps): HoldController {
       if (proxy) return failure(proxy);
       if (res.status >= 500) deps.failed(`http_${res.status}`);
       const broken = (err: unknown) => !e.signal.aborted && deps.failed(connectionError(err).reason);
-      return withPlainCut(res, () => turnsEnded !== before, () => e.retryAs("automatic"), broken);
+      return withPlainCut(res, () => turnsEnded !== before, endMissed, () => e.retryAs("automatic"), broken);
     })().catch((err) => (e.signal.aborted ? cancelled() : ac.signal.aborted ? noAnswer() : failure(connectionError(err))));
     try {
-      return await Promise.race([sent, timeout, gone]);
+      return await Promise.race([sent, timeout, gone, aborted]);
     } finally {
       over = true;
       clock.clearTimeout(timer);
@@ -276,7 +324,11 @@ export function createHoldController(deps: HoldDeps): HoldController {
   }
 
   /** Sends one entry and answers it, or holds it again on a refusal. */
-  async function run(e: Entry, first: RequestClass | null): Promise<void> {
+  function run(e: Entry, first: RequestClass | null): void {
+    const sending = sendOne(e, first).finally(() => running.delete(sending));
+    running.add(sending);
+  }
+  async function sendOne(e: Entry, first: RequestClass | null): Promise<void> {
     const res = await attempt(e);
     const found = await codeOf(res);
     if (ending(found?.code)) {
@@ -289,6 +341,7 @@ export function createHoldController(deps: HoldDeps): HoldController {
       // PA-406: a request woken by an offer still has its place in the queue until the service admits it. One
       // that another left the place to gives it up (PA-456), but OpenCode sends it again after a 5xx and then needs it.
       if (e.joined && (e.signal.aborted || (e.owes && res.status < 500))) void leaveIfUnused();
+      else if (e.joined && res.status >= 500) keepsPlace.add(e.source);
       return;
     }
     (living.get(deps.folder)?.at(-1) ?? self).keep(e, first);
@@ -332,6 +385,12 @@ export function createHoldController(deps: HoldDeps): HoldController {
   async function join(): Promise<void> {
     seq++;
     joining++;
+    if (joinAgain !== null) clock.clearTimeout(joinAgain);
+    joinAgain = null;
+    // Another instance may hold these by the time of the answer (PA-443).
+    const mine = held.filter((e) => e.joined);
+    const before = leaves;
+    let lost = false;
     let wakeNow = false;
     try {
       // PA-456: a leave still on its way could otherwise take the new place.
@@ -339,12 +398,15 @@ export function createHoldController(deps: HoldDeps): HoldController {
       joins = Promise.allSettled([joins, sent]);
       wakeNow = (await sent).offered;
     } catch (err) {
+      lost = !(err instanceof IrlApiError) || err.status === 0 || err.status >= 500;
       if (err instanceof IrlApiError) {
         // Another window's request took the turn: the machine is already this person's.
         if (err.code === "invalid_state" && err.details?.reason === "holder") wakeNow = true;
         else if (ending(err.code)) endAllWith(err);
       }
     }
+    // A person who left with /queue meanwhile does not want the place any more.
+    for (const e of mine) e.lost = lost && leaves === before;
     joining--;
     seq++;
     if (wakeNow) wake();
@@ -391,7 +453,19 @@ export function createHoldController(deps: HoldDeps): HoldController {
       if (turn !== tried) return void ((tried = turn), wake());
     }
     // Lost place: removed for no contact, a /queue leave, or another window's cancel.
-    if (waiting() && s.queue.your_position === null && !offered) pause();
+    if (waiting() && s.queue.your_position === null && !offered) return noPlace();
+    // The service had handled a join whose answer was lost.
+    for (const e of held) e.lost = false;
+  }
+
+  /** The person waits and has no place. One whose join was lost never had it, and joins again after a while. */
+  function noPlace(): void {
+    const lost = () => held.some((e) => e.joined && e.lost);
+    if (!lost()) return pause();
+    joinAgain ??= clock.setTimeout(() => {
+      joinAgain = null;
+      if (lost()) void join();
+    }, CHECK_RETRY_MS);
   }
 
   function pause(): void {
@@ -409,7 +483,14 @@ export function createHoldController(deps: HoldDeps): HoldController {
       e.owes = false;
     }
     publish();
-    for (const e of batch) void run(e, null);
+    for (const e of batch) run(e, null);
+  }
+
+  function leaveQueue(): ReturnType<IrlApi["leaveQueue"]> {
+    const before = shared[LEAVING];
+    const sent = api.leaveQueue();
+    shared[LEAVING] = sent.then(() => {}, () => {}).then(() => before);
+    return sent;
   }
 
   /**
@@ -424,10 +505,7 @@ export function createHoldController(deps: HoldDeps): HoldController {
       const users = [...openAnywhere].filter((e) => e.joined && e.headers.get("authorization") === authorization);
       for (const e of users) e.owes = true;
       if (users.length > 0) return;
-      const before = shared[LEAVING];
-      const sent = api.leaveQueue().then(() => {}, () => {});
-      shared[LEAVING] = sent.then(() => before);
-      await sent;
+      await leaveQueue();
     };
     return (leave = leaving().catch(() => {}));
   }
@@ -447,8 +525,12 @@ export function createHoldController(deps: HoldDeps): HoldController {
   living.set(deps.folder, [...(living.get(deps.folder) ?? []), self]);
 
   return {
-    async send(req, kind, signal, retryAs) {
+    async send(req, kind, signal, retryAs, source) {
       const body = await req.clone().text();
+      const ran = unsure.get(source);
+      const ended = ran ? await turnEndedIn(ran) : null;
+      if (ended !== null) unsure.delete(source);
+      if (ended) retryAs((kind = "automatic"));
       return new Promise<Response>((resolve) => {
         const e: Entry = {
           url: req.url,
@@ -456,14 +538,16 @@ export function createHoldController(deps: HoldDeps): HoldController {
           headers: new Headers(req.headers),
           body,
           signal,
-          joined: false,
+          // A retry of a request from the queue still has its place.
+          joined: keepsPlace.delete(source),
+          source,
           retryAs,
           resolve,
           // Set each time the request is held.
           onAbort: () => {},
         };
         openAnywhere.add(e);
-        void run(e, kind);
+        run(e, kind);
       });
     },
     onEvent(e) {
@@ -474,7 +558,11 @@ export function createHoldController(deps: HoldDeps): HoldController {
       // S-27: an offer wakes only a request waiting in the queue, the person's own turn or booking wakes any.
       else if (e.type === "offer" && waiting()) wake();
       else if (e.type === "turn_started" || e.type === "booking_ready") wake();
-      else if (e.type === "queue_removed" && joining === 0) pause();
+      else if (e.type === "queue_removed" && joining === 0) noPlace();
+    },
+    ended(source) {
+      unsure.delete(source);
+      if (keepsPlace.delete(source)) void leaveIfUnused();
     },
     async rejoin() {
       if (held.length === 0) return;
@@ -484,7 +572,16 @@ export function createHoldController(deps: HoldDeps): HoldController {
     },
     cancel: (message) => cancelEntries([...held], message),
     check: () => void check(),
-    leaving: () => leave,
+    leaveQueue() {
+      // The person gives up waiting, so a lost join is not tried again.
+      leaves++;
+      for (const e of held) e.lost = false;
+      return leaveQueue();
+    },
+    async leaving() {
+      await Promise.all(running);
+      await leave;
+    },
     dispose() {
       const left = (living.get(deps.folder) ?? []).filter((h: Holder) => h !== self);
       if (left.length > 0) living.set(deps.folder, left);
@@ -493,6 +590,7 @@ export function createHoldController(deps: HoldDeps): HoldController {
       // An older instance that still lives runs the step that waits for the reply.
       if (next) self.handTo(next);
       else if (held.length > 0) void cancelEntries([...held]);
+      else if (keepsPlace.size > 0) void leaveIfUnused();
     },
   };
 }

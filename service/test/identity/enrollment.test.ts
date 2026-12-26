@@ -343,3 +343,12 @@ test("a student ID in the query string is ignored and the body is required", asy
   // A malformed body is not a failed attempt, so it counts toward no limit.
   expect(countSecurityEvents(t.ctx.db, { types: [...FAILURE_TYPES], since: 0 }).count).toBe(0);
 });
+
+test("a lockout whose event could not be written is noted at the next refused attempt", async () => {
+  for (let i = 0; i < 5; i++) await expectFailed(await enroll({ student_id: "0000001" }));
+  t.ctx.db.exec("CREATE TRIGGER full BEFORE INSERT ON security_events BEGIN SELECT RAISE(ABORT, 'full'); END");
+  expect((await enroll({ student_id: "0000001" })).status).toBe(500);
+  t.ctx.db.exec("DROP TRIGGER full");
+  for (let i = 0; i < 2; i++) expect((await enroll({ student_id: "0000001" })).status).toBe(429);
+  expect(limitedRows("id")).toHaveLength(1);
+});

@@ -31,6 +31,8 @@ export function createReader<T>(scope: Scope, read: () => Promise<Read<T>>, take
     shown,
     failure,
     reading,
+    /** What the screen shows, for the keys that act on it: null while it shows only why it could not read. */
+    onScreen: () => (failure() === null ? shown() : null),
     /** Answers what was read, also when a newer read is shown in its place, or null when the account changed. */
     async load(): Promise<Read<T> | null> {
       const at = scope.account();
@@ -79,18 +81,26 @@ export function readScreen<T>(
     /** Drawn in the blank line at the top, so that it moves nothing. */
     banner?: () => string;
     rows?(value: T): number;
+    /** Names a row, for a list that reads by itself: the selection then follows its row when others appear above it. */
+    rowKey?(value: T, row: number): unknown;
     keys?(s: { shown: () => Shown<T> | null; selected: () => number; load: () => Promise<Read<T> | null> }): Plugin.KeymapCommand[];
     editor?: TextEditor;
   },
 ) {
   const { name, editor } = o;
   const [selected, setSelected] = createSignal(0);
-  const reader = createReader(scope, o.load, (value) => setSelected((i) => Math.max(0, Math.min(i, (o.rows?.(value) ?? 1) - 1))));
-  const { shown, load } = reader;
+  const reader = createReader(scope, o.load, (value) => {
+    const n = o.rows?.(value) ?? 1;
+    const was = shown();
+    const key = was && o.rowKey?.(was.value, selected());
+    const same = key == null ? -1 : Array.from({ length: n }, (_, i) => o.rowKey!(value, i)).indexOf(key);
+    setSelected((i) => (same >= 0 ? same : Math.max(0, Math.min(i, n - 1))));
+  });
+  const { shown, onScreen, load } = reader;
   const text = createScreenText(name);
 
   function move(step: number): void {
-    const s = shown();
+    const s = onScreen();
     const to = selected() + step;
     // Past the first or the last row the text scrolls, so the lines around the rows are reached too.
     if (s === null || !o.rows || to < 0 || to >= o.rows(s.value)) return text.scrollBy(step);
@@ -103,7 +113,7 @@ export function readScreen<T>(
     { id: `irl.${name}.up`, bind: "up", run: () => move(-1) },
     ...text.pageKeys,
     { id: `irl.${name}.refresh`, title: "Refresh", bind: "r", run: () => void load() },
-    ...(o.keys?.({ shown, selected, load }) ?? []),
+    ...(o.keys?.({ shown: onScreen, selected, load }) ?? []),
   ];
   const render = () => {
     const view = createMemo(() => {

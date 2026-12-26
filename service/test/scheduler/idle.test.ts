@@ -102,3 +102,14 @@ test("PA-431: a restart starts the 5 minutes again", () => {
   t = t.restart({ downMs: 30 * MIN });
   startsNow();
 });
+
+test("PA-431: a gap of a process that goes on starts the 5 minutes again, as a restart does", () => {
+  t.cleanup();
+  t = createSharingTestContext({ background: true });
+  t.clock.advance(MIN);
+  t.clock.jump(10 * MIN);
+  t.clock.advance(0);
+  expect(t.sharing.scheduler.agentsMayResume()).toBe(false);
+  t.clock.advance(5 * MIN);
+  expect(t.sharing.scheduler.agentsMayResume()).toBe(true);
+});

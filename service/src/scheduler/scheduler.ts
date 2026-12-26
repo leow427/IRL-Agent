@@ -31,7 +31,8 @@ export interface Scheduler {
    * command of Tasks 5 to 8 that changes rows without applying an action (such as joinQueue while someone holds).
    */
   reconcile(opts?: { changed?: boolean }): void;
-  view(): MachineView;
+  /** As of `now`, or of a new reading of the clock. */
+  view(now?: number): MachineView;
   phase(): Phase;
   deadlines(): Deadlines;
   subscribe(listener: (e: SchedulerEvent) => void): () => void;
@@ -82,7 +83,7 @@ interface TurnColumns {
  * The runtime around the pure transition function: applies due actions one at a time, keeps one wake timer on the
  * injected clock, and runs before every admission (A-4).
  */
-export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger }): Scheduler {
+export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger; checkGap?: () => void }): Scheduler {
   const { ctx, ledger } = deps;
   const { db, clock, log } = ctx;
   let engine: TurnEngine | null = null;
@@ -105,6 +106,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
   // Ended turns whose replies still run, by holder: S-16 continuation and PA-32 conversion and chaining end a turn with
   // no handover, and the holder's next turn counts those replies and their drain as its own.
   const carried = new Map<number, number>();
+  // PA-24: the end of the open turn's last reply when its write failed, so that the quiet clock still starts there.
+  let unsavedReplyEnd: { turnId: number; at: number } | null = null;
   // People with an event stream open: the S-18 "client is open" signal, lost on restart until clients reconnect.
   const streaming = new Set<number>();
 
@@ -119,6 +122,20 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     }
   };
   const notify = (userId: number, event: NotifyEvent) => emit({ type: "notify", userId, event });
+
+  /**
+   * For work that must not keep the rest from happening, such as the write that follows a turn's commit: a failure is
+   * logged, and the next pass repairs the rows (PA-435). Returns whether it worked.
+   */
+  const attempt = (event: string, fn: () => void): boolean => {
+    try {
+      fn();
+      return true;
+    } catch (err) {
+      log.error(event, { error_name: err instanceof Error ? err.name : typeof err });
+      return false;
+    }
+  };
 
   const attached = () => {
     if (!engine) throw new Error("scheduler has no turn engine");
@@ -140,9 +157,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     if (t.endReason === "maintenance") notify(t.holderUserId, { type: "booking_cancelled", booking_id: id, by: "maintenance" });
   };
 
-  const view = (): MachineView => {
+  const view = (now = clock.now()): MachineView => {
     const e = attached();
-    const now = clock.now();
     const current = e.current();
     let turn: MachineView["turn"] = null;
     if (current) {
@@ -152,7 +168,11 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         holderUserId: current.holderUserId,
         kind: current.kind,
         startedAt: current.startedAt,
-        quietFrom: Math.max(c.last_request_at ?? current.startedAt, c.last_reply_end_at ?? current.startedAt),
+        quietFrom: Math.max(
+          c.last_request_at ?? current.startedAt,
+          c.last_reply_end_at ?? current.startedAt,
+          unsavedReplyEnd?.turnId === current.id ? unsavedReplyEnd.at : 0,
+        ),
         stillHereAt: c.still_here_at,
         inflight: repliesOf(e, current.id, current.holderUserId),
         bookingId: bookingIdOf(current),
@@ -194,7 +214,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     notify(userId, { type: "queue_removed", reason });
   };
 
-  const apply = (action: MachineAction) => {
+  /** `now` is that of the view the action was decided on. */
+  const apply = (action: MachineAction, now: number) => {
     const e = attached();
     switch (action.type) {
       case "remove_queue_entry":
@@ -220,20 +241,18 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         const holder = handover?.holderUserId;
         const ids = [action.turnId, ...[...carried].filter(([, h]) => h === holder).map(([id]) => id)];
         handover = null;
-        for (const id of ids) e.abortInflight(id);
+        // Each turn's replies are cut, whatever another's abort does.
+        for (const id of ids) attempt("scheduler.abort_failed", () => void e.abortInflight(id));
         return;
       }
       // S-16, PA-33: the holder keeps the machine as a new walk-up turn.
-      case "continue_as_walk_up": {
-        const ended = e.endTurn(action.turnId, "booking_ended_continued", { at: action.at });
-        if (ended) e.admit(ended.holderUserId);
+      case "continue_as_walk_up":
+        e.replaceTurn(action.turnId, "booking_ended_continued", { kind: "walk_up", endedAt: action.at, now });
         return;
-      }
-      // PA-32: reservedRule turns the holder's next admission into the booked turn.
+      // PA-32: at the view's time, which the booking covers, so the booked turn finds it.
       case "start_own_booking": {
         const reason: TurnEndReason = e.current()?.kind === "walk_up" ? "booking_started_own" : "booking_chained";
-        const ended = e.endTurn(action.turnId, reason, { at: action.at });
-        if (ended) e.admit(ended.holderUserId);
+        e.replaceTurn(action.turnId, reason, { kind: "booked", endedAt: action.at, now });
         return;
       }
       // S-04, PA-47, PA-433.
@@ -260,6 +279,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     sent.set(k, scope);
     notify(userId, event);
   };
+  /** With the quiet time in force, so that a changed setting gives a card of its own (PA-43). */
+  const cardKey = (v: MachineView) => `card:${v.turn!.quietFrom}:${v.d.quietReleaseMs}:${v.d.stillThereLeadMs}`;
   const emitDueNotifications = (v: MachineView) => {
     const dl = deadlines(v);
     const isoOrNull = (ms: number | null) => (ms === null ? null : iso(ms));
@@ -272,7 +293,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     const turn = v.turn;
     const turnScope = turn && `turn:${turn.id}`;
     if (turn && dl.cardAt !== null && dl.cardAt <= v.now) {
-      notifyOnce(turnScope!, `card:${turn.quietFrom}`, turn.holderUserId, { type: "card", card: { type: "still_there", release_at: isoOrNull(dl.quietReleaseAt) } });
+      notifyOnce(turnScope!, cardKey(v), turn.holderUserId, { type: "card", card: { type: "still_there", release_at: isoOrNull(dl.quietReleaseAt) } });
     }
     // S-12, PA-432: each warning at or after its time, including one already due when the turn starts (owner decision). Of
     // several due at once only the shortest lead, the last of the list, is sent, and the others count as sent.
@@ -295,7 +316,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
   const cardShowing = (v: MachineView) => {
     const t = v.turn;
     if (t?.kind !== "booked" || isStillHere(t)) return false;
-    return sent.has(`turn:${t.id}/card:${t.quietFrom}`) || (t.inflight === 0 && v.elapsed(t.quietFrom) >= v.d.quietReleaseMs - v.d.stillThereLeadMs);
+    return sent.has(`turn:${t.id}/${cardKey(v)}`) || (t.inflight === 0 && v.elapsed(t.quietFrom) >= v.d.quietReleaseMs - v.d.stillThereLeadMs);
   };
 
   const scheduleWake = (wake: number | null) => {
@@ -313,34 +334,48 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       again = true;
       return;
     }
+    // S-22: before the view, so that a time in which nothing ran ends no turn, place or offer.
+    deps.checkGap?.();
     running = true;
     try {
+      // PA-435: a repair that failed waits for the next pass.
+      let repairFailed = false;
       // Counted across the whole call: an action whose listener re-admits sets `again` on every step.
       let steps = 0;
       // A call during the pass runs the pass once more, and one `changed` covers both.
       do {
         again = false;
+        let v: MachineView;
         for (;;) {
-          const current = view();
-          const torn = rowsDisagree(current);
-          const action = torn ? null : nextAction(current);
-          if (!torn && !action) break;
+          v = view();
+          const torn = rowsDisagree(v);
+          // The grace of a handover does not wait for the rows, and nothing else is decided on wrong ones.
+          if (torn && repairFailed && !v.handover) break;
+          const repair = torn && !repairFailed;
+          const action = repair ? null : nextAction(v);
+          if (!repair && !action) break;
           if (steps >= RECONCILE_STEP_LIMIT) {
             log.error("scheduler.step_limit");
             again = false;
             break;
           }
           steps++;
-          if (action) apply(action);
-          else repairTurnRows(db, attached().current());
+          if (action) apply(action, v.now);
+          else if (!attempt("scheduler.repair_failed", () => void repairTurnRows(db, attached().current()))) {
+            repairFailed = true;
+            continue;
+          }
           pending = true;
         }
-        const v = view();
-        // Against the view the pass acts on: the clock can reach the armed deadline during the pass.
+        // The rest reads the view that found nothing due: a deadline that the clock has reached since is still ahead of it,
+        // so the wake is set for it.
         if (armedAt !== null && v.now >= armedAt) pending = true;
         emitDueNotifications(v);
         cardUp = cardShowing(v);
-        idleSince = idle(v) ? Math.min(idleSince ?? v.now, v.now) : null;
+        // An outage since then, such as a gap of the heartbeat, starts it again, and so does a clock set back.
+        const unbroken = idleSince !== null && v.elapsed(idleSince) === v.now - idleSince;
+        if (!idle(v)) idleSince = null;
+        else if (!unbroken) idleSince = v.now;
         const resumeAt = idleSince === null ? 0 : idleSince + RESUME_AFTER_MS;
         const wake = nextWake(v);
         // The pass at that time tells the open clients.
@@ -379,11 +414,13 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         if (e.type === "request_admitted" && !cardUp) return;
         if (e.type === "turn_started") {
           // PA-38: starting any turn leaves the queue, and the wait is kept on the turn.
-          const entry = deleteQueueEntry(db, e.turn.holderUserId);
-          if (entry) db.run("UPDATE turns SET queued_at = ? WHERE id = ?", entry.joined_at, e.turn.id);
+          attempt("scheduler.turn_write_failed", () => {
+            const entry = deleteQueueEntry(db, e.turn.holderUserId);
+            if (entry) db.run("UPDATE turns SET queued_at = ? WHERE id = ?", entry.joined_at, e.turn.id);
+          });
           const bookingId = bookingIdOf(e.turn);
           // S-14: the booked turn starts its booking.
-          if (bookingId !== null) markBookingStarted(db, bookingId, e.turn.startedAt);
+          if (bookingId !== null) attempt("scheduler.turn_write_failed", () => markBookingStarted(db, bookingId, e.turn.startedAt));
           notify(e.turn.holderUserId, { type: "turn_started", turn_id: e.turn.id, kind: e.turn.kind, booking_id: bookingId });
         } else if (e.type === "turn_ended") {
           const t = e.turn;
@@ -391,7 +428,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
           if (noHandover && next.inflight(t.id) > 0) carried.set(t.id, t.holderUserId);
           const graceUntil = !noHandover && repliesOf(next, t.id, t.holderUserId) > 0 ? clock.now() + readDurations(ctx.settings).handoverGraceMs : null;
           if (graceUntil !== null) handover = { endedTurnId: t.id, holderUserId: t.holderUserId, endedAt: t.endedAt!, graceUntil };
-          if (t.kind === "booked") finishBookedTurn(t);
+          if (t.kind === "booked") attempt("scheduler.turn_write_failed", () => finishBookedTurn(t));
           notify(t.holderUserId, { type: "turn_ended", turn_id: t.id, reason: t.endReason!, grace_until: graceUntil === null ? null : iso(graceUntil) });
         } else if (e.type === "inflight_drained") {
           const holder = carried.get(e.turnId);
@@ -399,7 +436,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
           const current = next.current();
           if (next.isCurrent(e.turnId) || (holder !== undefined && current?.holderUserId === holder)) {
             // PA-24: the quiet clock restarts when the last reply ends, a carried one included.
-            db.run("UPDATE turns SET last_reply_end_at = ? WHERE id = ?", e.at, current!.id);
+            const saved = attempt("scheduler.turn_write_failed", () => void db.run("UPDATE turns SET last_reply_end_at = ? WHERE id = ?", e.at, current!.id));
+            unsavedReplyEnd = saved ? null : { turnId: current!.id, at: e.at };
           } else if (handover === null || (handover.endedTurnId !== e.turnId && handover.holderUserId !== holder)) {
             return;
           }
@@ -436,6 +474,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       reconcile({ changed: !existed });
       const queue = listQueue(db);
       const i = queue.findIndex((q) => q.user_id === userId);
+      // An offer of theirs ran out between the two passes and took the place with it: this call joins again, at the end.
+      if (i === -1) return scheduler.joinQueue(userId);
       return { position: i + 1, offered: queue[i]!.offered_at !== null };
     },
     leaveQueue(userId) {
@@ -443,7 +483,11 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       reconcile({ changed: true });
       return true;
     },
-    touch: (userId) => touchQueueEntry(db, userId, clock.now()),
+    touch(userId) {
+      // As in setStreaming: contact does not renew a place that has already timed out. An open stream has no timeout.
+      if (!streaming.has(userId)) safeReconcile();
+      touchQueueEntry(db, userId, clock.now());
+    },
     setStreaming(userId, open) {
       if (open) {
         // A contact timeout already due applies first: opening a stream does not renew it (S-18, A-4).
@@ -453,8 +497,9 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         streaming.delete(userId);
         touchQueueEntry(db, userId, clock.now());
       }
-      // The contact timeout starts or stops, so the wake timer changes.
-      reconcile();
+      // The contact timeout starts or stops, so the wake timer changes. A pass that fails is repeated by the heartbeat, and
+      // must not leave someone listed as streaming whose stream was then not opened.
+      safeReconcile();
     },
     queuePosition(userId) {
       const i = listQueue(db).findIndex((q) => q.user_id === userId);
@@ -504,7 +549,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       // Every cancellation of a running booking ends its turn: a booked turn whose booking is gone has no end.
       const running = view().turn?.bookingId === b.id ? e.current() : null;
       if (running && by.kind === "owner") {
-        e.release(by.userId);
+        e.release(by.userId, running.id);
       } else {
         db.transaction(() => {
           // Before its start nothing is charged (PA-25): ended_at precedes start_at.

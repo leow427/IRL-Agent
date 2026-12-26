@@ -24,6 +24,7 @@ test("a sign-in whose key the window's own poll already adopted keeps the open s
       values.set(k, v);
     },
     remove: async (k) => void values.delete(k),
+    compareAndSet: async (k, expected, v) => values.get(k) === expected && !!values.set(k, v),
     compareAndRemove: async (k, v) => values.get(k) === v && values.delete(k),
   };
   const user = { id: 3, display_name: "Person C", role: "staff" as const };
@@ -49,6 +50,7 @@ test("a sign-in whose key the window's own poll already adopted keeps the open s
       store.update({ service: "ok" });
     },
     stop: () => void (running = false),
+    dropDevice: async () => {},
   });
   store.update({ service: "signed_out" });
   account.watch();

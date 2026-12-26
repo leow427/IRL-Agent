@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { createSignal } from "solid-js";
 import type { CallResult, RpcOps } from "../../src/rpc-ops";
 import { createSignInForm, signInKeyLayer } from "../../src/tui/sign-in-form";
+import { SIGN_IN_UNDER_WAY } from "../../src/view/greeting";
 
 function form(answer: (input: unknown) => CallResult<RpcOps["sign_in"]["output"]> = () => ({ ok: true, output: { display_name: "Person A", first_device: true } })) {
   const sent: unknown[] = [];
@@ -116,4 +117,24 @@ test("PA-429: a sign-in that answers after its dialog closed says so, also once 
     expect(opens).toEqual([false]);
     expect(f.isOpen()).toBe(again);
   }
+});
+
+test("Enter in a form opened again says that the first try is under way, and shows its refusal", async () => {
+  const { f, sent, hold, release } = form(() => ({ ok: false, code: "enrollment_failed", message: "Enrollment failed." }));
+  f.open();
+  f.input(0, "0000000");
+  hold();
+  const first = f.submit();
+  f.closed();
+  f.open();
+  f.input(0, "0000001");
+  await f.submit();
+  // A second try beside the first could add two devices.
+  expect(sent.length).toBe(1);
+  expect(f.error()).toBe(SIGN_IN_UNDER_WAY);
+  release();
+  await first;
+  expect(f.error()).toBe("Enrollment failed.");
+  await f.submit();
+  expect(sent).toEqual([{ student_id: "0000000" }, { student_id: "0000001" }]);
 });

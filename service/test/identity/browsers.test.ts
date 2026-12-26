@@ -76,6 +76,8 @@ test("a browser ends with the time limit of its laptop, and a full disk does not
   t.ctx.db.exec("DROP TRIGGER full");
   t.ctx.db.run("UPDATE devices SET last_used_at = ? WHERE id = ?", t.clock.now() - DEVICE_IDLE_EXPIRY_MS, a.device.id);
   expect(browserUser(t.ctx, session)).toBeNull();
+  // Nor does /browser count it.
+  expect(countBrowsers(t.ctx, a.user.id)).toBe(0);
 });
 
 test("signing out ends one browser, or all of the account's and none of another's", () => {

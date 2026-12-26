@@ -240,3 +240,27 @@ test("Review Focus 2: the rollup leaves hours without samples out, never the hou
   insertSample(db, START, { ...TEST_ENGINE_READING, gpuUtilPct: 99 });
   expect(db.get<{ u: number }>("SELECT gpu_util_pct AS u FROM hardware_samples WHERE at = ?", START)!.u).toBe(TEST_ENGINE_READING.gpuUtilPct!);
 });
+
+test("the hourly rows recover from a clock that was ahead or was set back", async () => {
+  const t = createSharingTestContext({ background: false });
+  cleanups.push(() => t.cleanup());
+  const at = async (ms: number) => {
+    t.clock.jump(ms - t.clock.now());
+    await telemetryOf(t.ctx).sampleOnce();
+  };
+  const hourly = () => t.ctx.db.all<{ hour: number; samples: number }>("SELECT hour, samples FROM hardware_hourly ORDER BY hour").map((r) => [(r.hour - START) / HOUR, r.samples]);
+  await at(START);
+  // Ahead across a change of the hour, so that an hour in the future gets a row.
+  await at(START + 100 * HOUR);
+  await at(START + 101 * HOUR);
+  expect(hourly()).toEqual([[0, 1], [100, 1]]);
+  // Right again: the hour already written gets more samples, and the next ones are written as they end.
+  await at(START + 60 * S);
+  await at(START + HOUR);
+  await at(START + 2 * HOUR);
+  expect(hourly()).toEqual([[0, 2], [1, 1], [100, 1]]);
+  // Fewer fine samples, as after their retention, change no row.
+  t.ctx.db.run("DELETE FROM hardware_samples WHERE at = ?", START);
+  expect(rollUpHours(t.ctx.db, START + 2 * HOUR)).toBe(0);
+  expect(hourly()).toEqual([[0, 2], [1, 1], [100, 1]]);
+});

@@ -345,3 +345,26 @@ test("a read of the notes that fails for a moment is not kept: the next request 
   }
   expect((await context("ses_new")).notes).toContain("- Left off at the cancel button.");
 });
+
+test("D-54: a prompt that waits changes nothing for the turn that runs, an automation's as little as the person's", async () => {
+  const { w, context, prompt, remember } = await setup();
+  const save = { action: "save", section: "coding", note: "Uses tabs." };
+  const wait = (messageID: string, metadata?: Record<string, unknown>) =>
+    w.host.fireSession("prompt", { sessionID: "ses_root", messageID, prompt: { text: "hi" }, delivery: "queue", ...(metadata ? { metadata } : {}) });
+  await prompt("ses_root");
+  await context();
+  await wait("msg_a", { automation: { id: "auto_1" } });
+  expect(await remember(save)).toBe("Saved: Uses tabs.");
+  // Now the automation's turn runs, while the person's next prompt waits.
+  await w.host.inbox("delivered", "ses_root", "msg_a");
+  await wait("msg_b");
+  expect((await context()).tools).toEqual(["read"]);
+  expect(await remember({ ...save, note: "Uses spaces." })).toBe(REFUSED);
+  await w.host.inbox("delivered", "ses_root", "msg_b");
+  expect((await context()).tools).toEqual(["remember", "read"]);
+  // One that was taken back never runs.
+  await wait("msg_c", { automation: { id: "auto_1" } });
+  await w.host.inbox("cancelled", "ses_root", "msg_c");
+  await w.host.inbox("delivered", "ses_root", "msg_c");
+  expect((await context()).tools).toEqual(["remember", "read"]);
+});

@@ -99,11 +99,13 @@ export function browserUser(ctx: ServiceContext, session: string): UserRow | nul
 
 export const signOutBrowser = (ctx: ServiceContext, session: string): void => void ctx.db.run("DELETE FROM browser_sessions WHERE token_hash = ?", hashToken(session));
 
+/** The sessions that browserUser accepts. */
 export const countBrowsers = (ctx: ServiceContext, userId: number): number =>
   ctx.db.get<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM browser_sessions WHERE user_id = ? AND last_used_at > ?",
+    "SELECT COUNT(*) AS n FROM browser_sessions s LEFT JOIN devices d ON d.id = s.device_id WHERE s.user_id = ? AND s.last_used_at > ? AND (s.device_id IS NULL OR d.last_used_at > ?)",
     userId,
     ctx.clock.now() - BROWSER_SESSION_TTL_MS,
+    ctx.clock.now() - DEVICE_IDLE_EXPIRY_MS,
   )!.n;
 
 /** Signs out every browser of the device's account, however it was signed in, and ends its unused codes. */

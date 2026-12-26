@@ -214,3 +214,13 @@ test("a warning never names more minutes than its lead, though the service's clo
     for (const behind of [0, 7]) expect(cardText(card, { ...ctx, now: NOW - behind }).lines[0]).toEndWith(`Your turn ends in ${left}.`);
   }
 });
+
+test("an offer shows its card while the agent is paused, but not in a state of a later release", () => {
+  const hold = { mode: "paused" as const, count: 1 };
+  const offer = { to_you: true, display_name: "Person B", expires_at: at(2 * MIN) };
+  expect(activeCard(state({ hold, status: status({ machine: { phase: "offered", offer } }) }))).toEqual({ type: "offer", expires_at: offer.expires_at });
+  expect(activeCard(state({ hold, status: status({ machine: { phase: "offered", offer: { ...offer, to_you: false } } }) }))).toEqual({ type: "rejoin" });
+  expect(activeCard(state({ hold, status: status({ machine: { phase: "unknown", offer } }) }))).toEqual({ type: "rejoin" });
+  // A request that waits is sent on the offer, so it needs no card.
+  expect(activeCard(state({ hold: { mode: "waiting", count: 1 }, status: status({ machine: { phase: "offered", offer } }) }))).toBeNull();
+});

@@ -21,9 +21,9 @@ export async function read<K extends keyof RpcOps>(irl: IrlClient, op: K, input:
 /**
  * What an action acts on: what was read, the account `at` it was read for, and the selected row's key. `reload` reads
  * again, and with `top` starts the next read that succeeds at its first row, or its first line without rows. `say` shows a
- * refusal as an error toast.
+ * refusal as an error toast. `isOpen` is whether the admin is still on the list.
  */
-export type ListCtx<T, K> = { data: T; at: number; selected: K | null; reload(o?: { top?: boolean }): Promise<Read<T> | null>; say(message: string): void };
+export type ListCtx<T, K> = { data: T; at: number; selected: K | null; reload(o?: { top?: boolean }): Promise<Read<T> | null>; say(message: string): void; isOpen(): boolean };
 
 /**
  * A key of the list, the command `irl.{name}.{id}`. `run` returns false when the action does not apply, so the key
@@ -131,7 +131,7 @@ export function adminListScreen<T, K extends number | string | object>(
   const rowActions = spec.actions.filter((a) => a.row);
   const listCtx = (): ListCtx<T, K> | null => {
     const c = current();
-    return c && { data: c.data, at: c.at, selected: c.selected, reload: load, say: (m) => ctx.ui.toast.show({ message: m, variant: "error" }) };
+    return c && { data: c.data, at: c.at, selected: c.selected, reload: load, say: (m) => ctx.ui.toast.show({ message: m, variant: "error" }), isOpen: screen.isOpen };
   };
   const run = (action: Pick<ListAction<T, K>, "run" | "when">) => {
     const c = listCtx();

@@ -2,13 +2,14 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { THEME_CSS } from "../../service/src/dashboard/assets";
 import { seedBooking } from "../../service/test/support/sharing-harness";
 import { answerAsk } from "../../service/src/booking-site/answer";
-import { signInBrowser } from "../../service/src/identity/browsers";
+import { browserUser, countBrowsers, signInBrowser } from "../../service/src/identity/browsers";
 import { seedUser } from "../../service/test/support/harness";
 import { flush } from "../../service/test/support/wait";
-import { ASKS_PER_MINUTE, REFUSED_IDS } from "../src/app";
+import { ASKS_PER_MINUTE, createSite, REFUSED_IDS } from "../src/app";
 import { PAGE_JS, STYLE_CSS } from "../src/assets";
 import { readEnv } from "../src/main";
 import { bookingPage } from "../src/page";
+import { ANSWER_WAIT_MS, type Relay } from "../src/relay";
 import { createBrowser, createLab, KEY, KEY_SHA256, type Lab } from "./support";
 
 const HOUR = 3_600_000;
@@ -183,6 +184,48 @@ test("signing out while the workstation is away says that the sign-in there stil
   expect(browser.text()).toContain("type /browser in IRL Agent");
 });
 
+test("a sign-in ends the session that the browser held before, and a failed one does not", async () => {
+  const { browser, user, device } = await signedIn();
+  const old = browser.cookie();
+  // The sign-in page was left open in another tab.
+  const send = (code: string) => lab.site.request("/book/sign-in", { method: "POST", headers: { cookie: old, origin: "https://lab.example.org" }, body: new URLSearchParams({ code }) });
+  expect((await send("nothing")).status).toBe(401);
+  await flush();
+  expect(browserUser(lab.t.ctx, old.split("=")[1]!)?.id).toBe(user.id);
+  const res = await send(lab.code(device.id));
+  expect(res.status).toBe(303);
+  await flush();
+  expect(browserUser(lab.t.ctx, old.split("=")[1]!)).toBeNull();
+  expect(browserUser(lab.t.ctx, /irl_booking=([^;]+)/.exec(res.headers.get("set-cookie")!)![1]!)?.id).toBe(user.id);
+  expect(countBrowsers(lab.t.ctx, user.id)).toBe(1);
+});
+
+test("a sign-in stands, and is not held up, when the session before it cannot be ended", async () => {
+  const session = "b".repeat(43);
+  const asked: string[] = [];
+  const relay = { ask: (ask: { type: string }) => (asked.push(ask.type), ask.type === "sign_in" ? Promise.resolve({ type: "signed_in", session }) : new Promise(() => {})), poll: () => Promise.resolve([]) } as unknown as Relay;
+  const site = createSite({ url: lab.url, keySha256: KEY_SHA256, relay, clock: lab.t.clock });
+  const res = await site.request("/book/sign-in", { method: "POST", headers: { cookie: `irl_booking=${"a".repeat(43)}`, origin: "https://lab.example.org" }, body: new URLSearchParams({ code: "ABCD-1234" }) });
+  expect([res.status, res.headers.get("set-cookie")!.split(";")[0]]).toEqual([303, `irl_booking=${session}`]);
+  expect(asked).toEqual(["sign_in", "sign_out"]);
+});
+
+test("a booking or a cancellation from a browser that was signed out meanwhile says that nothing was changed", async () => {
+  const { browser, user } = await signedIn();
+  const now = lab.t.clock.now();
+  seedBooking(lab.t, user.id, now + 3 * HOUR, now + 4 * HOUR);
+  for (const form of ["book", "cancel"]) {
+    await browser.go("/book");
+    const cookie = browser.cookie();
+    // Signed out in another tab.
+    browser.setCookie("");
+    expect((await browser.submit(form)).status).toBe(401);
+    expect(browser.text()).toContain("This browser is not signed in, so nothing was changed.");
+    browser.setCookie(cookie);
+  }
+  expect(lab.t.ctx.db.all("SELECT state FROM bookings")).toEqual([{ state: "scheduled" }]);
+});
+
 test("times of any length do not take the link down", async () => {
   const { browser } = await signedIn();
   const time = `2026-12-02T15:00:00.${"0".repeat(7_000)}Z`;
@@ -342,6 +385,26 @@ test("the script is valid, and the browser does not restore the lists behind its
   const { browser } = await signedIn();
   expect(browser.html()).toContain('action="/book/book" autocomplete="off"');
   expect(() => new Function(PAGE_JS)).not.toThrow();
+});
+
+test("a form that was sent is locked while its answer can still come, and opens again without a reload", () => {
+  const listeners: Record<string, (e: unknown) => void> = {};
+  const form = { dataset: {} as Record<string, unknown> };
+  new Function("addEventListener", "document", PAGE_JS)((type: string, f: (e: unknown) => void) => void (listeners[type] = f), { forms: [form], querySelector: () => null, getElementById: () => null });
+  const submit = (timeStamp: number) => {
+    let sent = true;
+    listeners.submit!({ target: form, timeStamp, preventDefault: () => void (sent = false) });
+    return sent;
+  };
+  expect(submit(1_000)).toBe(true);
+  // The site may wait twice: for the change, and then for the page that shows it.
+  for (const at of [1_001, 1_000 + 2 * ANSWER_WAIT_MS]) expect(submit(at)).toBe(false);
+  // The browser's Stop tells the page nothing, so only the time opens the form. It then locks again.
+  expect(submit(60_000)).toBe(true);
+  expect(submit(60_001)).toBe(false);
+  // Back to the page.
+  listeners.pageshow!({});
+  expect(submit(60_002)).toBe(true);
 });
 
 test("the chosen time is written on the rule, as in the form", async () => {
@@ -521,6 +584,27 @@ test("missed bookings take no place of the ones that are coming, and only the la
   const order = ["Tue 1 9:00 AM to 10:00 AM Started.", "Wed 2 9:00 AM", "Tue 1 7:00 AM to 8:00 AM Missed.", "2 more", "Thu 3 9:00 AM", "Tue 1 6:00 AM to 7:00 AM Missed."].map((x) => list.indexOf(x));
   expect(order).not.toContain(-1);
   expect(order).toEqual(order.toSorted((a, b) => a - b));
+});
+
+test("a booking that someone else cancelled says so for a day, and one that the person cancelled does not", async () => {
+  const { browser, user } = await signedIn();
+  const now = lab.t.clock.now();
+  const [byAdmin, byOwner] = [3, 6].map((i) => seedBooking(lab.t, user.id, now + (24 + i) * HOUR, now + (25 + i) * HOUR));
+  seedBooking(lab.t, user.id, now + 50 * HOUR, now + 51 * HOUR);
+  const admin = seedUser(lab.t.ctx, { displayName: "Person B", studentId: "7000099", role: "admin" });
+  const { scheduler } = lab.t.sharing;
+  scheduler.cancelBooking(byAdmin!.id, { kind: "admin", userId: admin.id });
+  scheduler.cancelBooking(byOwner!.id, { kind: "owner", userId: user.id });
+  scheduler.addBlock({ startAt: now + 50 * HOUR, endAt: now + 51 * HOUR }, { kind: "user", userId: admin.id, deviceId: null });
+  await browser.go("/book");
+  expect(browser.text()).toContain("Wed 2 12:00 PM to 1:00 PM Cancelled by an admin.");
+  expect(browser.text()).toContain("Thu 3 11:00 AM to 12:00 PM Cancelled for maintenance.");
+  expect(browser.text()).not.toContain("3:00 PM to 4:00 PM");
+  expect(browser.html()).not.toContain('action="/book/cancel"');
+  lab.t.clock.advance(24 * HOUR);
+  await flush();
+  await browser.go("/book");
+  expect(browser.text()).toContain("You have no bookings coming up.");
 });
 
 test("a page without the start rule and the deadline names neither", async () => {

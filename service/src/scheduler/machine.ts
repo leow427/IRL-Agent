@@ -245,13 +245,13 @@ const closePassed = (v: MachineView): MachineAction | null => {
 export function nextAction(v: MachineView): MachineAction | null {
   const { d, turn, now } = v;
 
+  // First, because it needs no write: a queue entry that cannot be removed does not extend the grace (PA-466).
+  const h = v.handover;
+  if (h && (h.inflight === 0 || now >= h.graceUntil)) return { type: "finish_handover", turnId: h.endedTurnId };
+
   const lost = v.queue.find((e) => !e.streaming && due(v, e.lastContactAt, d.contactTimeoutMs));
   if (lost) return { type: "remove_queue_entry", entryId: lost.id };
-
-  if (v.handover) {
-    const h = v.handover;
-    return h.inflight === 0 || now >= h.graceUntil ? { type: "finish_handover", turnId: h.endedTurnId } : null;
-  }
+  if (h) return null;
 
   if (turn?.kind === "walk_up") {
     if (v.maintenanceMode) return endTurn(turn.id, "maintenance");
