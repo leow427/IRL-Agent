@@ -2,7 +2,7 @@
 
 Results of coding tasks given to IRL Agent, run on the lab's own model. It is Muse Glimmer 1.5 with 30 billion parameters, and it runs on one graphics card in the lab and not in the cloud. Each folder holds what the agent was given, what it produced, the complete conversation, and how the result was checked.
 
-[The showcase page](index.html) presents the best of them for visitors. The recordings play in the browser, and the 3D gearbox and the sketch doctor can be used directly. GitHub shows only the source of the page: to see it, download the repository and open `demos/index.html`.
+[The showcase page](https://irl-agent-showcase.vercel.app) presents the best of them for visitors. The recordings play in the browser, and the 3D gearbox and the sketch doctor can be used directly. Its source is [index.html](index.html). The site is built from this folder on `main` and does not update by itself: after a change, redeploy the `irl-agent-showcase` project in Vercel.
 
 <table>
 <tr>
