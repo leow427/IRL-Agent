@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, onTestFinished, spyOn, test } from "bun:test";
 import * as fsp from "node:fs/promises";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,6 +7,7 @@ import { FakeClock } from "../../../service/test/support/fake-clock";
 import { until } from "../../../service/test/support/wait";
 import { BUSY, createMemoryStore, SETTINGS_UNREADABLE, UNREADABLE } from "../../src/core/memory/file";
 import { emptyNotes, type Notes } from "../../src/core/memory/notes";
+import { trackFileWork } from "../support/file-work";
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -34,6 +35,9 @@ test("PA-91: the file is 0600 in a 0700 folder", async () => {
 });
 
 test("Review Focus 3: two stores saving at once both keep their note", async () => {
+  const files = trackFileWork();
+  onTestFinished(files.restore);
+  files.stallOnce();
   const dir = tempDir();
   const clock = new FakeClock();
   // Two TUI windows' server parts on one account.
@@ -41,7 +45,7 @@ test("Review Focus 3: two stores saving at once both keep their note", async () 
   const b = createMemoryStore(dir, 7, clock);
   let done = false;
   const all = Promise.all([a.update(add("From window A.")), b.update(add("From window B.")), a.update(add("Again from A."))]).then((r) => ((done = true), r));
-  // A store that meets the other's lock retries on the fake clock, so time moves on only while one waits.
+  // A store that meets the other's lock retries on the fake clock, so time moves on only while one waits and no file work is under way.
   while (!done) {
     await until(() => done || clock.pendingTimers() > 0);
     if (!done) clock.advance(50);

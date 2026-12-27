@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, onTestFinished, spyOn, test } from "bun:test";
 import * as fsp from "node:fs/promises";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,6 +7,7 @@ import { FakeClock } from "../../../service/test/support/fake-clock";
 import { until } from "../../../service/test/support/wait";
 import { createFileStorage } from "../../src/core/file-storage";
 import { takeOver, withLock } from "../../src/core/file-lock";
+import { trackFileWork } from "../support/file-work";
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -67,11 +68,14 @@ test("compareAndSet stores a value only while the key holds the expected one, or
 });
 
 test("concurrent writes to different keys are all kept", async () => {
+  const files = trackFileWork();
+  onTestFinished(files.restore);
+  files.stallOnce();
   const dir = tempDir();
   const clock = new FakeClock();
   const a = createFileStorage(dir, clock);
   const b = createFileStorage(dir, clock);
-  // Each waiting writer retries on the fake clock, so time is moved on until all have written.
+  // Each waiting writer retries on the fake clock, so time is moved on until all have written, but not during file work.
   let done = false;
   const all = Promise.all([a.set("x", 1), b.set("y", 2), a.set("z", 3)]).then(() => void (done = true));
   while (!done) {

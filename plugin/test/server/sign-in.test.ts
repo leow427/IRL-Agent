@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,15 +12,20 @@ import { seedUser } from "../../../service/test/support/harness";
 import { openStream } from "../../../service/test/support/sharing-harness";
 import { flush } from "../../../service/test/support/wait";
 import { createFileStorage } from "../../src/core/file-storage";
+import * as signIn from "../../src/core/sign-in";
 import type { ClientState } from "../../src/core/store";
 import { IRL_RPC_CONTRACT } from "../../src/rpc";
 import { createServerSetup } from "../../src/server/setup";
 import { createFakeHost } from "../support/fake-host";
+import { trackFileWork } from "../support/file-work";
 import { startTestService, TEST_CLIENT_VERSION } from "../support/service";
 
 const cleanups: Array<() => Promise<void> | void> = [];
+let files: ReturnType<typeof trackFileWork>;
+beforeEach(() => void (files = trackFileWork()));
 afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
+  files.restore();
 });
 
 const BASE = "http://127.0.0.1:8787";
@@ -81,40 +86,40 @@ async function window(s: ReturnType<typeof service>, dataDir: string, options: R
 }
 
 /**
- * Advances the clock 100 ms at a time, letting real I/O such as a state file read finish between steps, until `cond`
- * holds. After 200 steps (20 seconds on the clock) the clock stands still, so that slow I/O still under way can finish.
+ * Moves the clock on by 100 ms once no file work is under way, so a stalled disk never uses up a time limit on the
+ * clock, then lets what that started run.
+ */
+async function step(s: ReturnType<typeof service>): Promise<void> {
+  s.t.clock.advance(100);
+  await flush();
+  await Bun.sleep(1);
+}
+
+/**
+ * Moves the clock on in steps until `cond` holds. After 200 steps (20 seconds on the clock) the clock stands still, so
+ * that slow I/O still under way can finish.
  */
 async function advanceUntil(s: ReturnType<typeof service>, cond: () => Promise<boolean>): Promise<void> {
   for (let i = 0; i < 200; i++) {
     if (await cond()) return;
-    s.t.clock.advance(100);
-    await flush();
-    await Bun.sleep(1);
+    await step(s);
   }
   for (const end = performance.now() + 3000; performance.now() < end; await Bun.sleep(1)) if (await cond()) return;
   throw new Error("the condition did not hold within 20 seconds on the clock");
 }
 
 /**
- * Lets at most 5 seconds pass on the clock in 100 ms steps, then waits with the clock still until `cond` holds, so real
- * I/O that finishes after the last step, such as a state file read, does not move the clock past 5 seconds.
+ * Lets at most 5 seconds pass on the clock, then waits with the clock still until `cond` holds, so real I/O that
+ * finishes after the last step, such as a state file read, does not move the clock past 5 seconds.
  */
 async function withinFiveSeconds(s: ReturnType<typeof service>, cond: () => Promise<boolean>): Promise<void> {
-  for (let i = 0; i < 50 && !(await cond()); i++) {
-    s.t.clock.advance(100);
-    await flush();
-    await Bun.sleep(1);
-  }
+  for (let i = 0; i < 50 && !(await cond()); i++) await step(s);
   while (!(await cond())) await Bun.sleep(1);
 }
 
-/** Lets the clock run for one second in small steps, with real I/O finishing between them. */
+/** Lets the clock run for one second. */
 async function settle(s: ReturnType<typeof service>): Promise<void> {
-  for (let i = 0; i < 10; i++) {
-    s.t.clock.advance(100);
-    await flush();
-    await Bun.sleep(1);
-  }
+  for (let i = 0; i < 10; i++) await step(s);
 }
 
 const storage = (s: ReturnType<typeof service>, dir: string) => createFileStorage(dir, s.t.clock);
@@ -910,11 +915,18 @@ test("a device whose key cannot be stored is removed again, and the next sign-in
   expect(devicesOf(s, s.c.id)).toBe(1);
 });
 
-test("two windows that sign in at the same moment leave one device, whose key both use", async () => {
-  const s = service();
+/** Two windows sign in, and neither is enrolled before both have found no key. */
+async function signInTogether(s: ReturnType<typeof service>) {
+  // The windows' answers name only an internal error, so the cause is kept for the message of a failed test.
+  const thrown: string[] = [];
+  const { createAccount } = signIn;
+  const spy = spyOn(signIn, "createAccount").mockImplementation((d) => {
+    const account = createAccount(d);
+    return { ...account, signIn: (input) => account.signIn(input).catch((e: unknown) => (thrown.push(String(e)), Promise.reject(e))) };
+  });
+  cleanups.push(() => spy.mockRestore());
   const dir = tempDir();
   const windows = [await window(s, dir), await window(s, dir)];
-  // Both have found no key before either is enrolled.
   let waiting = 0;
   let open: () => void = () => {};
   const both = new Promise<void>((resolve) => (open = resolve));
@@ -926,11 +938,36 @@ test("two windows that sign in at the same moment leave one device, whose key bo
   let results: Array<{ ok: boolean }> | null = null;
   void Promise.all(windows.map((w) => w.call("sign_in", { student_id: STUDENT_ID }))).then((r) => (results = r));
   await advanceUntil(s, async () => results !== null);
-  expect(results!.map((r) => r.ok)).toEqual([true, true]);
+  expect({ thrown, ok: results!.map((r) => r.ok) }).toEqual({ thrown: [], ok: [true, true] });
+  return windows;
+}
+
+test("two windows that sign in at the same moment leave one device, whose key both use", async () => {
+  const s = service();
+  const windows = await signInTogether(s);
   expect(devicesOf(s, s.c.id)).toBe(1);
   await advanceUntil(s, async () => (await Promise.all(windows.map((w) => w.snapshot()))).every((v) => v.service === "ok" && v.account?.displayName === "Person C"));
   await settle(s);
   for (const w of windows) expect((await w.snapshot()).service).toBe("ok");
+});
+
+test("two windows that sign in at the same moment both succeed while the disk stalls", async () => {
+  const s = service();
+  files.stallOnce();
+  await signInTogether(s);
+});
+
+test("two windows that sign in at the same moment both succeed while Windows holds the state file", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  cleanups.push(() => void Object.defineProperty(process, "platform", platform));
+  const s = service();
+  let tries = 0;
+  files.before = async (operation) => {
+    if (operation === "rename" && ++tries <= 3) throw Object.assign(new Error("held"), { code: "EPERM" });
+  };
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+  await signInTogether(s);
+  expect(tries).toBeGreaterThan(3);
 });
 
 test("a notice goes with its device, and one confirmed in another window goes at the next opening of the stream", async () => {
