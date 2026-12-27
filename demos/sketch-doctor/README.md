@@ -1,6 +1,6 @@
 # A doctor for Arduino sketches
 
-A page that finds the mistakes in an Arduino sketch that the compiler does not report, and explains them like a lab technician would: what is wrong, what happens because of it, and the corrected line. It is one HTML file that works without internet: [open it](run-1/doctor.html) in a browser.
+A page that finds the mistakes in an Arduino sketch that the compiler does not report, and explains them like a lab technician would: what is wrong, what happens because of it, and the corrected line. It is one HTML file that works without internet: download [the file](run-1/doctor.html) and open it in a browser.
 
 ![A sketch with its mistakes marked and explained](doctor.png)
 

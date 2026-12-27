@@ -1,6 +1,6 @@
 # From an Arduino sketch to a wiring diagram
 
-Paste an Arduino Uno sketch, and this page draws how to wire it: the board, the parts, every wire, and a list to tick off while building. It is one HTML file that works without internet: [open it](run-1/wiring.html) in a browser.
+Paste an Arduino Uno sketch, and this page draws how to wire it: the board, the parts, every wire, and a list to tick off while building. It is one HTML file that works without internet: download [the file](run-1/wiring.html) and open it in a browser.
 
 ![A wiring diagram that was drawn from a sketch](wiring.png)
 

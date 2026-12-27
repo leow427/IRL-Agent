@@ -1,6 +1,6 @@
 # A 3D-printed gearbox for a robot arm
 
-A cycloidal gearbox with a ratio of 15 to 1 for a NEMA 17 motor, the kind that robot arms use. The agent wrote a program in plain Python that calculates all parts, and a page that shows them turning in 3D: [open the page](run-1/gearbox.html) in a browser.
+A cycloidal gearbox with a ratio of 15 to 1 for a NEMA 17 motor, the kind that robot arms use. The agent wrote a program in plain Python that calculates all parts, and a page that shows them turning in 3D: download [the page](run-1/gearbox.html) and open it in a browser.
 
 ![The disc rolling inside the ring of pins](gearbox.gif)
 

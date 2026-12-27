@@ -1,6 +1,6 @@
 # How many 3D printers does the lab need?
 
-A simulation of a makerspace on a busy day. The same students come to two labs that have a different number of printers, and the page shows how long they wait. It is one HTML file that works without internet: [open it](run-1/lab-rush.html) in a browser.
+A simulation of a makerspace on a busy day. The same students come to two labs that have a different number of printers, and the page shows how long they wait. It is one HTML file that works without internet: download [the file](run-1/lab-rush.html) and open it in a browser.
 
 ![A day in the two labs: the queue in the left lab grows during the day](lab-rush.gif)
 

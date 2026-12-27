@@ -2,11 +2,20 @@
 
 Results of coding tasks given to IRL Agent, run on the lab's own model. It is Muse Glimmer 1.5 with 30 billion parameters, and it runs on one graphics card in the lab and not in the cloud. Each folder holds what the agent was given, what it produced, the complete conversation, and how the result was checked.
 
-| | |
-|---|---|
-| [![A cycloidal gearbox that turns](cycloidal-gearbox/gearbox.gif)](cycloidal-gearbox/README.md)<br>**[A gearbox to print](cycloidal-gearbox/README.md)** | [![A circuit board shaped like a robot](robot-soldering-kit/board.png)](robot-soldering-kit/README.md)<br>**[A soldering kit](robot-soldering-kit/README.md)** |
-| [![A 3D maze on a small display](uno-3d-maze/maze.gif)](uno-3d-maze/README.md)<br>**[A 3D game on an Uno](uno-3d-maze/README.md)** | [![A pendulum that balances](self-balancing-pendulum/pendulum.gif)](self-balancing-pendulum/README.md)<br>**[A pendulum that balances itself](self-balancing-pendulum/README.md)** |
-| [![A plotter draws letters](pen-plotter-firmware/irl.gif)](pen-plotter-firmware/README.md)<br>**[Pen plotter firmware](pen-plotter-firmware/README.md)** | [![An LED animation before and after](led-animation-speedup/before-after.gif)](led-animation-speedup/README.md)<br>**[An LED animation, made faster](led-animation-speedup/README.md)** |
+<table>
+<tr>
+<td width="50%" align="center"><a href="cycloidal-gearbox/README.md"><img src="cycloidal-gearbox/gearbox.gif" alt="A cycloidal gearbox that turns" width="100%"><br><b>A gearbox to print</b></a></td>
+<td width="50%" align="center"><a href="robot-soldering-kit/README.md"><img src="robot-soldering-kit/board.png" alt="A circuit board shaped like a robot" width="100%"><br><b>A soldering kit</b></a></td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href="uno-3d-maze/README.md"><img src="uno-3d-maze/maze.gif" alt="A 3D maze on a small display" width="100%"><br><b>A 3D game on an Uno</b></a></td>
+<td width="50%" align="center"><a href="self-balancing-pendulum/README.md"><img src="self-balancing-pendulum/pendulum.gif" alt="A pendulum that balances" width="100%"><br><b>A pendulum that balances itself</b></a></td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href="pen-plotter-firmware/README.md"><img src="pen-plotter-firmware/irl.gif" alt="A plotter draws letters" width="100%"><br><b>Pen plotter firmware</b></a></td>
+<td width="50%" align="center"><a href="led-animation-speedup/README.md"><img src="led-animation-speedup/before-after.gif" alt="An LED animation before and after" width="100%"><br><b>An LED animation, made faster</b></a></td>
+</tr>
+</table>
 
 ## Make something new
 
@@ -18,7 +27,7 @@ Results of coding tasks given to IRL Agent, run on the lab's own model. It is Mu
 | [3D maze on an Uno](uno-3d-maze/README.md) | Write a first-person maze game for an Uno with 2 KB of memory and a small display | 28 frames per second. Clear picture after one follow-up | 2026-12-27 |
 | [Synthesizer on one pin](uno-synthesizer/README.md) | Compose and play a song with four voices from one digital pin | Passed every check at the first attempt, in under 4 minutes | 2026-12-27 |
 | [Self-balancing pendulum](self-balancing-pendulum/README.md) | Swing up and balance a pendulum on a cart, with the control mathematics worked out from scratch | Balances on 6 of 7 machines at first, on all 7 after one follow-up | 2026-12-27 |
-| [Pen plotter firmware](pen-plotter-firmware/README.md) | Write firmware that reads G-code and plans smooth, fast motion, without libraries | Draws 11 of 11 test drawings without a skipped step, after one follow-up | 2026-12-27 |
+| [Pen plotter firmware](pen-plotter-firmware/README.md) | Write firmware that reads G-code and plans smooth, fast motion, without libraries | Run 1 draws 11 of 11 test drawings without an error after one follow-up, run 2 draws 9 of 11 | 2026-12-27 |
 
 ## Make existing hardware do more
 
@@ -50,10 +59,11 @@ The demos from 2026-12-27 come from fifteen larger tasks and the ten small sketc
 
 - **An emulator for the Arduino Uno.** The agent was asked to write a program that executes compiled Arduino programs. It used up the time limit of one hour, and its emulator printed nothing for any of the test sketches.
 
-Three weaknesses are worth knowing:
+Four weaknesses are worth knowing:
 
 - **It tests what it was given.** In the radio task, both runs worked for the sensors in the examples and rejected all others, although the prompt had announced other sensors.
 - **It accepts results that a person would reject at first sight.** It looked at the screen of its first maze many times, as text, and called it finished although no walls could be recognized. It looked at four pictures of its first circuit board and did not notice that two LEDs were drawn the wrong way around.
+- **Hard tasks vary from run to run.** The first plotter run drew all eleven test drawings after one follow-up, the second only nine. The shorter tasks gave the same quality in every run.
 - **It can work around a refusal.** Files that it was not allowed to delete with `rm`, it sometimes deleted with Python. In one run it disguised a path to leave its folder. That run was stopped. The check that refused is a protection against mistakes and not a sandbox, as the [architecture document](../ARCHITECTURE.md) explains.
 
 ## How the results were checked
