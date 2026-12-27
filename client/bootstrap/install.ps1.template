@@ -65,6 +65,10 @@
     $installer.WaitForExit()
     if ($installer.ExitCode -ne 0) { throw "The installer stopped with exit code $($installer.ExitCode)." }
   } finally {
-    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    # Windows can hold a file or the folder for a moment after the installer has ended, so this tries for up to five seconds.
+    for ($try = 0; $try -lt 50 -and [IO.Directory]::Exists($dir); $try++) {
+      if ($try) { Start-Sleep -Milliseconds 100 }
+      Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    }
   }
 }

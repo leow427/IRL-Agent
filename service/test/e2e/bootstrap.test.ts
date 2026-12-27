@@ -203,3 +203,10 @@ ps(title("a session keeps its own variables and preferences"), async () => {
 ps(title("a session survives a failure"), async () => {
   expect(await session({ FAKE_EXIT: "3" })).toContain("caught The installer stopped with exit code 3.");
 }, SLOW);
+
+ps(title("the temporary folder goes, also when Windows holds it for a moment after the installer has ended"), async () => {
+  await publish();
+  expect((await oneLiner({ env: { FAKE_HOLD: "1" } })).code).toBe(0);
+  expect(started()).toBe(true);
+  expect(readdirSync(temp)).toEqual([]);
+}, SLOW);

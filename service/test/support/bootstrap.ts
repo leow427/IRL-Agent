@@ -17,11 +17,14 @@ cp "$4" "$RECORD.manifest"
 cp "$6" "$RECORD.manifest.sig"
 exit "\${FAKE_EXIT:-0}"
 `;
-const FAKE_TS = `import { copyFileSync, writeFileSync } from "node:fs";
+// FAKE_HOLD leaves a program behind that keeps the folder of the bootstrap in use for two seconds.
+const FAKE_TS = `import { spawn } from "node:child_process";
+import { copyFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 writeFileSync(process.env.RECORD!, [...args, "cwd " + process.cwd(), ""].join("\\n"));
 if (args[3]) copyFileSync(args[3], process.env.RECORD + ".manifest");
 if (args[5]) copyFileSync(args[5], process.env.RECORD + ".manifest.sig");
+if (process.env.FAKE_HOLD) spawn(process.env.SystemRoot + "/System32/ping.exe", ["-n", "3", "127.0.0.1"], { detached: true, stdio: "ignore" }).unref();
 process.exit(Number(process.env.FAKE_EXIT ?? 0));
 `;
 
