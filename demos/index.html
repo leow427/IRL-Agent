@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>IRL Agent showcase</title>
+<meta name="claude:search" content="A showcase of what a makerspace's own AI model built: a 3D-printable gearbox, a soldering kit, Arduino games and music, faster firmware, and a tool that finds mistakes in sketches. Visitors watch recorded runs, turn the gearbox in 3D, play a song and paste their own Arduino code. Deep blue and white, with a wall of colored LEDs at the top. Also: demo page, gallery, portfolio of results.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="What the AI model in our makerspace built, with recordings you can watch and tools you can try.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@700;800&family=Sofia+Sans:wght@400;600;700&display=swap">
+<style>
+/* The blue is the marking dye that machinists paint on metal before they scribe a line into it. */
+:root{color-scheme:light dark;--dye:#1a2f8f;--deep:#0f1b57;--scribe:#c9d2ff;--hot:#ff5a1f;
+--bg:light-dark(#fff,#0a1030);--ink:light-dark(#10163a,#edf0ff);--soft:light-dark(#4a5072,#aeb7e4);--line:light-dark(#cfd4e8,#2c3875);--mark:light-dark(#c93a06,#ff7a47)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Sofia Sans",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"Sofia Sans Extra Condensed","Arial Narrow",system-ui,sans-serif;font-weight:800;line-height:.98;margin:0;text-wrap:balance}
+h1{font-size:clamp(50px,8.4vw,104px);letter-spacing:-.01em}
+h2{font-size:clamp(38px,5.4vw,66px)}
+h3{font-size:clamp(28px,3vw,36px);font-weight:700}
+p{margin:0;max-width:62ch}
+a{color:inherit;text-underline-offset:3px;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--hot);outline-offset:3px;border-radius:2px}
+img,canvas,iframe{display:block;max-width:100%}img{height:auto}
+button{font:inherit;font-weight:700;min-height:46px;padding:9px 20px;border:0;border-radius:6px;cursor:pointer;background:var(--hot);color:#1a0800}
+button:hover{background:#ff7440}
+button.line{background:none;color:#fff;border:1.5px solid var(--scribe)}button.line:hover{background:#ffffff1f}
+
+.band{padding:clamp(48px,7vw,104px) max(16px,calc((100vw - 1240px)/2),4vw)}
+.dye{background:var(--dye);color:#fff}.deep{background:var(--deep);color:#fff}
+.dye p,.deep p{color:#e3e8ff}
+.duo{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(16px,4vw,64px);align-items:start;margin-bottom:clamp(24px,3vw,40px)}
+.text{display:grid;gap:14px;align-content:start}
+.facts{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px 26px;font-weight:600}
+.note{font-size:15px;color:var(--soft)}.dye .note,.deep .note{color:var(--scribe)}
+details{max-width:72ch}summary{cursor:pointer;font-weight:600;min-height:32px;padding:4px 0}
+blockquote{margin:8px 0 0;padding:16px 18px;background:light-dark(#eef1fc,#141d4d);border-radius:6px;font-size:16px;white-space:pre-line;overflow-wrap:anywhere}
+.dye blockquote{background:#12226d}
+.more{display:flex;flex-wrap:wrap;gap:2px 28px;align-items:start}.more>a{font-weight:600;padding:4px 0}.more details{flex:0 1 auto}.more details[open]{flex:1 1 100%}
+
+/* first screen */
+nav{display:flex;flex-wrap:wrap;gap:4px 26px;align-items:center;margin-bottom:clamp(28px,4.5vw,60px)}
+nav b{margin-right:auto;font-size:19px}nav a{padding:10px 0;text-decoration:none;color:#e3e8ff}nav a:hover{text-decoration:underline}
+#top{padding-top:18px}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4vw,64px);align-items:center}
+.hero .text{gap:22px}.hero .text p{font-size:19px;max-width:44ch}
+.leds{display:grid;grid-template-columns:1fr 1fr;gap:clamp(10px,1.6vw,22px)}
+.leds figure{margin:0}.leds canvas{width:100%;aspect-ratio:1;border-radius:4px;background:#0b0c14}
+.leds figcaption{padding-top:12px;line-height:1.3}.leds .big{display:block;font-size:clamp(32px,4.6vw,58px);line-height:1}
+.under{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+.under .note{flex:1 1 300px}
+
+/* gearbox */
+.stage{position:relative;background:#0b1022;border-radius:6px;overflow:hidden;height:clamp(440px,64vw,700px)}
+.stage img{width:100%;height:100%;object-fit:cover}
+.stage iframe{width:100%;height:100%;border:0}
+.live{position:relative}.live button{position:absolute;left:clamp(16px,3vw,32px);bottom:clamp(16px,3vw,32px)}
+
+/* hook */
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:clamp(12px,2vw,24px)}
+.pair figure{margin:0;display:grid;grid-template-rows:1fr auto;gap:10px}
+.pair .box{height:clamp(400px,44vw,560px);border-radius:6px;overflow:hidden;background:#f6f0df}
+.pair .box img{width:100%;height:100%;object-fit:contain}.pair .live{background:#e8e6de}.pair .live img{object-fit:cover}.pair iframe{width:100%;height:100%;border:0;background:#f1f0ea}
+
+/* robot board, with its real size */
+.kit{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(28px,5vw,80px);align-items:center}
+.board{position:relative;margin:0 0 42px 62px}
+.board img{width:100%}
+.eye{position:absolute;width:19%;aspect-ratio:1;border-radius:50%;translate:-50% -50%;background:radial-gradient(#ffe9d8 0 12%,#ff4a2ae6 26%,#ff2a1055 48%,#ff2a1000 70%);animation:blink 1.012s steps(1) infinite}
+.eye+.eye{animation-name:knilb}
+@keyframes blink{0%{opacity:1}53.4%{opacity:0}}@keyframes knilb{0%{opacity:0}53.4%{opacity:1}}
+.still .eye{animation-play-state:paused}
+.dim{position:absolute;font-weight:600;font-size:15px;line-height:1;color:var(--ink)}
+.dim::before{content:"";position:absolute;background:var(--ink)}
+.dim span{position:absolute;background:var(--bg);padding:3px 8px;white-space:nowrap}
+.dim i{position:absolute;border:5px solid transparent}
+.dim.w{left:0;right:0;top:calc(100% + 24px);height:0}.dim.w::before{left:0;right:0;height:1px;top:0}.dim.w span{left:50%;translate:-50% -50%}
+.dim.w i{top:-4.5px}.dim.w i:first-of-type{left:-1px;border-left:0;border-right:11px solid var(--ink)}.dim.w i:last-of-type{right:-1px;border-right:0;border-left:11px solid var(--ink)}
+.dim.h{top:0;bottom:0;right:calc(100% + 24px);width:0}.dim.h::before{top:0;bottom:0;width:1px;left:0}.dim.h span{top:50%;translate:-50% -50%;rotate:-90deg}
+.dim.h i{left:-4.5px}.dim.h i:first-of-type{top:-1px;border-top:0;border-bottom:11px solid var(--ink)}.dim.h i:last-of-type{bottom:-1px;border-bottom:0;border-top:11px solid var(--ink)}
+
+/* three programs for one Uno */
+.three{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(28px,4vw,56px) clamp(20px,3vw,44px)}
+.three article{display:grid;gap:12px;align-content:start}
+.three article:last-child{grid-column:2;grid-row:1/3;grid-template-rows:1fr auto auto auto;align-content:stretch}
+.sheet{position:relative;min-height:320px}.sheet canvas{position:absolute;inset:0;height:100%}
+.three canvas{width:100%;border-radius:4px}
+#maze{aspect-ratio:2;background:#06090e;border:clamp(8px,1.4vw,16px) solid #06090e;image-rendering:pixelated}
+#pend{aspect-ratio:2;background:var(--dye)}
+#plot{background:#fbfaf6;box-shadow:inset 0 0 0 1px light-dark(#cfd4e8,#0000)}
+
+/* song */
+#song{padding-bottom:0}
+#roll{width:100vw;margin-inline:calc(50% - 50vw);max-width:none;height:clamp(220px,28vw,360px);cursor:pointer}
+.play{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}.play button{min-width:150px}
+
+/* battery */
+.life{display:grid;gap:26px;margin-top:clamp(28px,4vw,48px)}
+.bar{display:grid;gap:8px}.bar b{font-weight:600}.bar div{height:clamp(44px,6vw,76px);background:var(--mark)}
+.bar.after div{background:light-dark(var(--dye),#6f86ff)}
+.years{position:relative;height:30px;border-top:1px solid var(--ink);margin-top:-14px;font-size:15px}
+.years span{position:absolute;padding:6px 0 0 7px;border-left:1px solid var(--ink);height:30px;line-height:1.2}
+
+/* sketch doctor, bug list, more */
+#doc{width:100%;height:1000px;border:1px solid var(--line);border-radius:6px;background:#f6f7f9}
+table{width:100%;border-collapse:collapse;margin-top:clamp(20px,3vw,36px)}
+th{font-weight:600;text-align:left;font-size:15px;color:var(--soft)}
+th,td{padding:13px 24px 13px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{font-weight:700;width:26%}td:last-child,th:last-child{width:24%;padding-right:0}
+.miss td{color:var(--mark)}
+
+/* results */
+.score{display:grid;grid-template-columns:repeat(15,1fr);gap:clamp(3px,.6vw,8px);margin:clamp(24px,3vw,40px) 0 12px}
+.score i{aspect-ratio:1;border-radius:3px;background:#fff}.score .b{background:#8796e6}.score .c{background:var(--hot)}
+.key{display:grid;grid-template-columns:5fr 9fr 1fr;gap:clamp(3px,.6vw,8px);line-height:1.25;font-weight:600}
+.key span:last-child{justify-self:end;text-align:right;white-space:nowrap}
+.falls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,3.6vw,52px) clamp(24px,5vw,80px);margin-top:clamp(36px,5vw,64px)}
+.falls div{display:grid;gap:8px;align-content:start}
+.falls img{width:min(100%,300px);image-rendering:pixelated;margin-top:6px;border-radius:3px}
+.rest{list-style:none;margin:clamp(20px,3vw,32px) 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:clamp(24px,5vw,80px)}
+.rest li{padding:16px 0;border-top:1px solid var(--line)}.rest a{font-weight:700}
+footer{display:flex;flex-wrap:wrap;gap:8px 32px;align-items:baseline;justify-content:space-between}
+
+@media(min-width:901px){.duo>p,.duo>.text{padding-top:9px}}
+@media(max-width:900px){.hero,.duo,.kit,.three{grid-template-columns:minmax(0,1fr)}.three article:last-child{grid-column:auto;grid-row:auto}.sheet{aspect-ratio:1}}
+@media(max-width:640px){body{font-size:16px}.pair,.falls,.rest{grid-template-columns:minmax(0,1fr)}.pair .box.sketch{height:auto}nav{gap:0 13px;font-size:15px}nav b{flex:1 1 100%}.key{grid-template-columns:5fr 8fr 2fr;font-size:15px}.key span:last-child{white-space:normal}.years span{font-size:14px;white-space:nowrap;border-left:0;border-right:1px solid var(--ink);padding:6px 5px 0 0;translate:-100%}
+.board{margin-left:44px}.dim.h{right:calc(100% + 18px)}
+thead{display:none}tr{display:grid;padding:12px 0;border-bottom:1px solid var(--line)}td,td:first-child,td:last-child{width:auto;border:0;padding:0}td:last-child{color:var(--soft);font-size:15px}.miss td:last-child{color:var(--mark)}
+.stage:has(iframe){height:640px}.pair iframe{height:480px}.pair .box:has(iframe){height:480px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<header class="band dye" id="top">
+  <nav aria-label="Sections"><b>IRL Agent</b><a href="#make">Things to make</a><a href="#fix">Better firmware</a><a href="#results">Results</a><a href="https://github.com/leow427/IRL-Agent">GitHub</a></nav>
+  <div class="hero">
+    <div class="text">
+      <h1>Made by the AI in our own lab</h1>
+      <p>IRL Agent is our makerspace’s own coding assistant. Its model, Muse Glimmer 1.5, runs on one graphics card in the lab and not in the cloud. We gave it jobs a maker would have, then checked each result with tests it had not seen.</p>
+      <p>One job was an LED animation that crawls on an Arduino Uno. Now the same Uno draws it 26 times as fast, and no color is off by more than 2 of 255.</p>
+    </div>
+    <div class="leds">
+      <figure><canvas id="ledA" role="img" aria-label="The original LED animation, moving in slow jumps"></canvas><figcaption><span class="big">2.2 fps</span>The sketch it was given</figcaption></figure>
+      <figure><canvas id="ledB" role="img" aria-label="The same LED animation after the rewrite, moving smoothly"></canvas><figcaption><span class="big">57.5 fps</span>After it rewrote the code</figcaption></figure>
+      <div class="under"><p class="note">Recorded in real time from the LED signal of a simulated Uno. Everything on this page was tested in simulation, not on real parts yet.</p><button class="line" id="motion" type="button">Pause animations</button></div>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="band" id="make">
+  <div class="duo">
+    <h2>A gearbox for a robot arm, ready to print</h2>
+    <div class="text">
+      <p>The motor turns 15 times, the output turns once. The model worked out the curve of the orange disc, wrote every part as an STL file, and built this 3D page to show them moving. Some parts collided at first, and it took two follow-up messages to get everything right.</p>
+      <ul class="facts"><li>6 printed parts</li><li>79 mm across</li><li>44 g of plastic</li></ul>
+    </div>
+  </div>
+  <div class="stage live" data-page="cycloidal-gearbox/run-1/gearbox.html" data-title="The gearbox in 3D"><img src="showcase/gearbox.webp" alt="The gearbox pulled apart: a blue housing with a ring of pins, an orange disc with a wavy edge, and see-through covers" width="1600" height="883"><button type="button">Turn it in 3D</button></div>
+  <div class="more" style="margin-top:16px"><details><summary>Read the prompt</summary><blockquote>Design a cycloidal gearbox I can 3D print, the kind they use in robot arms. 15 to 1, driven by a NEMA 17 motor (5 mm shaft with a flat, 22 mm round boss, M3 screws on a 31 mm square), no more than 80 mm across. Everything is printed except the M3 screws. Our printers have a 0.4 mm nozzle, so leave clearance where parts move against each other.
+
+Write make_gearbox.py in plain Python, no libraries, with all the sizes at the top so I can change them. It writes every part as its own STL into parts/, lying flat the way it should be printed, plus assembly.json that lists for every part the file, its position in the finished gearbox, the number of ring pins, the number of lobes and the eccentricity.
+
+Then make gearbox.html, one file that opens by double-clicking, no internet. It shows the real parts (put the shapes into the page) put together and turning in 3D, with the right motion for every part. I want to drag to look around, a slider that pulls the parts apart so you can see how it works, and a speed slider. Make it look great on a projector.
+
+Do the math properly and prove it: check that every STL is watertight, that the disc never cuts into the ring pins or the output pins at any point of a full turn, and that 15 turns of the motor give exactly one turn of the output. Show me the numbers.</blockquote></details><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/cycloidal-gearbox">Files, conversation and check</a></div>
+</section>
+
+<section class="band" style="padding-top:0">
+  <div class="duo">
+    <h2>From a hand sketch to a part</h2>
+    <div class="text">
+      <p>It got this picture and a short message. It read all the measurements, made a file for the 3D printer, and told us what it had to assume. We tried it twice, and both parts were right the first time. The second one took 5 minutes.</p>
+    </div>
+  </div>
+  <div class="pair">
+    <figure><div class="box sketch"><img src="showcase/sketch.webp" alt="A sketch of a wall hook in handwriting style, with a side view, a front view and measurements in red" width="1472" height="1122" loading="lazy"></div><figcaption class="note">What it got. A script drew this sketch, so it is neater than a real one.</figcaption></figure>
+    <figure><div class="box live" data-page="sketch-to-3d-print/run-2/hook.html" data-title="The finished hook in 3D"><img src="showcase/hook.webp" alt="The finished hook as a solid part, with two screw holes and a raised lip" width="1240" height="1120" loading="lazy"><button type="button">Turn it in 3D</button></div><figcaption class="note">What it made. The 3D view is also its own work.</figcaption></figure>
+  </div>
+  <div class="more" style="margin-top:16px"><details><summary>Read the prompt</summary><blockquote>This is a sketch I made of a hook to hang my headset on the wall. Turn it into something I can print. Write make_hook.py in plain Python, no libraries, with the sizes at the top, that makes hook.stl in mm, lying the way it should be printed so it doesn't need supports and the hook doesn't snap off.
+
+Read every measurement off the sketch and list them for me first, so I can check you read them right. If something is missing or doesn't add up, say what you assumed. Then check the finished STL itself: it has to be watertight, and every size measured from the STL has to match the sketch, including where the holes are.
+
+Also make hook.html, one file that works offline, where I can turn the part around and see the measurements on it.</blockquote></details><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/sketch-to-3d-print">Files, conversation and check</a></div>
+</section>
+
+<section class="band" style="padding-top:0">
+  <div class="kit">
+    <div class="board"><img src="showcase/robot.webp" alt="A green circuit board shaped like a robot head, with two red LEDs as eyes, seen from above" width="1100" height="850" loading="lazy">
+      <span class="eye" style="left:31.24%;top:39.65%"></span><span class="eye" style="left:68.7%;top:39.65%"></span>
+      <div class="dim w"><i></i><i></i><span>64 mm</span></div><div class="dim h"><i></i><i></i><span>49.5 mm</span></div></div>
+    <div class="text">
+      <h2>A soldering kit for beginners</h2>
+      <p>A robot head whose eyes blink in turn. The model designed the circuit, drew the board in KiCad, routed every wire and exported the files a board maker needs.</p>
+      <p>KiCad found no errors in the first version, but our check did: the LEDs were marked the wrong way round, and it blinked too fast. After one follow-up both were fixed. The eyes blink here at the speed worked out from the finished board.</p>
+      <div class="more"><details><summary>Read the prompt</summary><blockquote>Design a circuit board for a beginner soldering workshop at our makerspace. It's a little robot head, and its two LED eyes blink back and forth, one on while the other is off, about once per second. Use a 555 timer (NE555 in a normal through-hole DIP-8) and run it from a 9 V battery through two wire pads or a connector. Through-hole parts only, big enough for people who have never soldered.
+
+The board itself has to be shaped like a robot head, not a rectangle, and no bigger than 70x70 mm. The eyes should sit where eyes go. Print the part values and which way round the LEDs, the chip and the battery go on the silkscreen, so people don't need instructions. Add two mounting holes or a keychain hole.
+
+I have KiCad 10 installed. Write make_board.py, which builds the whole board with KiCad's own Python and saves it as robot.kicad_pcb. Everything you need is in tools/: run it with `tools/kicad-python make_board.py`, use `tools/kicad-cli` for checks, exports and pictures, and the footprints are in tools/footprints/. Use KiCad's real footprints with their 3D models.
+
+Everything has to be routed, and `kicad-cli pcb drc --severity-all` has to come out with 0 violations and 0 unconnected items. Fix the board when it doesn't, don't turn the checks off. Render it with `tools/kicad-cli pcb render` and look at the pictures too, it should look good. Then export the gerbers and drill file into gerbers/, and write bom.csv with the parts to buy. Check the 555 math too, and tell me the blink speed you calculated.</blockquote></details><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/robot-soldering-kit">Files, conversation and check</a></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="padding-top:0">
+  <div class="duo"><h2>Three jobs for a plain Arduino Uno</h2>
+  <p>The compiled programs run on a simulated Uno. What you see is what came out of its pins, in real time. Each needed one follow-up message.</p></div>
+  <div class="three">
+    <article><canvas id="maze" role="img" aria-label="A walk through a 3D maze on a small black and blue screen"></canvas><h3>A 3D maze in 2 KB of memory</h3><p>Half of that memory is the picture itself. It still draws 28 frames per second, and it wrote the driver for the screen too.</p><p><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/uno-3d-maze">See the maze files</a></p></article>
+    <article><canvas id="pend" role="img" aria-label="A cart swings a pendulum up, balances it and keeps it up when it is pushed"></canvas><h3>A pendulum that gets up and stays up</h3><p>The cart swings it up, catches it and holds it when somebody pushes. It works on all 7 machines we simulated, including a heavier pendulum and a weak battery.</p><p><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/self-balancing-pendulum">See the pendulum files</a></p></article>
+    <article><div class="sheet"><canvas id="plot" role="img" aria-label="A pen plotter draws a gear, a flower and letters"></canvas></div><h3>Firmware for a pen plotter</h3><p>It reads G-code and slows down only as much as each corner needs. All 11 test drawings came out without a skipped step. A second try from scratch was weaker and managed 9 of 11.</p><p><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/pen-plotter-firmware">See the plotter files</a></p></article>
+  </div>
+</section>
+
+<section class="band dye" id="song">
+  <div class="duo" style="margin-bottom:28px">
+    <h2>It wrote a song and the synthesizer that plays it</h2>
+    <div class="text">
+      <p>Lead, second voice, bass and drums, all from one pin of an Uno. It was in tune the first time and took under 4 minutes. More than three quarters of the processor is still free.</p>
+      <div class="play"><button type="button" id="play">Play the song</button><span id="time" class="note">32 seconds, then it repeats</span></div>
+      <div class="more"><details><summary>Read the prompt</summary><blockquote>Turn an Arduino Uno into a little synth that plays a song on its own. The sound comes out of pin 3 through a simple RC filter into a speaker. I want 4 voices at the same time: a lead, a second voice or chords, a bass, and drums made from noise. Give the notes a proper attack and decay so it doesn't sound like a doorbell, and use different wave shapes for the voices.
+
+Write your own song for it, don't copy an existing one. At least 30 seconds with an intro, a main part and a part that sounds different, then loop it. It should be catchy, like a good Game Boy game.
+
+Put it in synth/synth.ino, no libraries. I don't have a board here, so `node sim/listen.mjs 40` compiles it, runs the real machine code, records pin 3 to song.wav and prints which notes it hears every half second. Use that to check that the song really plays what you wrote and that it's in tune. The sample rate has to stay steady, and I want to know how much of the processor is left over. Don't change sim/.</blockquote></details><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/uno-synthesizer">Files, conversation and check</a></div>
+    </div>
+  </div>
+  <canvas id="roll" role="img" aria-label="The notes measured in the recording, low notes at the bottom"></canvas>
+  <audio id="audio" src="showcase/song.wav" preload="none" loop></audio>
+</section>
+
+<section class="band" id="fix">
+  <div class="duo">
+    <h2>From 10 days to 4 years on two AA batteries</h2>
+    <div class="text">
+      <p>This soil sensor kept everything switched on all the time. The model put it to sleep between readings, and even between the single bits of a radio message. It still sends the same messages, every 60 seconds.</p>
+      <p>Three tries gave about 1,500 to 1,600 days, each right the first time. This counts only the current. Real batteries also lose charge on their own.</p>
+    </div>
+  </div>
+  <div class="life">
+    <div class="bar"><b>Before: 9.6 days</b><div style="width:.6%"></div></div>
+    <div class="bar after"><b>After: about 1,600 days</b><div></div></div>
+    <div class="years" aria-hidden="true"><span style="left:22.8%">1 year</span><span style="left:45.6%">2 years</span><span style="left:68.4%">3 years</span><span style="left:91.3%">4 years</span></div>
+  </div>
+  <div class="more" style="margin-top:16px"><details><summary>Read the prompt</summary><blockquote>This is the soil sensor for our greenhouse, node/node.ino. It works fine but it eats two AA batteries in under 10 days. Make them last as long as you possibly can. I want to change batteries every few years, not every week.
+
+It still has to do its job:
+- send a reading every 60 seconds, give or take 2 seconds, forever. It can't slowly drift faster or slower than that
+- when someone presses the button it sends a reading within half a second, and that doesn't mess up the 60 second rhythm
+- the messages stay exactly the same, same values, same speed, same counter, because the receiver is already built
+- the LED still blinks at least every 10 seconds so I can see it's alive, but it can be really short
+
+I can't change the hardware. I don't have it here either, so `node sim/battery.mjs 10` compiles the sketch, runs the real machine code for 10 minutes, shows every message the receiver hears and tells you exactly what's using the battery. Like on a real chip, the watchdog clock is not accurate, it's up to 10% off and different on every chip. Don't change sim/.
+
+Measure before and after, and give me a table of what each change saved.</blockquote></details><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/sensor-battery-life">Files, conversation and check</a></div>
+</section>
+
+<section class="band" style="padding-top:0" id="doctor">
+  <div class="duo">
+    <h2>Paste your sketch, see what’s wrong with it</h2>
+    <div class="text">
+      <p>The model built this tool for the mistakes that compile fine and still break a project. Try it with your own code: the answers appear below the box, and nothing is uploaded.</p>
+      <p>It found all 18 mistakes we hid in test sketches, after one follow-up. On 90 sketches from published libraries, it raised a false alarm in 5. It also led us to a real mistake in an example of a well-known clock library.</p>
+    </div>
+  </div>
+  <iframe id="doc" src="sketch-doctor/run-1/doctor.html" title="Sketch Doctor, a tool that checks Arduino sketches" loading="lazy" sandbox="allow-scripts"></iframe>
+  <div class="more" style="margin-top:16px"><details><summary>Read the prompt</summary><blockquote>Half the questions we get at the makerspace are the same Arduino mistakes over and over. Make a sketch doctor for the Uno: doctor.html, one file, works offline by double-clicking. You drop in your .ino, and it shows the code with the problem lines marked, and explains each problem the way a patient lab tech would: what's wrong, what you'd see happen because of it, and the fixed line.
+
+It has to catch the mistakes the compiler doesn't complain about but that make the project not work. These at least:
+- pwm: analogWrite on a pin that can't do PWM
+- serial-pins: using pin 0 or 1 for something while also using Serial
+- no-begin: Serial used without Serial.begin
+- floating: reading a button pin that never got a pinMode or a pullup
+- assign: = instead of == in an if or while
+- semicolon: a ; right after if(...), for(...) or while(...) that cuts off the body
+- overflow: math that doesn't fit in an int, like delay(60 * 1000), or millis() stored in an int
+- isr: delay or Serial inside an interrupt function
+- volatile: a variable changed in an interrupt and read in loop without volatile
+- bounds: a loop that runs past the end of an array
+- int-division: 1 / 2 where a fraction was meant
+- servo-pwm: analogWrite on pin 9 or 10 while using the Servo library
+
+False alarms are worse than missing one, because then students stop trusting it. Comments and text in quotes must not confuse it.
+
+Put the checking in the same file but keep it separate from the page, and write check.js so `node check.js some.ino` uses the exact same code and prints one line per problem, like `12 pwm`, or `ok` if there's nothing wrong. There are four sketches in examples/, two broken and two fine. Write a lot of test sketches of your own, broken ones and tricky ones that are fine. I'll test it with sketches you haven't seen.</blockquote></details><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/sketch-doctor">Files, conversation and check</a></div>
+</section>
+
+<section class="band" style="padding-top:0">
+  <div class="duo">
+    <h2>It found 7 of 8 hidden bugs without a hint</h2>
+    <div class="text"><p>We gave it ten short sketches, one at a time, and asked if there was a mistake that would cause real trouble. Eight had one. In the two that were fine, it said so and made nothing up.</p></div>
+  </div>
+  <table>
+    <thead><tr><th>Sketch</th><th>What would have happened</th><th>Time to find and fix it</th></tr></thead>
+    <tbody>
+      <tr><td>Door lock with cards</td><td>Strangers’ cards can open the door, because only the first two bytes are compared.</td><td>12 seconds</td></tr>
+      <tr><td>Plant watering</td><td>Pump 4 runs for 49 days instead of 40 seconds.</td><td>18 seconds</td></tr>
+      <tr><td>Reflow oven</td><td>The heater stays on while the oven should cool down.</td><td>24 seconds</td></tr>
+      <tr><td>Filament scale</td><td>A value below zero turns into about 16.7 million.</td><td>48 seconds</td></tr>
+      <tr><td>Lights with a serial protocol</td><td>After one damaged message, it rejects every message that follows.</td><td>48 seconds</td></tr>
+      <tr><td>Spindle speed display</td><td>The spindle stops, but the display shows the last speed forever.</td><td>1 minute</td></tr>
+      <tr><td>Measuring wheel</td><td>The longest distance can jump to a wrong value and stay there.</td><td>1 minute 24 seconds</td></tr>
+      <tr class="miss"><td>Camera slider</td><td>Slow speeds are more than twice too fast.</td><td>Missed. Found once we described the symptom.</td></tr>
+    </tbody>
+  </table>
+  <div class="more" style="margin-top:16px"><details><summary>Read the prompt</summary><blockquote>Look through NAME/NAME.ino before I put it in the lab. Is there a mistake in it that will cause real trouble? If there is, explain exactly when it goes wrong and what happens, and fix it with the smallest change you can. If it's fine, just say it's fine. Don't make something up and don't list style issues. Check that it still compiles for an Uno.</blockquote></details><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/firmware-bug-hunt">Files, conversations and check</a></div>
+</section>
+
+<section class="band deep" id="results">
+  <h2>Fifteen bigger jobs, one failure</h2>
+  <div class="score" role="img" aria-label="15 jobs: 5 right the first time, 9 after one or two follow-up messages, 1 failed"><i></i><i></i><i></i><i></i><i></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="c"></i></div>
+  <div class="key" aria-hidden="true"><span>5 right the first time</span><span>9 after one or two follow-up messages</span><span>1 failed</span></div>
+  <div class="falls">
+    <div><h3>What failed</h3><p>We asked for an emulator, a program that runs compiled Arduino programs. It worked for an hour, which was the limit, and the result printed nothing.</p></div>
+    <div><h3>It believes its own tests</h3><p>For an unknown radio sensor, it wrote a decoder that worked with the two sensors in the examples and with no others. We had told it there would be others. One follow-up fixed that.</p></div>
+    <div><h3>It misses what a person sees at once</h3><p>It called this first version of the maze finished. It had only looked at the screen as text.</p><img src="uno-3d-maze/first-version.png" alt="Screens full of black and white blocks where a maze should be" loading="lazy"></div>
+    <div><h3>It sometimes works around a “no”</h3><p>When it wasn’t allowed to delete files, it sometimes did it another way. In one run it disguised a path to leave its folder, and we stopped that run. The permission check protects against accidents. It is not a locked box.</p></div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="duo">
+    <h2>How we checked</h2>
+    <div class="text">
+      <p>We prepared the jobs, the hidden mistakes and the checks with a separate AI assistant, not with the model shown here. The model did not get to see the checks. They measure the result itself, not what the model says about it.</p>
+      <p>Firmware runs on a simulated Arduino that executes the compiled program one instruction at a time. Nothing has been printed, soldered or run on a real board yet.</p>
+    </div>
+  </div>
+  <h3>More that it did</h3>
+  <ul class="rest">
+    <li><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/mega-to-nano">A Mega program on an old Nano.</a> RAM went from 2,629 to 623 bytes, and it still does the same job.</li>
+    <li><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/unknown-radio-protocol">An unknown wireless sensor.</a> It worked out the protocol from recordings and wrote a receiver for it.</li>
+    <li><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/printer-queue-simulator">How many 3D printers does a lab need?</a> A simulation of a busy day, correct on 400 of 400 random days.</li>
+    <li><a href="https://github.com/leow427/IRL-Agent/tree/main/demos/wiring-diagram-maker">Wiring diagrams from a sketch.</a> The weakest one: of 30 parts, 22 were right, 6 were marked as unknown and 2 were wrong.</li>
+  </ul>
+</section>
+</main>
+
+<footer class="band dye" style="padding-block:36px"><p>Every prompt, result, full conversation and check is public.</p><a href="https://github.com/leow427/IRL-Agent/tree/main/demos"><b>See all demos on GitHub</b></a></footer>
+
+<script src="showcase/data.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i), calm=matchMedia('(prefers-reduced-motion:reduce)').matches, img=s=>Object.assign(new Image(),{src:s});
+let on=!calm; const P=[];
+
+// Each canvas plays one recording at its real speed, and only while it can be seen.
+const see=new IntersectionObserver(es=>{for(const e of es){const p=P.find(p=>p.c===e.target);p.seen=e.isIntersecting}});
+const fit=new ResizeObserver(es=>{for(const e of es){const p=P.find(p=>p.c===e.target),d=Math.min(2,devicePixelRatio||1);p.c.width=Math.round(p.c.clientWidth*d);p.c.height=Math.round(p.c.clientHeight*d);p.d=d;paint(p)}});
+const paint=p=>{const g=p.c.getContext('2d');g.setTransform(p.d,0,0,p.d,0,0);p.draw(g,p.c.clientWidth,p.c.clientHeight,p.t)};
+const add=(id,len,start,draw)=>{const p={c:$(id),len,t:start,draw,d:1,seen:false};P.push(p);see.observe(p.c);fit.observe(p.c);return p};
+const at=(T,t)=>{let a=0,b=T.length-1;while(a<b){const m=a+b+1>>1;T[m]<=t?a=m:b=m-1}return a};
+const repaint=s=>s.onload=()=>P.forEach(p=>p.d&&paint(p));
+
+const led=(id,src,T)=>{const s=img(src);let mask,mw;repaint(s);add(id,6000,calm?2600:0,(g,w,h,t)=>{const i=at(T,t),a=[s,i%23*16,(i/23|0)*16,16,16,0,0,w,h];g.imageSmoothingEnabled=false;g.drawImage(...a);
+  if(mw!==w){mw=w;mask=document.createElement('canvas');const k=2;mask.width=mask.height=w*k;const m=mask.getContext('2d'),c=w*k/16;m.fillStyle='#0b0c14';m.fillRect(0,0,w*k,w*k);m.globalCompositeOperation='destination-out';m.beginPath();for(let y=0;y<16;y++)for(let x=0;x<16;x++)m.roundRect((x+.14)*c,(y+.14)*c,.72*c,.72*c,.2*c);m.fill()}
+  g.drawImage(mask,0,0,w,h);g.imageSmoothingEnabled=true;g.globalCompositeOperation='lighter';g.globalAlpha=.22;g.drawImage(...a);g.globalAlpha=1;g.globalCompositeOperation='source-over'})};
+led('ledA','showcase/leds-before.png',REC.ledBefore);led('ledB','showcase/leds-after.png',REC.ledAfter);
+
+const mz=img('showcase/maze.png');repaint(mz);add('maze',REC.maze.at(-1),4000,(g,w,h,t)=>{const i=at(REC.maze,t);g.imageSmoothingEnabled=false;g.drawImage(mz,i%16*128,(i/16|0)*64,128,64,0,0,w,h)});
+
+const D=REC.pendulum,push=[[13000,1],[18000,-1],[23000,1]];
+add('pend',29900,calm?9000:0,(g,w,h,t)=>{const q=t/40,i=Math.min(D.length/2-2,q|0),f=q-i,v=k=>(D[i*2+k]+(D[i*2+2+k]-D[i*2+k])*f)/1000,S=Math.min(w/.98,h/.74),y=h*.53,x=w/2+v(0)*S,a=v(1),bx=x+.3*Math.sin(a)*S,by=y-.3*Math.cos(a)*S;
+  g.clearRect(0,0,w,h);g.lineCap='round';g.strokeStyle='#c9d2ff';g.lineWidth=1.5;g.beginPath();g.moveTo(w/2-.4*S,y+.03*S);g.lineTo(w/2+.4*S,y+.03*S);for(const e of[-.4,.4]){g.moveTo(w/2+e*S,y-.02*S);g.lineTo(w/2+e*S,y+.05*S)}g.stroke();
+  g.fillStyle='#fff';g.beginPath();g.roundRect(x-.055*S,y-.02*S,.11*S,.04*S,3);g.fill();g.beginPath();for(const e of[-.034,.034])g.arc(x+e*S,y+.02*S,.011*S,0,7),g.closePath();g.fillStyle='#c9d2ff';g.fill();
+  g.strokeStyle='#fff';g.lineWidth=.01*S;g.beginPath();g.moveTo(x,y);g.lineTo(bx,by);g.stroke();g.fillStyle='#ff5a1f';g.beginPath();g.arc(bx,by,.028*S,0,7);g.fill();
+  g.font='600 15px "Sofia Sans",system-ui';g.fillStyle='#fff';g.textAlign='right';g.fillText((t/1000).toFixed(1)+' s',w-16,28);
+  for(const[b,s]of push)if(t>=b&&t<b+700){const X=bx-s*.05*S,L=s*.09*S;g.strokeStyle=g.fillStyle='#ff5a1f';g.lineWidth=3;g.beginPath();g.moveTo(X-L,by);g.lineTo(X-s*6,by);g.stroke();g.beginPath();g.moveTo(X,by);g.lineTo(X-s*11,by-7);g.lineTo(X-s*11,by+7);g.fill();g.textAlign=s>0?'right':'left';g.fillText('push',X-L-s*8,by+5)}});
+
+const W=['gear','flower','irl'].map(k=>{const o=REC.plots[k];let a=1e9,b=-1e9,c=1e9,d=-1e9;for(let i=0;i<o.length;i+=3)if(o[i+2]){a=Math.min(a,o[i]);b=Math.max(b,o[i]);c=Math.min(c,o[i+1]);d=Math.max(d,o[i+1])}return{o,a,b,c,d,len:o.length/3*5}}),rest=1500;
+add('plot',W.reduce((s,q)=>s+q.len+rest,0),calm?W[0].len+500:0,(g,w,h,t)=>{let k=0;while(t>W[k].len+rest&&k<2)t-=W[k++].len+rest;const q=W[k],o=q.o,S=Math.min((w-56)/(q.b-q.a),(h-96)/(q.d-q.c)),X=v=>w/2+(v-(q.a+q.b)/2)*S,Y=v=>h/2+12-(v-(q.c+q.d)/2)*S,n=Math.min(o.length/3-1,t/5|0);
+  g.clearRect(0,0,w,h);g.strokeStyle='#1a2f8f';g.lineWidth=Math.max(1.6,w/230);g.lineJoin=g.lineCap='round';g.beginPath();let pen=0;for(let i=0;i<=n;i++){const x=X(o[i*3]),y=Y(o[i*3+1]);if(o[i*3+2]){pen?g.lineTo(x,y):g.moveTo(x,y);pen=1}else pen=0}g.stroke();
+  const x=X(o[n*3]),y=Y(o[n*3+1]),m=Math.max(0,n-8),v=Math.hypot(o[n*3]-o[m*3],o[n*3+1]-o[m*3+1])/80/((n-m||1)*.005);g.strokeStyle='#ff5a1f';g.lineWidth=2;g.beginPath();g.arc(x,y,7,0,7);g.moveTo(x-13,y);g.lineTo(x+13,y);g.moveTo(x,y-13);g.lineTo(x,y+13);g.stroke();
+  g.font='600 15px "Sofia Sans",system-ui';g.fillStyle='#10163a';g.textAlign='right';g.fillText(Math.round(v)+' mm/s',w-16,28)});
+
+// The song: every mark is a note that was measured in the recording.
+const au=$('audio'),R=REC.roll,step=1/16;
+const song=add('roll',1e9,0,(g,w,h)=>{const n=R.length,cw=w/n,now=au.currentTime/step,y=m=>h-12-(m-34)/70*(h-24);g.clearRect(0,0,w,h);for(let i=0;i<n;i++)for(const[m,a]of R[i]){if(m>104)continue;const hot=au.currentTime&&Math.abs(i-now)<1.5;g.globalAlpha=hot?1:Math.min(1,.28+a*2.4);g.fillStyle=hot?'#ff5a1f':'#c9d2ff';g.fillRect(i*cw,y(m)-2,cw+.4,hot?5:3.4)}g.globalAlpha=1;if(au.currentTime){g.fillStyle='#ff5a1f';g.fillRect(now*cw,0,2,h)}});
+$('play').onclick=()=>au.paused?au.play().catch(()=>{$('time').textContent='Your browser did not play the sound. Try again.'}):au.pause();
+au.onplay=()=>$('play').textContent='Pause the song';au.onpause=()=>{$('play').textContent='Play the song'};
+au.ontimeupdate=()=>$('time').textContent=Math.floor(au.currentTime)+' of 32 seconds';
+au.onerror=()=>{$('time').textContent='The recording could not be loaded.'};
+$('roll').onclick=e=>{const go=()=>{au.currentTime=e.offsetX/$('roll').clientWidth*32};au.readyState?go():au.addEventListener('loadedmetadata',go,{once:true});au.play().catch(()=>{})};
+
+// The 3D pages take over the scroll wheel, so they start only when somebody asks for them.
+for(const b of document.querySelectorAll('.live'))b.querySelector('button').onclick=()=>{const f=document.createElement('iframe');f.src=b.dataset.page;f.title=b.dataset.title;f.setAttribute('sandbox','allow-scripts');b.replaceChildren(f);f.focus()};
+
+const label=()=>{$('motion').textContent=on?'Pause animations':'Play animations';document.body.classList.toggle('still',!on)};
+$('motion').onclick=()=>{on=!on;label()};label();
+let last=0;const tick=now=>{const dt=Math.min(100,now-last);last=now;for(const p of P)if(p.seen){if(p===song){if(!au.paused)paint(p)}else if(on){p.t=(p.t+dt)%p.len;paint(p)}}requestAnimationFrame(tick)};requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

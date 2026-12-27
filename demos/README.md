@@ -2,6 +2,8 @@
 
 Results of coding tasks given to IRL Agent, run on the lab's own model. It is Muse Glimmer 1.5 with 30 billion parameters, and it runs on one graphics card in the lab and not in the cloud. Each folder holds what the agent was given, what it produced, the complete conversation, and how the result was checked.
 
+[The showcase page](index.html) presents the best of them for visitors. The recordings play in the browser, and the 3D gearbox and the sketch doctor can be used directly. GitHub shows only the source of the page: to see it, download the repository and open `demos/index.html`.
+
 <table>
 <tr>
 <td width="50%" align="center"><a href="cycloidal-gearbox/README.md"><img src="cycloidal-gearbox/gearbox.gif" alt="A cycloidal gearbox that turns" width="100%"><br><b>A gearbox to print</b></a></td>
