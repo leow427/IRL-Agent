@@ -645,3 +645,66 @@ test("the server's settings are checked at the start", () => {
   for (const key of [undefined, KEY, KEY_SHA256.toUpperCase()]) expect(() => readEnv({ ...good, IRL_SITE_KEY_SHA256: key })).toThrow("IRL_SITE_KEY_SHA256");
   expect(() => readEnv({ ...good, PORT: "x" })).toThrow("PORT");
 });
+
+/** The page of December 2 in a lab with `capacity` seats, with bookings as [name, first hour, last hour] on the lab's clock. */
+function seatsPage(capacity: number | undefined, booked: Array<[name: string, from: number, to: number]>, chosen: { start?: string } = {}) {
+  const person = lab.t.user("Viewer");
+  const view = answerAsk(lab.t.ctx, { type: "view", session: signInBrowser(lab.t.ctx, lab.code(person.device.id))! });
+  if (view.type !== "view") throw new Error(view.type);
+  const bookings = booked.map(([name, from, to], i) => ({
+    id: i + 1, owner: { display_name: name }, yours: name === "Viewer", start_at: at(from), end_at: at(to), state: "scheduled", project: null, end_reason: null, ended_at: null,
+  })); // prettier-ignore
+  const calendar = { ...view.calendar, bookings, rules: { ...view.calendar.rules, capacity } } as unknown as typeof view.calendar;
+  const own = { ...view.own, bookings: bookings.filter((b) => b.yours) } as unknown as typeof view.own;
+  return String(bookingPage("/book", { ...view, calendar, own }, { chosen: { day: "2026-12-02", ...chosen } }));
+}
+const at = (hour: number) => new Date(Date.parse("2026-12-02T06:00:00Z") + hour * HOUR).toISOString();
+const bands = (html: string) => [.../<ol class="taken.*?<\/ol>/s.exec(html)![0].matchAll(/<li class="([^"]*)"><b>(?:<bdi>)?([^<]*)/g)].map((m) => [m[2], m[1]]);
+const slotAt = (html: string, hour: number) => html.includes(`data-start="${at(hour)}"`);
+const SEATS = "people can use the machine at the same time.";
+
+test("with several seats, bookings that overlap stand side by side, and a lane is used again when it is free", () => {
+  const html = seatsPage(4, [["Person A", 9, 12], ["Person B", 10, 11], ["Person C", 10, 13], ["Person D", 11, 12], ["Viewer", 12, 13]]);
+  expect(html).toContain('<div class="rule lanes n4"');
+  expect(bands(html)).toEqual([
+    ["Person A", "s36 e48 l1"],
+    ["Person B", "s40 e44 l2"],
+    ["Person C", "s40 e52 l3"],
+    ["Person D", "s44 e48 l2"],
+    ["You", "s48 e52 yours l1"],
+  ]);
+  expect(html).toContain("Up to 4 people can use the machine at the same time. A time is full only when all 4 seats are booked. Times are in");
+  for (const c of ["n4 .taken", "l4"]) expect(STYLE_CSS).toContain(`.${c}`);
+});
+
+test("a time with a free seat can be tapped, and one whose seats are all booked cannot", () => {
+  const two: Array<[string, number, number]> = [["Person A", 9, 12], ["Person B", 10, 11]];
+  const html = seatsPage(2, two);
+  expect([9, 9.75, 10, 10.75, 11].map((h) => slotAt(html, h))).toEqual([true, true, false, false, true]);
+  // The bands lie over the links and let the tap through.
+  expect(STYLE_CSS).toContain(".taken { pointer-events: none; }");
+  expect(seatsPage(2, two, { start: at(9) })).toMatch(/<div class="pick s36 e40"><b>9:00 AM to 10:00 AM<\/b>/);
+  const four = seatsPage(4, two);
+  expect(slotAt(four, 10)).toBe(true);
+});
+
+test("a day is full only when every seat is booked all day", () => {
+  const all = (name: string): [string, number, number] => [name, 0, 24];
+  const none = seatsPage(2, [all("Person A"), all("Person B")]);
+  expect(none).toMatch(/class="full"[^>]*><span>Wed/);
+  expect(none).toContain("No free time is left on this day.");
+  const free = seatsPage(2, [all("Person A")]);
+  expect(free).not.toContain('class="full"');
+  expect(free).toContain('action="/book/book"');
+  expect(seatsPage(2, [])).toContain("Nothing is booked yet.");
+});
+
+test("with one seat, or a service that names none, the ruler has no lanes and the page says nothing of seats", () => {
+  const [one, none] = [1, undefined].map((capacity) => seatsPage(capacity, [["Person A", 9, 12]]));
+  expect(bands(one!)).toEqual([["Person A", "s36 e48"]]);
+  expect(slotAt(one!, 10)).toBe(false);
+  for (const html of [one!, none!]) {
+    expect(html).toContain('<div class="rule" data-');
+    expect(html).not.toContain(SEATS);
+  }
+});

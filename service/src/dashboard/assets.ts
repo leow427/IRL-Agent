@@ -56,6 +56,7 @@ export const STYLE_CSS = `${THEME_CSS}.periods { display: flex; flex-wrap: wrap;
 .status p { color: var(--soft); }
 .status .name { color: var(--ink); font-weight: 600; }
 .status .live { position: relative; padding-left: 1.125rem; }
+.status p + .live { margin-top: 0.75rem; }
 .status .live::before { content: ""; position: absolute; left: 0; top: 0.5rem; width: 0.5rem; height: 0.5rem; background: var(--live); }
 .status .viewer { color: var(--quiet); }
 

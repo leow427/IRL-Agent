@@ -3,6 +3,7 @@ import { disableUser } from "../../src/identity/users";
 import { createProject, updateProject } from "../../src/records/projects";
 import { recordRequest, type RequestRecord } from "../../src/records/requests";
 import { REMOVED_NAME } from "../../src/records/retention";
+import { createTurnEngine } from "../../src/scheduler/turns";
 import type { SettingKey } from "../../src/settings";
 import { DASHBOARD_PERIODS, dashboardData, type DashboardPeriod } from "../../src/stats/dashboard";
 import { usageStats } from "../../src/stats/usage";
@@ -359,4 +360,30 @@ test("Review Focus 7: a period that starts before the records says from when the
   expect(data().recordsFrom).toBeNull();
   set("retention.turns_days", 10);
   expect(data().recordsFrom).toBe(ms("2026-12-09T18:00Z"));
+});
+
+test("the machine's hours count people who overlap once, in the period, its weeks and the period before", () => {
+  const people = [a, b, t.user("Person C").user.id, t.user("Person D").user.id];
+  t.ctx.db.run("UPDATE users SET created_at = 0");
+  // Across Sunday midnight, 12 hours on each side.
+  for (const id of people) turn(id, "2026-12-13T18:00Z", "2026-12-14T18:00Z");
+  for (const id of [a, b]) turn(id, "2026-11-20T15:00Z", "2026-11-20T18:00Z");
+  const d = data();
+  expect(d.use).toMatchObject({ people: 4, heldMs: DAY, before: { heldMs: 3 * HOUR } });
+  expect(d.use.weeks.slice(-2).map((w) => [w.heldMs, w.people])).toEqual([[12 * HOUR, 4], [12 * HOUR, 4]]);
+  expect(d.enough.hours).toEqual(Array(24).fill(HOUR));
+  expect(d.byPerson.map((p) => p.heldMs)).toEqual([DAY, DAY, DAY, DAY]);
+});
+
+test("everyone with an open turn is listed with their projects, the longest first", () => {
+  turn(b, "2026-12-19T15:00Z", null);
+  const later = turn(a, "2026-12-19T16:00Z", null);
+  request(a, "2026-12-19T16:10Z", { turnId: later, projectId: robot });
+  set("machine.capacity", 4);
+  // It reads the open turns when it is created.
+  t.ctx.turns = createTurnEngine({ db: t.ctx.db, clock: t.clock, rules: [] });
+  const d = data("last-month");
+  expect(d.capacity).toBe(4);
+  expect(d.current).toEqual({ name: "Person B", since: ms("2026-12-19T15:00Z"), projects: [] });
+  expect(d.alsoCurrent).toEqual([{ name: "Person A", since: ms("2026-12-19T16:00Z"), projects: ["Robot arm"] }]);
 });

@@ -92,6 +92,23 @@ ${NIGHTS}
 .taken .yours { background: var(--act); border-color: var(--act); }
 .taken .yours, .taken .yours b { color: var(--on-act); }
 .taken .block { background: repeating-linear-gradient(135deg, var(--taken) 0 0.375rem, var(--panel) 0.375rem 0.75rem); }
+/* Several seats: a lane for each. A band never stretches the ruler, and where its time has no room, the ruler tells it. */
+.n2 .taken { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.n3 .taken { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.n4 .taken { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.lanes .l2 { grid-column: 2; }
+.lanes .l3 { grid-column: 3; }
+.lanes .l4 { grid-column: 4; }
+.lanes .block { grid-column: 1 / -1; }
+.lanes .taken li:not(.block) { container-type: size; overflow: hidden; padding-right: 0; line-height: 1.2; }
+@container (max-width: 6.99rem) or (max-height: 3.89rem) { .lanes .taken li:not(.block) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+/* The chosen time goes across the lanes and above the bands, with its words where the lanes fill last. */
+.lanes .pick { z-index: 1; justify-content: flex-end; background: none; }
+.lanes .pick > * { background: var(--ground); }
+@media (max-width: 63.99rem) {
+  .lanes { grid-template-columns: 3rem 1fr; }
+  .lanes .taken li:not(.block) { padding-left: 0.1875rem; font-size: 0.6875rem; }
+}
 @media (hover: hover) { .slot:hover { background: var(--line); } }
 
 /* The prompt of OpenCode. On a phone it stays at the bottom of the screen while a person looks for a time. */

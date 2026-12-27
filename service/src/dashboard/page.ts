@@ -86,10 +86,13 @@ ${numbers}
 </details>`;
   };
 
+  const holders = d.current ? [d.current, ...d.alsoCurrent] : [];
+  // More turns than seats can be open after an admin took seats away, and "3 of 2" would read as a mistake.
+  const seats = d.capacity > 1 && holders.length <= d.capacity ? html`<p>${holders.length} of ${d.capacity} seats in use</p>` : "";
   const status = () => html`<aside class="status" aria-label="The machine now">
 <div><h2>Now</h2>${
-    d.current
-      ? html`<p class="name live">${nameText(d.current.name)}</p><p>since ${timeToday(d.current.since)}</p>${d.current.projects.length > 0 ? html`<p>${names(d.current.projects)}</p>` : ""}`
+    holders.length > 0
+      ? html`${seats}${holders.map((h) => html`<p class="name live">${nameText(h.name)}</p><p>since ${timeToday(h.since)}</p>${h.projects.length > 0 ? html`<p>${names(h.projects)}</p>` : ""}`)}`
       : html`<p>Nobody is using the machine.</p>`
   }</div>
 <div><h2>Next</h2>${
@@ -128,11 +131,15 @@ ${numbers}
         ? hoursTable("Project", d.byProject.map((p) => ({ label: p.name === null ? html`<span class="none">No project given</span>` : nameText(p.name), ms: p.busyMs })), { caption: `Machine time by project ${words}`, kind: "busy" })
         : "",
     ].filter((t) => t !== "");
+    // Also when the seats are back to one and the period holds turns from before.
+    const together = d.capacity > 1 || d.byPerson.reduce((sum, p) => sum + p.heldMs, 0) > d.use.heldMs;
     return html`<div class="week"><h3 id="week">Week of ${dayRange(from, to, tz, { month: "short", day: "numeric", year: sameYear(from) ? undefined : "numeric" })}</h3>
 ${previous || next ? html`<nav aria-label="Week">${link(previous, "Week before")}${link(next, "Week after")}</nav>` : ""}</div>
 ${weekTurns()}
 ${totals.length > 0 ? html`<div class="pair">${totals.map((t) => html`<div>${t}</div>`)}</div>` : ""}
-${d.byProject.length > 0 ? html`<p class="note">Machine time counts only while the model was working on an answer. Hours by person count the whole time that a person had the machine.</p>` : ""}`;
+${d.byProject.length > 0 ? html`<p class="note">Machine time counts only while the model was working on an answer. ${together ? "Answers to several people at the same time each count in full. " : ""}Hours by person count the whole time that a person had the machine.</p>` : ""}${
+      together && d.byPerson.length > 0 ? html`<p class="note">Several people can use the machine at the same time. The hours of use above count that time once, so the hours by person can add up to more.</p>` : ""
+    }`;
   };
 
   const enough = () => {

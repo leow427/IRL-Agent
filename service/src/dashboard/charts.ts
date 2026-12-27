@@ -96,7 +96,7 @@ ${bars("People each week", people, String, tips, { slots, low: true })}`,
   );
 }
 
-/** Held time by hour of the day, from midnight to midnight. */
+/** The machine's held time by hour of the day, from midnight to midnight. */
 export function hourChart(hours: number[]) {
   const times = busiestTimes(hours);
   const most = Math.max(...hours);
