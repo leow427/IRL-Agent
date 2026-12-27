@@ -8,6 +8,8 @@ import { rowTextWidth } from "../../src/view/table";
 import { followColumns, widthOf } from "../../src/view/width";
 
 const DEFAULTS = Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.default])) as Record<SettingKey, unknown>;
+/** The capacity as a service before the seats sends it. */
+const FIXED = (): SettingInfo => ({ ...setting("machine.capacity"), schema: { const: 1 } });
 /** The service's catalog, as the RPC carries it. */
 const catalog = (over: Partial<Record<SettingKey, unknown>> = {}): SettingInfo[] => JSON.parse(JSON.stringify(settingsCatalog({ ...DEFAULTS, ...over })));
 const setting = (key: SettingKey, value: unknown = DEFAULTS[key]) => catalog({ [key]: value }).find((s) => s.key === key)!;
@@ -29,9 +31,11 @@ test("values are written with their units, and a default is marked", () => {
   expect(formatSettingValue(setting("gateway.max_body_bytes"))).toBe("16,777,216 bytes (16 MiB)");
   expect(formatSettingValue(setting("gateway.max_body_bytes", 65536))).toBe("65,536 bytes (64 KiB)");
   expect(formatSettingValue(setting("notice.usage_rules_text", `First line.\n${"x".repeat(1228)}`))).toBe("1,240 characters: First line.");
-  expect(formatSettingValue(setting("machine.capacity"))).toBe("1 (fixed)");
+  expect(formatSettingValue(setting("machine.capacity", 4))).toBe("4");
+  expect(formatSettingValue(FIXED())).toBe("1 (fixed)");
   // O-3: a fixed value is not also marked as the default.
-  expect(view(catalog({}), null).row("machine.capacity")).toEndWith("  1 (fixed)");
+  expect(view([FIXED()]).row("machine.capacity")).toEndWith("  1 (fixed)");
+  expect(view(catalog()).row("machine.capacity")).toEndWith("  1 (default)");
 
   const v = view(catalog({ "booking.daily_cap_minutes": 240 }), "booking.daily_cap_minutes");
   expect(v.row("booking.daily_cap_minutes")).toBe("Daily booking cap  240 minutes");
@@ -50,7 +54,8 @@ test("the allowed range comes from the schema", () => {
   expect(allowedRange(setting("walk_up.booking_warning_minutes"))).toBe("Up to 3 values, each from 1 to 60 minutes. Write the largest first.");
   expect(allowedRange(setting("client.min_version"))).toBe("A version such as 0.3.0, or empty for none.");
   expect(allowedRange(setting("notice.recorded_text"))).toBe("Up to 4,000 characters.");
-  expect(allowedRange(setting("machine.capacity"))).toBe("Fixed at 1.");
+  expect(allowedRange(setting("machine.capacity"))).toBe("From 1 to 4.");
+  expect(allowedRange({ ...FIXED(), schema: { type: "number", const: 1 } })).toBe("Fixed at 1.");
   expect(allowedRange({ ...setting("machine.capacity"), schema: {} })).toBeNull();
 });
 

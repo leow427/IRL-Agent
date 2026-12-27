@@ -48,6 +48,7 @@ const minutesUntil = (iso: string, now: number) => Math.max(0, Math.ceil((Date.p
 /** The copy of every card (section 4.6 and the plan's card table). Countdowns drop out while the timers are paused. */
 export function cardText(card: CardInput, ctx: CardContext): CardText {
   const at = (iso: string) => formatLabTime(Date.parse(iso), ctx.tz, ctx.now);
+  const several = (ctx.rules?.capacity ?? 1) > 1;
   switch (card.type) {
     case "still_there": {
       const lines = [];
@@ -63,7 +64,7 @@ export function cardText(card: CardInput, ctx: CardContext): CardText {
         lines: [
           "Your agent paused. Its next request is waiting.",
           "Rejoin to wait for the machine again.",
-          ...(card.resumes ? ["It resumes once the machine is free for 5 minutes."] : []),
+          ...(card.resumes ? [`It resumes once ${several ? "a seat" : "the machine"} is free for 5 minutes.`] : []),
         ],
         buttons: ["Rejoin the queue", "Cancel the request"],
       };
@@ -73,7 +74,7 @@ export function cardText(card: CardInput, ctx: CardContext): CardText {
     }
     case "offer": {
       const within = card.expires_at ? `within ${formatCountdown(Date.parse(card.expires_at) - ctx.now)}` : "soon";
-      return { title: "The machine is yours to start", lines: [`Start ${within} or it passes to the next person.`], buttons: ["Start now"] };
+      return { title: `${several ? "A seat" : "The machine"} is yours to start`, lines: [`Start ${within} or it passes to the next person.`], buttons: ["Start now"] };
     }
     case "device_notice": {
       const d = card.device;

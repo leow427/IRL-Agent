@@ -224,3 +224,12 @@ test("an offer shows its card while the agent is paused, but not in a state of a
   // A request that waits is sent on the offer, so it needs no card.
   expect(activeCard(state({ hold: { mode: "waiting", count: 1 }, status: status({ machine: { phase: "offered", offer } }) }))).toBeNull();
 });
+
+test("S-21: with several seats the offer and the Rejoin card speak of a seat", () => {
+  const four = { ...ctx, rules: { ...RULES, capacity: 4 } };
+  expect(cardText({ type: "offer", expires_at: at(2 * MIN) }, four).title).toBe("A seat is yours to start");
+  expect(cardText({ type: "rejoin", resumes: true }, four).lines.at(-1)).toBe("It resumes once a seat is free for 5 minutes.");
+  const one = { ...ctx, rules: { ...RULES, capacity: 1 } };
+  expect(cardText({ type: "offer", expires_at: null }, one).title).toBe("The machine is yours to start");
+  expect(cardText({ type: "rejoin", resumes: true }, one).lines.at(-1)).toBe("It resumes once the machine is free for 5 minutes.");
+});

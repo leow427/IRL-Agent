@@ -6,7 +6,7 @@ import { STATUS_LINE_WIDTH, statusLine, waitLine } from "../../src/view/status-l
 import { formatCountdown, formatDay, formatLocalTime } from "../../src/view/time";
 import { cutName, fitLine, widthOf } from "../../src/view/width";
 import { startTestService } from "../support/service";
-import { at, MIN, NOW, state, status, TZ } from "../support/status-fixtures";
+import { at, holder, MIN, NOW, state, status, TZ } from "../support/status-fixtures";
 
 const IRL_UI = { modelIsIrl: true, modelLabel: "IRL" };
 const line = (s: ClientState, now = NOW) => statusLine(s, IRL_UI, now);
@@ -303,4 +303,62 @@ test("an offer shows in the line while the agent is paused, but not in a state o
   const offer = { to_you: true, display_name: "Person B", expires_at: at(2 * MIN) };
   expect(line(state({ hold, status: status({ machine: { phase: "offered", offer } }) }))).toBe("IRL · yours to start · 2:00 left to claim");
   expect(line(state({ hold, status: status({ machine: { phase: "unknown", offer } }) }))).toBe("IRL · paused · your turn ended · press Enter to rejoin");
+});
+
+/** Four seats, `n` of them held. */
+const seats = (n: number) => ({ capacity: 4, holders: ["Person A", "Person C", "Person D", "Person E"].slice(0, n).map((name) => holder(name)) });
+const nextAt = (start: string) => ({ id: 1, owner: { display_name: "Person A" }, yours: false, start_at: start, end_at: at(24 * 60 * MIN) });
+
+test("S-21: with several seats the line counts the seats in use, and names nobody as the one who has the machine", () => {
+  const until = { free_at: at(75 * MIN), free_at_may_move: true };
+  const reserved = { booking_id: 1, owner: { display_name: "Person A" }, yours: false, no_show_at: null, end_at: at(75 * MIN) };
+  const own = (kind: "walk_up" | "booked", end: string | null, n: number) => ({ ...mine(kind, end), machine: { ...mine(kind, end).machine, ...seats(n) } });
+  const cases: Array<[Parameters<typeof status>[0], string]> = [
+    [{ machine: seats(2) }, "IRL · free · 2 of 4 seats in use"],
+    [{ machine: seats(0), next_booking: nextAt(at(15 * MIN)) }, "IRL · free · 0 of 4 seats in use · next booking 2:00 PM"],
+    [{ machine: seats(2), next_booking: nextAt("2026-12-18T20:00:00Z") }, "IRL · free · 2 of 4 seats in use · next booking Fri 18, 2:00 PM"],
+    [{ machine: { ...held(until), ...seats(4) } }, "IRL · all 4 seats in use until 3:00 PM or later"],
+    [{ machine: { ...held(until), ...seats(4) }, queue: waiting(["Person B"], true) }, "IRL · all 4 seats in use until 3:00 PM or later · you're 1st in line"],
+    // A seat that is kept for someone is taken, and not in use.
+    [{ machine: { ...held(until), ...seats(3) } }, "IRL · all 4 seats taken until 3:00 PM or later"],
+    [{ machine: { phase: "reserved", reserved, free_at: at(75 * MIN), ...seats(3) } }, "IRL · all 4 seats taken until 3:00 PM"],
+    [{ machine: { phase: "offered", offer: { to_you: false, display_name: "Person A", expires_at: null }, ...seats(3) }, queue: { entries: [], your_position: 2 } }, "IRL · a seat is offered to Person A · you're 2nd in line"],
+    [{ machine: { phase: "handover", handover_until: at(4_200), ...seats(3) } }, "IRL · a seat is changing hands · ready in 5 s · 3 of 4 seats in use"],
+    [own("booked", at(75 * MIN), 3), "IRL · yours, booked until 3:00 PM · 3 of 4 seats in use"],
+    [own("walk_up", null, 1), "IRL · yours · nobody waiting · 1 of 4 seats in use"],
+    [{ ...own("walk_up", at(15 * MIN), 3), next_booking: nextAt(at(15 * MIN)) }, "IRL · yours until 2:00 PM · booked next · 3 of 4 seats in use"],
+    [{ machine: { phase: "maintenance", ...seats(0) } }, "IRL · maintenance"],
+  ];
+  for (const [over, expected] of cases) {
+    expect(line(withStatus(over))).toBe(expected);
+    expect(widthOf(expected)).toBeLessThanOrEqual(STATUS_LINE_WIDTH);
+  }
+  // One seat, named by the service: the lines of before.
+  const one = { capacity: 1, holders: [holder("Person A")] };
+  expect(line(withStatus({ machine: { ...held(until), ...one } }))).toBe("IRL · in use by Person A until 3:00 PM or later");
+  expect(line(withStatus({ machine: { capacity: 1, holders: [] } }))).toBe("IRL · free · nothing booked");
+});
+
+test("S-21: only the holder whose turn a waiting person limits is told the time left", () => {
+  const turn = (limit: string | null, ends: string | null = null) => {
+    const m = mine("walk_up", ends);
+    return line(withStatus({ machine: { ...m.machine, free_at: limit ?? ends, ...seats(4) }, your_turn: { ...m.your_turn, limit_at: limit }, queue: waiting(["Person F"]) }));
+  };
+  expect(turn(at(5 * MIN))).toBe("IRL · yours · 1 person waiting, 5:00 left · 4 of 4 seats in use");
+  expect(turn(null)).toBe("IRL · yours · 1 person waiting · 4 of 4 seats in use");
+  expect(turn(null, at(15 * MIN))).toBe("IRL · yours until 2:00 PM · maintenance next · 4 of 4 seats in use");
+});
+
+test("S-21: the seats and the next booking leave room for the alerts and for the place in line of `irl run`", () => {
+  const admin = (over: Parameters<typeof status>[0]) =>
+    line(state({ account: { userId: 2, displayName: "Person B", role: "admin", limitedUntil: null }, status: status({ ...over, alerts: 12 }) }));
+  const fri = "2026-12-18T20:00:00Z";
+  const own = { ...mine("walk_up", fri), machine: { ...mine("walk_up", fri).machine, ...seats(3) } };
+  expect(line(withStatus(own))).toBe("IRL · yours until Fri 18, 2:00 PM · maintenance next · 3 of 4 seats in use");
+  expect(admin(own)).toBe("IRL · yours until Fri 18, 2:00 PM · maintenance next · 12 alerts");
+  expect(admin({ machine: seats(2), next_booking: nextAt(at(15 * MIN)) })).toBe("IRL · free · 2 of 4 seats in use · next booking 2:00 PM · 12 alerts");
+  const waits = (machine: Partial<StatusResponse["machine"]>) =>
+    waitLine(state({ hold: { mode: "waiting", count: 1 }, status: status({ machine, queue: waiting(["Person B"], true) }) }), NOW);
+  expect(waits({ ...held({ free_at: at(15 * MIN), free_at_may_move: true }), ...seats(4) })).toBe("IRL · all 4 seats in use until 2:00 PM or later · you're 1st in line");
+  expect(waits({ phase: "handover", handover_until: at(40_000), ...seats(3) })).toBe("IRL · a seat is changing hands · ready in 40 s · you're 1st in line");
 });

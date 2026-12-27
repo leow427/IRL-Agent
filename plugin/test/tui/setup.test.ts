@@ -13,7 +13,7 @@ import type { BookingInfo } from "../../src/core/replies";
 import { labDay, labInstant } from "../../src/view/time";
 import { widthOf } from "../../src/view/width";
 import { terminal } from "../support/jsx";
-import { at, booking, MIN, NOW, state, status } from "../support/status-fixtures";
+import { at, booking, holder, MIN, NOW, state, status } from "../support/status-fixtures";
 import { usage as usageFixture } from "../support/usage-fixture";
 
 // OpenCode's runtime modules are not installed (PA-101): the TUI part's `define` calls return their argument.
@@ -3620,6 +3620,47 @@ test("Bookings: e asks about the holder it has just read, and ends that turn onl
   await until(() => count(d, "admin_bookings") === reads + 1);
   expect(changes()).toEqual([{ op: "admin_end_turn", input: { user_id: 2, turn_id: 4 } }]);
   expect(d.shown.toasts.at(-1)).toEqual({ message: GONE.message, variant: "error" });
+  d.cleanup();
+});
+
+test("Bookings: with several open turns e asks which one first, and ends the turn picked", async () => {
+  const TURN_OF_B = { ...TURN_OF_C, id: 5, holder_user_id: 2, holder_display_name: "Person B", kind: "booked" };
+  let turns = [TURN_OF_C, TURN_OF_B];
+  const { d, press, text, question, yes, changes } = await withAdminBookings((op) =>
+    op === "admin_current_turn" ? { ok: true, output: { turn: turns[0], turns, now: at(0), time_zone: LAB } } : undefined,
+  );
+  const holders = [holder("Person C", { started_at: at(-HOUR) }), holder("Person B", { kind: "booked" })];
+  d.send(state({ account: ADMIN_B, status: status({ machine: { capacity: 4, holders } }) }));
+  await until(() => text().includes("Now: 2 of 4 seats in use: Person C,"));
+  press("end_turn", "e");
+  await until(() => d.shown.selects.length === 1);
+  const select = d.shown.selects[0] as { title: string; options: Array<{ title: string; value: unknown }> };
+  expect([select.title, ...select.options.map((o) => o.title)]).toEqual(["End which turn?", "Person C, walk-up turn since 12:45 PM", "Person B, booked turn since 12:45 PM"]);
+  // Closing the select ends nothing.
+  d.escape();
+  await settle();
+  expect([titles(d), changes()]).toEqual([[], []]);
+  press("end_turn", "e");
+  await until(() => d.shown.selects.length === 2);
+  d.pick((d.shown.selects[1] as typeof select).options[1]!.value);
+  await until(() => titles(d).length === 1);
+  expect(asked(question())).toStartWith("End Person B's booked turn");
+  expect(asked(question())).toContain("their seat passes on");
+  yes();
+  await until(() => changes().length === 1);
+  expect(changes()).toEqual([{ op: "admin_end_turn", input: { user_id: 2, turn_id: 5 } }]);
+  await settle();
+  // One open turn: straight to the question.
+  turns = [TURN_OF_B];
+  press("end_turn", "e");
+  await until(() => titles(d).length === 2);
+  expect(d.shown.selects).toHaveLength(2);
+  // The other questions follow the seats too.
+  d.escape();
+  await settle();
+  press("mode", "m");
+  await until(() => titles(d).length === 3);
+  expect(asked(question())).toContain("Every current turn ends");
   d.cleanup();
 });
 

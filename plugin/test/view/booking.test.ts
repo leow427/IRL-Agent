@@ -230,3 +230,32 @@ test("PA-423: a booking in a state of a later release is listed, takes its time 
   const first = (bookings: typeof own.bookings) => local(bookingChoices(NOW, TZ, RULES, OWN, { ...CAL, bookings }).starts("2026-12-14")[0]!);
   expect([first([]), first([odd])]).toEqual(["2:15 PM", "2:45 PM"]);
 });
+
+test("S-21: a time is offered while fewer people than there are seats have booked it, and never over an own booking or maintenance", () => {
+  const three = ["2026-12-14T21:00:00Z", "2026-12-14T22:00:00Z"] as const;
+  const others = (n: number) => ["Person A", "Person C", "Person D", "Person E"].slice(0, n).map((name, i) => booking(i + 1, name, ...three));
+  const today = (bookings: typeof CAL.bookings, capacity?: number, blocks = CAL.blocks) => {
+    const c = bookingChoices(NOW, TZ, { ...RULES, capacity }, OWN, { ...CAL, bookings, blocks });
+    return { starts: c.starts("2026-12-14").map(local), ends: c.ends(Date.parse("2026-12-14T20:30:00Z")).map(local) };
+  };
+  expect(today(others(3), 4).starts).toContain("3:00 PM");
+  expect(today(others(3), 4).ends.at(-1)).toBe("3:30 PM");
+  expect(today(others(4), 4).starts).not.toContain("3:00 PM");
+  expect(today(others(4), 4).ends.at(-1)).toBe("3:00 PM");
+  expect(today([booking(1, "Person B", ...three, { yours: true })], 4).starts).not.toContain("3:00 PM");
+  expect(today([], 4, [{ id: 1, start_at: three[0], end_at: three[1] }]).starts).not.toContain("3:00 PM");
+  // One person after the other takes one seat.
+  const inTurn = [booking(1, "Person A", three[0], "2026-12-14T21:30:00Z"), booking(2, "Person C", "2026-12-14T21:30:00Z", three[1])];
+  expect(today(inTurn, 2).starts).toEqual(expect.arrayContaining(["3:00 PM", "3:15 PM", "3:30 PM", "3:45 PM"]));
+  for (const capacity of [1, undefined]) expect(today(others(1), capacity).starts).not.toContain("3:00 PM");
+});
+
+test("S-21: /extend says that every seat is booked, and names no one, when several people have the time", () => {
+  const end = Date.parse("2026-12-14T20:00:00Z");
+  const next = (id: number, name: string, over = {}) => booking(id, name, "2026-12-14T20:00:00Z", "2026-12-14T21:00:00Z", over);
+  const why = (bookings: typeof CAL.bookings, left = HOUR) => cannotExtend(end, () => left, { ...CAL, blocks: [], bookings, rules: { ...RULES, capacity: 2 } });
+  expect(why([next(1, "Person A"), next(2, "Person C")])).toBe("Your booking cannot be extended: all 2 seats are booked after it.");
+  expect(why([next(1, "Person A"), next(2, "Person B", { yours: true })])).toBe("Your booking cannot be extended: your next booking comes right after it.");
+  // One other booking leaves a seat, so it is not the reason.
+  expect(why([next(1, "Person A")], 0)).toBe("Your booking cannot be extended: you have no time left to book on Mon 14.");
+});

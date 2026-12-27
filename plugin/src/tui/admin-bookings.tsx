@@ -18,6 +18,7 @@ import {
   maintenanceConfirm,
   overlapping,
   removeBlockConfirm,
+  turnTitle,
 } from "../view/admin-bookings";
 import { createListActions } from "./admin-actions";
 import { adminListScreen, type ListAction, type ListCtx, read } from "./admin-list";
@@ -26,8 +27,8 @@ import type { Choice } from "./choice";
 import type { IrlClient } from "./client";
 import { modal } from "./screen";
 
-type Turn = AdminCurrentTurnResponse["turn"];
-type Data = { week: number; from: number; to: number; tz: string; now: number; turn: Turn; bookings: AdminBooking[]; maintenance: MaintenanceResponse; names: Map<number, string> };
+type Turn = NonNullable<AdminCurrentTurnResponse["turn"]>;
+type Data = { week: number; from: number; to: number; tz: string; now: number; turns: Turn[]; bookings: AdminBooking[]; maintenance: MaintenanceResponse; names: Map<number, string> };
 type Ctx = ListCtx<Data, BookingKey>;
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -35,11 +36,13 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const notLive = (b: AdminBooking | undefined) => (b?.state === "unknown" ? COPY.stateUnknown : COPY.over);
 /** The people's names as `accountNames` tells them apart. */
 const namedBookings = (list: AdminBooking[], names: Map<number, string>) => list.map((b) => ({ ...b, owner: { display_name: names.get(b.owner_user_id) ?? b.owner.display_name } }));
-const namedTurn = (t: Turn, names: Map<number, string>): Turn => t && { ...t, holder_display_name: names.get(t.holder_user_id) ?? t.holder_display_name };
+/** Every open turn. A service before the seats sends only `turn`. */
+const namedTurns = ({ turn, turns = turn ? [turn] : [] }: AdminCurrentTurnResponse, names: Map<number, string>): Turn[] =>
+  turns.map((t) => ({ ...t, holder_display_name: names.get(t.holder_user_id) ?? t.holder_display_name }));
 
 /**
  * The Bookings screen of `/admin` (section 10.2): 9 days of bookings from yesterday and the maintenance blocks, `[` and
- * `]` for another week, `x` to cancel a booking or remove a block, `e` to end the current turn, `m` for maintenance mode
+ * `]` for another week, `x` to cancel a booking or remove a block, `e` to end an open turn, `m` for maintenance mode
  * and `b` to block out time. The days and the choices follow the time the service gives with each read, since a status
  * is as old as the last change. Call it from the top level of setup.
  */
@@ -48,7 +51,10 @@ export function createAdminBookingsScreen(ctx: Plugin.Context, irl: IrlClient, c
   /** The weeks from this one to the days asked for. */
   let week = 0;
 
-  /** The current turn and the service's time, or null after saying why not or when the account changed. */
+  /** The status can be missing, so several open turns say it too. */
+  const several = (turns: Turn[]) => (state()?.status?.machine.capacity ?? 1) > 1 || turns.length > 1;
+
+  /** The open turns and the service's time, or null after saying why not or when the account changed. */
   async function currentTurn(c: Ctx): Promise<AdminCurrentTurnResponse | null> {
     const r = await read(irl, "admin_current_turn", {});
     if (scope.account() !== c.at) return null;
@@ -77,14 +83,17 @@ export function createAdminBookingsScreen(ctx: Plugin.Context, irl: IrlClient, c
   async function endTurn(c: Ctx): Promise<void> {
     const r = await currentTurn(c);
     if (r === null) return;
-    const turn = namedTurn(r.turn, c.data.names);
-    if (turn === null) return ctx.ui.toast.show({ message: COPY.noTurn, variant: "info" });
-    if (await confirmed(c, COPY.endTitle, endTurnConfirm(turn, r.time_zone, Date.parse(r.now)), COPY.endButtons)) await change(c, "admin_end_turn", { user_id: c.at, turn_id: turn.id });
+    const turns = namedTurns(r, c.data.names);
+    if (turns.length === 0) return ctx.ui.toast.show({ message: COPY.noTurn, variant: "info" });
+    const now = Date.parse(r.now);
+    const turn = turns.length === 1 ? turns[0]! : await pick(c, COPY.endWhich, turns.map((t) => ({ title: turnTitle(t, r.time_zone, now), value: t })));
+    if (turn === undefined) return;
+    if (await confirmed(c, COPY.endTitle, endTurnConfirm(turn, r.time_zone, now, several(turns)), COPY.endButtons)) await change(c, "admin_end_turn", { user_id: c.at, turn_id: turn.id });
   }
 
   async function switchMode(c: Ctx): Promise<void> {
     const on = !c.data.maintenance.mode;
-    if (await confirmed(c, COPY.modeTitle, maintenanceConfirm(on), COPY.modeButtons(on))) await change(c, "admin_set_maintenance_mode", { user_id: c.at, on });
+    if (await confirmed(c, COPY.modeTitle, maintenanceConfirm(on, several(c.data.turns)), COPY.modeButtons(on))) await change(c, "admin_set_maintenance_mode", { user_id: c.at, on });
   }
 
   /** The option picked, or undefined when the select was closed, another dialog is open, the admin left the list or the account changed. */
@@ -112,7 +121,7 @@ export function createAdminBookingsScreen(ctx: Plugin.Context, irl: IrlClient, c
     if (scope.account() !== c.at) return;
     if (!list.ok) return c.say(list.message);
     const overlaps = overlapping(namedBookings(list.value.bookings, c.data.names), from, end);
-    if (!(await confirmed(c, COPY.blockTitle, blockConfirm(start, end, overlaps, r.time_zone), COPY.blockButtons))) return;
+    if (!(await confirmed(c, COPY.blockTitle, blockConfirm(start, end, overlaps, r.time_zone, several(namedTurns(r, c.data.names))), COPY.blockButtons))) return;
     const done = await change(c, "admin_add_block", { user_id: c.at, start_at: start === "now" ? start : iso(start), end_at: iso(end) });
     if (done !== null) ctx.ui.toast.show({ message: blockCreatedToast(done.cancelled_booking_ids.length), variant: "success" });
   }
@@ -136,7 +145,7 @@ export function createAdminBookingsScreen(ctx: Plugin.Context, irl: IrlClient, c
       const asked = week;
       const current = await read(irl, "admin_current_turn", {});
       if (!current.ok) return current;
-      const { turn, time_zone: tz } = current.value;
+      const { time_zone: tz } = current.value;
       const now = Date.parse(current.value.now);
       const { from, to } = bookingWindow(now, tz, asked);
       const [bookings, maintenance, users] = await Promise.all([
@@ -148,7 +157,7 @@ export function createAdminBookingsScreen(ctx: Plugin.Context, irl: IrlClient, c
       if (!maintenance.ok) return maintenance;
       if (!users.ok) return users;
       const names = accountNames(users.value.users.map((u) => [u.id, u.display_name]), BOOKING_NAME_WIDTH);
-      const value = { week: asked, from, to, tz, now, turn: namedTurn(turn, names), bookings: namedBookings(bookings.value.bookings, names), maintenance: maintenance.value, names };
+      const value = { week: asked, from, to, tz, now, turns: namedTurns(current.value, names), bookings: namedBookings(bookings.value.bookings, names), maintenance: maintenance.value, names };
       return { ok: true, value };
     },
     view: (data) => {
