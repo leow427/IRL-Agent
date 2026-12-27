@@ -1,0 +1,8 @@
+Wow, that looks like a real product. I went through it with a friend who knows electronics before ordering, and we found some things:
+
+- The LEDs are the wrong way round compared to the outline. The flat side printed on the board is on the + side, but the flat side of an LED is the minus leg. Check which pad is the cathode in KiCad's footprint.
+- Why is there a 10k resistor from pin 5 to ground? My friend says that changes when the 555 switches, so your blink speed isn't right anymore. Check that and do what the datasheet recommends for that pin.
+- Some labels are hard to match to a part. NE555 is far away from the chip, "J1R2" runs together, and the 470 for R5 looks like it belongs to the LED. A beginner has to see right away which value goes where.
+- The antenna is cut off and both holes are on the right side. Make it look more like a robot, with a mouth, and everything nice and symmetric.
+
+Check the whole circuit pin by pin again from the finished board file, not from your script. Then update the gerbers and bom.csv.

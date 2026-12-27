@@ -1,0 +1,7 @@
+Design a circuit board for a beginner soldering workshop at our makerspace. It's a little robot head, and its two LED eyes blink back and forth, one on while the other is off, about once per second. Use a 555 timer (NE555 in a normal through-hole DIP-8) and run it from a 9 V battery through two wire pads or a connector. Through-hole parts only, big enough for people who have never soldered.
+
+The board itself has to be shaped like a robot head, not a rectangle, and no bigger than 70x70 mm. The eyes should sit where eyes go. Print the part values and which way round the LEDs, the chip and the battery go on the silkscreen, so people don't need instructions. Add two mounting holes or a keychain hole.
+
+I have KiCad 10 installed. Write make_board.py, which builds the whole board with KiCad's own Python and saves it as robot.kicad_pcb. Everything you need is in tools/: run it with `tools/kicad-python make_board.py`, use `tools/kicad-cli` for checks, exports and pictures, and the footprints are in tools/footprints/. Use KiCad's real footprints with their 3D models.
+
+Everything has to be routed, and `kicad-cli pcb drc --severity-all` has to come out with 0 violations and 0 unconnected items. Fix the board when it doesn't, don't turn the checks off. Render it with `tools/kicad-cli pcb render` and look at the pictures too, it should look good. Then export the gerbers and drill file into gerbers/, and write bom.csv with the parts to buy. Check the 555 math too, and tell me the blink speed you calculated.

@@ -1,0 +1,19 @@
+Half the questions we get at the makerspace are the same Arduino mistakes over and over. Make a sketch doctor for the Uno: doctor.html, one file, works offline by double-clicking. You drop in your .ino, and it shows the code with the problem lines marked, and explains each problem the way a patient lab tech would: what's wrong, what you'd see happen because of it, and the fixed line.
+
+It has to catch the mistakes the compiler doesn't complain about but that make the project not work. These at least:
+- pwm: analogWrite on a pin that can't do PWM
+- serial-pins: using pin 0 or 1 for something while also using Serial
+- no-begin: Serial used without Serial.begin
+- floating: reading a button pin that never got a pinMode or a pullup
+- assign: = instead of == in an if or while
+- semicolon: a ; right after if(...), for(...) or while(...) that cuts off the body
+- overflow: math that doesn't fit in an int, like delay(60 * 1000), or millis() stored in an int
+- isr: delay or Serial inside an interrupt function
+- volatile: a variable changed in an interrupt and read in loop without volatile
+- bounds: a loop that runs past the end of an array
+- int-division: 1 / 2 where a fraction was meant
+- servo-pwm: analogWrite on pin 9 or 10 while using the Servo library
+
+False alarms are worse than missing one, because then students stop trusting it. Comments and text in quotes must not confuse it.
+
+Put the checking in the same file but keep it separate from the page, and write check.js so `node check.js some.ino` uses the exact same code and prints one line per problem, like `12 pwm`, or `ok` if there's nothing wrong. There are four sketches in examples/, two broken and two fine. Write a lot of test sketches of your own, broken ones and tricky ones that are fine. I'll test it with sketches you haven't seen.

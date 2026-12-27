@@ -1,0 +1,5 @@
+This is a sketch I made of a hook to hang my headset on the wall. Turn it into something I can print. Write make_hook.py in plain Python, no libraries, with the sizes at the top, that makes hook.stl in mm, lying the way it should be printed so it doesn't need supports and the hook doesn't snap off.
+
+Read every measurement off the sketch and list them for me first, so I can check you read them right. If something is missing or doesn't add up, say what you assumed. Then check the finished STL itself: it has to be watertight, and every size measured from the STL has to match the sketch, including where the holes are.
+
+Also make hook.html, one file that works offline, where I can turn the part around and see the measurements on it.

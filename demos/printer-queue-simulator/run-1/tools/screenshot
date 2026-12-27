@@ -1,0 +1,4 @@
+#!/bin/sh
+# tools/screenshot PAGE.html OUT.png [width] [height] : opens the page in headless Google Chrome (with WebGL) and saves a picture after 3 seconds
+P=$(cd "$(dirname "$1")" && pwd)/$(basename "${1%%#*}"); case "$1" in *#*) H="#${1#*#}";; esac
+exec "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --user-data-dir="$(mktemp -d)" --no-first-run --use-angle=swiftshader --enable-unsafe-swiftshader --hide-scrollbars --virtual-time-budget=3000 --window-size=${3:-1280},${4:-720} --screenshot="$2" "file://${P%%#*}$H" 2>/dev/null

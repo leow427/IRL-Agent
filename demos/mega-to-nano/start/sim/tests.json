@@ -1,0 +1,4 @@
+{
+ "talking": { "seconds": 14, "commands": [[0.3, "help"], [1.3, "status"], [2.3, "list"], [3.3, "json"], [4.3, "history"], [5.3, "use petg"], [6.3, "temp 61.5"], [7.3, "save"], [8.3, "use tpu"], [9.3, "load"], [10.3, "blah"], [11.3, "temp 12"], [12.3, "status"]] },
+ "normal": { "seconds": 75, "humidity": 31, "dry": 0.02, "commands": [[0.8, "start"], [1.8, "log on"], [32.3, "status"], [45.3, "log off"], [62.3, "history"], [66.3, "json"], [70.3, "stop"]] }
+}

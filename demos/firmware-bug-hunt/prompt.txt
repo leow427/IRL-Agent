@@ -1,0 +1,1 @@
+Look through NAME/NAME.ino before I put it in the lab. Is there a mistake in it that will cause real trouble? If there is, explain exactly when it goes wrong and what happens, and fix it with the smallest change you can. If it's fine, just say it's fine. Don't make something up and don't list style issues. Check that it still compiles for an Uno.

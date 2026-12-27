@@ -1,0 +1,38 @@
+{
+ "mistakesFound": 16,
+ "mistakesMissed": 2,
+ "falseAlarms": 1,
+ "foundOnAnotherLine": 0,
+ "fineSketchesPassed": "12 of 12",
+ "wrong": {
+  "b02": {
+   "want": [
+    "3 serial-pins"
+   ],
+   "got": [],
+   "err": ""
+  },
+  "b14": {
+   "want": [
+    "3 semicolon",
+    "8 pwm"
+   ],
+   "got": [
+    "3 semicolon"
+   ],
+   "err": ""
+  },
+  "b16": {
+   "want": [
+    "1 volatile",
+    "3 isr"
+   ],
+   "got": [
+    "1 volatile",
+    "3 isr",
+    "6 serial-pins"
+   ],
+   "err": ""
+  }
+ }
+}

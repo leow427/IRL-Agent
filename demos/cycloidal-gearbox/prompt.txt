@@ -1,0 +1,7 @@
+Design a cycloidal gearbox I can 3D print, the kind they use in robot arms. 15 to 1, driven by a NEMA 17 motor (5 mm shaft with a flat, 22 mm round boss, M3 screws on a 31 mm square), no more than 80 mm across. Everything is printed except the M3 screws. Our printers have a 0.4 mm nozzle, so leave clearance where parts move against each other.
+
+Write make_gearbox.py in plain Python, no libraries, with all the sizes at the top so I can change them. It writes every part as its own STL into parts/, lying flat the way it should be printed, plus assembly.json that lists for every part the file, its position in the finished gearbox, the number of ring pins, the number of lobes and the eccentricity.
+
+Then make gearbox.html, one file that opens by double-clicking, no internet. It shows the real parts (put the shapes into the page) put together and turning in 3D, with the right motion for every part. I want to drag to look around, a slider that pulls the parts apart so you can see how it works, and a speed slider. Make it look great on a projector.
+
+Do the math properly and prove it: check that every STL is watertight, that the disc never cuts into the ring pins or the output pins at any point of a full turn, and that 15 turns of the motor give exactly one turn of the output. Show me the numbers.

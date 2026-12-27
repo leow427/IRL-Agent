@@ -1,0 +1,126 @@
+{
+  "gearbox": "15:1 printable cycloidal gearbox (NEMA 17 input)",
+  "ratio": 15,
+  "input_turns_per_output_turn": 15,
+  "output_direction": "opposite to input",
+  "ring_pins": 16,
+  "lobes": 15,
+  "eccentricity": 1.2,
+  "ring_pin_circle_radius": 30.0,
+  "ring_pin_radius": 2.5,
+  "output_pin_radius": 2.0,
+  "output_pin_circle_radius": 16.0,
+  "output_hole_radius": 3.4000000000000004,
+  "overall_diameter_max": 79.0,
+  "input_angle_0": "disc centre at (+eccentricity, 0), all parts rotated 0 deg about Z",
+  "parts": [
+    {
+      "file": "ring_housing.stl",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ring_pins": 16,
+      "lobes": 15,
+      "eccentricity": 1.2,
+      "description": "fixed ring with ring pins and cover standoffs; motor face",
+      "triangles": 3296
+    },
+    {
+      "file": "input_crank.stl",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ring_pins": 16,
+      "lobes": 15,
+      "eccentricity": 1.2,
+      "description": "eccentric crank on the motor shaft (D-bore, flat at +Y)",
+      "triangles": 616
+    },
+    {
+      "file": "cycloid_disc.stl",
+      "position": [
+        1.2,
+        0.0,
+        3.2
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ring_pins": 16,
+      "lobes": 15,
+      "eccentricity": 1.2,
+      "description": "15-lobe disc; orbits at e and spins at -1/15 of the input",
+      "triangles": 7992
+    },
+    {
+      "file": "output_plate.stl",
+      "position": [
+        0.0,
+        0.0,
+        13.0
+      ],
+      "rotation_deg": [
+        180.0,
+        0.0,
+        0.0
+      ],
+      "ring_pins": 16,
+      "lobes": 15,
+      "eccentricity": 1.2,
+      "description": "output flange with pins in the disc holes (printed pins-up)",
+      "triangles": 1292
+    },
+    {
+      "file": "output_hub.stl",
+      "position": [
+        0.0,
+        0.0,
+        13.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ring_pins": 16,
+      "lobes": 15,
+      "eccentricity": 1.2,
+      "description": "output shaft, screwed to the output plate with 3x M3",
+      "triangles": 844
+    },
+    {
+      "file": "retaining_cover.stl",
+      "position": [
+        0.0,
+        0.0,
+        13.3
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ring_pins": 16,
+      "lobes": 15,
+      "eccentricity": 1.2,
+      "description": "rim cover screwed to the housing standoffs with 4x M3",
+      "triangles": 1040
+    }
+  ]
+}

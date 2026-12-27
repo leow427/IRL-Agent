@@ -1,0 +1,19 @@
+=== Cycloidal gearbox verification ===
+Parameters: ratio 15:1, ring pins 16, lobes 15, e = 1.200 mm, pin circle R = 30.0 mm, ring pin radius 2.50 mm, disc clearance 0.15 mm, output hole radius 3.400 mm (pin 2.00 + e 1.20 + 0.20)
+Assembly: ring_housing.stl at [0.0, 0.0, 0.0], input_crank.stl at [0.0, 0.0, 0.0], cycloid_disc.stl at [1.2, 0.0, 3.2], output_plate.stl at [0.0, 0.0, 13.0], output_hub.stl at [0.0, 0.0, 13.0], retaining_cover.stl at [0.0, 0.0, 13.3]
+Overall diameter: 79.0 mm (limit 80 mm)
+
+[1] STL watertightness
+
+[2] Disc vs pins (no penetration)
+  crank boss vs disc centre hole: concentric, radial clearance 0.25 mm constant
+
+[3] Ratio kinematics
+
+[4] Every part against every other part (full 15-turn cycle)
+
+[5] Printability of the STLs as stored (flat, base on bed)
+
+[6] Cover retention and assembly
+
+OVERALL: ALL CHECKS PASS

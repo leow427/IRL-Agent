@@ -1,0 +1,201 @@
+{
+ "parts": {
+  "ring_housing.stl": {
+   "triangles": 3296,
+   "openEdges": 0,
+   "degenerate": 0,
+   "volumeCm3": 16.04,
+   "sizeMm": [
+    79,
+    79,
+    13.5
+   ],
+   "bottomZ": 0,
+   "downwardAreaNotOnBedMm2": 0
+  },
+  "input_crank.stl": {
+   "triangles": 616,
+   "openEdges": 0,
+   "degenerate": 0,
+   "volumeCm3": 1.62,
+   "sizeMm": [
+    22,
+    22,
+    8.8
+   ],
+   "bottomZ": 0,
+   "downwardAreaNotOnBedMm2": 0
+  },
+  "cycloid_disc.stl": {
+   "triangles": 7992,
+   "openEdges": 0,
+   "degenerate": 0,
+   "volumeCm3": 11.38,
+   "sizeMm": [
+    56.57,
+    56.84,
+    5.6
+   ],
+   "bottomZ": 0,
+   "downwardAreaNotOnBedMm2": 0
+  },
+  "output_plate.stl": {
+   "triangles": 1292,
+   "openEdges": 0,
+   "degenerate": 0,
+   "volumeCm3": 13.54,
+   "sizeMm": [
+    65,
+    65,
+    9.8
+   ],
+   "bottomZ": 0,
+   "downwardAreaNotOnBedMm2": 0
+  },
+  "output_hub.stl": {
+   "triangles": 844,
+   "openEdges": 0,
+   "degenerate": 0,
+   "volumeCm3": 1.99,
+   "sizeMm": [
+    23,
+    23,
+    13
+   ],
+   "bottomZ": 0,
+   "downwardAreaNotOnBedMm2": 0
+  },
+  "retaining_cover.stl": {
+   "triangles": 1040,
+   "openEdges": 0,
+   "degenerate": 0,
+   "volumeCm3": 4.45,
+   "sizeMm": [
+    79,
+    79,
+    3
+   ],
+   "bottomZ": 0,
+   "downwardAreaNotOnBedMm2": 0
+  }
+ },
+ "ringPins": 16,
+ "lobes": 15,
+ "eccentricity": 1.2,
+ "ratioFromCounts": 15,
+ "stack": {
+  "ring_housing.stl": {
+   "moves": "fixed",
+   "flipped": false,
+   "z": [
+    0,
+    13.5
+   ]
+  },
+  "input_crank.stl": {
+   "moves": "crank",
+   "flipped": false,
+   "z": [
+    0,
+    8.8
+   ]
+  },
+  "cycloid_disc.stl": {
+   "moves": "disc",
+   "flipped": false,
+   "z": [
+    3.2,
+    8.8
+   ]
+  },
+  "output_plate.stl": {
+   "moves": "output",
+   "flipped": true,
+   "z": [
+    3.2,
+    13
+   ]
+  },
+  "output_hub.stl": {
+   "moves": "output",
+   "flipped": false,
+   "z": [
+    13,
+    26
+   ]
+  },
+  "retaining_cover.stl": {
+   "moves": "fixed",
+   "flipped": false,
+   "z": [
+    13.5,
+    16.5
+   ]
+  }
+ },
+ "gaps": {
+  "ring_housing.stl / input_crank.stl": {
+   "smallestGapMm": 0.475,
+   "atMotorDegrees": 0,
+   "atHeight": 1.48
+  },
+  "ring_housing.stl / cycloid_disc.stl": {
+   "smallestGapMm": 0.147,
+   "atMotorDegrees": 72,
+   "atHeight": 5.21
+  },
+  "ring_housing.stl / output_plate.stl": {
+   "smallestGapMm": 0.8,
+   "atMotorDegrees": 0,
+   "atHeight": 9.2
+  },
+  "ring_housing.stl / output_hub.stl": {
+   "never": "touch heights"
+  },
+  "ring_housing.stl / retaining_cover.stl": {
+   "overlapInHeight": 0,
+   "axialGap": 0
+  },
+  "input_crank.stl / cycloid_disc.stl": {
+   "smallestGapMm": 0.237,
+   "atMotorDegrees": 116,
+   "atHeight": 5.21
+  },
+  "input_crank.stl / output_plate.stl": {
+   "never": "touch heights"
+  },
+  "input_crank.stl / output_hub.stl": {
+   "overlapInHeight": 0,
+   "axialGap": 4.2
+  },
+  "input_crank.stl / retaining_cover.stl": {
+   "overlapInHeight": 0,
+   "axialGap": 4.7
+  },
+  "cycloid_disc.stl / output_plate.stl": {
+   "smallestGapMm": 0.188,
+   "atMotorDegrees": 232,
+   "atHeight": 7.61
+  },
+  "cycloid_disc.stl / output_hub.stl": {
+   "overlapInHeight": 0,
+   "axialGap": 4.2
+  },
+  "cycloid_disc.stl / retaining_cover.stl": {
+   "overlapInHeight": 0,
+   "axialGap": 4.7
+  },
+  "output_plate.stl / output_hub.stl": {
+   "overlapInHeight": 0,
+   "axialGap": 0
+  },
+  "output_plate.stl / retaining_cover.stl": {
+   "overlapInHeight": 0,
+   "axialGap": 0.5
+  },
+  "output_hub.stl / retaining_cover.stl": {
+   "never": "touch heights"
+  }
+ },
+ "heldInBy": []
+}

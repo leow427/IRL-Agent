@@ -1,0 +1,6 @@
+retaining_cover.stl: exit 0,  total filament used [g] = 6.03, total layers count = 15, estimated printing time (normal mode) = 47m 49s, overhang wall sections 0, bridges 0
+input_crank.stl: exit 0,  total filament used [g] = 1.58, total layers count = 44, estimated printing time (normal mode) = 12m 56s, overhang wall sections 0, bridges 0
+output_hub.stl: exit 0,  total filament used [g] = 2.08, total layers count = 65, estimated printing time (normal mode) = 17m 37s, overhang wall sections 0, bridges 0
+output_plate.stl: exit 0,  total filament used [g] = 10.40, total layers count = 48, estimated printing time (normal mode) = 1h 18m 36s, overhang wall sections 0, bridges 0
+cycloid_disc.stl: exit 0,  total filament used [g] = 8.43, total layers count = 28, estimated printing time (normal mode) = 1h 7m 2s, overhang wall sections 0, bridges 0
+ring_housing.stl: exit 0,  total filament used [g] = 15.23, total layers count = 67, estimated printing time (normal mode) = 2h 1m 59s, overhang wall sections 0, bridges 0

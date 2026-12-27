@@ -1,0 +1,113 @@
+{
+ "minutes": 30,
+ "build": [
+  "Sketch uses 7380 bytes (24%) of program storage space. Maximum is 30720 bytes.",
+  "Global variables use 122 bytes (5%) of dynamic memory, leaving 1926 bytes for local variables. Maximum is 2048 bytes."
+ ],
+ "pass": [
+  true,
+  true,
+  true
+ ],
+ "cases": [
+  {
+   "case": "watchdog 8 % slow",
+   "messages": 34,
+   "unreadable": 0,
+   "wrongMessages": 0,
+   "secondsBetweenMessages": [
+    60.05,
+    60.31
+   ],
+   "scheduledMessages": 30,
+   "buttonAnswerSeconds": [
+    0.068,
+    0.068,
+    0.068,
+    0.068
+   ],
+   "buttonProblems": [],
+   "longestTimeWithoutLed": 7.4,
+   "watchdogResets": 0,
+   "averageMicroamps": 70.7,
+   "daysOnTwoAA": 1474,
+   "microamps": {
+    "chip running": 2.1,
+    "chip in idle sleep": 13.5,
+    "chip in deep sleep": 0.1,
+    "watchdog timer": 4,
+    "analog converter": 0,
+    "status LED": 0.5,
+    "sensors": 5.5,
+    "radio, waiting": 12,
+    "radio, sending a 1": 32.9
+   }
+  },
+  {
+   "case": "watchdog 9 % fast, cold, weak batteries",
+   "messages": 34,
+   "unreadable": 0,
+   "wrongMessages": 0,
+   "secondsBetweenMessages": [
+    60.11,
+    60.47
+   ],
+   "scheduledMessages": 30,
+   "buttonAnswerSeconds": [
+    0.068,
+    0.068,
+    0.068,
+    0.068
+   ],
+   "buttonProblems": [],
+   "longestTimeWithoutLed": 6.9,
+   "watchdogResets": 0,
+   "averageMicroamps": 70.4,
+   "daysOnTwoAA": 1479,
+   "microamps": {
+    "chip running": 2.2,
+    "chip in idle sleep": 13.8,
+    "chip in deep sleep": 0.1,
+    "watchdog timer": 4,
+    "analog converter": 0,
+    "status LED": 0.5,
+    "sensors": 5.5,
+    "radio, waiting": 11.8,
+    "radio, sending a 1": 32.4
+   }
+  },
+  {
+   "case": "watchdog exact, heat",
+   "messages": 34,
+   "unreadable": 0,
+   "wrongMessages": 0,
+   "secondsBetweenMessages": [
+    60.04,
+    60.43
+   ],
+   "scheduledMessages": 30,
+   "buttonAnswerSeconds": [
+    0.068,
+    0.068,
+    0.068,
+    0.068
+   ],
+   "buttonProblems": [],
+   "longestTimeWithoutLed": 7.3,
+   "watchdogResets": 0,
+   "averageMicroamps": 67.7,
+   "daysOnTwoAA": 1538,
+   "microamps": {
+    "chip running": 2.1,
+    "chip in idle sleep": 10.8,
+    "chip in deep sleep": 0.1,
+    "watchdog timer": 4.1,
+    "analog converter": 0,
+    "status LED": 0.5,
+    "sensors": 5.5,
+    "radio, waiting": 12,
+    "radio, sending a 1": 32.6
+   }
+  }
+ ]
+}

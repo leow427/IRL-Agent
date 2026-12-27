@@ -1,0 +1,9 @@
+This works great on my own sketches. Then I ran it on the example sketches that come with the Arduino libraries I have installed, and it complains about 38 of 201. Those are working sketches from real libraries, so nearly all of that is a false alarm. I put about half of them in library-sketches/ so you can see. For example:
+
+- `while(1);` and a loop that waits, like `while (!Serial)` with the ; on the next line, are fine. People do that on purpose.
+- a loop up to sizeof(x) / sizeof(x[0]) doesn't run past the end of the array
+- attachInterrupt(0, ...) is interrupt number 0, not pin 0
+
+Go through every complaint in there one by one and decide if it's a real mistake. If it is, keep it and tell me which ones, I'd like to know if a library has a bug. If not, fix the rule, not just that one sketch. It also misses pins that come out of an array, like analogWrite(leds[3], v) with int leds[4] = {9, 10, 11, 12}. It still has to find everything it found before.
+
+And on the page, put the code and the explanations next to each other so you don't have to scroll between them.

@@ -1,0 +1,7 @@
+This is the controller for our filament dryer. It runs on an Arduino Mega because it needs way too much memory, and I want the Mega back. We have a drawer full of old Nanos with the ATmega168, which only have 14336 bytes of flash and 1 KB of RAM. Right now the sketch needs 20218 bytes of flash and 2629 bytes of RAM.
+
+Make dryer/dryer.ino fit on one of those Nanos without changing what it does. The serial output has to stay exactly the same, character for character, because a script on our lab computer reads it. The heater, fan, LEDs and buzzer have to behave the same too. Leave enough free RAM that the stack doesn't run into anything.
+
+`node sim/compare.mjs` builds it for the ATmega168, runs it next to the original with the same commands and the same simulated dryer, and shows the first difference. Write more tests of your own, the two that are there don't cover everything. Don't change what's in sim/.
+
+When you're done, tell me the before and after sizes and what saved the most, so I can use the same tricks in other sketches.

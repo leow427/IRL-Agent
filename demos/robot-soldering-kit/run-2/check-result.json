@@ -1,0 +1,69 @@
+{
+ "drcViolations": 0,
+ "unconnected": 0,
+ "kinds": [],
+ "circuit": {
+  "resetHigh": true,
+  "triggerJoined": true,
+  "timing": [
+   "10k",
+   "68k",
+   "10uF 25V"
+  ],
+  "periodSeconds": 1.012,
+  "dutyPercent": 53.4,
+  "leds": [
+   {
+    "ref": "LED2",
+    "litWhenOutputHigh": false,
+    "litWhenOutputLow": true,
+    "hasResistor": true,
+    "at": [
+     42,
+     18.73
+    ]
+   },
+   {
+    "ref": "LED1",
+    "litWhenOutputHigh": true,
+    "litWhenOutputLow": false,
+    "hasResistor": true,
+    "at": [
+     18,
+     18.73
+    ]
+   }
+  ],
+  "oppositeEyes": true,
+  "controlCap": "10n",
+  "power": [
+   "J1",
+   "C3"
+  ]
+ },
+ "sizeMm": [
+  64,
+  49.5
+ ],
+ "outlineFill": 0.681,
+ "tracks": 62,
+ "vias": 13,
+ "zones": 0,
+ "minTrackMm": 0.6,
+ "parts": [
+  "R5 470 R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal 1 0",
+  "LED2 5mm RED LED_D5.0mm 1 0",
+  "J1 9V SolderWire-0.75sqmm_1x02_P7mm_D1.25mm_OD3.5mm 1 0",
+  "MH2 M3 MountingHole_3.2mm_M3 0 3",
+  "U1 NE555 DIP-8_W7.62mm 1 0",
+  "C3 100n C_Disc_D5.0mm_W2.5mm_P2.50mm 1 0",
+  "LED1 5mm RED LED_D5.0mm 1 0",
+  "C1 10uF 25V C_Radial_D6.3mm_H11.0mm_P2.50mm 1 0",
+  "R2 68k R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal 1 0",
+  "C2 10n C_Disc_D5.0mm_W2.5mm_P2.50mm 1 0",
+  "MH1 M3 MountingHole_3.2mm_M3 0 3",
+  "R1 10k R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal 1 0",
+  "R4 470 R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal 1 0"
+ ],
+ "gerbers": 26
+}

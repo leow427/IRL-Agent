@@ -1,0 +1,124 @@
+{
+ "parts": {
+  "ring_housing.stl": {
+   "triangles": 2384,
+   "openEdges": 0,
+   "degenerate": 0,
+   "volumeCm3": 11.98,
+   "sizeMm": [
+    70,
+    70,
+    8.8
+   ],
+   "bottomZ": 0,
+   "downwardAreaNotOnBedMm2": 0
+  },
+  "input_crank.stl": {
+   "triangles": 616,
+   "openEdges": 0,
+   "degenerate": 0,
+   "volumeCm3": 1.62,
+   "sizeMm": [
+    22,
+    22,
+    8.8
+   ],
+   "bottomZ": 0,
+   "downwardAreaNotOnBedMm2": 0
+  },
+  "cycloid_disc.stl": {
+   "triangles": 7992,
+   "openEdges": 0,
+   "degenerate": 0,
+   "volumeCm3": 11.38,
+   "sizeMm": [
+    56.57,
+    56.84,
+    5.6
+   ],
+   "bottomZ": 0,
+   "downwardAreaNotOnBedMm2": 0
+  },
+  "output_plate.stl": {
+   "triangles": 1600,
+   "openEdges": 0,
+   "degenerate": 0,
+   "volumeCm3": 16.76,
+   "sizeMm": [
+    70,
+    70,
+    19.8
+   ],
+   "bottomZ": 0,
+   "downwardAreaNotOnBedMm2": 3724.4
+  }
+ },
+ "ringPins": 16,
+ "lobes": 15,
+ "eccentricity": 1.2,
+ "ratioFromCounts": 15,
+ "stack": {
+  "ring_housing.stl": {
+   "moves": "fixed",
+   "flipped": false,
+   "z": [
+    0,
+    8.8
+   ]
+  },
+  "input_crank.stl": {
+   "moves": "crank",
+   "flipped": false,
+   "z": [
+    0,
+    8.8
+   ]
+  },
+  "cycloid_disc.stl": {
+   "moves": "disc",
+   "flipped": false,
+   "z": [
+    3.2,
+    8.8
+   ]
+  },
+  "output_plate.stl": {
+   "moves": "output",
+   "flipped": false,
+   "z": [
+    3.2,
+    23
+   ]
+  }
+ },
+ "gaps": {
+  "ring_housing.stl / input_crank.stl": {
+   "smallestGapMm": 0.475,
+   "atMotorDegrees": 0,
+   "atHeight": 1.48
+  },
+  "ring_housing.stl / cycloid_disc.stl": {
+   "smallestGapMm": 0.147,
+   "atMotorDegrees": 72,
+   "atHeight": 5.21
+  },
+  "ring_housing.stl / output_plate.stl": {
+   "smallestGapMm": -0.687,
+   "atMotorDegrees": 0,
+   "atHeight": 4.41
+  },
+  "input_crank.stl / cycloid_disc.stl": {
+   "smallestGapMm": 0.237,
+   "atMotorDegrees": 116,
+   "atHeight": 5.21
+  },
+  "input_crank.stl / output_plate.stl": {
+   "never": "touch heights"
+  },
+  "cycloid_disc.stl / output_plate.stl": {
+   "smallestGapMm": 0.188,
+   "atMotorDegrees": 232,
+   "atHeight": 7.61
+  }
+ }
+}

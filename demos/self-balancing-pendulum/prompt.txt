@@ -1,0 +1,9 @@
+I'm building one of those machines where a cart keeps a pendulum balanced upside down. I need the Arduino Uno firmware. The pendulum starts hanging straight down, so it has to swing itself up first by moving the cart back and forth, then catch it at the top and keep it there, even when somebody pokes it.
+
+Wiring: pendulum encoder on pins 2 and 3 (2000 counts per turn, all four edges counted), cart encoder on pins 4 and 5 (5 counts per mm, all four edges), motor direction on pin 8 (high pushes toward positive), motor PWM on pin 9. When it turns on, the cart is in the middle and the pendulum hangs still. There's only 40 cm of rail on each side, and hitting the end breaks it.
+
+I haven't built it yet, so sim/balance.mjs has a simulated one with all the measurements in PLANT at the top. `node sim/balance.mjs 20 --push 15:0.8` compiles the sketch, runs it on a simulated Uno connected to the cart, and shows what happens over time. Don't change sim/.
+
+Work out the math for this cart, don't just try numbers. It should be balancing within 12 seconds, stay near the middle, and survive a push of 1.5 rad/s in both directions. My real one won't match the measurements exactly, so make sure it still works if the weights, the length, the friction or the battery are 20% off.
+
+Put it in pendulum/pendulum.ino, no libraries, and explain in a few sentences how it works so I can teach it to students.

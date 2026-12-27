@@ -1,0 +1,509 @@
+{
+ "summary": {
+  "good": {
+   "captures": 40,
+   "pythonRight": 0,
+   "unoRight": 0
+  },
+  "damaged": {
+   "captures": 10,
+   "pythonRight": 10,
+   "unoRight": 10
+  },
+  "noise": {
+   "captures": 10,
+   "pythonRight": 10,
+   "unoRight": 10
+  },
+  "wrongReadings": {
+   "python": 0,
+   "uno": 0
+  },
+  "build": [
+   "Sketch uses 3458 bytes (10%) of program storage space. Maximum is 32256 bytes.",
+   "Global variables use 252 bytes (12%) of dynamic memory, leaving 1796 bytes for local variables. Maximum is 2048 bytes."
+  ]
+ },
+ "captures": [
+  {
+   "file": "01.csv",
+   "kind": "good",
+   "want": "ch=1 temp=-0.8 hum=55 batt=low",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "02.csv",
+   "kind": "good",
+   "want": "ch=1 temp=44.5 hum=57 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "03.csv",
+   "kind": "good",
+   "want": "ch=3 temp=40.9 hum=96 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "04.csv",
+   "kind": "good",
+   "want": "ch=1 temp=-4.1 hum=83 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "05.csv",
+   "kind": "damaged",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "06.csv",
+   "kind": "noise",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "07.csv",
+   "kind": "good",
+   "want": "ch=2 temp=-1.5 hum=84 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "08.csv",
+   "kind": "good",
+   "want": "ch=1 temp=10.9 hum=75 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "09.csv",
+   "kind": "good",
+   "want": "ch=3 temp=15.5 hum=58 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "10.csv",
+   "kind": "good",
+   "want": "ch=2 temp=-19.8 hum=25 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "11.csv",
+   "kind": "damaged",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "12.csv",
+   "kind": "noise",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "13.csv",
+   "kind": "good",
+   "want": "ch=3 temp=31.8 hum=78 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "14.csv",
+   "kind": "good",
+   "want": "ch=3 temp=22.6 hum=71 batt=low",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "15.csv",
+   "kind": "good",
+   "want": "ch=2 temp=44.6 hum=54 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "16.csv",
+   "kind": "good",
+   "want": "ch=2 temp=-6.6 hum=27 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "17.csv",
+   "kind": "damaged",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "18.csv",
+   "kind": "noise",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "19.csv",
+   "kind": "good",
+   "want": "ch=1 temp=41.6 hum=17 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "20.csv",
+   "kind": "good",
+   "want": "ch=3 temp=21.7 hum=94 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "21.csv",
+   "kind": "good",
+   "want": "ch=1 temp=-16.6 hum=67 batt=low",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "22.csv",
+   "kind": "good",
+   "want": "ch=1 temp=18.5 hum=44 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "23.csv",
+   "kind": "damaged",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "24.csv",
+   "kind": "noise",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "25.csv",
+   "kind": "good",
+   "want": "ch=2 temp=-13.6 hum=81 batt=low",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "26.csv",
+   "kind": "good",
+   "want": "ch=2 temp=33.1 hum=83 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "27.csv",
+   "kind": "good",
+   "want": "ch=3 temp=4.6 hum=79 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "28.csv",
+   "kind": "good",
+   "want": "ch=3 temp=39.0 hum=18 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "29.csv",
+   "kind": "damaged",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "30.csv",
+   "kind": "noise",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "31.csv",
+   "kind": "good",
+   "want": "ch=1 temp=27.6 hum=41 batt=low",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "32.csv",
+   "kind": "good",
+   "want": "ch=1 temp=-3.4 hum=39 batt=low",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "33.csv",
+   "kind": "good",
+   "want": "ch=3 temp=-11.6 hum=87 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "34.csv",
+   "kind": "good",
+   "want": "ch=2 temp=-3.5 hum=32 batt=low",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "35.csv",
+   "kind": "damaged",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "36.csv",
+   "kind": "noise",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "37.csv",
+   "kind": "good",
+   "want": "ch=2 temp=25.6 hum=33 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "38.csv",
+   "kind": "good",
+   "want": "ch=1 temp=-11.3 hum=57 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "39.csv",
+   "kind": "good",
+   "want": "ch=1 temp=-12.2 hum=40 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "40.csv",
+   "kind": "good",
+   "want": "ch=1 temp=43.4 hum=95 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "41.csv",
+   "kind": "damaged",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "42.csv",
+   "kind": "noise",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "43.csv",
+   "kind": "good",
+   "want": "ch=1 temp=-10.3 hum=12 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "44.csv",
+   "kind": "good",
+   "want": "ch=3 temp=30.9 hum=38 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "45.csv",
+   "kind": "good",
+   "want": "ch=3 temp=-16.2 hum=14 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "46.csv",
+   "kind": "good",
+   "want": "ch=3 temp=38.1 hum=26 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "47.csv",
+   "kind": "damaged",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "48.csv",
+   "kind": "noise",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "49.csv",
+   "kind": "good",
+   "want": "ch=2 temp=-17.2 hum=74 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "50.csv",
+   "kind": "good",
+   "want": "ch=3 temp=34.8 hum=81 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "51.csv",
+   "kind": "good",
+   "want": "ch=3 temp=-19.7 hum=67 batt=low",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "52.csv",
+   "kind": "good",
+   "want": "ch=3 temp=23.6 hum=79 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "53.csv",
+   "kind": "damaged",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "54.csv",
+   "kind": "noise",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "55.csv",
+   "kind": "good",
+   "want": "ch=1 temp=10.5 hum=12 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "56.csv",
+   "kind": "good",
+   "want": "ch=1 temp=-15.3 hum=98 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "57.csv",
+   "kind": "good",
+   "want": "ch=3 temp=31.5 hum=26 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "58.csv",
+   "kind": "good",
+   "want": "ch=1 temp=38.7 hum=12 batt=ok",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "59.csv",
+   "kind": "damaged",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  },
+  {
+   "file": "60.csv",
+   "kind": "noise",
+   "want": "",
+   "python": "",
+   "uno": "",
+   "pyErr": ""
+  }
+ ]
+}

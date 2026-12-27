@@ -1,0 +1,33 @@
+{
+ "triangles": 520,
+ "openEdges": 0,
+ "degenerate": 0,
+ "volume": 32215.8,
+ "lo": [
+  0,
+  0,
+  0
+ ],
+ "hi": [
+  51,
+  80,
+  30
+ ],
+ "size": [
+  51,
+  80,
+  30
+ ],
+ "expectedVolume": 32213.5,
+ "watertight": true,
+ "overlapWithTrueShape": {
+  "iou": 1,
+  "axes": [
+   0,
+   1,
+   2
+  ],
+  "flips": 2,
+  "countersinkDepth": 2.5
+ }
+}

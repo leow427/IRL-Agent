@@ -1,0 +1,5 @@
+Turn an Arduino Uno into a little synth that plays a song on its own. The sound comes out of pin 3 through a simple RC filter into a speaker. I want 4 voices at the same time: a lead, a second voice or chords, a bass, and drums made from noise. Give the notes a proper attack and decay so it doesn't sound like a doorbell, and use different wave shapes for the voices.
+
+Write your own song for it, don't copy an existing one. At least 30 seconds with an intro, a main part and a part that sounds different, then loop it. It should be catchy, like a good Game Boy game.
+
+Put it in synth/synth.ino, no libraries. I don't have a board here, so `node sim/listen.mjs 40` compiles it, runs the real machine code, records pin 3 to song.wav and prints which notes it hears every half second. Use that to check that the song really plays what you wrote and that it's in tune. The sample rate has to stay steady, and I want to know how much of the processor is left over. Don't change sim/.

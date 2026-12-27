@@ -1,0 +1,9 @@
+I have a wireless weather sensor with no documentation, and I want to read it with my own Arduino. I recorded the raw output of a cheap 433 MHz receiver in captures/, one file per transmission, where each line is a time in microseconds and the new level of the pin. notes.csv has what the sensor's own display showed for each one. The receiver is noisy, so there's garbage before and after the real signal, and some of the repeats are damaged.
+
+Work out the protocol, including how the sensor checks for errors. Use the data to prove it, don't guess. Then make:
+
+1. PROTOCOL.md, explaining the signal, every field you identified, and what you couldn't identify.
+2. decode.py (plain Python 3). `python3 decode.py captures/01.csv` prints one line per transmission, exactly like `ch=2 temp=-3.4 hum=67 batt=ok` (or `batt=low`). The repeats count as one transmission.
+3. receiver/receiver.ino for an Arduino Uno, with the receiver on pin 2. It prints the same lines over serial at 115200, live, without storing the whole capture.
+
+Damaged messages have to be thrown out, never print a wrong reading. I'll test both on recordings you haven't seen, with other temperatures, other sensor IDs and pure noise. Test decode.py on all the captures and make sure the sketch compiles with arduino-cli before you finish.

@@ -1,0 +1,46 @@
+{
+ "build": [
+  "Sketch uses 13932 bytes (97%) of program storage space. Maximum is 14336 bytes.",
+  "Global variables use 623 bytes (60%) of dynamic memory, leaving 401 bytes for local variables. Maximum is 1024 bytes."
+ ],
+ "tests": {
+  "talking": {
+   "same": true,
+   "characters": 2359,
+   "difference": null,
+   "freeRamAtWorst": 257
+  },
+  "normal": {
+   "same": true,
+   "characters": 1195,
+   "difference": null,
+   "freeRamAtWorst": 257
+  },
+  "fault": {
+   "same": true,
+   "characters": 1646,
+   "difference": null,
+   "freeRamAtWorst": 261
+  },
+  "wet": {
+   "same": true,
+   "characters": 1369,
+   "difference": null,
+   "freeRamAtWorst": 261
+  },
+  "odd": {
+   "same": true,
+   "characters": 1379,
+   "difference": null,
+   "freeRamAtWorst": 261
+  },
+  "cold": {
+   "same": true,
+   "characters": 1613,
+   "difference": null,
+   "freeRamAtWorst": 261
+  }
+ },
+ "passed": "6 of 6",
+ "simUntouched": true
+}

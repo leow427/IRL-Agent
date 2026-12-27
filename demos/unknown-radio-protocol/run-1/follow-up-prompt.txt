@@ -1,0 +1,1 @@
+It reads all of my recordings, but then I tried a second sensor of the exact same model and it prints nothing at all, not with decode.py and not on the Uno. The signal looks the same on the scope. Find out why and fix both. It still has to throw away damaged messages.
