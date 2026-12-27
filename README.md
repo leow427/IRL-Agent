@@ -2,6 +2,8 @@
 
 A self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University.
 
+**[See what it can do](https://irl-agent-showcase.vercel.app)**: things the agent made for makers, with how each result was checked.
+
 > **Status: Phases 0 to 4 and the engineering half of Phase 5 built.** Phases 1 to 5 passed their acceptance runs on the workstation between 2026-12-11 and 2026-12-21, except for the steps that each results file lists as not run. Release 0.7.1 has run on the workstation since 2026-12-26 ([results](docs/results/release-0.7.1-install.md)). Only the owner uses it, and only over the owner's private network. The network path for staff, the pilot and the penetration test are still to come. The full design is in [ARCHITECTURE.md](ARCHITECTURE.md). "IRL Agent" is a working name.
 
 ## Why
