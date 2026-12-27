@@ -95,6 +95,30 @@ export const scenarios: Record<string, Scenario> = {
     for (const text of [PROFILE, NOTE, AGENTS_LINE]) expect(system.includes(text), `"${text}" in the instructions of the model`);
   }),
 
+  /** D-65: the lab's model is offered no subagent tool, a call of it is refused, and so is an automation that starts one. */
+  alone: scenario(async (x) => {
+    const { lab } = x;
+    const w = x.open();
+    await w.lineShows("free");
+    /** The agent calls a tool. Answers what OpenCode said to it. */
+    const calls = async (name: string, args: object) => {
+      const before = lab.toolResults;
+      const call = { index: 0, id: `call_alone_${before}`, type: "function", function: { name, arguments: JSON.stringify(args) } };
+      lab.engineOnce = () =>
+        new Response(chunk({ role: "assistant", tool_calls: [call] }) + chunk({}, "tool_calls") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+      await w.send(`prompt after ${before} calls`);
+      await until("the tool's result", () => lab.toolResults === before + 1);
+      return JSON.stringify(lab.asked.at(-1)!.messages.at(-1));
+    };
+    const refused = await calls("subagent", { agent: "explore", description: "look around", prompt: "look around" });
+    expect(refused.includes("not available"), `that a call of the subagent tool is refused, not: ${refused}`);
+    const offered = (lab.asked.at(-1)!.tools as Array<{ function: { name: string } }>).map((t) => t.function.name);
+    expect(offered.includes("read") && !offered.includes("subagent"), `no subagent tool among: ${offered.join(", ")}`);
+    const action = { type: "prompt", prompt: "look around", to: { subagent: "explore" } };
+    const later = await calls("execute", { code: `return await tools.automation.create(${JSON.stringify({ name: "later", trigger: { type: "every", every: "1 hour" }, action })})` });
+    expect(later.includes("starts no subagents"), `that the automation is refused, not: ${later}`);
+  }),
+
   cancel: scenario(async (x) => {
     const w = x.open();
     await w.lineShows("free");
