@@ -11,6 +11,8 @@ const HOUR = 60 * MIN;
 const ROW = 15 * MIN;
 /** Of a person's own bookings, the ones that show at once. More of them would push the day off a phone's screen. */
 const SHOWN = 2;
+/** The side-by-side lanes that the style sheet has, as many as the seats that the service allows. */
+const MAX_LANES = 4;
 
 /** Why a booking was cancelled that the person did not cancel, by its `end_reason`. */
 const CANCELLED: Record<string, string> = { admin: "Cancelled by an admin.", maintenance: "Cancelled for maintenance.", outage: "Cancelled. The machine was not available." };
@@ -139,12 +141,22 @@ export function bookingPage(base: string, view: SiteView, over: { problem?: stri
   const slots = starts.map(
     (s) => html`<a class="slot ${place(s, s + step)}" tabindex="-1" data-start="${iso(s)}" href="${base || "/"}?${new URLSearchParams({ day, start: iso(s) }).toString()}"></a>`,
   );
+  // With several seats, each has a lane, so a time with a free seat keeps a free lane to tap.
+  const seats = Math.min(rules.capacity ?? 1, MAX_LANES);
+  const laneEnds = new Array<number>(seats).fill(-Infinity);
+  const lane = (s: number, e: number) => {
+    const free = laneEnds.findIndex((end) => end <= s);
+    const i = free === -1 ? seats - 1 : free;
+    laneEnds[i] = Math.max(laneEnds[i]!, e);
+    return ` l${i + 1}`;
+  };
   const taken = [
     ...calendar.bookings.map((b) => ({ s: Date.parse(b.start_at), e: Date.parse(b.end_at), kind: b.yours ? " yours" : "", name: b.yours ? html`You` : nameText(b.owner.display_name) })),
     ...calendar.blocks.map((b) => ({ s: Date.parse(b.start_at), e: Date.parse(b.end_at), kind: " block", name: html`Maintenance` })),
   ]
     .filter((x) => x.s < to && x.e > from)
-    .sort((a, b) => a.s - b.s);
+    .sort((a, b) => a.s - b.s)
+    .map((x) => (seats > 1 && x.kind !== " block" ? { ...x, kind: x.kind + lane(x.s, x.e) } : x));
 
   // The rows before 7 AM on the lab's clock are low, unless something is in them.
   const seven = labInstant(day, 7 * 60, tz);
@@ -206,9 +218,9 @@ ${folded.length > 0 ? html`<details class="more"${over.done && !over.booked ? ht
 <div class="columns">
 <section class="day" aria-labelledby="day">
 <h2 id="day">${longDay}</h2>
-<p class="note">${left > 0 ? `You have ${hoursText(left)} left to book on this day.` : ""} ${taken.length === 0 ? "Nothing is booked yet." : ""} ${soonest > from && rules.lead_minutes > 0 ? `Bookings start at least ${formatDuration(rules.lead_minutes * MIN)} from now.` : ""} Times are in the lab's time zone, ${tz.replaceAll("_", " ")}.</p>
+<p class="note">${left > 0 ? `You have ${hoursText(left)} left to book on this day.` : ""} ${taken.length === 0 ? "Nothing is booked yet." : ""} ${soonest > from && rules.lead_minutes > 0 ? `Bookings start at least ${formatDuration(rules.lead_minutes * MIN)} from now.` : ""} ${seats > 1 ? `Up to ${seats} people can use the machine at the same time. A time is full only when all ${seats} seats are booked. ` : ""}Times are in the lab's time zone, ${tz.replaceAll("_", " ")}.</p>
 ${start === undefined ? "" : html`<p class="hint" aria-hidden="true" hidden>Choose a start on the ruler, then an end.</p>`}
-<div class="rule"${night > 0 ? html` data-night="${night}"` : ""} data-from="${from}" data-rows="${rows}" data-step="${step}">
+<div class="rule${seats > 1 ? ` lanes n${seats}` : ""}"${night > 0 ? html` data-night="${night}"` : ""} data-from="${from}" data-rows="${rows}" data-step="${step}">
 <ol class="ticks ${whole}" aria-hidden="true">${ticks}</ol>
 <div class="slots ${whole}" aria-hidden="true">${gone > 0 ? html`<div class="gone s0 e${gone}"><span>Too late to book</span></div>` : ""}${slots}${start === undefined ? "" : html`<div class="pick ${place(start, end!)}"><b>${chosenText(start, end!)}</b> <span>not booked yet</span></div>`}</div>
 <ol class="taken ${whole}" aria-label="Already booked">${taken.map((x) => html`<li class="${place(x.s, x.e)}${x.kind}"><b>${x.name}</b> <span>${span(x.s, x.e)}</span></li>`)}</ol>

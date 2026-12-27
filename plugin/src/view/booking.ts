@@ -25,14 +25,19 @@ const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 /**
  * The bookings the person can ask for (S-02, S-17, S-26): starts and ends on the steps of the lab's clock, as the
  * service checks them (PA-28), starts at least the lead time ahead, everything within the horizon and within the
- * calendar read from `now`, overlapping no booking or maintenance block, and each day's part within that day's cap
- * left from `own.cap`. The client only offers choices: the service decides (section 4.5). `left(day)` is the cap left
- * on a lab day.
+ * calendar read from `now`, overlapping no own booking or maintenance block and fewer bookings of others than there are
+ * seats (S-21), and each day's part within that day's cap left from `own.cap`. The client only offers choices: the
+ * service decides (section 4.5). `left(day)` is the cap left on a lab day.
  */
 export function bookingChoices(now: number, tz: string, rules: BookingRules, own: OwnBookingsResponse, cal: CalendarResponse) {
   const limit = now + Math.min(rules.horizon_days, CALENDAR_SPAN_DAYS) * DAY;
-  const busy = [...cal.bookings.filter(mayHold), ...cal.blocks].map(span);
-  const free = (from: number, to: number) => busy.every(([s, e]) => e <= from || s >= to);
+  const held = cal.bookings.filter(mayHold);
+  const busy = [...held.filter((b) => b.yours), ...cal.blocks].map(span);
+  const others = held.filter((b) => !b.yours).map(span);
+  const free = (from: number, to: number) => {
+    const meets = ([s, e]: [number, number]) => e > from && s < to;
+    return !busy.some(meets) && others.filter(meets).length < (rules.capacity ?? 1);
+  };
   const capLeft = new Map(own.cap.map((c) => [c.day, c.cap_ms - c.charged_ms]));
   const left = (day: string) => capLeft.get(day) ?? rules.daily_cap_minutes * MIN;
 
@@ -155,17 +160,21 @@ export function extendOptions(ends: number[], tz: string, currentEnd: number) {
 export function cannotExtend(end: number, left: (day: string) => number, cal: CalendarResponse): string {
   const next = end + cal.rules.step_minutes * MIN;
   const inStep = (x: { start_at: string; end_at: string }) => Date.parse(x.start_at) < next && Date.parse(x.end_at) > end;
-  const b = cal.bookings.find((x) => mayHold(x) && inStep(x));
+  const after = cal.bookings.filter((x) => mayHold(x) && inStep(x));
+  const seats = cal.rules.capacity ?? 1;
+  const b = seats > 1 ? after.find((x) => x.yours) : after[0];
   const day = labDay(end, cal.time_zone);
   const why = b
     ? b.yours
       ? "your next booking comes right after it"
       : `${cutName(b.owner.display_name)} has booked the time after it`
-    : cal.blocks.some(inStep)
-      ? "there is maintenance after it"
-      : left(day) < next - end
-        ? `you have ${left(day) > 0 ? `only ${hoursText(left(day))}` : "no time"} left to book on ${formatDay(end, cal.time_zone)}`
-        : "no later end can be booked";
+    : seats > 1 && after.length >= seats
+      ? `all ${seats} seats are booked after it`
+      : cal.blocks.some(inStep)
+        ? "there is maintenance after it"
+        : left(day) < next - end
+          ? `you have ${left(day) > 0 ? `only ${hoursText(left(day))}` : "no time"} left to book on ${formatDay(end, cal.time_zone)}`
+          : "no later end can be booked";
   return `Your booking cannot be extended: ${why}.`;
 }
 

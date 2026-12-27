@@ -1,7 +1,8 @@
 import type { MaintenanceBlock, MaintenanceResponse } from "@irl/shared";
-import type { AdminBooking, AdminCurrentTurnResponse, StatusResponse } from "../core/replies";
+import { type AdminBooking, type AdminCurrentTurnResponse, isKnown, type StatusResponse } from "../core/replies";
 import { MISMATCH } from "./greeting";
 import { choiceTextWidth, screenTextWidth } from "./profile";
+import { seatsOf } from "./status-line";
 import { type AdminListRow, type Column, rowTextWidth, table } from "./table";
 import { addDays, formatDay, formatLocalTime, labDay, labInstant, labMinuteOfDay } from "./time";
 import { cutName, fitLine, wrapText } from "./width";
@@ -71,18 +72,43 @@ export function bookingWindow(now: number, tz: string, week: number): { from: nu
 
 const NOT_KNOWN = `Now: not known. ${MISMATCH}`;
 
+/** "walk-up turn since 12:45 PM". */
+const turnWords = (t: Pick<CurrentTurn, "kind" | "started_at">, tz: string, now: number) => `${TURN_KIND[t.kind]} since ${clockOn(Date.parse(t.started_at), tz, now)}`;
+/** A turn in the select that asks which one to end. */
+export const turnTitle = (t: CurrentTurn, tz: string, now: number): string => `${cut(t.holder_display_name)}, ${turnWords(t, tz, now)}`;
+
 /**
- * What the machine does now, from the live status, which names people without their accounts. The `turn` and the
+ * What the machine does now, from the live status, which names people without their accounts. The `turns` and the
  * `bookings` read give the name that tells two people apart when they are the same ones.
  */
-export function nowLine(status: StatusResponse | null, tz: string, now: number, bookings: AdminBooking[], turn: CurrentTurn | null, mismatch = false): string {
+export function nowLine(
+  status: StatusResponse | null,
+  tz: string,
+  now: number,
+  bookings: AdminBooking[],
+  turn: CurrentTurn | null,
+  mismatch = false,
+  turns: CurrentTurn[] = turn ? [turn] : [],
+): string {
   if (status === null) return mismatch ? NOT_KNOWN : "Now: not known.";
   const m = status.machine;
   const time = (iso: string) => clockOn(Date.parse(iso), tz, now);
-  if (m.turn && m.holder) {
-    const name = turn?.started_at === m.turn.started_at ? turn.holder_display_name : m.holder.display_name;
-    return `Now: in use by ${cut(name)}, ${TURN_KIND[m.turn.kind]} since ${time(m.turn.started_at)}.`;
+  const holding = (t: Pick<CurrentTurn, "kind" | "started_at">, name: string) => {
+    const same = turns.filter((x) => x.started_at === t.started_at);
+    return `${cut(same.length === 1 ? same[0]!.holder_display_name : name)}, ${turnWords(t, tz, now)}`;
+  };
+  const reservedFor = (r: NonNullable<typeof m.reserved>) =>
+    `reserved for ${cut(bookings.find((b) => b.id === r.booking_id)?.owner.display_name ?? r.owner.display_name)} until ${time(r.end_at)}.`;
+  const seats = seatsOf(status);
+  if (seats && (seats.holders.length > 0 || (isKnown(status) && m.phase !== "maintenance"))) {
+    const held = seats.holders.map((h) => holding(h, h.display_name)).join("; ");
+    const line = `Now: ${seats.text}${held && `: ${held}`}.`;
+    if (m.phase === "handover") return `${line} A seat is changing hands.`;
+    if (m.phase === "offered") return `${line} A seat is offered to ${cut(m.offer!.display_name)}, who is next in line.`;
+    if (m.phase === "reserved") return `${line} A seat is ${reservedFor(m.reserved!)}`;
+    return line;
   }
+  if (m.turn && m.holder) return `Now: in use by ${holding(m.turn, m.holder.display_name)}.`;
   if (m.state === "unknown") return NOT_KNOWN;
   switch (m.phase) {
     case "handover":
@@ -91,10 +117,8 @@ export function nowLine(status: StatusResponse | null, tz: string, now: number, 
       return `Now: in maintenance${m.free_at === null ? "" : ` until ${time(m.free_at)}`}.`;
     case "offered":
       return `Now: offered to ${cut(m.offer!.display_name)}, who is next in line.`;
-    case "reserved": {
-      const r = m.reserved!;
-      return `Now: reserved for ${cut(bookings.find((b) => b.id === r.booking_id)?.owner.display_name ?? r.owner.display_name)} until ${time(r.end_at)}.`;
-    }
+    case "reserved":
+      return `Now: ${reservedFor(m.reserved!)}`;
     case "free":
     case "walk_up":
     case "booked":
@@ -117,6 +141,8 @@ export function adminBookingsView(o: {
   /** The status is null because this client cannot read it. */
   mismatch?: boolean;
   turn?: CurrentTurn | null;
+  /** Every open turn, instead of `turn`. */
+  turns?: CurrentTurn[];
   from: number;
   to: number;
   tz: string;
@@ -134,7 +160,7 @@ export function adminBookingsView(o: {
   const none = (text: string): AdminListRow<BookingKey> => ({ key: null, lines: [text] });
   return {
     header: [
-      ...wrapText(nowLine(o.status, tz, o.now, bookings, o.turn ?? null, o.mismatch), screenTextWidth()),
+      ...wrapText(nowLine(o.status, tz, o.now, bookings, o.turn ?? null, o.mismatch, o.turns), screenTextWidth()),
       ...wrapText(`Maintenance mode: ${mode ? "on. No turns start, and bookings are cancelled as they start." : "off."}`, screenTextWidth()),
       "",
       `Bookings from ${labDay(o.from, tz)} to ${labDay(o.to - 1, tz)}`,
@@ -190,21 +216,22 @@ export const overlapping = (bookings: AdminBooking[], startAt: number, endAt: nu
 export const cancelConfirm = (b: AdminBooking, tz: string): string =>
   `Cancel ${cut(b.owner.display_name)}'s booking on ${onDay(b, tz)}? They are told in the client, and the unused time is credited back.${b.state === "active" ? " Their turn ends after the handover grace." : ""}`;
 
-/** `now` is the service's time. */
-export const endTurnConfirm = (t: CurrentTurn, tz: string, now: number): string =>
-  `End ${cut(t.holder_display_name)}'s ${TURN_KIND[t.kind]}, held since ${clockOn(Date.parse(t.started_at), tz, now)}? They are told in the client, and the machine passes on after the handover grace.${t.kind === "booked" ? " The rest of their booking is freed." : ""} An unattended agent is not stopped: if nobody waits, it takes the machine again.`;
+/** `now` is the service's time. `several`: the machine has more than one seat, here and in the questions below. */
+export const endTurnConfirm = (t: CurrentTurn, tz: string, now: number, several = false): string =>
+  `End ${cut(t.holder_display_name)}'s ${TURN_KIND[t.kind]}, held since ${clockOn(Date.parse(t.started_at), tz, now)}? They are told in the client, and ${several ? "their seat" : "the machine"} passes on after the handover grace.${t.kind === "booked" ? " The rest of their booking is freed." : ""} An unattended agent is not stopped: if nobody waits, it takes ${several ? "a seat" : "the machine"} again.`;
 
-export const maintenanceConfirm = (on: boolean): string =>
+export const maintenanceConfirm = (on: boolean, several = false): string =>
   on
-    ? "Turn maintenance mode on? The current turn ends after the handover grace. A booking under way, or one that starts while the mode is on, is cancelled and its unused time is credited back. Turning it off later restores nothing."
+    ? `Turn maintenance mode on? ${several ? "Every current turn" : "The current turn"} ends after the handover grace. A booking under way, or one that starts while the mode is on, is cancelled and its unused time is credited back. Turning it off later restores nothing.`
     : "Turn maintenance mode off? Turns and bookings start again as usual.";
 
 /** The bookings a question lists, so that its buttons stay on screen. */
 const LISTED = 5;
 
 /** The question before a block is added, in lines of a dialog. */
-export function blockConfirm(startAt: number | "now", endAt: number, overlaps: AdminBooking[], tz: string): string[] {
+export function blockConfirm(startAt: number | "now", endAt: number, overlaps: AdminBooking[], tz: string, several = false): string[] {
   const n = overlaps.length;
+  const active = overlaps.filter((b) => b.state === "active").length;
   const when = startAt === "now" ? `now to ${formatDay(endAt, tz)}, ${clock(endAt, tz)}` : `${formatDay(startAt, tz)} ${times(startAt, endAt, tz)}`;
   return [
     `Block out ${when}?`,
@@ -213,9 +240,12 @@ export function blockConfirm(startAt: number | "now", endAt: number, overlaps: A
     ...(n > LISTED ? [`and ${n - LISTED} more.`] : []),
     ...(n === 0 ? [] : [`Removing the block later does not restore ${n === 1 ? "the booking" : "them"}.`]),
     // The service cancels the overlapping bookings when the block is added, not when it starts.
-    overlaps.some((b) => b.state === "active")
-      ? "The booking under way is cancelled as soon as the block is added, and its turn ends after the handover grace."
-      : "A turn under way when it starts ends after the handover grace.",
+    active > 1
+      ? "The bookings under way are cancelled as soon as the block is added, and their turns end after the handover grace."
+      : active === 1
+        ? "The booking under way is cancelled as soon as the block is added, and its turn ends after the handover grace."
+        : `${several ? "Every" : "A"} turn under way when it starts ends after the handover grace.`,
+    ...(several && active > 0 ? ["Every other turn under way when the block starts ends after the grace too."] : []),
   ].flatMap((l) => wrapText(l, choiceTextWidth()));
 }
 
@@ -228,6 +258,7 @@ export const blockCreatedToast = (n: number): string => `Maintenance block added
 export const ADMIN_BOOKINGS_COPY = {
   cancelTitle: "Cancel this booking?",
   cancelButtons: ["Cancel the booking", "Keep it"],
+  endWhich: "End which turn?",
   endTitle: "End this turn?",
   endButtons: ["End the turn", "Keep it"],
   modeTitle: "Maintenance mode",

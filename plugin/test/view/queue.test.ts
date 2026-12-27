@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { queueScreen } from "../../src/view/queue";
 import { widthOf } from "../../src/view/width";
-import { at, MIN, NOW, status } from "../support/status-fixtures";
+import { at, holder, MIN, NOW, status } from "../support/status-fixtures";
 
 const entries = (names: string[], you = -1) => names.map((n, i) => ({ position: i + 1, display_name: n, you: i === you, offered: false }));
 const busy = (holder: string, people: string[], you = -1) =>
@@ -79,4 +79,27 @@ test("PA-423: without a phase or a status that this client knows, the screen say
   expect(drawn).toContain(`What the machine does is not known. ${MISMATCH}`);
   expect(drawn).not.toContain("j: join");
   expect(queueScreen(null, NOW, true).join(" ")).toStartWith(`The queue cannot be shown. ${MISMATCH}`);
+});
+
+test("S-21: with several seats every holder is listed with the time they are expected to finish", () => {
+  const holders = [
+    holder("Person A", { free_at: at(15 * MIN), free_at_may_move: true }),
+    holder("Person B", { you: true, kind: "booked", free_at: at(75 * MIN) }),
+    holder("W".repeat(80)),
+  ];
+  const drawn = (machine: Parameters<typeof status>[0] extends infer T ? NonNullable<T> extends { machine?: infer M } ? M : never : never) =>
+    queueScreen(status({ machine: { capacity: 4, holders, ...machine } }), NOW).slice(2, -5);
+  const list = ["3 of 4 seats in use:", "  Person A until 2:00 PM or later", "  Person B (you), booked until 3:00 PM", `  ${"W".repeat(19)}…`];
+  const own = { state: "held" as const, held_by_you: true, holder: { display_name: "Person B" }, phase: "booked" as const };
+  expect(drawn(own)).toEqual([...list, ""]);
+  const last = (m: Parameters<typeof drawn>[0]) => drawn(m)[4];
+  expect(last({ phase: "offered", offer: { to_you: true, display_name: "Person B", expires_at: null } })).toBe("A seat is offered to you.");
+  expect(last({ phase: "reserved", reserved: { booking_id: 3, owner: { display_name: "Person C" }, yours: false, no_show_at: null, end_at: at(60 * MIN) } })).toBe("A seat is reserved for Person C until 2:45 PM.");
+  expect(last({ phase: "handover" })).toBe("A seat is changing hands.");
+  expect(drawn({ phase: "maintenance", holders: [] })[0]).toBe("The machine is down for maintenance.");
+  expect(drawn({ holders: [] })[0]).toBe("0 of 4 seats in use.");
+  expect(drawn({ phase: "unknown", holders: [] }).join(" ")).toContain("What the machine does is not known.");
+  // A free seat can be joined for, and one seat keeps its sentence.
+  expect(queueScreen(status({ machine: { capacity: 4, holders } }), NOW).at(-1)).toBe("j: join the queue · Escape: back");
+  expect(drawn({ capacity: 1, state: "held", holder: { display_name: "Person A" }, holders: holders.slice(0, 1), free_at: at(15 * MIN) })[0]).toBe("Person A holds the machine until 2:00 PM.");
 });

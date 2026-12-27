@@ -56,6 +56,9 @@ export function adminUsageView(u: AdminUsageResponse): string[] {
           : `Queue waits: ${formatCount(waits)}, median ${formatDuration(median_ms)}, longest ${formatDuration(longest_ms)}.`
       }`,
       `Requests ${formatCount(t.requests)}, machine time ${formatHours(t.busy_ms)}, tokens ${formatTokens(t.prompt_tokens)} in and ${formatTokens(t.completion_tokens)} out.`,
+      ...(u.people.reduce((sum, p) => sum + p.held_ms, 0) > t.held_ms
+        ? ["Several people used the machine at the same time. The time it was held counts that once, so the hours of the people below can add up to more."]
+        : []),
     ].flatMap((l) => wrapText(l, screenTextWidth())),
     "",
     ...(most === 0

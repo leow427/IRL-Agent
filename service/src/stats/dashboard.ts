@@ -4,12 +4,18 @@ import { projectRef } from "../records/projects";
 import { projectsOfTurns } from "../records/requests";
 import { localDayOf, localMidnight } from "../scheduler/lab-time";
 import { gpuEnergy, requestCounts } from "./hardware";
-import { heldTime, usageBetween, usageWindow } from "./usage";
+import { heldTime, machineHeld, usageBetween, usageWindow } from "./usage";
 
 const DAY_MS = 86_400_000;
 
 export const DASHBOARD_PERIODS = ["this-month", "last-month", "90d", "365d"] as const;
 export type DashboardPeriod = (typeof DASHBOARD_PERIODS)[number];
+
+interface Holder {
+  name: string;
+  since: number;
+  projects: string[];
+}
 
 /** The figures of the managers' dashboard. Times are epoch milliseconds, and a span is [from, to). */
 export interface DashboardData {
@@ -18,6 +24,9 @@ export interface DashboardData {
   period: { id: DashboardPeriod; from: number; to: number };
   /** Set when the records start later than the period. It can be after the period's end. */
   recordsFrom: number | null;
+  /** How many people can use the machine at once. */
+  capacity: number;
+  /** Every `heldMs` here is the machine's: time that several people held it together counts once. */
   use: {
     /** People who held the machine in the period, whether or not they sent a request. */
     people: number;
@@ -27,8 +36,10 @@ export interface DashboardData {
     /** Monday to Sunday, clipped to the period. `people` are those who held the machine in that week. */
     weeks: Array<{ from: number; to: number; heldMs: number; people: number }>;
   };
-  /** The turn open now, whatever the period. `projects` is empty until a request names one. */
-  current: { name: string; since: number; projects: string[] } | null;
+  /** The turn that has been open longest, whatever the period. `projects` is empty until a request names one. */
+  current: Holder | null;
+  /** The other turns open now, the longest first. Always empty with one seat. */
+  alsoCurrent: Holder[];
   /** The earliest booking that starts after now, whatever the period. */
   next: { name: string; startAt: number; project: string | null } | null;
   week: {
@@ -40,9 +51,9 @@ export interface DashboardData {
     /** The turns that started in the week. `endedAt` is the real end, also after the week, or null while open. */
     turns: Array<{ name: string; startedAt: number; endedAt: number | null; projects: string[]; purpose: "projects" | "none_given" | "not_used" | "under_way" }>;
   };
-  /** Everyone who held the machine in the period, the longest first. */
+  /** Everyone who held the machine in the period, the longest first. Together they can exceed `use.heldMs`. */
   byPerson: Array<{ name: string; heldMs: number }>;
-  /** Machine time, not held time. A null name is requests without a project. */
+  /** Machine time, not held time, added up over requests that ran at the same time. A null name is requests without a project. */
   byProject: Array<{ name: string | null; busyMs: number }>;
   /** `waits` counts turns that came from the queue. `hours` is held milliseconds by lab-local hour of day, 24 values. */
   enough: { waits: number; medianMs: number | null; longestMs: number | null; hours: number[]; noShows: number };
@@ -93,10 +104,6 @@ export function dashboardData(ctx: ServiceContext, q: { period: DashboardPeriod;
   const { from, to } = periodSpan(ctx, q.period);
   const length = to - from;
   const usage = usageBetween(ctx, from, to);
-  const held = (span: { from: number; to: number }) => {
-    const byUser = heldTime(ctx, span.from, span.to);
-    return { heldMs: [...byUser.values()].reduce((sum, ms) => sum + ms, 0), people: byUser.size };
-  };
 
   const keptDays = Math.min(settings.get("retention.turns_days"), settings.get("retention.bookings_days"), settings.get("retention.daily_totals_days"));
   const firstAccount = db.get<{ at: number | null }>("SELECT MIN(created_at) AS at FROM users")!.at ?? now;
@@ -108,15 +115,21 @@ export function dashboardData(ctx: ServiceContext, q: { period: DashboardPeriod;
   const shown = known ? weeks.findLastIndex((w) => w.day <= q.week!) : weeks.length - 1;
   const week = weeks[shown]!;
 
-  const open = ctx.turns.current();
+  const open = ctx.turns.open();
   const turns = db.all<{ id: number; name: string; startedAt: number; endedAt: number | null }>(
     `SELECT t.id, u.display_name AS name, t.started_at AS startedAt, t.ended_at AS endedAt
      FROM turns t JOIN users u ON u.id = t.holder_user_id WHERE t.started_at >= ? AND t.started_at < ? ORDER BY t.started_at, t.id`,
     week.from,
     week.to,
   );
-  const turnProjects = projectsOfTurns(db, [...turns.map((t) => t.id), ...(open ? [open.id] : [])]);
+  const turnProjects = projectsOfTurns(db, [...turns.map((t) => t.id), ...open.map((t) => t.id)]);
   const projectNames = (turnId: number) => (turnProjects.get(turnId) ?? []).flatMap((p) => projectRef(db, p.project_id)?.name ?? []);
+
+  const [current = null, ...alsoCurrent] = open.map((t): Holder => ({
+    name: db.get<{ name: string }>("SELECT display_name AS name FROM users WHERE id = ?", t.holderUserId)!.name,
+    since: t.startedAt,
+    projects: projectNames(t.id),
+  }));
 
   const next = db.get<{ name: string; startAt: number; project_id: number | null }>(
     `SELECT u.display_name AS name, b.start_at AS startAt, b.project_id
@@ -137,17 +150,15 @@ export function dashboardData(ctx: ServiceContext, q: { period: DashboardPeriod;
     timeZone: tz,
     period: { id: q.period, from, to },
     recordsFrom: recordsFrom > from ? recordsFrom : null,
+    capacity: settings.get("machine.capacity"),
     use: {
       people: usage.people.filter((p) => p.held_ms > 0).length,
       heldMs: usage.totals.held_ms,
-      before: length < DAY_MS || from - length < recordsFrom ? null : { heldMs: held({ from: from - length, to: from }).heldMs, days: Math.round(length / DAY_MS) },
-      weeks: weeks.map((w) => ({ from: w.from, to: w.to, ...held(w) })),
+      before: length < DAY_MS || from - length < recordsFrom ? null : { heldMs: machineHeld(ctx, from - length, from), days: Math.round(length / DAY_MS) },
+      weeks: weeks.map((w) => ({ from: w.from, to: w.to, heldMs: machineHeld(ctx, w.from, w.to), people: heldTime(ctx, w.from, w.to).size })),
     },
-    current: open && {
-      name: db.get<{ name: string }>("SELECT display_name AS name FROM users WHERE id = ?", open.holderUserId)!.name,
-      since: open.startedAt,
-      projects: projectNames(open.id),
-    },
+    current,
+    alsoCurrent,
     next: next ? { name: next.name, startAt: next.startAt, project: projectRef(db, next.project_id)?.name ?? null } : null,
     week: {
       from: week.from,

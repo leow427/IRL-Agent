@@ -4,7 +4,10 @@ import { singleHolderWalkUp } from "./walk-up";
 import type { Admission, AdmissionDecision, AdmissionRule, Turn, TurnEndReason, TurnEvent, TurnKind } from "./types";
 
 export interface TurnEngine {
-  current(): Turn | null;
+  /** Every open turn, the longest first: at most one for each person. */
+  open(): Turn[];
+  /** The person's open turn, or without a person the one that has been open longest. */
+  current(userId?: number): Turn | null;
   admit(userId: number): Admission;
   isCurrent(turnId: number): boolean;
   /** Ends the person's turn, or only the turn `turnId` when the caller has checked which one it is. */
@@ -45,15 +48,15 @@ const toTurn = (r: TurnRow): Turn => ({
 });
 
 /**
- * The single in-memory view of the holder (section 8.1). Every state change is written in a transaction, and memory,
+ * The single in-memory view of the holders (section 8.1). Every state change is written in a transaction, and memory,
  * events and aborts follow only once the outermost transaction commits, so a caller's rollback (a failing
  * userDisabled hook) leaves them matching the database.
  */
 export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionRule[]; beforeAdmit?: () => void }): TurnEngine {
   const { db, clock, rules } = deps;
   // The restart restore (section 4.5).
-  const open = db.get<TurnRow>("SELECT * FROM turns WHERE ended_at IS NULL");
-  let current: Turn | null = open ? toTurn(open) : null;
+  let open = db.all<TurnRow>("SELECT * FROM turns WHERE ended_at IS NULL ORDER BY started_at, id").map(toTurn);
+  const current = (userId?: number) => (userId === undefined ? open[0] : open.find((t) => t.holderUserId === userId)) ?? null;
   const listeners = new Set<(e: TurnEvent) => void>();
   const tracked = new Map<number, Set<{ abort: () => void }>>();
   let inBeforeAdmit = false;
@@ -64,7 +67,7 @@ export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionR
 
   const decide = (userId: number, now: number): AdmissionDecision => {
     for (const rule of rules) {
-      const d = rule({ now, userId, current });
+      const d = rule({ now, userId, current: current(userId) ?? current() });
       if (d) return d;
     }
     throw new Error("no admission rule decided");
@@ -75,14 +78,16 @@ export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionR
     const { lastInsertRowid: id } = db.run("INSERT INTO turns (holder_user_id, kind, started_at, last_request_at) VALUES (?, ?, ?, ?)", userId, kind, now, now);
     const turn: Turn = { id, holderUserId: userId, kind, startedAt: now, endedAt: null, endReason: null, lastRequestAt: now };
     db.afterCommit(() => {
-      current = turn;
+      open = [...open, turn];
       emit({ type: "turn_started", turn });
     });
     return turn;
   };
 
   const engine: TurnEngine = {
-    current: () => current,
+    open: () => open,
+
+    current,
 
     admit(userId) {
       // A-4: before reading any state and outside the transaction; a nested admit() skips it.
@@ -94,22 +99,24 @@ export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionR
           inBeforeAdmit = false;
         }
       }
-      // Synchronous from the decision to the insert, so two requests cannot both start a turn (turns_one_open is the backstop).
+      // Synchronous from the decision to the insert, so two requests cannot both take the last seat (turns_one_open_each keeps
+      // a person to one turn whatever happens here).
       return db.transaction((): Admission => {
         const now = clock.now();
         const d = decide(userId, now);
         if (d.action === "refuse") {
           const { code, reason, freeAt, freeAtMayMove, queuePosition } = d;
-          return { ok: false, code, reason, freeAt, freeAtMayMove, queuePosition, holderUserId: current?.holderUserId ?? null };
+          return { ok: false, code, reason, freeAt, freeAtMayMove, queuePosition, holderUserId: d.holderUserId === undefined ? (current()?.holderUserId ?? null) : d.holderUserId };
         }
         if (d.action === "admit") {
-          if (!current) throw new Error("admission rule admitted with no open turn");
+          const own = current(userId);
+          if (!own) throw new Error("admission rule admitted with no open turn");
           // S-24: every admitted request is activity.
-          db.run("UPDATE turns SET last_request_at = ? WHERE id = ?", now, current.id);
-          const turn: Turn = { ...current, lastRequestAt: now };
+          db.run("UPDATE turns SET last_request_at = ? WHERE id = ?", now, own.id);
+          const turn: Turn = { ...own, lastRequestAt: now };
           db.afterCommit(() => {
-            if (current?.id !== turn.id) return;
-            current = turn;
+            if (!engine.isCurrent(turn.id)) return;
+            open = open.map((t) => (t.id === turn.id ? turn : t));
             emit({ type: "request_admitted", turn });
           });
           return { ok: true, turn, started: false };
@@ -118,13 +125,14 @@ export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionR
       });
     },
 
-    isCurrent: (turnId) => current?.id === turnId,
+    isCurrent: (turnId) => open.some((t) => t.id === turnId),
 
     release(userId, turnId) {
       // A-4: a turn whose end is already due ends for that reason, not as released.
       deps.beforeAdmit?.();
       // PA-21: a released holder's reply in progress continues.
-      return current?.holderUserId === userId && (turnId ?? current.id) === current.id ? engine.endTurn(current.id, "released") : null;
+      const own = current(userId);
+      return own && (turnId ?? own.id) === own.id ? engine.endTurn(own.id, "released") : null;
     },
 
     endTurn(turnId, reason, opts) {
@@ -134,7 +142,7 @@ export function createTurnEngine(deps: { db: Db; clock: Clock; rules: AdmissionR
         if (db.run("UPDATE turns SET ended_at = MAX(?, started_at), end_reason = ? WHERE id = ? AND ended_at IS NULL", end, reason, turnId).changes === 0) return null;
         const turn = toTurn(db.get<TurnRow>("SELECT * FROM turns WHERE id = ?", turnId)!);
         db.afterCommit(() => {
-          if (current?.id === turnId) current = null;
+          open = open.filter((t) => t.id !== turnId);
           // A throwing listener must not keep a disabled holder's replies running.
           try {
             emit({ type: "turn_ended", turn });
@@ -208,8 +216,8 @@ export const endTurnOnDisable =
     for (const { id } of ctx.db.all<{ id: number }>("SELECT id FROM turns WHERE holder_user_id = ? AND ended_at IS NOT NULL", userId)) {
       if (ctx.turns.inflight(id) > 0) ctx.db.afterCommit(() => void ctx.turns.abortInflight(id));
     }
-    const t = ctx.turns.current();
-    if (t?.holderUserId === userId) ctx.turns.endTurn(t.id, "account_disabled", { abortInflight: true });
+    const t = ctx.turns.current(userId);
+    if (t) ctx.turns.endTurn(t.id, "account_disabled", { abortInflight: true });
   };
 
 /** Builds the Phase 1 engine for ctx and registers its disable hook; main.ts, setup and the test harness all use it. */

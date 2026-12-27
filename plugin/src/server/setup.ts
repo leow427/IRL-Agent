@@ -702,6 +702,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       const roots = [...own, ...scratch];
       return [...new Set([...roots, ...(await Promise.all(roots.map((root) => realpath(root).catch(() => root))))])];
     };
+    /** The sessions whose last model call went to the lab, because a tool call names no provider. */
+    const onLab = new Set<string>();
     const hooks = await Promise.all([
       // The kinds of request that can carry OpenCode's own instructions. Registered before the profile's hook.
       ctx.session.hook("context", addProjectInstructions),
@@ -715,6 +717,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         if (event.model.providerID !== IRL_PROVIDER) classifier.answeredElsewhere(event.sessionID);
         memory.onModelCall(event.sessionID, event.model.providerID);
         if (event.model.providerID !== IRL_PROVIDER) delete event.tools[TOOL_NAME];
+        if (event.model.providerID === IRL_PROVIDER) onLab.add(event.sessionID);
+        else onLab.delete(event.sessionID);
       }),
       ctx.session.hook("prompt", (e) => (memory.onPrompt(e), classifier.onPrompt(e))),
       // V-05: the hook never throws. Of the replies it makes itself, OpenCode retries only a failed connection's 503
@@ -772,6 +776,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
           const profileText = await profile.forSession(event.sessionID);
           const notes = await memory.context(event.sessionID);
           if (!notes.tool) delete event.tools[TOOL_NAME];
+          // D-65: one agent for each person. OpenCode refuses a call of a tool that the request did not offer.
+          delete event.tools.subagent;
           event.system.push(...buildContext({ profile: profileText, notes: notes.notes }));
         },
         { providerID: IRL_PROVIDER },
@@ -794,7 +800,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         // PA-181: a worktree outside its folder could put a repository's plugin where OpenCode loads it.
         if (tool === "opencode_worktree_create" && leavesWorktreeFolder(event.input))
           throw new Error("IRL Agent does not create a worktree outside OpenCode's worktree folder. Use a name without `..`.");
-        const input = (event.input ?? {}) as { command?: unknown; workdir?: unknown; action?: { type?: unknown; prompt?: unknown } | null };
+        const input = (event.input ?? {}) as { command?: unknown; workdir?: unknown; action?: { type?: unknown; prompt?: unknown; to?: unknown; code?: unknown } | null };
         const ask = (request: Pick<Plugin.PermissionAssert, "action" | "resources" | "save" | "metadata">) =>
           ctx.permission.assert({ sessionID: event.sessionID, agent: event.agent, ...request, source: { type: "tool", messageID: event.messageID, id: event.id } });
         // Owner decision of 2026-12-24: commands run without a question inside the project. What OpenCode does not see
@@ -815,6 +821,10 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
           if (folders.length > 0) await ask({ action: "external_directory", resources: folders, save: folders });
           return;
         }
+        // D-65: an automation can send its prompt to a new subagent, named in `to` or in what its script returns.
+        // shortcut: a script is only searched for the word, enough while the model has no reason to hide it.
+        if (tool === "automation_create" && onLab.has(event.sessionID) && /\bsubagent\b/.test(`${JSON.stringify(input.action?.to)} ${input.action?.code}`))
+          throw new Error("The lab's model works alone and starts no subagents. Leave out `to`, and the prompt comes to this session.");
         // OpenCode asks nothing for an automation that sends a prompt, and the agent then runs commands on its own.
         if (tool === "automation_create" && input.action?.type === "prompt")
           return ask({ action: "shell", resources: [`Later, with nobody present: ${input.action.prompt}`], metadata: { unattended: true } });

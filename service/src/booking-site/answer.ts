@@ -6,6 +6,7 @@ import { browserUser, signInBrowser, signOutBrowser } from "../identity/browsers
 import { listProjects, toProjectInfo } from "../records/projects";
 import { createBooking, getBooking } from "../scheduler/bookings";
 import { deadlines, reservedBooking } from "../scheduler/machine";
+import { seatFor } from "../scheduler/seats";
 
 /** How long the page tells a person that they missed a booking, or that someone else cancelled it. */
 const MISSED_MS = 24 * 3_600_000;
@@ -39,8 +40,8 @@ function decide(ctx: ServiceContext, ask: SiteAsk): SiteAnswer {
   const { scheduler } = sharingOf(ctx);
   scheduler.reconcile();
   const now = ctx.clock.now();
-  const machine = scheduler.view();
-  const startBy = reservedBooking(machine)?.ownerUserId === user.id ? deadlines(machine).noShowAt : null;
+  const seat = seatFor(scheduler.seats(), user.id);
+  const startBy = reservedBooking(seat)?.ownerUserId === user.id ? deadlines(seat).noShowAt : null;
   const own = ownBookingsFor(ctx, user);
   return {
     type: "view",

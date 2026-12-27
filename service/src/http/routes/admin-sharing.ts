@@ -71,9 +71,10 @@ export function registerAdminSharingRoutes(app: Hono<AppEnv>, ctx: ServiceContex
   app.get("/api/admin/turn", (c) => {
     // Transitions already due apply first (A-4).
     sharingOf(ctx).scheduler.reconcile();
-    const t = ctx.turns.current();
+    const turns = ctx.turns.open().map((t) => ({ id: t.id, holder_user_id: t.holderUserId, holder_display_name: getUser(ctx.db, t.holderUserId)!.display_name, kind: t.kind, started_at: iso(t.startedAt) }));
     return c.json({
-      turn: t && { id: t.id, holder_user_id: t.holderUserId, holder_display_name: getUser(ctx.db, t.holderUserId)!.display_name, kind: t.kind, started_at: iso(t.startedAt) },
+      turn: turns[0] ?? null,
+      turns,
       now: iso(ctx.clock.now()),
       time_zone: ctx.config.lab_time_zone,
     } satisfies AdminCurrentTurnResponse);

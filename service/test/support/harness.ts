@@ -66,7 +66,7 @@ export function createTestContext(
     hooks: { userDisabled: [] },
     // Never the configured address: bun test runs on the workstation, where the real engine listens. Tests swap in a fake.
     engine: { chat: () => Promise.reject(new Error("no fake engine in this test")) },
-    upstreamSlot: createUpstreamSlot(),
+    upstreamSlot: createUpstreamSlot(() => ctx.settings.get("machine.capacity")),
   });
   const probe = createFakeProbe();
   const sharing = installSharing(ctx, { probe: probe.probe, wake: opts?.wake, background: opts?.background ?? false });

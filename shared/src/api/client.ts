@@ -57,6 +57,15 @@ export const StatusResponse = z.object({
     phase: Phase,
     /** S-27, PA-431: the machine has been free with nobody waiting for 5 minutes, so a paused agent may take it. */
     agents_may_resume: z.boolean().optional(),
+    /**
+     * S-21: how many people can use the machine at once, and everyone whose turn is open, the longest first. With more than
+     * one seat, the other fields of `machine` describe one of them: the caller's own, one that is free or kept for the
+     * caller, the one they wait for, or else the one expected to be free first. A service before the seats sends neither.
+     */
+    capacity: z.number().int().optional(),
+    holders: z
+      .array(z.object({ display_name: z.string(), you: z.boolean(), kind: TurnKind, started_at: time, free_at: time.nullable(), free_at_may_move: z.boolean() }))
+      .optional(),
     /** PA-45: when the current hold is expected to end, not when the caller gets the machine. */
     free_at: time.nullable(),
     free_at_may_move: z.boolean(),

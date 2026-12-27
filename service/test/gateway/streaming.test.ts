@@ -91,7 +91,7 @@ const rows = () => t.ctx.db.all<Row>("SELECT * FROM requests ORDER BY id");
 const slotFree = async () => {
   expect(t.ctx.upstreamSlot.waiting()).toBe(0);
   const ac = new AbortController();
-  const p = t.ctx.upstreamSlot.acquire(ac.signal);
+  const p = t.ctx.upstreamSlot.acquire(ac.signal, 0);
   // A held slot would leave this waiting.
   expect(t.ctx.upstreamSlot.waiting()).toBe(0);
   (await p)();
@@ -134,7 +134,7 @@ test("records counts, and time to first token from the upstream dispatch, not fr
   const { aliceKey } = people();
   const start = t.clock.now();
   // The slot is held elsewhere for a second before the request reaches the engine.
-  const hold = await t.ctx.upstreamSlot.acquire(new AbortController().signal);
+  const hold = await t.ctx.upstreamSlot.acquire(new AbortController().signal, 0);
   const p = chat(aliceKey, streamChat);
   await until(() => t.ctx.upstreamSlot.waiting() === 1);
   t.clock.advance(1000);

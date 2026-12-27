@@ -1,8 +1,29 @@
 import { isKnown, type StatusResponse } from "../core/replies";
 import { MISMATCH } from "./greeting";
 import { screenTextWidth } from "./profile";
+import { seatsOf } from "./status-line";
 import { formatLabTime } from "./time";
 import { cutName, fitLine, wrapText } from "./width";
+
+/** With several seats: how many are in use, a line for each holder, and who the seat that the status describes waits for. */
+function seatLines(s: StatusResponse, now: number): string[] | null {
+  const seats = seatsOf(s);
+  const m = s.machine;
+  if (seats === null || m.phase === "maintenance") return null;
+  const time = (iso: string) => formatLabTime(Date.parse(iso), s.time_zone, now);
+  const list = seats.holders.map((h) => {
+    const until = h.free_at === null ? "" : ` until ${time(h.free_at)}${h.free_at_may_move ? " or later" : ""}`;
+    return `  ${cutName(h.display_name)}${h.you ? " (you)" : ""}${h.kind === "booked" ? ", booked" : ""}${until}`;
+  });
+  const waits = (): string[] => {
+    if (m.holder !== null) return [];
+    if (!isKnown(s)) return [`What the machine does is not known. ${MISMATCH}`];
+    if (m.offer !== null) return [`A seat is offered to ${m.offer.to_you ? "you" : cutName(m.offer.display_name)}.`];
+    if (m.reserved !== null) return [`A seat is reserved for ${m.reserved.yours ? "you" : cutName(m.reserved.owner.display_name)} until ${time(m.reserved.end_at)}.`];
+    return m.phase === "handover" ? ["A seat is changing hands."] : [];
+  };
+  return [`${seats.text}${list.length > 0 ? ":" : "."}`, ...list, ...waits()];
+}
 
 /** Who holds the machine, or who it waits for, in words. */
 function holderLine(s: StatusResponse, now: number): string {
@@ -35,7 +56,7 @@ export function queueScreen(s: StatusResponse | null, now: number, mismatch = fa
   const lines = [
     `The machine and its queue · times in the lab's zone, ${s.time_zone}`,
     "",
-    ...wrapText(holderLine(s, now), screenTextWidth()),
+    ...(seatLines(s, now) ?? [holderLine(s, now)]).flatMap((l) => wrapText(l, screenTextWidth())),
     "",
     ...(entries.length === 0
       ? ["Nobody is waiting."]

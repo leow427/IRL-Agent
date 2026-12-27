@@ -73,6 +73,8 @@ export function slotItems(cal: CalendarResponse, day: string, hour: number) {
 function cellText(cal: CalendarResponse, day: string, hour: number): string {
   const { blocks, bookings } = slotItems(cal, day, hour);
   if (blocks.length > 0) return "maint.";
+  const others = bookings.filter((b) => !b.yours).length;
+  if ((cal.rules.capacity ?? 1) > 1 && others < bookings.length) return others === 0 ? "you" : `you +${others}`;
   if (bookings.length > 1) return `${bookings.length} booked`;
   const b = bookings[0];
   if (b === undefined) return "·";
@@ -82,7 +84,8 @@ function cellText(cal: CalendarResponse, day: string, hour: number): string {
 /**
  * The week calendar (S-19, V-06) from `weekStartDay` (`YYYY-MM-DD`, the lab's day): a 5-column hour label and 7 day
  * columns of 10, 76 columns in all, one row per hour of the lab's clock. Each cell shows `·`, a name cut to 9 columns,
- * `you` or `maint.`. The cursor's cell is in brackets, which sit in the gaps beside it. A legend line ends the grid.
+ * `you` or `maint.`, and with several seats `you +1` for an own booking beside one of another person. The cursor's cell
+ * is in brackets, which sit in the gaps beside it. A legend line ends the grid.
  * In fewer than 76 columns of `width`, only the days of `shownDays` are drawn, and the legend wraps between its items.
  */
 export function weekGrid(cal: CalendarResponse, weekStartDay: string, rows: Rows, cursor: Cursor, width = GRID_WIDTH): string[] {

@@ -82,7 +82,7 @@ test("foreign keys are enforced", () => {
   cleanup();
 });
 
-test("turns_one_open rejects a second open turn", () => {
+test("turns_one_open_each rejects a second open turn of the same person", () => {
   const { db, cleanup } = openTestDb();
   db.run("INSERT INTO users (display_name, role, status, created_at) VALUES ('A', 'staff', 'active', 0)");
   const turn = "INSERT INTO turns (holder_user_id, kind, started_at, ended_at) VALUES (1, 'walk_up', 0, ?)";
@@ -291,13 +291,13 @@ test("migration 0001 unique indexes and foreign keys match the Data model", () =
   expect(uniques).toEqual({
     users: ["u: student_id_hash"],
     devices: ["u: key_hash"],
-    turns: ["c partial: <expr>"],
+    turns: ["c partial: holder_user_id"],
     daily_totals: ["pk: day,user_id"],
     audit_log: ["u: hash"],
     settings: ["pk: key"],
   });
-  expect(db.get<{ sql: string }>("SELECT sql FROM sqlite_master WHERE name = 'turns_one_open'")!.sql).toBe(
-    "CREATE UNIQUE INDEX turns_one_open ON turns (ended_at IS NULL) WHERE ended_at IS NULL",
+  expect(db.get<{ sql: string }>("SELECT sql FROM sqlite_master WHERE name = 'turns_one_open_each'")!.sql).toBe(
+    "CREATE UNIQUE INDEX turns_one_open_each ON turns (holder_user_id) WHERE ended_at IS NULL",
   );
   expect(fks.sort()).toEqual(["devices.user_id -> users.id", "enrollment_codes.user_id -> users.id", "turns.holder_user_id -> users.id"]);
 });

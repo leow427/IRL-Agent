@@ -325,6 +325,11 @@ ALTER TABLE browser_sessions_new RENAME TO browser_sessions;
 CREATE INDEX browser_sessions_user_id ON browser_sessions (user_id);
 CREATE INDEX browser_sessions_device_id ON browser_sessions (device_id);
 `,
+  // 0015: several people hold the machine at once (S-21), each with at most one open turn.
+  `
+DROP INDEX turns_one_open;
+CREATE UNIQUE INDEX turns_one_open_each ON turns (holder_user_id) WHERE ended_at IS NULL;
+`,
 ];
 
 /**

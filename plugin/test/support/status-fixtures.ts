@@ -77,3 +77,15 @@ export function booking(id: number, name: string, start: string, end: string, ov
     ...over,
   };
 }
+
+type Holder = NonNullable<Machine["holders"]>[number];
+/** An open walk-up turn that began 10 minutes ago, with the given fields replaced. */
+export const holder = (name: string, over: Partial<Holder> = {}): Holder => ({
+  display_name: name,
+  you: false,
+  kind: "walk_up",
+  started_at: at(-10 * MIN),
+  free_at: null,
+  free_at_may_move: false,
+  ...over,
+});

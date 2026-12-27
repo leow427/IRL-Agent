@@ -5,11 +5,12 @@ import { ApiError } from "../errors";
 import { appendAudit, type AuditActor } from "../records/audit";
 import { BOOKING_LOOKBACK_MS, bookedTurnBookingId, cancelUnstartedForMaintenance, closeUnstarted, finishBooking, finishBookingForTurnEnd, getBooking, markBookingStarted, type BookingCanceller, type BookingRow } from "./bookings";
 import { getMaintenanceMode, insertBlock, listBlocks, removeBlock as removeBlockRow, setMaintenanceModeRow, type BlockRow } from "./maintenance";
-import { deadlines, idle, nextAction, nextWake, phaseOf, reservedBooking, rowsDisagree, stillHere as isStillHere, type Deadlines, type MachineAction, type MachineView, type Phase, type ViewHandover } from "./machine";
+import { deadlines, idle, nextWake, phaseOf, reservedBooking, rowsDisagree, stillHere as isStillHere, type Deadlines, type MachineAction, type MachineView, type Phase, type ViewHandover, type ViewTurn } from "./machine";
 import type { PauseLedger } from "./pause";
 import { deleteQueueEntry, insertQueueEntry, listQueue, setOffer, touchQueueEntry } from "./queue";
 import { repairTurnRows } from "./recovery";
 import { createSharingRules } from "./rules";
+import { layOut, lostOffer, nextSeatAction, seatFor, type LabView } from "./seats";
 import { readDurations } from "./setting-constraints";
 import { NO_HANDOVER_REASONS, type AdmissionRule, type Turn, type TurnEndReason } from "./types";
 import type { TurnEngine } from "./turns";
@@ -17,7 +18,7 @@ import type { TurnEngine } from "./turns";
 /** Bun and Node.js fire a longer setTimeout almost at once (Review Focus 1). */
 export const MAX_TIMER_MS = 2_147_483_647;
 export const RECONCILE_STEP_LIMIT = 50;
-/** PA-431: how long the machine is idle before paused agents may take it. */
+/** PA-431: how long a seat is idle before paused agents may take it. */
 export const RESUME_AFTER_MS = 5 * 60_000;
 
 export type SchedulerEvent = { type: "changed" } | { type: "notify"; userId: number; event: NotifyEvent };
@@ -31,7 +32,11 @@ export interface Scheduler {
    * command of Tasks 5 to 8 that changes rows without applying an action (such as joinQueue while someone holds).
    */
   reconcile(opts?: { changed?: boolean }): void;
-  /** As of `now`, or of a new reading of the clock. */
+  /** The whole machine as of `now`, or of a new reading of the clock. */
+  lab(now?: number): LabView;
+  /** One view for each seat, the longest turn's first (S-21). */
+  seats(now?: number): MachineView[];
+  /** The first seat, which is the whole machine while there is one. What all seats share, such as maintenance, is the same on each. */
   view(now?: number): MachineView;
   phase(): Phase;
   deadlines(): Deadlines;
@@ -47,9 +52,9 @@ export interface Scheduler {
   /** 1-based, or null when not queued. */
   queuePosition(userId: number): number | null;
   streamingUsers(): number[];
-  /** S-10: whether the current booked turn's still-there card shows, which an outage does not hide (S-22). */
-  cardShowing(): boolean;
-  /** S-27, PA-431: whether the machine has been idle for RESUME_AFTER_MS without a break, so that paused agents may take it. */
+  /** S-10: whether the still-there card of the seat's booked turn shows, which an outage does not hide (S-22). */
+  cardShowing(seat?: MachineView): boolean;
+  /** S-27, PA-431: whether some seat has been idle for RESUME_AFTER_MS without a break, so that paused agents may take it. */
   agentsMayResume(): boolean;
   /** S-14, PA-35: starts the caller's reserved booking or claims their offer. Throws invalid_state `not_reserved` or `handover`. */
   imHere(userId: number): Turn;
@@ -60,13 +65,13 @@ export interface Scheduler {
    * actor (S-20), `booking.cancelled` is appended in the cancellation's transaction.
    */
   cancelBooking(bookingId: number, by: BookingCanceller, actor?: AuditActor): BookingRow;
-  /** Section 4.3, OQ-2: on ends the current turn with the grace; off restores nothing. Audited only when it changes. */
+  /** Section 4.3, OQ-2: on ends every current turn with the grace; off restores nothing. Audited only when it changes. */
   setMaintenanceMode(on: boolean, actor: AuditActor): void;
   /** PA-41: cancels every scheduled or active booking that overlaps the block, whole. Throws invalid_request for bad times. */
   addBlock(input: { startAt: number; endAt: number }, actor: AuditActor): { block: BlockRow; cancelledBookingIds: number[] };
   /** Restores no cancelled booking. Throws not_found for a missing or removed block. */
   removeBlock(id: number, actor: AuditActor): BlockRow;
-  /** S-20, PA-42: ends the current turn with the grace. Throws invalid_state `turn_not_current`. */
+  /** S-20, PA-42: ends a current turn with the grace. Throws invalid_state `turn_not_current`. */
   adminEndTurn(turnId: number, actor: AuditActor): Turn;
 }
 
@@ -88,7 +93,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
   const { db, clock, log } = ctx;
   let engine: TurnEngine | null = null;
   let unsubscribe = () => {};
-  let handover: Omit<ViewHandover, "inflight"> | null = null;
+  /** The graces that run, by ended turn. */
+  const handovers = new Map<number, Omit<ViewHandover, "inflight">>();
   const listeners = new Set<(e: SchedulerEvent) => void>();
   let timer: TimerId | null = null;
   // The deadline the wake timer is armed for. Any pass at or after it crosses a deadline, and so changes the status (a
@@ -99,15 +105,15 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
   let again = false;
   // A change not yet announced with a `changed` event.
   let pending = false;
-  // Whether the still-there card showed at the last pass, so that an admitted request knows if it clears one (PA-401).
-  let cardUp = false;
-  // PA-431: when the machine last became idle, or null. In memory, so a restart, which is an outage, starts it again.
+  // The turns whose still-there card showed at the last pass, so that an admitted request knows if it clears one (PA-401).
+  let cardsUp = new Set<number>();
+  // PA-431: since when some seat has been idle, or null. In memory, so a restart, which is an outage, starts it again.
   let idleSince: number | null = null;
   // Ended turns whose replies still run, by holder: S-16 continuation and PA-32 conversion and chaining end a turn with
   // no handover, and the holder's next turn counts those replies and their drain as its own.
   const carried = new Map<number, number>();
-  // PA-24: the end of the open turn's last reply when its write failed, so that the quiet clock still starts there.
-  let unsavedReplyEnd: { turnId: number; at: number } | null = null;
+  // PA-24: the end of an open turn's last reply when its write failed, so that the quiet clock still starts there.
+  const unsavedReplyEnds = new Map<number, number>();
   // People with an event stream open: the S-18 "client is open" signal, lost on restart until clients reconnect.
   const streaming = new Set<number>();
 
@@ -157,27 +163,23 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     if (t.endReason === "maintenance") notify(t.holderUserId, { type: "booking_cancelled", booking_id: id, by: "maintenance" });
   };
 
-  const view = (now = clock.now()): MachineView => {
+  const viewTurn = (e: TurnEngine, t: Turn): ViewTurn => {
+    const c = db.get<TurnColumns>("SELECT last_request_at, last_reply_end_at, still_here_at FROM turns WHERE id = ?", t.id)!;
+    return {
+      id: t.id,
+      holderUserId: t.holderUserId,
+      kind: t.kind,
+      startedAt: t.startedAt,
+      quietFrom: Math.max(c.last_request_at ?? t.startedAt, c.last_reply_end_at ?? t.startedAt, unsavedReplyEnds.get(t.id) ?? 0),
+      stillHereAt: c.still_here_at,
+      inflight: repliesOf(e, t.id, t.holderUserId),
+      bookingId: bookingIdOf(t),
+    };
+  };
+
+  const lab = (now = clock.now()): LabView => {
     const e = attached();
-    const current = e.current();
-    let turn: MachineView["turn"] = null;
-    if (current) {
-      const c = db.get<TurnColumns>("SELECT last_request_at, last_reply_end_at, still_here_at FROM turns WHERE id = ?", current.id)!;
-      turn = {
-        id: current.id,
-        holderUserId: current.holderUserId,
-        kind: current.kind,
-        startedAt: current.startedAt,
-        quietFrom: Math.max(
-          c.last_request_at ?? current.startedAt,
-          c.last_reply_end_at ?? current.startedAt,
-          unsavedReplyEnd?.turnId === current.id ? unsavedReplyEnd.at : 0,
-        ),
-        stillHereAt: c.still_here_at,
-        inflight: repliesOf(e, current.id, current.holderUserId),
-        bookingId: bookingIdOf(current),
-      };
-    }
+    const turns = e.open().map((t) => viewTurn(e, t));
     return {
       now,
       paused: ledger.isPaused(),
@@ -187,14 +189,15 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       maintenanceMode: getMaintenanceMode(db),
       // A block may start earlier in its creation minute (PA-41): it acts, and dates a turn's end, from its creation.
       blocks: listBlocks(db, { from: now }).map((b) => ({ id: b.id, startAt: Math.max(b.start_at, b.created_at), endAt: b.end_at })),
-      turn,
-      handover: handover && { ...handover, inflight: repliesOf(e, handover.endedTurnId, handover.holderUserId) },
-      bookings: db.all<MachineView["bookings"][number]>(
-        `SELECT id, owner_user_id AS ownerUserId, start_at AS startAt, end_at AS endAt, state, started_at AS startedAt
-         FROM bookings WHERE state IN ('scheduled', 'active') AND (end_at > ? OR id = ?) ORDER BY start_at, id`,
+      capacity: ctx.settings.get("machine.capacity"),
+      turns,
+      handovers: [...handovers.values()].map((h) => ({ ...h, inflight: repliesOf(e, h.endedTurnId, h.holderUserId) })),
+      bookings: db.all<LabView["bookings"][number]>(
+        `SELECT id, owner_user_id AS ownerUserId, start_at AS startAt, end_at AS endAt, state, started_at AS startedAt, created_at AS createdAt
+         FROM bookings WHERE state IN ('scheduled', 'active') AND (end_at > ? OR id IN (SELECT value FROM json_each(?))) ORDER BY start_at, id`,
         now - BOOKING_LOOKBACK_MS,
-        // The open turn's own booking whatever its end, so a restart after a long outage still ends the turn (S-03).
-        turn?.bookingId ?? null,
+        // The open turns' own bookings whatever their end, so a restart after a long outage still ends the turns (S-03).
+        JSON.stringify(turns.map((t) => t.bookingId)),
       ),
       queue: listQueue(db).map((q) => ({
         id: q.id,
@@ -206,6 +209,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       })),
     };
   };
+  const seats = (now?: number) => layOut(lab(now));
+  const view = (now?: number) => seats(now)[0]!;
 
   const removeEntry = (entryId: number, reason: "contact_timeout" | "offer_lapsed") => {
     const userId = db.get<{ user_id: number }>("SELECT user_id FROM queue_entries WHERE id = ?", entryId)?.user_id;
@@ -238,9 +243,9 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         e.endTurn(action.turnId, action.reason, { at: action.at });
         return;
       case "finish_handover": {
-        const holder = handover?.holderUserId;
+        const holder = handovers.get(action.turnId)?.holderUserId;
         const ids = [action.turnId, ...[...carried].filter(([, h]) => h === holder).map(([id]) => id)];
-        handover = null;
+        handovers.delete(action.turnId);
         // Each turn's replies are cut, whatever another's abort does.
         for (const id of ids) attempt("scheduler.abort_failed", () => void e.abortInflight(id));
         return;
@@ -251,7 +256,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         return;
       // PA-32: at the view's time, which the booking covers, so the booked turn finds it.
       case "start_own_booking": {
-        const reason: TurnEndReason = e.current()?.kind === "walk_up" ? "booking_started_own" : "booking_chained";
+        const reason: TurnEndReason = e.open().find((t) => t.id === action.turnId)?.kind === "walk_up" ? "booking_started_own" : "booking_chained";
         e.replaceTurn(action.turnId, reason, { kind: "booked", endedAt: action.at, now });
         return;
       }
@@ -281,6 +286,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
   };
   /** With the quiet time in force, so that a changed setting gives a card of its own (PA-43). */
   const cardKey = (v: MachineView) => `card:${v.turn!.quietFrom}:${v.d.quietReleaseMs}:${v.d.stillThereLeadMs}`;
+  /** Returns the scopes that are in the view. */
   const emitDueNotifications = (v: MachineView) => {
     const dl = deadlines(v);
     const isoOrNull = (ms: number | null) => (ms === null ? null : iso(ms));
@@ -307,8 +313,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       });
       for (const m of leads) sent.set(`${turnScope}/${key(m)}`, turnScope!);
     }
-    const live = new Set([offerScope, turnScope, ...v.bookings.map((b) => `booking:${b.id}`)]);
-    for (const [k, scope] of sent) if (!live.has(scope)) sent.delete(k);
+    return [offerScope, turnScope, ...v.bookings.map((b) => `booking:${b.id}`)];
   };
 
   // From active time rather than cardAt, which is null while the timers pause although the card still shows (S-22), or
@@ -345,14 +350,14 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       // A call during the pass runs the pass once more, and one `changed` covers both.
       do {
         again = false;
-        let v: MachineView;
+        let all: MachineView[];
         for (;;) {
-          v = view();
-          const torn = rowsDisagree(v);
-          // The grace of a handover does not wait for the rows, and nothing else is decided on wrong ones.
-          if (torn && repairFailed && !v.handover) break;
+          all = seats();
+          const lost = lostOffer(all);
+          const torn = !lost && all.some(rowsDisagree);
           const repair = torn && !repairFailed;
-          const action = repair ? null : nextAction(v);
+          // The grace of a handover does not wait for the rows, and nothing else is decided on wrong ones.
+          const action = lost ?? (repair ? null : nextSeatAction(torn ? all.filter((v) => v.handover) : all));
           if (!repair && !action) break;
           if (steps >= RECONCILE_STEP_LIMIT) {
             log.error("scheduler.step_limit");
@@ -360,26 +365,28 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
             break;
           }
           steps++;
-          if (action) apply(action, v.now);
-          else if (!attempt("scheduler.repair_failed", () => void repairTurnRows(db, attached().current()))) {
+          if (action) apply(action, all[0]!.now);
+          else if (!attempt("scheduler.repair_failed", () => void repairTurnRows(db, attached().open(), ctx.settings.get("machine.capacity")))) {
             repairFailed = true;
             continue;
           }
           pending = true;
         }
-        // The rest reads the view that found nothing due: a deadline that the clock has reached since is still ahead of it,
+        // The rest reads the views that found nothing due: a deadline that the clock has reached since is still ahead of them,
         // so the wake is set for it.
-        if (armedAt !== null && v.now >= armedAt) pending = true;
-        emitDueNotifications(v);
-        cardUp = cardShowing(v);
+        const now = all[0]!.now;
+        if (armedAt !== null && now >= armedAt) pending = true;
+        const live = new Set(all.flatMap(emitDueNotifications));
+        for (const [k, scope] of sent) if (!live.has(scope)) sent.delete(k);
+        cardsUp = new Set(all.filter(cardShowing).map((v) => v.turn!.id));
         // An outage since then, such as a gap of the heartbeat, starts it again, and so does a clock set back.
-        const unbroken = idleSince !== null && v.elapsed(idleSince) === v.now - idleSince;
-        if (!idle(v)) idleSince = null;
-        else if (!unbroken) idleSince = v.now;
-        const resumeAt = idleSince === null ? 0 : idleSince + RESUME_AFTER_MS;
-        const wake = nextWake(v);
+        const unbroken = idleSince !== null && all[0]!.elapsed(idleSince) === now - idleSince;
+        if (!all.some(idle)) idleSince = null;
+        else if (!unbroken) idleSince = now;
+        const wakes = all.map(nextWake).filter((at) => at !== null);
         // The pass at that time tells the open clients.
-        scheduleWake(resumeAt > v.now ? Math.min(resumeAt, wake ?? Infinity) : wake);
+        if (idleSince !== null && idleSince + RESUME_AFTER_MS > now) wakes.push(idleSince + RESUME_AFTER_MS);
+        scheduleWake(wakes.length > 0 ? Math.min(...wakes) : null);
       } while (again);
     } finally {
       running = false;
@@ -410,8 +417,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       unsubscribe();
       engine = next;
       unsubscribe = next.subscribe((e) => {
-        // The pass before the admission (A-4) set `cardUp`. Without a card nothing visible changes, so nothing is sent.
-        if (e.type === "request_admitted" && !cardUp) return;
+        // The pass before the admission (A-4) set `cardsUp`. Without a card nothing visible changes, so nothing is sent.
+        if (e.type === "request_admitted" && !cardsUp.has(e.turn.id)) return;
         if (e.type === "turn_started") {
           // PA-38: starting any turn leaves the queue, and the wait is kept on the turn.
           attempt("scheduler.turn_write_failed", () => {
@@ -427,18 +434,20 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
           const noHandover = NO_HANDOVER_REASONS.has(t.endReason!);
           if (noHandover && next.inflight(t.id) > 0) carried.set(t.id, t.holderUserId);
           const graceUntil = !noHandover && repliesOf(next, t.id, t.holderUserId) > 0 ? clock.now() + readDurations(ctx.settings).handoverGraceMs : null;
-          if (graceUntil !== null) handover = { endedTurnId: t.id, holderUserId: t.holderUserId, endedAt: t.endedAt!, graceUntil };
+          if (graceUntil !== null) handovers.set(t.id, { endedTurnId: t.id, holderUserId: t.holderUserId, endedAt: t.endedAt!, graceUntil });
+          unsavedReplyEnds.delete(t.id);
           if (t.kind === "booked") attempt("scheduler.turn_write_failed", () => finishBookedTurn(t));
           notify(t.holderUserId, { type: "turn_ended", turn_id: t.id, reason: t.endReason!, grace_until: graceUntil === null ? null : iso(graceUntil) });
         } else if (e.type === "inflight_drained") {
           const holder = carried.get(e.turnId);
           carried.delete(e.turnId);
-          const current = next.current();
-          if (next.isCurrent(e.turnId) || (holder !== undefined && current?.holderUserId === holder)) {
+          const turn = next.open().find((t) => t.id === e.turnId || t.holderUserId === holder);
+          if (turn) {
             // PA-24: the quiet clock restarts when the last reply ends, a carried one included.
-            const saved = attempt("scheduler.turn_write_failed", () => void db.run("UPDATE turns SET last_reply_end_at = ? WHERE id = ?", e.at, current!.id));
-            unsavedReplyEnd = saved ? null : { turnId: current!.id, at: e.at };
-          } else if (handover === null || (handover.endedTurnId !== e.turnId && handover.holderUserId !== holder)) {
+            const saved = attempt("scheduler.turn_write_failed", () => void db.run("UPDATE turns SET last_reply_end_at = ? WHERE id = ?", e.at, turn.id));
+            if (saved) unsavedReplyEnds.delete(turn.id);
+            else unsavedReplyEnds.set(turn.id, e.at);
+          } else if (![...handovers.values()].some((h) => h.endedTurnId === e.turnId || h.holderUserId === holder)) {
             return;
           }
         }
@@ -449,6 +458,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     },
     rules: () => createSharingRules(scheduler),
     reconcile,
+    lab,
+    seats,
     view,
     phase: () => phaseOf(view()),
     deadlines: () => deadlines(view()),
@@ -464,7 +475,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     joinQueue(userId) {
       // Transitions already due apply first, as before an admission (A-4): a lapsed offer or a lapsed holder.
       reconcile();
-      if (attached().current()?.holderUserId === userId) {
+      if (attached().current(userId)) {
         throw new ApiError("invalid_state", "You already hold the machine.", { reason: "holder" });
       }
       const existed = scheduler.queuePosition(userId) !== null;
@@ -506,11 +517,11 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       return i === -1 ? null : i + 1;
     },
     streamingUsers: () => [...streaming],
-    cardShowing: () => cardShowing(view()),
+    cardShowing: (seat = view()) => cardShowing(seat),
     agentsMayResume: () => idleSince !== null && clock.now() - idleSince >= RESUME_AFTER_MS,
     imHere(userId) {
       reconcile();
-      const v = view();
+      const v = seatFor(seats(), userId);
       const phase = phaseOf(v);
       throwIfMaintenance(phase);
       const mine =
@@ -523,7 +534,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
     },
     stillHere(userId) {
       reconcile();
-      const v = view();
+      const v = seatFor(seats(), userId);
       throwIfMaintenance(phaseOf(v));
       const t = v.turn;
       const noCard = () => new ApiError("invalid_state", "There is no card to answer.", { reason: "no_card" });
@@ -533,7 +544,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         db.run("UPDATE turns SET still_here_at = ? WHERE id = ?", clock.now(), t.id);
         reconcile({ changed: true });
       }
-      return { quietReleaseAt: scheduler.deadlines().quietReleaseAt };
+      return { quietReleaseAt: deadlines(seatFor(seats(), userId)).quietReleaseAt };
     },
     cancelBooking(bookingId, by, actor) {
       reconcile();
@@ -547,7 +558,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       }
       const e = attached();
       // Every cancellation of a running booking ends its turn: a booked turn whose booking is gone has no end.
-      const running = view().turn?.bookingId === b.id ? e.current() : null;
+      const running = e.open().find((t) => bookingIdOf(t) === b.id);
       if (running && by.kind === "owner") {
         e.release(by.userId, running.id);
       } else {
@@ -590,7 +601,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
         throw new ApiError("invalid_request", "A block uses whole minutes, ends after it starts and starts no earlier than the current minute.");
       }
       const e = attached();
-      const runningBookingId = view().turn?.bookingId ?? null;
+      const running = e.open().map((t) => ({ id: t.id, bookingId: bookingIdOf(t) }));
       // One transaction: the block, every cancellation and the audit, or nothing. Turn events wait for the commit.
       const { block, cancelled } = db.transaction(() => {
         const block = insertBlock(db, clock, input, actor.userId);
@@ -603,7 +614,8 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
           // PA-25: the time held so far stays charged, the rest is credited.
           finishBooking(db, c.id, "cancelled", now, "maintenance");
           // A booked turn whose booking is gone has no end: it ends with the S-13 grace.
-          if (c.id === runningBookingId) e.endTurn(e.current()!.id, "booking_cancelled");
+          const turn = running.find((t) => t.bookingId === c.id);
+          if (turn) e.endTurn(turn.id, "booking_cancelled");
         }
         appendAudit(db, clock, {
           actor,

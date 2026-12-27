@@ -58,13 +58,31 @@ export function heldTime(ctx: ServiceContext, from: number, to: number): Map<num
   return held;
 }
 
-/** Held time by lab-local hour. Every zone's offset is whole quarter hours, so no piece crosses a local hour. */
+/** The spans in which somebody held the machine: turns of several people at the same time count once. */
+function inUse(ctx: ServiceContext, from: number, to: number): Array<{ start: number; end: number }> {
+  const spans: Array<{ start: number; end: number }> = [];
+  for (const { start, end } of heldSpans(ctx, from, to).sort((x, y) => x.start - y.start)) {
+    const last = spans.at(-1);
+    if (end <= start) continue;
+    if (last && start <= last.end) last.end = Math.max(last.end, end);
+    else spans.push({ start, end });
+  }
+  return spans;
+}
+
+/** How long the machine was held in [from, to), by one person or by several, less outages. Never more than the span. */
+export function machineHeld(ctx: ServiceContext, from: number, to: number): number {
+  const { ledger } = sharingOf(ctx);
+  return inUse(ctx, from, to).reduce((sum, s) => sum + s.end - s.start - ledger.overlap(s.start, s.end), 0);
+}
+
+/** The machine's held time by lab-local hour. Every zone's offset is whole quarter hours, so no piece crosses a local hour. */
 function heldByHour(ctx: ServiceContext, from: number, to: number): number[] {
   const hours = new Array<number>(24).fill(0);
   const { ledger } = sharingOf(ctx);
   // One formatter for the whole call: a year has tens of thousands of pieces.
   const hourOf = new Intl.DateTimeFormat("en-US", { timeZone: ctx.config.lab_time_zone, hourCycle: "h23", hour: "numeric" });
-  for (const s of heldSpans(ctx, from, to)) {
+  for (const s of inUse(ctx, from, to)) {
     const paused = ledger.overlap(s.start, s.end) > 0;
     for (let at = s.start; at < s.end; ) {
       const end = Math.min(s.end, (Math.floor(at / QUARTER_MS) + 1) * QUARTER_MS);
@@ -145,6 +163,8 @@ export function usageBetween(ctx: ServiceContext, from: number, to: number): Omi
 
   const totals = noUse();
   for (const p of people.values()) add(totals, p);
+  // The one total that is the machine's: people who hold it at the same time do not add up here.
+  totals.held_ms = machineHeld(ctx, from, to);
   const names = (table: "users" | "projects", column: string) =>
     new Map(db.all<{ id: number; name: string }>(`SELECT id, ${column} AS name FROM ${table}`).map((r) => [r.id, r.name]));
   const userNames = names("users", "display_name");

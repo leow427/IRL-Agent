@@ -276,3 +276,32 @@ test("PA-452: a queue wait is never negative, even when the clock was set back w
   turn(a, "2026-11-28T15:00:00Z", "2026-11-28T15:10:00Z", { queuedAt: ms("2026-11-28T16:00:00Z") });
   expect(usageStats(t.ctx, 7).queue).toEqual({ waits: 1, median_ms: 0, longest_ms: 0 });
 });
+
+test("four people for the same 24 hours are 24 machine hours and 96 person-hours", () => {
+  const people = [a, b, t.user("Person C").user.id, t.user("Person D").user.id];
+  for (const id of people) turn(id, "2026-11-28T06:00Z", "2026-11-29T06:00Z");
+  const u = usageStats(t.ctx, 7);
+  expect(u.people.map((p) => p.held_ms)).toEqual([DAY, DAY, DAY, DAY]);
+  expect(u.totals.held_ms).toBe(DAY);
+  expect(u.hours).toEqual(Array(24).fill(HOUR));
+});
+
+test("turns that overlap in part count once for the machine, less an outage, and in full for each person", () => {
+  turn(a, "2026-11-28T15:00Z", "2026-11-28T18:00Z"); // 9 AM to noon in the lab
+  turn(b, "2026-11-28T16:00Z", "2026-11-28T17:00Z"); // within it
+  turn(b, "2026-11-28T17:30Z", "2026-11-28T19:00Z"); // past its end
+  turn(b, "2026-11-28T21:00Z", "2026-11-28T21:30Z"); // apart
+  t.sharing.ledger.record("model", ms("2026-11-28T16:30Z"), ms("2026-11-28T17:00Z"));
+  const u = usageStats(t.ctx, 7);
+  expect([person(u, a)!.held_ms, person(u, b)!.held_ms]).toEqual([2.5 * HOUR, 2.5 * HOUR]);
+  expect(u.totals.held_ms).toBe(4 * HOUR);
+  expect(u.hours).toEqual(hours({ 9: HOUR, 10: 30 * MIN, 11: HOUR, 12: HOUR, 15: 30 * MIN }));
+});
+
+test("time that people booked and used, and machine time, add up over people who overlap", () => {
+  for (const id of [a, b]) {
+    booking(id, "2026-11-28T15:00Z", "2026-11-28T17:00Z", "completed", { started: "2026-11-28T15:00Z", ended: "2026-11-28T17:00Z" });
+    request(id, "2026-11-28T15:10Z", { busyMs: 5000 });
+  }
+  expect(usageStats(t.ctx, 7).totals).toMatchObject({ booked_ms: 4 * HOUR, used_ms: 4 * HOUR, busy_ms: 10_000 });
+});

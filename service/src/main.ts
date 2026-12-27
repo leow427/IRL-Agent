@@ -52,7 +52,7 @@ export async function startService(
     enrollmentLimiter: createEnrollmentLimiter(),
     hooks: { userDisabled: [] },
     engine: createEngineClient({ baseUrl: config.engine.base_url, apiKey: engineApiKey }),
-    upstreamSlot: createUpstreamSlot(),
+    upstreamSlot: createUpstreamSlot(() => settings.get("machine.capacity")),
   });
   const sharing = installSharing(ctx, {
     probe: opts?.probe ?? createEngineProbe({ baseUrl: config.engine.base_url, apiKey: engineApiKey, model: config.engine.upstream_model }),

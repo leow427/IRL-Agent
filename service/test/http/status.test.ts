@@ -15,7 +15,7 @@ function people() {
 }
 
 /** The fields Phase 2 adds, as they read with no queue, booking, offer or maintenance (Task 9). */
-const PHASE2_MACHINE = { agents_may_resume: false, free_at: null, free_at_may_move: false, handover_until: null, offer: null, reserved: null };
+const PHASE2_MACHINE = { agents_may_resume: false, free_at: null, free_at_may_move: false, handover_until: null, offer: null, reserved: null, capacity: 1, holders: [] };
 const phase2 = () => ({
   timers_paused: false,
   maintenance: { mode: false, block: null },
@@ -27,7 +27,7 @@ const phase2 = () => ({
   time_zone: "America/Chicago",
   now: new Date(t.clock.now()).toISOString(),
   // Phase 3: the default booking rules (Task 1).
-  rules: { step_minutes: 15, lead_minutes: 30, horizon_days: 7, daily_cap_minutes: 300, quiet_release_minutes: 30, still_there_lead_minutes: 5, no_show_minutes: 5 },
+  rules: { step_minutes: 15, lead_minutes: 30, horizon_days: 7, daily_cap_minutes: 300, quiet_release_minutes: 30, still_there_lead_minutes: 5, no_show_minutes: 5, capacity: 1 },
   alerts: null,
 });
 
@@ -50,14 +50,15 @@ test("status shows free, then held by you, then held by another person's name", 
   // A later request moves last_request_at, not started_at.
   t.clock.advance(60_000);
   t.ctx.turns.admit(alice.id);
+  const holder = { display_name: "Person A", ...turn, free_at: null, free_at_may_move: false };
   const held = { state: "held" as const, holder: { display_name: "Person A" }, turn, ...PHASE2_MACHINE, phase: "walk_up" as const };
   expect(await status(aliceKey)).toEqual({
-    machine: { ...held, held_by_you: true },
+    machine: { ...held, held_by_you: true, holders: [{ ...holder, you: true }] },
     model: { name: "irl", available: true },
     ...phase2(),
     your_turn: { kind: "walk_up", ends_at: null, limit_at: null, quiet_release_at: new Date(t.clock.now() + 600_000).toISOString(), still_here: false },
   });
-  expect(await status(bobKey)).toEqual({ machine: { ...held, held_by_you: false }, model: { name: "irl", available: true }, ...phase2() });
+  expect(await status(bobKey)).toEqual({ machine: { ...held, held_by_you: false, holders: [{ ...holder, you: false }] }, model: { name: "irl", available: true }, ...phase2() });
 });
 
 test("status needs a device key", async () => {

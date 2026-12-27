@@ -183,3 +183,22 @@ test("F-2: every legend item stays whole on a line as narrow as 56 to 58 columns
     expect(grid.at(-1)).toBe("[ ]: the selected hour");
   }
 });
+
+test("S-21: with several seats an own booking among others stays recognisable, and the details list every booking", () => {
+  const two = ["2026-12-14T20:00:00Z", "2026-12-14T21:00:00Z"] as const;
+  const own = booking(1, "Person B", ...two, { yours: true });
+  const others = ["Person A", "Person C", "Person D"].map((name, i) => booking(i + 2, name, ...two));
+  const drawn = (bookings: typeof others, capacity?: number) => cell(row(weekGrid({ ...CAL, bookings, rules: { ...RULES, capacity } }, WEEK, DEFAULT_ROWS, { day: 6, slot: 0 }), "2 PM"), 0);
+  expect(drawn([others[0]!, own], 4)).toBe("you +1");
+  expect(drawn([...others, own], 4)).toBe("you +3");
+  expect(drawn(others, 4)).toBe("3 booked");
+  expect(drawn([own, own], 4)).toBe("you");
+  // One seat: as before.
+  for (const capacity of [1, undefined]) expect(drawn([others[0]!, own], capacity)).toBe("2 booked");
+  expect(slotDetails({ ...CAL, bookings: [...others, own] }, WEEK, 0, 14).lines).toEqual([
+    "Person A, 2:00 PM to 3:00 PM",
+    "Person C, 2:00 PM to 3:00 PM",
+    "Person D, 2:00 PM to 3:00 PM",
+    "You, 2:00 PM to 3:00 PM",
+  ]);
+});

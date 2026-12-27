@@ -13,12 +13,13 @@ import {
   nowLine,
   overlapping,
   removeBlockConfirm,
+  turnTitle,
 } from "../../src/view/admin-bookings";
 import { choiceTextWidth } from "../../src/view/profile";
 import { rowTextWidth } from "../../src/view/table";
 import { formatDay, formatLocalTime } from "../../src/view/time";
 import { widthOf } from "../../src/view/width";
-import { at, booking, MIN, NOW, status, TZ } from "../support/status-fixtures";
+import { at, booking, holder, MIN, NOW, status, TZ } from "../support/status-fixtures";
 
 const HOUR = 60 * MIN;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -278,4 +279,40 @@ test("PA-423: a phase, a turn or a booking of a later release is not called free
   expect(rows({ bookings: [odd] })[0]).toContain("state not known");
   // The preview of a block warns of it, because the service may cancel it.
   expect(overlapping([odd], Date.parse(B.start_at), Date.parse(B.end_at))).toEqual([odd]);
+});
+
+test("S-21: with several seats the now line lists every holder, and what a seat waits for", () => {
+  const holders = [holder("Person C", { started_at: TURN.started_at }), holder("Person B", { kind: "booked" })];
+  const turns = [{ ...TURN, holder_display_name: "Person C (account 3)" }, { ...TURN, id: 5, holder_display_name: "Person B", kind: "booked" as const, started_at: at(-10 * MIN) }];
+  type Machine = NonNullable<NonNullable<Parameters<typeof status>[0]>["machine"]>;
+  const line = (machine: Machine = {}, read = turns) => nowLine(status({ machine: { capacity: 4, holders, ...machine } }), TZ, NOW, [], null, false, read);
+  const both = "Now: 2 of 4 seats in use: Person C (account 3), walk-up turn since 12:45 PM; Person B, booked turn since 1:35 PM.";
+  expect(line()).toBe(both);
+  expect(line({ phase: "handover" })).toBe(`${both} A seat is changing hands.`);
+  expect(line({ phase: "offered", offer: { to_you: false, display_name: "Person D", expires_at: null } })).toBe(`${both} A seat is offered to Person D, who is next in line.`);
+  expect(line({ phase: "reserved", reserved: { booking_id: 1, owner: { display_name: "Person D" }, yours: false, no_show_at: null, end_at: at(HOUR) } })).toBe(
+    `${both} A seat is reserved for Person D until 2:45 PM.`,
+  );
+  expect(line({ holders: [] })).toBe("Now: 0 of 4 seats in use.");
+  expect(line({ holders: [], phase: "maintenance" })).toBe("Now: in maintenance.");
+  expect(line({ holders: [], phase: "unknown" })).toStartWith("Now: not known.");
+  // Two turns that began at the same moment cannot be told apart, so the status's names stand.
+  expect(line({ holders: [holder("Person C", { started_at: TURN.started_at })] }, [turns[0]!, { ...turns[1]!, started_at: TURN.started_at }])).toBe("Now: 1 of 4 seats in use: Person C, walk-up turn since 12:45 PM.");
+  // The whole list fits the screen.
+  for (const l of view({ status: status({ machine: { capacity: 4, holders: Array(4).fill(holder("W".repeat(80))) } }) }).header) expect(widthOf(l)).toBeLessThanOrEqual(75);
+});
+
+test("S-21: with several seats the questions speak of one seat, or of every turn", () => {
+  expect(turnTitle(TURN, TZ, NOW)).toBe("Person C, walk-up turn since 12:45 PM");
+  expect(endTurnConfirm(TURN, TZ, NOW, true)).toBe(
+    "End Person C's walk-up turn, held since 12:45 PM? They are told in the client, and their seat passes on after the handover grace. An unattended agent is not stopped: if nobody waits, it takes a seat again.",
+  );
+  expect(maintenanceConfirm(true, true)).toStartWith("Turn maintenance mode on? Every current turn ends after the handover grace. A booking under way,");
+  expect(maintenanceConfirm(false, true)).toBe(maintenanceConfirm(false));
+  const active = (id: number) => made(id, "Person B", at(-HOUR), at(HOUR), { state: "active" });
+  const asks = (overlaps: AdminBooking[]) => blockConfirm("now", NOW + HOUR, overlaps, TZ, true).join(" ");
+  expect(asks([])).toEndWith("Every turn under way when it starts ends after the handover grace.");
+  const others = "Every other turn under way when the block starts ends after the grace too.";
+  expect(asks([active(1)])).toEndWith(`The booking under way is cancelled as soon as the block is added, and its turn ends after the handover grace. ${others}`);
+  expect(asks([active(1), active(2)])).toEndWith(`The bookings under way are cancelled as soon as the block is added, and their turns end after the handover grace. ${others}`);
 });

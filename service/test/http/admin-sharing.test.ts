@@ -223,14 +223,16 @@ test("the maintenance routes switch the mode and create and remove blocks, audit
   expect(after).toEqual({ mode: true, blocks: [{ id: block.id, start_at: iso(at(16, 30)), end_at: iso(at(18)), removed_at: iso(at(15, 1)) }] });
 });
 
-test("GET /api/admin/turn returns the current turn with its holder's name, or null", async () => {
+test("GET /api/admin/turn returns the current turns with their holders' names, and the first alone, or null", async () => {
   const read = async () => AdminCurrentTurnResponse.parse(await (await req("GET", "/api/admin/turn")).json());
-  expect(await read()).toEqual({ turn: null, now: iso(at(15)), time_zone: t.ctx.config.lab_time_zone });
+  expect(await read()).toEqual({ turn: null, turns: [], now: iso(at(15)), time_zone: t.ctx.config.lab_time_zone });
   const r = t.engine.admit(pa.user.id);
   if (!r.ok) throw new Error("not admitted");
   t.clock.advance(MIN);
+  const turn = { id: r.turn.id, holder_user_id: pa.user.id, holder_display_name: "Person A", kind: "walk_up" as const, started_at: iso(at(15)) };
   expect(await read()).toEqual({
-    turn: { id: r.turn.id, holder_user_id: pa.user.id, holder_display_name: "Person A", kind: "walk_up", started_at: iso(at(15)) },
+    turn,
+    turns: [turn],
     now: iso(at(15, 1)),
     time_zone: t.ctx.config.lab_time_zone,
   });
