@@ -207,7 +207,8 @@ export function checkCapacity(ctx: ServiceContext, capacity: number): void {
   const live = ctx.db.all<{ start_at: number; end_at: number }>("SELECT start_at, end_at FROM bookings WHERE state IN ('scheduled', 'active') AND end_at > ? ORDER BY start_at", now);
   const full = fullAt(live, now, capacity + 1);
   if (!full) {
-    if (!layOut({ ...scheduler.lab(now), capacity }).some((v) => nextAction(v)?.type === "end_turn")) return;
+    // As if no outage paused the timers, because the turn would otherwise end when it is over.
+    if (!layOut({ ...scheduler.lab(now), capacity }).some((v) => nextAction({ ...v, paused: false })?.type === "end_turn")) return;
     throw new ApiError("invalid_request", "This would end the turn of someone who is working, because a booking or an offer waits for its person. Try again in a few minutes.", { reason: "turn_would_end" });
   }
   const at = Math.max(now, full.start_at);

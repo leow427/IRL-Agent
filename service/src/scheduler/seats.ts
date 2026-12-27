@@ -1,8 +1,11 @@
 import { covers, expectedFreeAt, nextAction, phaseOf, type MachineAction, type MachineView, type ViewBooking, type ViewHandover, type ViewQueueEntry, type ViewTurn } from "./machine";
 
+type LabBooking = ViewBooking & { createdAt: number };
+
 /** The whole machine: what every seat shares, and what is laid out over the seats. `turns` has the longest first. */
-export interface LabView extends Omit<MachineView, "turn" | "handover"> {
+export interface LabView extends Omit<MachineView, "turn" | "handover" | "bookings"> {
   capacity: number;
+  bookings: LabBooking[];
   turns: ViewTurn[];
   handovers: ViewHandover[];
 }
@@ -10,7 +13,7 @@ export interface LabView extends Omit<MachineView, "turn" | "handover"> {
 interface Seat {
   turn: ViewTurn | null;
   handover: ViewHandover | null;
-  bookings: Set<ViewBooking>;
+  bookings: Set<LabBooking>;
   queue: Set<ViewQueueEntry>;
 }
 
@@ -49,14 +52,16 @@ export function layOut(lab: LabView): MachineView[] {
       continue;
     }
     // PA-496: a walk-up that began once the booking's first warning was due took the seat kept for it, and was told so.
-    const newcomer = (t: ViewTurn) => t.startedAt > b.startAt - Math.max(0, ...d.bookingWarningsMs);
+    const warnedAt = b.startAt - Math.max(0, ...d.bookingWarningsMs);
+    const newcomer = (t: ViewTurn) => t.startedAt > warnedAt;
     const ranked = byRank(seats, (s) => {
       const laid = [...s.bookings];
       const kind = s.turn === null ? (s.handover === null ? 0 : 1) : s.turn.kind === "booked" ? 4 : newcomer(s.turn) ? 2 : 3;
       return [
         Number(laid.some((x) => covers(x, b.startAt))),
-        // A turn whose holder has a later booking of their own is spared, but not a newcomer's, nor the grace after it.
-        Number(kind > 2 && laid.some((x) => x.startAt < b.endAt && b.startAt < x.endAt)),
+        // A turn whose holder has a later booking of their own is spared, but not a newcomer's, nor the grace after it. A
+        // booking made after the warning spares nobody, because the end would pass to someone who was not warned.
+        Number(kind > 2 && laid.some((x) => x.createdAt < warnedAt && x.startAt < b.endAt && b.startAt < x.endAt)),
         kind,
         // Of several newcomers the last one took the seat.
         kind === 2 ? -s.turn!.startedAt : 0,
@@ -114,11 +119,12 @@ export function lostOffer(seats: MachineView[]): MachineAction | null {
 
 /**
  * The first due transition of any seat. Of several ends, the earliest dated one happened first (F-3) and can spare another
- * turn. At one instant an end goes before a turn that goes on, so that a booking takes the seat of the person it warned.
+ * turn. At one instant a booking first takes the seat of the person it warned, then other turns end, and then turns go on.
  */
 export function nextSeatAction(seats: MachineView[]): MachineAction | null {
   const rank = (a: MachineAction) => ("at" in a ? (a.at ?? -Infinity) : -Infinity);
-  const sooner = (a: MachineAction, b: MachineAction) => rank(a) < rank(b) || (rank(a) === rank(b) && a.type === "end_turn" && b.type !== "end_turn");
+  const tie = (a: MachineAction) => (a.type !== "end_turn" ? 2 : a.reason === "booking_starting" ? 0 : 1);
+  const sooner = (a: MachineAction, b: MachineAction) => rank(a) < rank(b) || (rank(a) === rank(b) && tie(a) < tie(b));
   return seats.map(nextAction).reduce((first, a) => (a !== null && (first === null || sooner(a, first)) ? a : first), null);
 }
 

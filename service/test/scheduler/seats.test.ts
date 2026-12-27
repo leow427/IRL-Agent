@@ -190,6 +190,20 @@ test("PA-496: of two newcomers the last one took the kept seat", () => {
   expect(holders()).toEqual([p[1]!]);
 });
 
+test("PA-495: a booking made after the warning does not pass the end on to somebody else", () => {
+  setUp(2);
+  work(p[0]!);
+  t.clock.advance(MIN);
+  work(p[1]!);
+  const at = start + 45 * MIN;
+  createBooking(t.ctx, p[2]!, { startAt: at, endAt: at + 60 * MIN });
+  t.clock.advance(at - MIN / 2 - t.clock.now());
+  expect(types(p[0]!)).toEqual(["turn_started", "booking_warning", "booking_warning"]);
+  createBooking(t.ctx, p[0]!, { startAt: at + 30 * MIN, endAt: at + 45 * MIN });
+  t.clock.advance(MIN / 2);
+  expect([lastEnd(p[0]!)?.end_reason, types(p[1]!)]).toEqual(["booking_starting", ["turn_started"]]);
+});
+
 test("PA-495: a booking of the holder of a seat is theirs on that seat, and another's takes the other one", () => {
   setUp(2);
   work(p[0]!);
@@ -225,6 +239,25 @@ test("a booking that ends as another starts, with a walk-up beside it: the walk-
     expect([lastEnd(p[0]!)?.end_reason, t.engine.current(p[0]!)?.kind]).toEqual(["booking_ended_continued", "walk_up"]);
     t.clock.advance(MIN);
     expect([s().imHere(p[2]!).kind, types(p[0]!).filter((x) => x === "booking_warning")]).toEqual(["booked", []]);
+    if (first === 0) t.cleanup();
+  }
+});
+
+test("PA-500: a booking that starts as another ends takes the seat it warned, and the other one goes to the first in line", () => {
+  for (const first of [0, 1]) {
+    setUp(2);
+    const at = start + 60 * MIN;
+    const booked = () => (seedBooking(t, p[0]!, start, at), work(p[0]!));
+    if (first === 0) booked();
+    work(p[1]!);
+    if (first === 1) booked();
+    seedBooking(t, p[2]!, at, at + 60 * MIN);
+    t.clock.advance(50 * MIN);
+    wait(p[3]!);
+    t.clock.advance(10 * MIN);
+    expect([lastEnd(p[0]!)?.end_reason, lastEnd(p[1]!)?.end_reason]).toEqual(["booking_ended", "booking_starting"]);
+    t.clock.advance(MIN);
+    expect([s().imHere(p[2]!).kind, s().imHere(p[3]!).kind]).toEqual(["booked", "walk_up"]);
     if (first === 0) t.cleanup();
   }
 });
@@ -468,6 +501,22 @@ test("a lower capacity is refused while it would end a turn at once: an offer go
   expect(refusal(lower).details).toEqual({ reason: "turn_would_end" });
   t.clock.advance(MIN);
   lower();
+  expect(holders()).toEqual([p[0]!]);
+});
+
+test("a lower capacity is refused during an outage too, while it would end a turn once the model is back", () => {
+  setUp(2);
+  const [, done] = [work(p[0]!), work(p[1]!)];
+  wait(p[2]!);
+  t.clock.advance(14 * MIN);
+  done();
+  t.engine.release(p[1]!);
+  t.clock.advance(1.5 * MIN);
+  t.sharing.ledger.open("model", t.clock.now());
+  s().reconcile({ changed: true });
+  expect(refusal(() => t.ctx.settings.set("machine.capacity", 1, admin)).details).toEqual({ reason: "turn_would_end" });
+  t.sharing.ledger.close("model", t.clock.now());
+  s().reconcile({ changed: true });
   expect(holders()).toEqual([p[0]!]);
 });
 

@@ -193,7 +193,7 @@ export function createScheduler(deps: { ctx: ServiceContext; ledger: PauseLedger
       turns,
       handovers: [...handovers.values()].map((h) => ({ ...h, inflight: repliesOf(e, h.endedTurnId, h.holderUserId) })),
       bookings: db.all<LabView["bookings"][number]>(
-        `SELECT id, owner_user_id AS ownerUserId, start_at AS startAt, end_at AS endAt, state, started_at AS startedAt
+        `SELECT id, owner_user_id AS ownerUserId, start_at AS startAt, end_at AS endAt, state, started_at AS startedAt, created_at AS createdAt
          FROM bookings WHERE state IN ('scheduled', 'active') AND (end_at > ? OR id IN (SELECT value FROM json_each(?))) ORDER BY start_at, id`,
         now - BOOKING_LOOKBACK_MS,
         // The open turns' own bookings whatever their end, so a restart after a long outage still ends the turns (S-03).
