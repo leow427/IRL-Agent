@@ -157,6 +157,39 @@ test("PA-496: who takes the seat kept for a booking once its warnings are due is
   expect([types(p[0]!), lastEnd(p[2]!)?.end_reason]).toEqual([["turn_started"], "booking_starting"]);
 });
 
+test("PA-496: so it is for a newcomer who has a later booking of their own", () => {
+  setUp(2);
+  work(p[0]!);
+  const at = start + 45 * MIN;
+  createBooking(t.ctx, p[1]!, { startAt: at, endAt: at + 60 * MIN });
+  createBooking(t.ctx, p[2]!, { startAt: at + 15 * MIN, endAt: at + 30 * MIN });
+  t.clock.advance(at - 2 * MIN - start);
+  work(p[2]!);
+  expect([types(p[0]!), types(p[2]!)]).toEqual([["turn_started"], ["turn_started", "booking_warning"]]);
+  t.clock.advance(2 * MIN);
+  expect(lastEnd(p[2]!)?.end_reason).toBe("booking_starting");
+  // The newcomer's own booking then ends the other walk-up, with its whole warning.
+  t.clock.advance(2 * MIN);
+  s().imHere(p[1]!);
+  t.clock.advance(8 * MIN);
+  expect(types(p[0]!)).toEqual(["turn_started", "booking_warning"]);
+  t.clock.advance(5 * MIN);
+  expect(lastEnd(p[0]!)?.end_reason).toBe("booking_starting");
+});
+
+test("PA-496: of two newcomers the last one took the kept seat", () => {
+  setUp(2);
+  const at = start + 45 * MIN;
+  createBooking(t.ctx, p[0]!, { startAt: at, endAt: at + 60 * MIN });
+  t.clock.advance(at - 4 * MIN - start);
+  work(p[1]!);
+  t.clock.advance(MIN);
+  work(p[2]!);
+  expect([types(p[1]!), types(p[2]!)]).toEqual([["turn_started"], ["turn_started", "booking_warning"]]);
+  t.clock.advance(3 * MIN);
+  expect(holders()).toEqual([p[1]!]);
+});
+
 test("PA-495: a booking of the holder of a seat is theirs on that seat, and another's takes the other one", () => {
   setUp(2);
   work(p[0]!);
@@ -406,6 +439,36 @@ test("PA-499: after the capacity was lowered, one waiting person or booking ends
   expect(holders()).toEqual([p[3]!]);
   t.clock.advance(MIN);
   expect(status(p[4]!).machine.offer?.to_you).toBe(true);
+});
+
+test("a lower capacity is refused while it would end a turn at once: a booking waits for its owner", () => {
+  setUp(2);
+  work(p[0]!);
+  const at = start + 30 * MIN;
+  createBooking(t.ctx, p[1]!, { startAt: at, endAt: at + 60 * MIN });
+  t.clock.advance(31 * MIN);
+  const lower = () => t.ctx.settings.set("machine.capacity", 1, admin);
+  expect(refusal(lower)).toMatchObject({ code: "invalid_request", details: { reason: "turn_would_end" } });
+  expect([holders(), t.ctx.settings.get("machine.capacity")]).toEqual([[p[0]!], 2]);
+  s().imHere(p[1]!);
+  lower();
+  expect(holders()).toEqual([p[0]!, p[1]!]);
+});
+
+test("a lower capacity is refused while it would end a turn at once: an offer goes back to a walk-up over its limit", () => {
+  setUp(2);
+  const [, done] = [work(p[0]!), work(p[1]!)];
+  wait(p[2]!);
+  // The offer comes a minute before the first walk-up's limit, and stands after it.
+  t.clock.advance(14 * MIN);
+  done();
+  t.engine.release(p[1]!);
+  t.clock.advance(1.5 * MIN);
+  const lower = () => t.ctx.settings.set("machine.capacity", 1, admin);
+  expect(refusal(lower).details).toEqual({ reason: "turn_would_end" });
+  t.clock.advance(MIN);
+  lower();
+  expect(holders()).toEqual([p[0]!]);
 });
 
 test("a lower capacity takes back an offer whose seat is gone", () => {

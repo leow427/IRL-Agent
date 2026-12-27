@@ -222,7 +222,7 @@ Clients that still run release 0.7.1 or earlier keep working, but they show one 
 
 **To go back to one person:**
 
-1. Set `People who can hold it at once` to `1` first. The setting is refused while bookings overlap, and the message names the first such time. Cancel bookings there, or wait until they are over.
+1. Set `People who can hold it at once` to `1` first. The setting is refused while bookings overlap, and the message names the first such time. Cancel bookings there, or wait until they are over. It is also refused for a few minutes while a booking or an offer waits for its person, because someone would lose their turn at once.
 2. The setting ends nobody's turn. Wait until the Bookings screen (`/admin`, `3`) shows one turn at most, or end turns there.
 3. Put Basalt's old configuration back, as in "To go back" in Part 7 of `docs/runbooks/upgrades.md`. This can wait for a quiet time.
 

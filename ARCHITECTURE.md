@@ -239,7 +239,7 @@ The machine has seats, and each person who uses it holds one (D-02, Confirmed). 
 | S-18 | A person joins the queue by submitting an instruction while someone else holds the machine, by choosing to join from the client, or by selecting Rejoin after a turn of theirs has ended. An automatic request never joins the queue (S-27). Queue members remain listed while their client is open, and are removed after 2 minutes without contact. When the machine becomes free it is offered to the first in line, who has 2 minutes to start. A person who does not start in that time is removed from the queue and can rejoin. A client with a request waiting starts immediately, and any request that starts a turn leaves the queue. | Proposed |
 | S-19 | Every signed-in person can see who holds the machine, who is waiting, and the calendar with names. | Proposed |
 | S-20 | Admins can cancel a booking, end a turn, and block out maintenance time. These are the exceptions to S-03. Each action is logged. | Proposed |
-| S-21 | The number of seats is an admin setting, a whole number from 1 to 4, and 1 by default. A lower value ends nobody's turn: no new turn starts until fewer people than the new value hold a seat. It is refused while bookings overlap more than it allows. | Confirmed. The details are Proposed. |
+| S-21 | The number of seats is an admin setting, a whole number from 1 to 4, and 1 by default. A lower value ends nobody's turn: no new turn starts until fewer people than the new value hold a seat. It is refused while bookings overlap more than it allows, and while a booking or an offer that waits for its person would end a turn at once. | Confirmed. The details are Proposed. |
 | S-22 | Outages do not count against anyone. The no-show, quiet, turn-length and queue timers pause while the model or the service is down. Booking start and end times never move. A booking that nobody started is cancelled, and is no no-show, when outages left its owner less than the no-show time to start it. | Proposed. The treatment of a lost booking is Confirmed. |
 | S-23 | Times are stored in UTC and shown in the lab's local time. The 5-hour day is the local calendar day. | Proposed |
 | S-24 | Activity means a model request from the person's client. The server cannot detect who is at the keyboard, so it does not attempt to. A long command with no model call counts as quiet time. | Proposed |
@@ -373,11 +373,11 @@ The card from S-09 appears as follows in the TUI.
 
 ### 4.8 Several seats
 
-The owner decided on 2026-12-27 that up to four people may use the machine at the same time. The rules of section 4.2 then apply to each seat: where a rule speaks of the machine being free, held or offered, it means a seat. The additions below are Proposed, and their details are in `docs/plans/four-seats.md` (PA-495 to PA-509).
+The owner decided on 2026-12-27 that up to four people may use the machine at the same time. The rules of section 4.2 then apply to each seat: where a rule speaks of the machine being free, held or offered, it means a seat. The additions below are Proposed, and their details are in `docs/plans/four-seats.md` (PA-495 to PA-510).
 
 - **No seat has a number.** The service lays the open turns, the bookings and the waiting people over the seats again at every decision, and applies the states of section 4.3 to each seat. A person never chooses a seat.
 - **A booking guarantees a seat, not the whole machine.** Bookings of different people may overlap until every seat is booked. Two bookings of one person may not overlap.
-- **A booking that starts** is met by the seat that its owner already has, then by a free seat, and then by the walk-up turn that has run longest. Only that one turn is warned and ended (S-12).
+- **A booking that starts** is met by the seat that its owner already has, then by a free seat, and then by the walk-up turn that has run longest. Only that one turn is warned and ended (S-12). A walk-up turn that took the last free seat after the booking's first warning was due is ended before the others.
 - **People wait only while every seat is taken or promised.** The first in line gets the first seat that becomes free. One waiting person puts the 15-minute limit (S-08) on one walk-up turn, the one that has run longest, and two waiting people put it on two.
 - **An agent that paused** goes on by itself once a seat has been free with nobody waiting for 5 minutes (S-27).
 - **Maintenance and outages** apply to every seat.

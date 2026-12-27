@@ -52,13 +52,26 @@ function runSeed(seed: number, seen: Map<string, number>, capacity = 1): string 
   let busyAt = t.clock.now();
   let warned = new Set<string>();
   const closed = new Set<number>();
+  /** When each turn was first warned of a booking. Unknown for one that was open at a restart, so it counts as the start. */
+  let told = new Map<number, number>();
+  /** The last change that can leave less than the whole warning (PA-510): an extension, another number of seats, or a booked start, which an outage can delay. */
+  let hurried = 0;
 
   const watch = () => {
     busyAt = t.clock.now();
     warned = new Set();
+    told = new Map(t.engine.open().map((x) => [x.id, 0]));
     t.sharing.scheduler.subscribe((e) => {
       const all = t.sharing.scheduler.seats();
       if (!all.some(idle)) busyAt = all[0]!.now;
+      if (e.type === "notify" && e.event.type === "turn_ended" && e.event.reason === "booking_starting") {
+        // S-12: whoever a booking ends was warned 5 minutes before, or since their turn began.
+        const id = e.event.turn_id;
+        const turn = t.ctx.db.get<{ started_at: number; ended_at: number }>("SELECT started_at, ended_at FROM turns WHERE id = ?", id)!;
+        const latest = Math.max(turn.ended_at - 5 * MIN, turn.started_at, hurried);
+        if ((told.get(id) ?? Infinity) > latest + 1) bad(`turn ${id} was not warned in time of the booking that ended it`);
+        count("ended for a booking");
+      }
       if (e.type !== "notify" || e.event.type !== "card" || e.event.card.type !== "booking_warning") return;
       // PA-432: a warning is given once, to the holder, and the turn ends at the time it names if nothing changes.
       const v = all.find((s) => s.turn?.holderUserId === e.userId);
@@ -67,6 +80,7 @@ function runSeed(seed: number, seen: Map<string, number>, capacity = 1): string 
       const key = `${v.turn?.id} ${starts_at} ${minutes_before}`;
       if (warned.has(key)) bad(`warned twice: ${key}`);
       warned.add(key);
+      if (!told.has(v.turn!.id)) told.set(v.turn!.id, t.clock.now());
       count(`warning ${v.turn?.kind} ${kind}`);
       const then = nextAction({ ...v, now: Date.parse(starts_at), paused: true, elapsed: () => 0, dueAt: () => null });
       if (then?.type !== "end_turn") bad(`a warning of an end that does not come: ${then?.type}`);
@@ -166,14 +180,15 @@ function runSeed(seed: number, seen: Map<string, number>, capacity = 1): string 
     const now = t.clock.now();
     const minute = now - (now % MIN);
     const booking = () => t.ctx.db.get<BookingRow>("SELECT * FROM bookings WHERE owner_user_id = ? AND state IN ('scheduled', 'active') ORDER BY start_at LIMIT 1", u);
-    const roomFor = () => {
+    const begun = (kind: string) => {
+      if (kind === "booked") hurried = now;
       if (s.seats().filter(held).length > seatsNow()) bad("a turn beyond the capacity");
     };
     /** Each action with its weight. */
     const ops: Array<[number, string, () => unknown]> = [
       [22, `admit ${u}`, () => {
         const a = t.engine.admit(u);
-        if (a.ok && a.started) roomFor();
+        if (a.ok && a.started) begun(a.turn.kind);
         if (a.ok && r() < 0.7) replies.push(t.startReply(a.turn.id));
       }],
       [12, "reply done", () => replies.splice(Math.floor(r() * replies.length), 1)[0]?.()],
@@ -186,13 +201,14 @@ function runSeed(seed: number, seen: Map<string, number>, capacity = 1): string 
       }],
       [4, `extend ${u}`, () => {
         const b = booking();
+        hurried = now;
         if (b) extendBooking(t.ctx, u, b.id, b.end_at + QUARTER);
       }],
       [3, `cancel ${u}`, () => {
         const b = booking();
         if (b) s.cancelBooking(b.id, r() < 0.5 ? { kind: "owner", userId: u } : { kind: "admin", userId: admin.userId });
       }],
-      [5, `here ${u}`, () => (s.imHere(u), roomFor())],
+      [5, `here ${u}`, () => begun(s.imHere(u).kind)],
       [2, `still here ${u}`, () => s.stillHere(u)],
       [2, `release ${u}`, () => t.engine.release(u)],
       [1, "maintenance mode", () => s.setMaintenanceMode(r() < 0.4, admin)],
@@ -225,7 +241,12 @@ function runSeed(seed: number, seen: Map<string, number>, capacity = 1): string 
         const got = paused.map((p) => t.engine.admit(p.user.id).ok);
         if (got.join() !== paused.map((_, i) => i < free).join() || paused.length < Math.min(free, 3)) bad(`paused agents resumed as ${got} on ${free} free seats`);
       }],
-      ...(capacity === 1 ? [] : [[2, "capacity", () => t.ctx.settings.set("machine.capacity", 1 + Math.floor(r() * 4), { kind: "setup" })] as [number, string, () => unknown]]),
+      ...(capacity === 1 ? [] : [[2, "capacity", () => {
+        hurried = now;
+        const open = t.engine.open().length;
+        t.ctx.settings.set("machine.capacity", 1 + Math.floor(r() * 4), { kind: "setup" });
+        if (t.engine.open().length !== open) bad("another number of seats ended a turn");
+      }] as [number, string, () => unknown]]),
       [20, "wait", () => t.clock.advance(Math.floor(r() * r() * 40 * MIN))],
     ];
     let x = r() * ops.reduce((sum, [weight]) => sum + weight, 0);

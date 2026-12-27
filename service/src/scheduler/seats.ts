@@ -52,10 +52,14 @@ export function layOut(lab: LabView): MachineView[] {
     const newcomer = (t: ViewTurn) => t.startedAt > b.startAt - Math.max(0, ...d.bookingWarningsMs);
     const ranked = byRank(seats, (s) => {
       const laid = [...s.bookings];
+      const kind = s.turn === null ? (s.handover === null ? 0 : 1) : s.turn.kind === "booked" ? 4 : newcomer(s.turn) ? 2 : 3;
       return [
         Number(laid.some((x) => covers(x, b.startAt))),
-        Number(laid.some((x) => x.startAt < b.endAt && b.startAt < x.endAt)),
-        s.turn === null ? (s.handover === null ? 0 : 1) : s.turn.kind === "booked" ? 4 : newcomer(s.turn) ? 2 : 3,
+        // A turn whose holder has a later booking of their own is spared, but not a newcomer's, nor the grace after it.
+        Number(kind > 2 && laid.some((x) => x.startAt < b.endAt && b.startAt < x.endAt)),
+        kind,
+        // Of several newcomers the last one took the seat.
+        kind === 2 ? -s.turn!.startedAt : 0,
       ];
     });
     for (const s of ranked.slice(0, 1 + more)) s.bookings.add(b);

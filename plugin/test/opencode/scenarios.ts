@@ -114,6 +114,8 @@ export const scenarios: Record<string, Scenario> = {
     expect(refused.includes("not available"), `that a call of the subagent tool is refused, not: ${refused}`);
     const offered = (lab.asked.at(-1)!.tools as Array<{ function: { name: string } }>).map((t) => t.function.name);
     expect(offered.includes("read") && !offered.includes("subagent"), `no subagent tool among: ${offered.join(", ")}`);
+    const inCode = await calls("execute", { code: `return await tools.subagent(${JSON.stringify({ agent: "explore", description: "look around", prompt: "look around" })})` });
+    expect(!inCode.includes("ANSWER") && /not (available|a function)|unknown tool/i.test(inCode), `that code cannot call it either, not: ${inCode}`);
     const action = { type: "prompt", prompt: "look around", to: { subagent: "explore" } };
     const later = await calls("execute", { code: `return await tools.automation.create(${JSON.stringify({ name: "later", trigger: { type: "every", every: "1 hour" }, action })})` });
     expect(later.includes("starts no subagents"), `that the automation is refused, not: ${later}`);

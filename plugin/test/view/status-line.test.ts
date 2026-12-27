@@ -326,6 +326,8 @@ test("S-21: with several seats the line counts the seats in use, and names nobod
     [{ machine: { phase: "handover", handover_until: at(4_200), ...seats(3) } }, "IRL · a seat is changing hands · ready in 5 s · 3 of 4 seats in use"],
     [own("booked", at(75 * MIN), 3), "IRL · yours, booked until 3:00 PM · 3 of 4 seats in use"],
     [own("walk_up", null, 1), "IRL · yours · nobody waiting · 1 of 4 seats in use"],
+    // An admin took seats away while people worked.
+    [{ ...own("walk_up", null, 3), machine: { ...own("walk_up", null, 3).machine, capacity: 2 } }, "IRL · yours · nobody waiting · 3 people on 2 seats"],
     [{ ...own("walk_up", at(15 * MIN), 3), next_booking: nextAt(at(15 * MIN)) }, "IRL · yours until 2:00 PM · booked next · 3 of 4 seats in use"],
     [{ machine: { phase: "maintenance", ...seats(0) } }, "IRL · maintenance"],
   ];

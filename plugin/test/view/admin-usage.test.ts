@@ -41,6 +41,12 @@ const nothing = (o: Partial<AdminUsageResponse> = {}) =>
   usage({ totals: ZERO, queue: { waits: 0, median_ms: null, longest_ms: null }, hours: hours({}), people: [], projects: [], ...o });
 const text = (u: AdminUsageResponse) => adminUsageView(u).join(" ");
 
+test("PA-505: people who held the machine at the same time are explained, and only then", () => {
+  const note = "Several people used the machine at the same time. The time it was held counts that once, so the hours of the people below can add up to more.";
+  expect(text(usage())).not.toContain("at the same time");
+  expect(text(usage({ totals: { ...usage().totals, held_ms: 11 * HOUR } }))).toContain(note);
+});
+
 test("10.3: hours held per person and per project, booked against used, no-shows, quiet releases, queue waits and the busiest hours are all shown", () => {
   expect(adminUsageView(usage())).toEqual([
     "Last 30 days (Nov 21 to Dec 20, lab time)",

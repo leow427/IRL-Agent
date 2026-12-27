@@ -4,7 +4,9 @@ import type { Db } from "../db/sqlite";
 import { ApiError } from "../errors";
 import { getProject } from "../records/projects";
 import { formatDay, formatDuration, formatLocalTime, isOnStep, localDayOf, localDaySpans, localMidnight, nextDay } from "./lab-time";
+import { nextAction } from "./machine";
 import type { PauseLedger } from "./pause";
+import { layOut } from "./seats";
 import { readDurations, type SharingDurations } from "./setting-constraints";
 import type { Turn, TurnEndReason } from "./types";
 
@@ -193,12 +195,21 @@ function checkFree(ctx: ServiceContext, ownerId: number, from: number, to: numbe
   throw refuse("conflict", why + outcome, { conflict_with: { start_at: iso(other.start_at), end_at: iso(other.end_at) } });
 }
 
-/** S-21: refuses a capacity below the most bookings that overlap from now on, because each promises its owner a seat. */
+/**
+ * S-21: refuses a capacity below the most bookings that overlap from now on, because each promises its owner a seat, and one
+ * that would end a turn at once, for a booking or an offer that waits for its person.
+ */
 export function checkCapacity(ctx: ServiceContext, capacity: number): void {
+  const { scheduler } = sharingOf(ctx);
+  // What is due without the change comes first (A-4).
+  scheduler.reconcile();
   const now = ctx.clock.now();
   const live = ctx.db.all<{ start_at: number; end_at: number }>("SELECT start_at, end_at FROM bookings WHERE state IN ('scheduled', 'active') AND end_at > ? ORDER BY start_at", now);
   const full = fullAt(live, now, capacity + 1);
-  if (!full) return;
+  if (!full) {
+    if (!layOut({ ...scheduler.lab(now), capacity }).some((v) => nextAction(v)?.type === "end_turn")) return;
+    throw new ApiError("invalid_request", "This would end the turn of someone who is working, because a booking or an offer waits for its person. Try again in a few minutes.", { reason: "turn_would_end" });
+  }
   const at = Math.max(now, full.start_at);
   const tz = ctx.config.lab_time_zone;
   throw new ApiError(

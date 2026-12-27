@@ -18,7 +18,9 @@ function ordinal(n: number): string {
 /** Everyone who holds a seat and the number of seats, or null when the machine has one (S-21). */
 export function seatsOf(s: StatusResponse) {
   const { capacity = 1, holders = [] } = s.machine;
-  return capacity > 1 ? { capacity, holders, text: `${holders.length} of ${capacity} seats in use` } : null;
+  // More people than seats after an admin took seats away (PA-499).
+  const text = holders.length > capacity ? `${holders.length} people on ${capacity} seats` : `${holders.length} of ${capacity} seats in use`;
+  return capacity > 1 ? { capacity, holders, text } : null;
 }
 
 /**
@@ -36,8 +38,8 @@ export function statusLine(s: ClientState, ui: { modelIsIrl: boolean; modelLabel
 
 /**
  * The line `irl run` prints while its request waits in the queue: the status line as a person outside the queue sees
- * it, which says who has the machine or that every seat is taken, with the place in line, or that the status cannot be read (PA-423). Null while
- * no request waits.
+ * it, which says who has the machine or that every seat is taken, with the place in line, or that the status cannot be
+ * read (PA-423). Null while no request waits.
  */
 export function waitLine(s: ClientState, now: number): string | null {
   if (s.service === "mismatch" && s.hold?.mode === "waiting") return MISMATCHED;
