@@ -176,7 +176,7 @@ async function forwardToEngine(
   // recordRequest in finally (plan): an unexpected throw still frees the slot and writes a row.
   try {
     try {
-      cleanups.push(await ctx.upstreamSlot.acquire(signal));
+      cleanups.push(await ctx.upstreamSlot.acquire(signal, r.userId));
     } catch {
       return clientGone();
     }
@@ -188,8 +188,8 @@ async function forwardToEngine(
       throw fail("account_disabled", SIGN_IN_AGAIN, "refused");
     }
     // A-3: the caller must hold the open turn now, which may be a later turn than the one it was admitted under.
-    const held = ctx.turns.current();
-    if (held?.holderUserId !== r.userId) {
+    const held = ctx.turns.current(r.userId);
+    if (!held) {
       turnId = null;
       throw fail("turn_ended", "Your turn ended before this request started.", "refused");
     }
@@ -310,7 +310,7 @@ async function forwardToEngine(
        * stream breaks, by which the plugin knows that end (S-13). A reply of another type has no place for an event.
        */
       const failClient = () => {
-        if (isEventStream && ctx.turns.current()?.holderUserId === r.userId) tellCutOff();
+        if (isEventStream && ctx.turns.current(r.userId)) tellCutOff();
         else client.error(new Error("The model stopped answering."));
       };
       onStop = () => {

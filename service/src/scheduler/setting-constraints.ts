@@ -53,8 +53,11 @@ export const SHARING_CONSTRAINTS: ReadonlyArray<{ id: string; check(all: Record<
   { id: "step_divides_cap", check: (a) => n(a, "booking.daily_cap_minutes") % n(a, "booking.step_minutes") === 0 },
 ];
 
-/** Settings whose set refuses a combination that breaks a constraint, and reports every accepted change to onChange. */
-export function withSettingConstraints(inner: Settings, onChange: (key: SettingKey) => void): Settings {
+/**
+ * Settings whose set refuses a combination that breaks a constraint, or a capacity that `checkCapacity` throws for, and
+ * reports every accepted change to onChange.
+ */
+export function withSettingConstraints(inner: Settings, onChange: (key: SettingKey) => void, checkCapacity: (capacity: number) => void = () => {}): Settings {
   return {
     get: inner.get.bind(inner),
     all: inner.all.bind(inner),
@@ -65,6 +68,7 @@ export function withSettingConstraints(inner: Settings, onChange: (key: SettingK
         const all = { ...inner.all(), [key]: parsed.data };
         const failed = SHARING_CONSTRAINTS.find((c) => !c.check(all));
         if (failed) throw new ApiError("invalid_request", "That combination of settings is not allowed.", { constraint: failed.id });
+        if (key === "machine.capacity") checkCapacity(parsed.data as number);
       }
       const stored = inner.set(key, value, actor);
       onChange(key);

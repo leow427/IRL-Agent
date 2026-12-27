@@ -48,10 +48,11 @@ test("D-30: every timer and cap in section 4.4 is a setting with the spec's defa
   expect(readDurations(settings)).toMatchObject({ bookingWarningsMs: [10 * MIN], horizonMs: 14 * DAY });
 });
 
-test("S-21: capacity accepts only 1", () => {
+test("S-21: the capacity is 1 unless an admin sets 1 to 4", () => {
   expect(settings.get("machine.capacity")).toBe(1);
-  expect(errorOf(() => settings.set("machine.capacity", 2, admin))?.code).toBe("invalid_request");
-  expect(settings.set("machine.capacity", 1, admin)).toBe(1);
+  for (const bad of [0, 5, 1.5, "2", null]) expect(errorOf(() => settings.set("machine.capacity", bad, admin))?.code).toBe("invalid_request");
+  expect(settings.get("machine.capacity")).toBe(1);
+  for (const ok of [4, 1]) expect(settings.set("machine.capacity", ok, admin)).toBe(ok);
 });
 
 test("booking warnings are at most three whole minutes from 1 to 60, strictly descending", () => {

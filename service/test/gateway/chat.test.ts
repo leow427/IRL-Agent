@@ -244,10 +244,31 @@ test("a waiting request whose client disconnects never reaches the engine", asyn
   expect(fake.received.length).toBe(1);
 });
 
+test("S-21: with two seats two people's requests run at once, and a person's second waits for their first", async () => {
+  const fake = await useFake({ kind: "hang" });
+  const { aliceKey, bobKey } = people();
+  t.ctx.settings.set("machine.capacity", 2, { kind: "setup" });
+  const gone = new AbortController();
+  const asked = [chat(aliceKey, minimalChat, gone.signal)];
+  await until(() => fake.received.length === 1);
+  asked.push(chat(aliceKey));
+  await until(() => t.ctx.upstreamSlot.waiting() === 1);
+  asked.push(chat(bobKey));
+  await until(() => fake.received.length === 2);
+  // Person B's is there although it came last, and person A's second is not.
+  expect(t.ctx.upstreamSlot.waiting()).toBe(1);
+  expect(t.ctx.turns.open().map((x) => t.ctx.turns.inflight(x.id))).toEqual([1, 1]);
+  gone.abort();
+  await until(() => fake.received.length === 3);
+  expect(t.ctx.upstreamSlot.waiting()).toBe(0);
+  for (const turn of t.ctx.turns.open()) t.ctx.turns.abortInflight(turn.id);
+  await Promise.allSettled(asked);
+});
+
 test("a client that leaves in the tick its slot is granted never reaches the engine", async () => {
   const fake = await useFake(REPLY);
   const { aliceKey } = people();
-  const hold = await t.ctx.upstreamSlot.acquire(new AbortController().signal);
+  const hold = await t.ctx.upstreamSlot.acquire(new AbortController().signal, 0);
   const ac = new AbortController();
   const p = chat(aliceKey, minimalChat, ac.signal).catch(() => null);
   await until(() => t.ctx.upstreamSlot.waiting() === 1);
@@ -287,7 +308,7 @@ test("a waiting request whose device was removed or account disabled is refused 
     const fake = await useFake(REPLY);
     const user = seedUser(t.ctx, { studentId: how === "device" ? "0000000" : "0000001" });
     const { key, device } = seedDevice(t.ctx, user.id);
-    const release = await t.ctx.upstreamSlot.acquire(new AbortController().signal);
+    const release = await t.ctx.upstreamSlot.acquire(new AbortController().signal, 0);
     const p = chat(key);
     await until(() => t.ctx.upstreamSlot.waiting() === 1);
     if (how === "device") removeDevice(t.ctx, device.id, { kind: "setup" });

@@ -1,4 +1,5 @@
 import type { ServiceContext } from "../context";
+import { checkCapacity } from "./bookings";
 import { createHeartbeat, recordRestartGap, type Heartbeat } from "./heartbeat";
 import { maintenanceNow } from "./machine";
 import { createModelMonitor, type ModelMonitor, type Probe, type Wake } from "./model-monitor";
@@ -9,7 +10,6 @@ import { createScheduler, type Scheduler } from "./scheduler";
 import { withSettingConstraints } from "./setting-constraints";
 import { createStreamHub, type StreamHub } from "./stream-hub";
 import { createTurnEngine } from "./turns";
-import { singleHolderWalkUp } from "./walk-up";
 
 export interface Sharing {
   scheduler: Scheduler;
@@ -18,7 +18,7 @@ export interface Sharing {
   model: ModelMonitor;
   hub: StreamHub;
   /**
-   * Run on each heartbeat: while the current turn has replies in flight, records now as its last reply end, so a crash
+   * Run on each heartbeat: for each open turn with replies in flight, records now as its last reply end, so a crash
    * during a reply restarts the quiet clock from the crash, not from the request (PA-24). Changes no running timer:
    * quiet time does not run while replies are in flight, and the drain writes the real end.
    */
@@ -48,8 +48,8 @@ export function installSharing(ctx: ServiceContext, opts: { probe: Probe; wake?:
   // A model or setting change is announced with `changed`.
   const reconcileChanged = () => reconcile({ changed: true });
   // A change is stored and audited before this runs, so a failing pass is logged rather than failing the request.
-  ctx.settings = withSettingConstraints(ctx.settings, reconcileChanged);
-  const engine = createTurnEngine({ db: ctx.db, clock: ctx.clock, rules: [...scheduler.rules(), singleHolderWalkUp], beforeAdmit: scheduler.reconcile });
+  ctx.settings = withSettingConstraints(ctx.settings, reconcileChanged, (capacity) => checkCapacity(ctx, capacity));
+  const engine = createTurnEngine({ db: ctx.db, clock: ctx.clock, rules: scheduler.rules(), beforeAdmit: scheduler.reconcile });
   scheduler.attach(engine);
   ctx.turns = engine;
   // Section 5.7: runs after endTurnOnDisable inside disableUser's transaction, which has already ended the turn and
@@ -81,8 +81,7 @@ export function installSharing(ctx: ServiceContext, opts: { probe: Probe; wake?:
     model,
     hub,
     recordRepliesInFlight() {
-      const turn = scheduler.view().turn;
-      if (turn && turn.inflight > 0) ctx.db.run("UPDATE turns SET last_reply_end_at = ? WHERE id = ?", ctx.clock.now(), turn.id);
+      for (const turn of scheduler.lab().turns) if (turn.inflight > 0) ctx.db.run("UPDATE turns SET last_reply_end_at = ? WHERE id = ?", ctx.clock.now(), turn.id);
     },
     start() {
       recordRestartGap(ctx.db, ctx.clock, ledger);

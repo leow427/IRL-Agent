@@ -26,42 +26,46 @@ export function createEngineClient(opts: { baseUrl: string; apiKey: string; fetc
 
 export interface UpstreamSlot {
   /** Resolves to a release function, safe to call more than once. Rejects if the signal aborts while waiting. */
-  acquire(signal: AbortSignal): Promise<() => void>;
+  acquire(signal: AbortSignal, userId: number): Promise<() => void>;
   waiting(): number;
 }
 
-/** One request at a time reaches the engine (S-01, Basalt's `max-running` 1), served in arrival order. */
-export function createUpstreamSlot(): UpstreamSlot {
-  let busy = false;
-  const line: Array<() => void> = [];
-  const releaser = () => {
-    let done = false;
-    return () => {
-      if (done) return;
-      done = true;
-      const next = line.shift();
-      if (next) next();
-      else busy = false;
-    };
+/**
+ * At most one request of each person and `capacity` in total reach the engine (S-01, S-21, Basalt's `max-running`), served
+ * in arrival order. A person whose request runs is passed over, so their second one holds up nobody else.
+ */
+export function createUpstreamSlot(capacity: () => number = () => 1): UpstreamSlot {
+  const running = new Set<number>();
+  let line: Array<{ userId: number; grant: () => void }> = [];
+  const serve = () => {
+    line = line.filter(({ userId, grant }) => {
+      if (running.size >= capacity() || running.has(userId)) return true;
+      running.add(userId);
+      grant();
+      return false;
+    });
   };
   return {
-    acquire(signal) {
+    acquire(signal, userId) {
       if (signal.aborted) return Promise.reject(signal.reason);
-      if (!busy) {
-        busy = true;
-        return Promise.resolve(releaser());
-      }
       return new Promise((resolve, reject) => {
-        const grant = () => {
-          signal.removeEventListener("abort", leave);
-          resolve(releaser());
-        };
         const leave = () => {
-          line.splice(line.indexOf(grant), 1);
+          line = line.filter((x) => x.grant !== grant);
           reject(signal.reason);
         };
+        const grant = () => {
+          signal.removeEventListener("abort", leave);
+          let done = false;
+          resolve(() => {
+            if (done) return;
+            done = true;
+            running.delete(userId);
+            serve();
+          });
+        };
         signal.addEventListener("abort", leave, { once: true });
-        line.push(grant);
+        line.push({ userId, grant });
+        serve();
       });
     },
     waiting: () => line.length,

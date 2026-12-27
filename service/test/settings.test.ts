@@ -241,10 +241,11 @@ const RANGES: Array<[SettingKey, number, number]> = [
   ["retention.bookings_days", 1, 3650],
   ["dashboard.price_per_million_tokens", 0, 1000],
   ["dashboard.price_per_kwh", 0, 10],
+  ["machine.capacity", 1, 4],
 ];
 
-// Not ranges: an array (setting-constraints.test.ts), the literal 1 (S-21), versions (client-versions.test.ts) and texts (notice.test.ts).
-const NOT_RANGES = ["client.min_version", "client.recommended_version", "notice.recorded_text", "notice.usage_rules_text", "walk_up.booking_warning_minutes", "machine.capacity"];
+// Not ranges: an array (setting-constraints.test.ts), versions (client-versions.test.ts) and texts (notice.test.ts).
+const NOT_RANGES = ["client.min_version", "client.recommended_version", "notice.recorded_text", "notice.usage_rules_text", "walk_up.booking_warning_minutes"];
 
 test("every numeric key has a range table entry", () => {
   expect(RANGES.map(([k]) => k as string).sort()).toEqual(Object.keys(SETTINGS).filter((k) => !NOT_RANGES.includes(k)).sort());

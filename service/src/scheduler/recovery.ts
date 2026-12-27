@@ -16,28 +16,34 @@ export interface RecoveryReport {
 
 /**
  * Several writes follow a turn engine commit in a second transaction (the scheduler's turn listeners), so a crash or a
- * failed write between the two leaves rows that disagree with `turn`, the open one. This puts them right, at startup and
- * on the next pass (PA-435). Idempotent, and it never closes the booking of the open turn.
+ * failed write between the two leaves rows that disagree with `turns`, the open ones. This puts them right, at startup and
+ * on the next pass (PA-435). Idempotent, and it never closes the booking of an open turn.
  */
-export function repairTurnRows(db: Db, turn: Turn | null): RecoveryReport {
+export function repairTurnRows(db: Db, turns: Turn[], capacity: number): RecoveryReport {
   return db.transaction(() => {
-    // (1) PA-38: starting a turn leaves the queue, and the wait is kept on the turn.
-    const entry = turn && deleteQueueEntry(db, turn.holderUserId);
-    if (entry) db.run("UPDATE turns SET queued_at = ? WHERE id = ?", entry.joined_at, turn!.id);
-    const queueEntriesRemoved = entry ? 1 : 0;
-    // (2) An offer stands only while no turn is open.
-    const offersCleared = turn ? db.run("UPDATE queue_entries SET offered_at = NULL WHERE offered_at IS NOT NULL").changes : 0;
-    // (3) S-14: the booked turn started its booking.
+    let queueEntriesRemoved = 0;
     let bookingsActivated = 0;
-    const openBookingId = turn ? bookedTurnBookingId(db, turn) : null;
-    if (openBookingId !== null && db.get("SELECT 1 FROM bookings WHERE id = ? AND state = 'scheduled'", openBookingId)) {
-      markBookingStarted(db, openBookingId, turn!.startedAt);
-      bookingsActivated = 1;
+    const openBookingIds = new Set<number>();
+    for (const turn of turns) {
+      // (1) PA-38: starting a turn leaves the queue, and the wait is kept on the turn.
+      const entry = deleteQueueEntry(db, turn.holderUserId);
+      if (entry) db.run("UPDATE turns SET queued_at = ? WHERE id = ?", entry.joined_at, turn.id);
+      if (entry) queueEntriesRemoved++;
+      // (2) S-14: the booked turn started its booking.
+      const bookingId = bookedTurnBookingId(db, turn);
+      if (bookingId === null) continue;
+      openBookingIds.add(bookingId);
+      if (db.get("SELECT 1 FROM bookings WHERE id = ? AND state = 'scheduled'", bookingId)) {
+        markBookingStarted(db, bookingId, turn.startedAt);
+        bookingsActivated++;
+      }
     }
+    // (3) An offer stands only while a seat has no turn. The pass withdraws the ones too many of the rest.
+    const offersCleared = turns.length >= capacity ? db.run("UPDATE queue_entries SET offered_at = NULL WHERE offered_at IS NOT NULL").changes : 0;
     // (4) An active booking with no open booked turn: closed as the latest booked turn of its owner that started inside
     // its window ended it.
     let bookingsClosed = 0;
-    const active = db.all<BookingRow>("SELECT * FROM bookings WHERE state = 'active' AND id IS NOT ?", openBookingId);
+    const active = db.all<BookingRow>("SELECT * FROM bookings WHERE state = 'active'").filter((b) => !openBookingIds.has(b.id));
     for (const b of active) {
       const last = db.get<{ end_reason: TurnEndReason; ended_at: number }>(
         `SELECT end_reason, ended_at FROM turns WHERE holder_user_id = ? AND kind = 'booked' AND started_at >= ? AND started_at < ?
@@ -58,7 +64,7 @@ export function recoverAfterRestart(ctx: ServiceContext, engine: TurnEngine): Re
   const { db, clock } = ctx;
   const now = clock.now();
   const report = db.transaction((): RecoveryReport => {
-    const repaired = repairTurnRows(db, engine.current());
+    const repaired = repairTurnRows(db, engine.open(), ctx.settings.get("machine.capacity"));
     // (5) Owner decisions, PA-47 and OQ-2: the view reads only bookings that ended within BOOKING_LOOKBACK_MS, so an
     // unstarted booking that ended before that, during a long downtime, is closed here: cancelled for maintenance while
     // the switch is on, else as `closeUnstarted` does.

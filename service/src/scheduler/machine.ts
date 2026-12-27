@@ -101,7 +101,7 @@ export interface Deadlines {
   warningsAt: number[];
 }
 
-const covers = (w: { startAt: number; endAt: number }, now: number) => w.startAt <= now && now < w.endAt;
+export const covers = (w: { startAt: number; endAt: number }, now: number) => w.startAt <= now && now < w.endAt;
 export const blockNow = (v: MachineView) => v.blocks.some((b) => covers(b, v.now));
 /** Maintenance mode or a block in force. */
 export const maintenanceNow = (v: MachineView) => v.maintenanceMode || blockNow(v);
