@@ -64,8 +64,8 @@ export const SETTINGS = {
   "turn.handover_grace_seconds": setting(int(1, 3600), 60),
   "queue.claim_minutes": setting(int(1, 60), 2),
   "queue.contact_timeout_minutes": setting(int(1, 60), 2),
-  // S-21: fixed at 1.
-  "machine.capacity": setting(z.literal(1), 1),
+  // S-21. The engine must have as many slots (`max-running`), so the lab changes both together.
+  "machine.capacity": setting(int(1, 4), 1),
   // PA-49.
   "retention.bookings_days": setting(int(1, 3650), 365),
   // PA-204.

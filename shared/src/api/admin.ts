@@ -162,17 +162,21 @@ export type AdminBookingListResponse = z.infer<typeof AdminBookingListResponse>;
 export const AdminBookingResponse = z.object({ booking: AdminBooking });
 export type AdminBookingResponse = z.infer<typeof AdminBookingResponse>;
 
-/** GET /api/admin/turn: the current turn, and the service's time and zone, which a status can be too old to give. */
+const OpenTurn = z.object({
+  id: z.number().int(),
+  holder_user_id: z.number().int(),
+  holder_display_name: z.string(),
+  kind: z.enum(["walk_up", "booked"]),
+  started_at: z.iso.datetime(),
+});
+
+/**
+ * GET /api/admin/turn: the open turns, the longest first, and the service's time and zone, which a status can be too old to
+ * give. `turn` is the first of them, for a client that knows one turn. A service before the seats sends no `turns`.
+ */
 export const AdminCurrentTurnResponse = z.object({
-  turn: z
-    .object({
-      id: z.number().int(),
-      holder_user_id: z.number().int(),
-      holder_display_name: z.string(),
-      kind: z.enum(["walk_up", "booked"]),
-      started_at: z.iso.datetime(),
-    })
-    .nullable(),
+  turn: OpenTurn.nullable(),
+  turns: z.array(OpenTurn).optional(),
   now: z.iso.datetime(),
   time_zone: z.string(),
 });

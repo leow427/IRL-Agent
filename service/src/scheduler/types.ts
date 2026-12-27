@@ -43,19 +43,20 @@ export interface Turn {
 export interface AdmissionContext {
   now: number;
   userId: number;
+  /** The caller's open turn, or else the one that has been open longest. */
   current: Turn | null;
 }
 
 export type AdmissionDecision =
   | { action: "admit" }
   | { action: "start"; kind: TurnKind }
-  | { action: "refuse"; code: "machine_busy"; reason: RefusalReason; freeAt: number | null; freeAtMayMove?: boolean; queuePosition: number | null };
+  | { action: "refuse"; code: "machine_busy"; reason: RefusalReason; freeAt: number | null; freeAtMayMove?: boolean; queuePosition: number | null; /** Default: the turn open longest. */ holderUserId?: number | null };
 
 /** Returns a decision, or null to defer to the next rule. */
 export type AdmissionRule = (ctx: AdmissionContext) => AdmissionDecision | null;
 
 /**
- * A-2: `holderUserId` is the current holder, or null when nobody holds the machine. `freeAtMayMove` (PA-45) is true when
+ * A-2: `holderUserId` holds the seat that the refusal is about, or is null when nobody holds it. `freeAtMayMove` (PA-45) is true when
  * `freeAt` can still change, and absent means false.
  */
 export type Admission =

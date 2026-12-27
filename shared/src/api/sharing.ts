@@ -77,6 +77,8 @@ export const BookingRules = z.object({
   still_there_lead_minutes: z.number().int(),
   /** How long the owner has to start a booking (S-04). A service before 0.6.0 does not send it. */
   no_show_minutes: z.number().int().optional(),
+  /** How many people's bookings may overlap (S-21). A service before the seats does not send it, and allows one. */
+  capacity: z.number().int().optional(),
 });
 export type BookingRules = z.infer<typeof BookingRules>;
 
