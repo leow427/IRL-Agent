@@ -1,0 +1,7 @@
+Students at our makerspace often have a sketch but no idea how to wire it up. Make wiring.html, one file that works offline by double-clicking: you paste or drop an Arduino Uno sketch, and it draws how to wire it. A realistic looking Uno with all its pins labeled, the parts around it, and colored wires going to the exact right pins, including power, ground and the resistors you need. It should look like a diagram from a good tutorial, not a flowchart.
+
+Work out the parts from the code. It should know LEDs, buttons (with INPUT_PULLUP or with an external resistor), potentiometers and other analog sensors, servos, buzzers, relays, NeoPixels, DHT11/22, ultrasonic HC-SR04, I2C displays and sensors on SDA/SCL, and motors on an L298N. Pins can be a number, a #define, a const, an array or A0 to A5. When you're not sure what's on a pin, show it as "unknown part on pin 7" instead of guessing.
+
+Wires shouldn't run on top of each other or through parts. Hovering over a wire highlights it and says what it connects. Next to the drawing, list every connection in plain words, like "Button leg 2 to GND", with a checkbox so you can tick them off while building. Also warn about pin mistakes in the sketch, for example analogWrite on a pin that can't do PWM.
+
+There are three sketches in examples/ to try. Test it with more of your own, I'll try it with sketches you haven't seen. This is for beginners on a projector, so it has to look really good. `tools/screenshot page.html out.png` opens a page in Chrome and saves a picture, so look at what you drew.

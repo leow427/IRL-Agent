@@ -1,0 +1,7 @@
+Make a first person 3D maze game for an Arduino Uno, like the old Wolfenstein, on a 128x64 SSD1306 OLED (I2C, address 0x3C). Four buttons to ground: forward on pin 2, back on 3, turn left on 4, turn right on 5.
+
+I want it to look good for what it is: walls that get darker with distance, some kind of brick texture so you can see yourself moving, smooth turning, and no walking through walls. Hide an exit somewhere in the maze, and show a win screen with your time when you reach it. Pressing any button after that starts a new game. At least 20 frames per second, but faster is better.
+
+Put it in maze/maze.ino and write everything yourself, there's no display library installed except Wire, and you only have 2 KB of RAM. I don't have the parts with me, so sim/ has a simulated Uno with the screen and the buttons. `node sim/play.mjs "wait 5, forward 20, left 8, show"` plays it, prints the screen as text and gives you the frame rate. Look at the screens yourself and actually walk through the maze to the exit before you say it's done. Don't change sim/.
+
+At the end, tell me how to get to the exit in case I get lost.

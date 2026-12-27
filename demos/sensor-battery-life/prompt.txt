@@ -1,0 +1,11 @@
+This is the soil sensor for our greenhouse, node/node.ino. It works fine but it eats two AA batteries in under 10 days. Make them last as long as you possibly can. I want to change batteries every few years, not every week.
+
+It still has to do its job:
+- send a reading every 60 seconds, give or take 2 seconds, forever. It can't slowly drift faster or slower than that
+- when someone presses the button it sends a reading within half a second, and that doesn't mess up the 60 second rhythm
+- the messages stay exactly the same, same values, same speed, same counter, because the receiver is already built
+- the LED still blinks at least every 10 seconds so I can see it's alive, but it can be really short
+
+I can't change the hardware. I don't have it here either, so `node sim/battery.mjs 10` compiles the sketch, runs the real machine code for 10 minutes, shows every message the receiver hears and tells you exactly what's using the battery. Like on a real chip, the watchdog clock is not accurate, it's up to 10% off and different on every chip. Don't change sim/.
+
+Measure before and after, and give me a table of what each change saved.

@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lab Rush — Makerspace Printer Simulator</title>
+<meta name="description" content="Two labs, the same students, side by side. Compare printer numbers at a glance.">
+<style>
+  :root{
+    --bg:#0b1220; --bg2:#0f1b31; --panel:#132036; --panel2:#182a47;
+    --line:#24405f; --text:#eef4ff; --muted:#9fb4d0; --muted2:#7d93b5;
+    --a:#fb923c; --a2:#f59e0b; --a-soft:rgba(251,146,60,.16);
+    --b:#2dd4bf; --b2:#14b8a6; --b-soft:rgba(45,212,191,.14);
+    --good:#4ade80; --bad:#f87171; --warn:#facc15;
+    --radius:16px; --shadow:0 14px 34px rgba(0,0,0,.38);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family: ui-sans-system, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: radial-gradient(1100px 520px at 15% -10%, #1c3357 0%, transparent 60%),
+                radial-gradient(1000px 500px at 90% 0%, #14354a 0%, transparent 55%),
+                linear-gradient(180deg, var(--bg2), var(--bg) 55%);
+    color:var(--text); min-height:100vh; padding:12px clamp(12px, 1.6vw, 24px) 20px;
+  }
+  h1,h2,h3{margin:0}
+  button{font:inherit; cursor:pointer}
+  input[type="range"]{accent-color:var(--a); width:100%; height:22px; cursor:pointer}
+  input[type="time"], input[type="number"]{
+    background:#0a1526; color:var(--text); border:1px solid var(--line);
+    border-radius:10px; padding:6px 8px; font:inherit; width:100%;
+  }
+  input[type="time"]:focus, input[type="number"]:focus, button:focus-visible{outline:2px solid var(--b); outline-offset:2px}
+
+  /* ---------- Header ---------- */
+  header{
+    display:flex; align-items:stretch; gap:14px; flex-wrap:wrap;
+    background:linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,0)), var(--panel);
+    border:1px solid var(--line); border-radius:var(--radius); padding:10px 16px; box-shadow:var(--shadow);
+  }
+  .brand{display:flex; align-items:center; gap:12px; min-width:260px; flex:1 1 300px}
+  .logo{
+    width:44px; height:44px; border-radius:13px; display:grid; place-items:center; font-size:24px; flex:none;
+    background:linear-gradient(135deg,#f59e0b,#fb7185); box-shadow:0 8px 22px rgba(245,158,11,.35);
+  }
+  .brand h1{font-size:clamp(26px,2.6vw,34px); letter-spacing:.14em; line-height:1}
+  .brand h1 em{font-style:normal; color:var(--a)}
+  .brand p{margin:3px 0 0; color:var(--muted); font-size:13px}
+  .clock-wrap{text-align:center; min-width:130px; padding:2px 10px; border-left:1px solid var(--line); border-right:1px solid var(--line)}
+  .clock-label{font-size:10px; letter-spacing:.18em; color:var(--muted2); font-weight:700}
+  #clock{font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:clamp(30px,2.8vw,38px); font-weight:800; line-height:1.05; font-variant-numeric:tabular-nums}
+  #phaseLabel{font-size:12px; color:var(--warn); font-weight:700; min-height:16px}
+  .transport{flex:1 1 320px; display:flex; flex-direction:column; justify-content:center; gap:6px; min-width:280px}
+  .transport-row{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+  .btn{
+    border:1px solid var(--line); background:var(--panel2); color:var(--text);
+    padding:8px 14px; border-radius:11px; font-weight:800; font-size:14px; white-space:nowrap;
+    transition:transform .08s ease, background .15s ease, border-color .15s ease;
+  }
+  .btn:hover{border-color:#3a5c84; background:#1d3355}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{background:linear-gradient(135deg,#f59e0b,#fb923c); color:#231200; border-color:transparent}
+  .btn.primary:hover{filter:brightness(1.08)}
+  .btn.small{padding:7px 11px; font-size:12.5px}
+  .speed-ctl{display:flex; align-items:center; gap:10px; flex:1 1 200px; min-width:190px}
+  .speed-ctl label{font-size:11px; font-weight:800; letter-spacing:.08em; color:var(--muted); white-space:nowrap}
+  .speed-ctl input{flex:1}
+  #speedOut{font-variant-numeric:tabular-nums; font-weight:800; white-space:nowrap; min-width:84px; text-align:right}
+  .progress{height:8px; border-radius:99px; background:#0a1526; border:1px solid var(--line); overflow:hidden}
+  .progress i{display:block; height:100%; width:0%; background:linear-gradient(90deg,var(--a),#f472b6,var(--b)); transition:width .12s linear}
+
+  /* ---------- Controls: one row of controls, one slim actions row ---------- */
+  .controls{
+    margin-top:10px; display:flex; flex-direction:column; gap:8px;
+    background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:10px; box-shadow:var(--shadow);
+  }
+  .controls-row{display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:8px}
+  @media (max-width: 1220px){ .controls-row{grid-template-columns:repeat(4, minmax(0,1fr))} }
+  @media (max-width: 700px){ .controls-row{grid-template-columns:repeat(2, minmax(0,1fr))} }
+  .ctl{background:#0e1a30; border:1px solid #1d3355; border-radius:12px; padding:8px 10px 6px; display:flex; flex-direction:column; gap:2px; min-width:0}
+  .ctl > span, .ctl > label{font-size:11.5px; font-weight:800; letter-spacing:.07em; color:var(--muted); text-transform:uppercase; display:flex; justify-content:space-between; align-items:baseline; gap:8px}
+  .ctl output{color:var(--text); font-size:15px; text-transform:none; letter-spacing:0; font-variant-numeric:tabular-nums}
+  .ctl .hint{font-size:11px; color:var(--muted2); text-transform:none; letter-spacing:0; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .ctl.a span{color:#fdba74} .ctl.b span{color:#5eead4}
+  .ctl-actions{display:flex; flex-direction:row; align-items:center; gap:8px; flex-wrap:wrap}
+  .ctl-actions .btn{width:auto}
+  .note{flex:1 1 320px; color:var(--muted); font-size:12.5px; margin:0; padding:0 2px}
+  .note b{color:var(--text)}
+
+  /* ---------- Stage / labs ---------- */
+  .stage{display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:12px}
+  @media (max-width: 980px){ .stage{grid-template-columns:1fr} }
+  .lab{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; box-shadow:var(--shadow)}
+  .lab-a{border-top:5px solid var(--a2)} .lab-b{border-top:5px solid var(--b2)}
+  .lab-head{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:9px 14px; background:rgba(255,255,255,.03)}
+  .lab-head h2{font-size:clamp(18px,1.7vw,22px); letter-spacing:.02em}
+  .lab-a h2{color:#fdba74} .lab-b h2{color:#5eead4}
+  .badge{font-size:11px; font-weight:800; letter-spacing:.06em; padding:4px 9px; border-radius:99px; border:1px solid}
+  .lab-a .badge{color:#fdba74; border-color:#7c4a12; background:var(--a-soft)}
+  .lab-b .badge{color:#5eead4; border-color:#115e59; background:var(--b-soft)}
+  .live{margin-left:auto; font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap}
+  .live b{color:var(--text)}
+  .lab-hint{padding:0 14px 7px; font-size:12px; color:var(--muted2)}
+
+  .floor{
+    position:relative; height:330px; margin:0 10px 10px; border-radius:14px; overflow:hidden;
+    border:3px solid #334155;
+    background:
+      linear-gradient(rgba(148,163,184,.07) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148,163,184,.07) 1px, transparent 1px),
+      radial-gradient(600px 260px at 50% 0%, #243b5e, #15243d 70%);
+    background-size:34px 34px, 34px 34px, auto;
+  }
+  .floor::after{content:""; position:absolute; inset:0; pointer-events:none; box-shadow:inset 0 0 0 1px rgba(255,255,255,.04), inset 0 -30px 40px rgba(0,0,0,.28)}
+  .queue-zone{
+    position:absolute; left:3%; right:3%; top:54%; bottom:6%; border:2px dashed rgba(148,163,184,.35);
+    border-radius:12px; background:rgba(255,255,255,.02); pointer-events:none; z-index:1;
+  }
+  .queue-zone span{position:absolute; top:6px; left:10px; font-size:11px; letter-spacing:.2em; font-weight:800; color:rgba(203,213,225,.55)}
+  .door-label{position:absolute; bottom:6px; font-size:11px; font-weight:900; letter-spacing:.14em; color:#cbd5e1; z-index:2; text-shadow:0 1px 4px #000}
+  .door-label.in{left:calc(50% - 18px)} .door-label.out{right:14px}
+  .door-mark{position:absolute; bottom:0; width:44px; height:10px; z-index:2; background:#94a3b8; border-radius:5px 5px 0 0; opacity:.85}
+  .door-mark.in{left:calc(50% - 22px)} .door-mark.out{right:26px}
+
+  .printers{position:absolute; top:10px; left:10px; right:10px; display:grid; gap:8px; z-index:2}
+  .printer{
+    position:relative; height:72px; border-radius:11px; cursor:pointer; user-select:none;
+    background:linear-gradient(180deg,#22344f,#172739); border:2px solid #3b5578;
+    box-shadow:0 6px 16px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08);
+    overflow:hidden; transition:border-color .15s ease, box-shadow .15s ease;
+  }
+  .printer:hover{border-color:#7dd3fc; box-shadow:0 6px 18px rgba(0,0,0,.4), 0 0 0 2px rgba(125,211,252,.25)}
+  .printer-top{display:flex; justify-content:space-between; align-items:center; padding:5px 8px 3px; font-size:11.5px; font-weight:900; letter-spacing:.06em}
+  .printer-top .dot{width:8px; height:8px; border-radius:50%; background:var(--good); box-shadow:0 0 8px var(--good); display:inline-block; margin-right:5px}
+  .p-status{color:var(--muted); font-size:10px; letter-spacing:.1em}
+  .bed{position:relative; margin:2px 8px 0; height:30px; background:#0a1526; border:1px solid #2c4a6e; border-radius:7px; overflow:hidden}
+  .bed::before{content:""; position:absolute; inset:0; background:repeating-linear-gradient(90deg, rgba(148,163,184,.12) 0 1px, transparent 1px 12px)}
+  .print-object{
+    position:absolute; left:38%; bottom:4px; width:24%; height:0%;
+    background:linear-gradient(180deg,#fbbf24,#f97316); border-radius:3px 3px 0 0;
+    box-shadow:0 0 12px rgba(251,191,36,.5); transition:height .15s linear;
+  }
+  .nozzle{position:absolute; top:2px; left:50%; width:8px; height:12px; background:#e2e8f0; border-radius:2px; transform:translateX(-50%); box-shadow:0 2px 6px rgba(0,0,0,.6)}
+  .nozzle::after{content:""; position:absolute; left:3px; top:11px; width:2px; height:7px; background:#fbbf24}
+  .p-progress{height:5px; margin:6px 8px 7px; background:#0a1526; border-radius:99px; overflow:hidden; border:1px solid #243d5e}
+  .p-progress i{display:block; height:100%; width:0%; background:linear-gradient(90deg,#f59e0b,#2dd4bf)}
+  .broken-overlay{
+    position:absolute; inset:0; display:none; place-items:center; text-align:center; z-index:3;
+    background:repeating-linear-gradient(45deg, rgba(220,38,38,.30) 0 12px, rgba(127,29,29,.45) 12px 24px);
+    color:#fff; font-weight:900; letter-spacing:.1em; font-size:15px;
+  }
+  .printer.broken{border-color:#ef4444; animation:shake 1.6s ease-in-out infinite}
+  .printer.broken .broken-overlay{display:grid}
+  .printer.broken .dot{background:#ef4444; box-shadow:0 0 10px #ef4444}
+  @keyframes shake{0%,100%{transform:translateX(0)} 92%{transform:translateX(0)} 94%{transform:translateX(-2px)} 96%{transform:translateX(2px)} 98%{transform:translateX(-1px)}}
+
+  /* Students */
+  .students{position:absolute; inset:0; z-index:4; pointer-events:none}
+  .student{position:absolute; width:36px; height:36px; transform:translate(-50%,-50%); display:none; will-change:left,top}
+  .student-inner{width:36px; height:36px; filter:drop-shadow(0 4px 5px rgba(0,0,0,.5))}
+  .student.waiting .student-inner{animation:bob 1.1s ease-in-out infinite}
+  .student.furious .student-inner{animation:bob .55s ease-in-out infinite}
+  @keyframes bob{0%,100%{transform:translateY(0)} 50%{transform:translateY(-2.5px)}}
+  .student svg{width:100%; height:100%; display:block}
+  .wait-bubble{
+    position:absolute; left:50%; top:-20px; transform:translateX(-50%); white-space:nowrap;
+    font-size:11px; font-weight:900; padding:2px 7px; border-radius:99px; display:none;
+    background:#0f172a; border:1px solid var(--line); color:var(--text); box-shadow:0 3px 8px rgba(0,0,0,.45);
+  }
+  .student.waiting .wait-bubble{display:block}
+  .student.mood-1 .wait-bubble{border-color:#a16207; color:#fde68a}
+  .student.mood-2 .wait-bubble{border-color:#c2410c; color:#fed7aa}
+  .student.mood-3 .wait-bubble{border-color:#dc2626; color:#fecaca; background:#450a0a}
+
+  /* ---------- Wait stats, inside each lab panel ---------- */
+  .lab-stats{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; padding:0 10px 8px}
+  @media (max-width:560px){ .lab-stats{grid-template-columns:repeat(2,1fr)} }
+  .metric{background:#0e1a30; border:1px solid #1d3355; border-radius:11px; padding:8px 8px 7px; text-align:center}
+  .metric .v{font-size:clamp(22px,2vw,30px); font-weight:900; font-variant-numeric:tabular-nums; line-height:1}
+  .metric .l{margin-top:4px; font-size:10.5px; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); font-weight:800}
+  .stat-foot{margin:0; padding:0 14px 12px; font-size:12px; color:var(--muted)}
+  .stat-foot b{color:var(--text)}
+
+  /* ---------- Chart & details ---------- */
+  .chart-card{margin-top:14px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:14px 16px; box-shadow:var(--shadow)}
+  .chart-head{display:flex; align-items:center; gap:18px; flex-wrap:wrap}
+  .chart-head h3{font-size:18px}
+  .legend{display:flex; gap:16px; margin-left:auto; font-weight:800; font-size:14px}
+  .legend span{display:inline-flex; align-items:center; gap:7px}
+  .legend i{width:26px; height:4px; border-radius:99px; display:inline-block}
+  .legend .la i{background:var(--a)} .legend .lb i{background:var(--b)}
+  #chart{width:100%; height:250px; display:block; margin-top:10px}
+  .chart-note{color:var(--muted); font-size:13px; margin:8px 0 0}
+  .faults{margin-top:12px; font-size:13.5px; color:var(--muted)}
+  .faults b{color:var(--text)}
+  details{margin-top:14px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:12px 16px}
+  summary{cursor:pointer; font-weight:800}
+  table{width:100%; border-collapse:collapse; margin-top:12px; font-variant-numeric:tabular-nums}
+  th,td{text-align:left; padding:7px 8px; border-bottom:1px solid #1d3355; font-size:14px}
+  th{color:var(--muted); font-size:12px; letter-spacing:.08em; text-transform:uppercase}
+  footer{margin-top:16px; color:var(--muted2); font-size:13px; line-height:1.6}
+  footer b{color:var(--muted)}
+  .verdict{margin-top:14px; padding:12px 14px; border-radius:12px; border:1px solid var(--line); background:#0e1a30; font-size:15px}
+  .verdict b{font-size:16px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo" aria-hidden="true">🖨️</div>
+    <div>
+      <h1>LAB <em>RUSH</em></h1>
+      <p>Makerspace printer simulator — the same students, two labs, side by side.</p>
+    </div>
+  </div>
+  <div class="clock-wrap">
+    <div class="clock-label">SIMULATION CLOCK</div>
+    <div id="clock">09:00</div>
+    <div id="phaseLabel">Ready</div>
+  </div>
+  <div class="transport">
+    <div class="transport-row">
+      <button class="btn primary" id="playBtn" type="button">▶&nbsp; Play</button>
+      <button class="btn" id="restartBtn" type="button">↺&nbsp; Restart day</button>
+      <div class="speed-ctl">
+        <label for="speed">SPEED</label>
+        <input type="range" id="speed" min="0.5" max="8" step="0.5" value="1">
+        <output id="speedOut">1.0× · 6 min/s</output>
+      </div>
+    </div>
+    <div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
+  </div>
+</header>
+
+<section class="controls" aria-label="Simulation controls">
+  <div class="controls-row">
+  <div class="ctl a">
+    <span>Lab A printers <output id="printersAOut">4</output></span>
+    <input type="range" id="printersA" min="1" max="12" step="1" value="4">
+    <span class="hint">Our lab now</span>
+  </div>
+  <div class="ctl b">
+    <span>Lab B printers <output id="printersBOut">6</output></span>
+    <input type="range" id="printersB" min="1" max="12" step="1" value="6">
+    <span class="hint">What if?</span>
+  </div>
+  <div class="ctl">
+    <span>Students today <output id="studentsOut">45</output></span>
+    <input type="range" id="students" min="3" max="100" step="1" value="45">
+    <span class="hint">Seed <b id="seedOut" style="color:var(--text)">42</b> · same in both labs</span>
+  </div>
+  <div class="ctl">
+    <label for="openTime">Opens</label>
+    <input type="time" id="openTime" value="09:00">
+    <span class="hint">No arrivals before this</span>
+  </div>
+  <div class="ctl">
+    <label for="closeTime">Closes</label>
+    <input type="time" id="closeTime" value="17:00">
+    <span class="hint">No new prints start at closing</span>
+  </div>
+  <div class="ctl">
+    <span>Shortest print <output id="minPrintOut">30 min</output></span>
+    <input type="range" id="minPrint" min="10" max="120" step="5" value="30">
+  </div>
+  <div class="ctl">
+    <span>Longest print <output id="maxPrintOut">180 min</output></span>
+    <input type="range" id="maxPrint" min="10" max="180" step="5" value="180">
+  </div>
+  </div>
+  <div class="ctl-actions">
+    <button class="btn small" id="newStudentsBtn" type="button">🎲 New students</button>
+    <button class="btn small" id="exampleBtn" type="button">🧪 Check the example</button>
+    <button class="btn small" id="clearFaultsBtn" type="button">Clear all printer faults</button>
+    <p class="note"><b>The speed slider only speeds up the animation</b> — the day is worked out first, so results never change. Every setting uses the <b>identical</b> students in both labs.</p>
+  </div>
+</section>
+
+<main class="stage">
+  <section class="lab lab-a" id="labA" aria-label="Lab A, our lab now">
+    <div class="lab-head">
+      <h2>A · OUR LAB NOW</h2>
+      <span class="badge" id="badgeA">4 PRINTERS</span>
+      <div class="live" id="liveA">Waiting <b>0</b> · Printing <b>0</b></div>
+    </div>
+    <p class="lab-hint">Click a printer to break it — click again to fix it.</p>
+    <div class="floor" id="floorA">
+      <div class="queue-zone"><span>QUEUE</span></div>
+      <div class="door-mark in"></div><div class="door-mark out"></div>
+      <div class="door-label in">▼ IN</div><div class="door-label out">OUT ▼</div>
+    </div>
+    <div class="lab-stats">
+      <div class="metric"><div class="v" id="avgA">—</div><div class="l">Avg wait</div></div>
+      <div class="metric"><div class="v" id="maxA">—</div><div class="l">Longest wait</div></div>
+      <div class="metric"><div class="v" id="printedA">—</div><div class="l">Got to print</div></div>
+      <div class="metric"><div class="v" id="walkedA">—</div><div class="l">Went home</div></div>
+    </div>
+    <p class="stat-foot" id="footA"></p>
+  </section>
+
+  <section class="lab lab-b" id="labB" aria-label="Lab B, what if">
+    <div class="lab-head">
+      <h2>B · WHAT IF?</h2>
+      <span class="badge" id="badgeB">6 PRINTERS</span>
+      <div class="live" id="liveB">Waiting <b>0</b> · Printing <b>0</b></div>
+    </div>
+    <p class="lab-hint">Click a printer to break it — click again to fix it.</p>
+    <div class="floor" id="floorB">
+      <div class="queue-zone"><span>QUEUE</span></div>
+      <div class="door-mark in"></div><div class="door-mark out"></div>
+      <div class="door-label in">▼ IN</div><div class="door-label out">OUT ▼</div>
+    </div>
+    <div class="lab-stats">
+      <div class="metric"><div class="v" id="avgB">—</div><div class="l">Avg wait</div></div>
+      <div class="metric"><div class="v" id="maxB">—</div><div class="l">Longest wait</div></div>
+      <div class="metric"><div class="v" id="printedB">—</div><div class="l">Got to print</div></div>
+      <div class="metric"><div class="v" id="walkedB">—</div><div class="l">Went home</div></div>
+    </div>
+    <p class="stat-foot" id="footB"></p>
+  </section>
+</main>
+
+<section class="chart-card">
+  <div class="chart-head">
+    <h3>How long was the queue?</h3>
+    <div class="legend">
+      <span class="la"><i></i> A · Our lab</span>
+      <span class="lb"><i></i> B · What if?</span>
+    </div>
+  </div>
+  <canvas id="chart" aria-label="Queue length over the day for both labs"></canvas>
+  <p class="chart-note">Number of students waiting (not printing) at each point in the day. The white line follows the animation clock.</p>
+  <p class="faults" id="faultLog">No printer faults yet — click any printer to break it.</p>
+  <div class="verdict" id="verdict"></div>
+</section>
+
+<details>
+  <summary>Today&rsquo;s students — the exact same list walks into both labs</summary>
+  <table>
+    <thead><tr><th>#</th><th>Student</th><th>Arrives</th><th>Print needed</th></tr></thead>
+    <tbody id="studentTable"></tbody>
+  </table>
+</details>
+
+<footer>
+  <b>How it works.</b> Students join one first-come, first-served queue. A wait is the time from walking in until their print starts.
+  Averages and longest waits are counted for the students who actually printed; anyone still waiting when the lab closes goes home without printing,
+  but prints already running are allowed to finish. If a printer breaks while printing, that print stops, the student rejoins the front of the queue,
+  and the print restarts from scratch once a printer is free. Faces change as waiting stretches on: calm → restless → annoyed → furious.
+</footer>
+
+<script>
+"use strict";
+/* =====================================================================
+   LAB RUSH — simulation is deliberately separate from animation.
+   simulateLab() is a pure discrete-event calculation: given the same
+   students, printers, hours and fault schedule it always returns the
+   same timeline, no matter how fast the animation is played back.
+   The animation only replays that timeline.
+   ===================================================================== */
+
+const NAMES = ["Ada","Ben","Cleo","Dev","Ella","Finn","Gus","Hana","Ivy","Jon","Kira","Leo",
+               "Mia","Noah","Olive","Pete","Quinn","Rosa","Sam","Tara","Uma","Victor","Wren","Xena","Yusuf","Zoe"];
+const SHIRTS = ["#38bdf8","#f472b6","#a3e635","#facc15","#c084fc","#fb923c","#34d399","#f87171",
+                "#60a5fa","#fbbf24","#22d3ee","#e879f9","#4ade80","#fca5a5"];
+const HAIRS  = ["#1e293b","#7c2d12","#b45309","#facc15","#334155","#111827","#92400e","#475569"];
+
+function mulberry32(a){
+  return function(){
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function parseTime(str){
+  const [h,m] = String(str).split(":").map(Number);
+  return (isFinite(h)?h:0)*60 + (isFinite(m)?m:0);
+}
+function formatTime(mins){
+  const total = Math.max(0, Math.round(mins));
+  const h = Math.floor(total/60), m = total % 60;
+  return String(h).padStart(2,"0") + ":" + String(m).padStart(2,"0");
+}
+function fmtMin(v){ return v == null ? "—" : Math.round(v) + " min"; }
+
+/* Generate ONE student list (arrivals + print lengths) with a seeded
+   RNG, so both labs — and every replay — see exactly the same people. */
+function generateStudents(opts){
+  const { count, open, close, minPrint, maxPrint, seed } = opts;
+  if (close <= open || count <= 0) return [];
+  const rng = mulberry32(seed >>> 0);
+  const span = close - open;
+  const arrivals = [];
+  for (let i=0;i<count;i++) arrivals.push(open + Math.floor(rng()*span));
+  arrivals.sort((a,b)=>a-b);
+  return arrivals.map((arrival,i)=>{
+    const duration = minPrint + Math.floor(rng() * (maxPrint - minPrint + 1));
+    return {
+      id: i+1,
+      name: NAMES[i % NAMES.length],
+      arrival,
+      duration,
+      shirt: SHIRTS[i % SHIRTS.length],
+      hair: HAIRS[i % HAIRS.length]
+    };
+  });
+}
+
+/* ---------------- Discrete-event simulation (pure) ----------------
+   Events, in order at any one minute: print completions, then
+   breakdowns/fixes, then arrivals, then assign the queue to any
+   free, working printer — but only before closing time.
+   No assignment is made at or after closing; running prints finish. */
+function simulateLab(students, numPrinters, open, close, breakdowns){
+  const bs = (breakdowns||[])
+    .filter(b => b.printer >= 0 && b.printer < numPrinters && b.time < close)
+    .slice().sort((a,b)=> a.time - b.time);
+
+  const results = students.map(s => ({
+    id: s.id, name: s.name, arrival: s.arrival, duration: s.duration,
+    attempts: [], start: null, end: null, printer: null, wait: null,
+    status: "walkout"
+  }));
+  const printers = Array.from({length:numPrinters}, () => ({
+    busy:false, studentIdx:null, attempt:null, end:null, broken:false
+  }));
+  const queue = [];            // indices into students, FIFO
+  let arrivalIdx = 0, breakIdx = 0;
+
+  while (true){
+    const candidates = [];
+    if (arrivalIdx < students.length) candidates.push(students[arrivalIdx].arrival);
+    for (const p of printers) if (p.busy) candidates.push(p.end);
+    if (breakIdx < bs.length) candidates.push(bs[breakIdx].time);
+    if (!candidates.length) break;
+    const t = Math.min(...candidates);
+
+    // 1) Completions free their printer (a print ending exactly when a
+    //    fault is raised still counts as finished).
+    printers.forEach((p, pi) => {
+      if (p.busy && Math.abs(p.end - t) < 1e-9){
+        const res = results[p.studentIdx];
+        p.attempt.completed = true;
+        res.status = "printed";
+        res.start = p.attempt.start; res.end = t; res.printer = pi;
+        res.wait = res.start - res.arrival;
+        p.busy = false; p.studentIdx = null; p.attempt = null; p.end = null;
+      }
+    });
+
+    // 2) Breakdowns / fixes. Breaking a busy printer interrupts the
+    //    print: the student rejoins the FRONT of the queue and will
+    //    restart the whole print later.
+    while (breakIdx < bs.length && Math.abs(bs[breakIdx].time - t) < 1e-9){
+      const b = bs[breakIdx++], p = printers[b.printer];
+      if (b.broken){
+        if (p.busy){
+          const res = results[p.studentIdx];
+          p.attempt.interrupted = true; p.attempt.end = t;
+          res.start = null; res.end = null; res.printer = null; res.wait = null;
+          res.status = "walkout"; // tentative until a later completion
+          queue.unshift(p.studentIdx);
+          p.busy = false; p.studentIdx = null; p.attempt = null; p.end = null;
+        }
+        p.broken = true;
+      } else {
+        p.broken = false;
+      }
+    }
+
+    // 3) Arrivals join the back of the queue.
+    while (arrivalIdx < students.length && Math.abs(students[arrivalIdx].arrival - t) < 1e-9){
+      queue.push(arrivalIdx); arrivalIdx++;
+    }
+
+    // 4) Start prints — never at or after closing time.
+    if (t < close){
+      while (queue.length){
+        const pi = printers.findIndex(p => !p.busy && !p.broken);
+        if (pi === -1) break;
+        const sIdx = queue.shift(), s = students[sIdx];
+        const attempt = { start:t, end: t + s.duration, printer: pi, completed:false, interrupted:false };
+        results[sIdx].attempts.push(attempt);
+        printers[pi].busy = true; printers[pi].studentIdx = sIdx;
+        printers[pi].attempt = attempt; printers[pi].end = attempt.end;
+      }
+    }
+  }
+
+  const printed = results.filter(r => r.status === "printed");
+  const busyMinutes = results.reduce((sum,r)=> sum + r.attempts.reduce((a,at)=> a + (at.end - at.start), 0), 0);
+  const stats = {
+    arrivals: students.length,
+    printed: printed.length,
+    walkedHome: students.length - printed.length,
+    avgWait: printed.length ? printed.reduce((a,r)=> a + r.wait, 0) / printed.length : 0,
+    longestWait: printed.length ? Math.max(...printed.map(r=>r.wait)) : 0,
+    utilization: numPrinters > 0 && close > open
+      ? Math.min(100, busyMinutes / (numPrinters * (close - open)) * 100) : 0
+  };
+  return { results, stats, queueSeries: buildQueueSeries(results, open, close) };
+}
+
+/* Waiting intervals: from arrival until the first print starts, plus
+   any gap after an interrupted print until the next attempt. */
+function buildQueueSeries(results, open, close){
+  const intervals = [];
+  for (const r of results){
+    if (!r.attempts.length){ if (r.arrival < close) intervals.push([r.arrival, close]); }
+    else {
+      intervals.push([r.arrival, r.attempts[0].start]);
+      r.attempts.forEach((at,i)=>{
+        if (at.interrupted && r.attempts[i+1]) intervals.push([at.end, r.attempts[i+1].start]);
+      });
+    }
+  }
+  const points = [];
+  for (let t=open; t<=close; t+=5) points.push(t);
+  if (!points.length || points[points.length-1] !== close) points.push(close);
+  return points.map(t => ({ t, count: intervals.filter(iv => t >= iv[0] && t < iv[1]).length }));
+}
+function isBrokenAt(schedule, printer, t){
+  let broken = false;
+  for (const b of (schedule||[])){
+    if (b.printer === printer && b.time <= t + 1e-9) broken = b.broken;
+  }
+  return broken;
+}
+
+/* Exported for automated checks (harmless in the browser). */
+if (typeof module !== "undefined" && module.exports){
+  module.exports = { mulberry32, parseTime, formatTime, generateStudents, simulateLab, buildQueueSeries, isBrokenAt };
+}
+
+/* =====================================================================
+   ANIMATION — replays the precomputed timeline. Playback speed only
+   moves the cursor; it never touches the simulation above.
+   ===================================================================== */
+if (typeof document !== "undefined"){
+
+  const BASE_MIN_PER_SEC = 6;      // 1.0x playback = 6 sim-minutes per real second
+  const WALK_MIN = 5;              // sim-minutes a student needs to walk door↔printer
+  const WALK_SPEED = 18;           // floor-% per sim-minute, for smooth walking
+
+  const $ = id => document.getElementById(id);
+  const state = {
+    printersA: 4, printersB: 6, numStudents: 45,
+    open: "09:00", close: "17:00", minPrint: 30, maxPrint: 180,
+    speed: 1, seed: 42, mode: "random",
+    students: [], breakdowns: { A: [], B: [] },
+    sims: { A: null, B: null },
+    playTime: parseTime("09:00"), playing: false, endTime: parseTime("17:00"),
+    snapPositions: true
+  };
+  const openMin = () => parseTime(state.open);
+  const closeMin = () => parseTime(state.close);
+  const labRefs = {};   // key -> { floor, printerEls, studentLayer, centers }
+  let studentActors = { A: [], B: [] };
+  let lastFrame = null;
+
+  /* ---------- Lab construction ---------- */
+  function buildLab(key){
+    const floor = $(key === "A" ? "floorA" : "floorB");
+    floor.querySelectorAll(".printers,.students").forEach(n=>n.remove());
+    const count = key === "A" ? state.printersA : state.printersB;
+    const rows = count <= 3 ? 1 : 2;
+    const cols = Math.ceil(count / rows);
+
+    const wrap = document.createElement("div");
+    wrap.className = "printers";
+    wrap.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+    const els = [];
+    for (let i=0;i<count;i++){
+      const el = document.createElement("div");
+      el.className = "printer";
+      el.title = `Printer ${i+1} — click to break / fix`;
+      el.innerHTML =
+        `<div class="printer-top"><span><span class="dot"></span>P${i+1}</span><span class="p-status">READY</span></div>
+         <div class="bed"><div class="print-object"></div><div class="nozzle"></div></div>
+         <div class="p-progress"><i></i></div>
+         <div class="broken-overlay">✕<br><span>BROKEN</span></div>`;
+      el.addEventListener("click", ()=> togglePrinter(key, i));
+      wrap.appendChild(el); els.push(el);
+    }
+    floor.appendChild(wrap);
+    const layer = document.createElement("div");
+    layer.className = "students";
+    floor.appendChild(layer);
+    labRefs[key] = { floor, printerEls: els, studentLayer: layer, centers: [] };
+    refreshCenters(key);
+    requestAnimationFrame(()=> refreshCenters(key));
+  }
+  function refreshCenters(key){
+    const ref = labRefs[key]; if (!ref) return;
+    const fr = ref.floor.getBoundingClientRect();
+    if (!fr.width) return;
+    ref.centers = ref.printerEls.map(el=>{
+      const r = el.getBoundingClientRect();
+      return { x:(r.left + r.width/2 - fr.left)/fr.width*100,
+               y:(r.top + r.height/2 - fr.top)/fr.height*100 };
+    });
+  }
+  function printerTarget(key, idx){
+    const c = labRefs[key] && labRefs[key].centers[idx];
+    if (c) return { x: c.x, y: Math.min(92, c.y + 11) };   // stand in front of the printer
+    const count = key === "A" ? state.printersA : state.printersB;
+    const rows = count <= 3 ? 1 : 2, cols = Math.ceil(count/rows);
+    return { x: ((idx % cols) + .5)/cols*100, y: (Math.floor(idx/cols) ? 44 : 20) + 11 };
+  }
+  const queueTarget = slot => ({
+    x: 11 + (slot % 10) * 8.8,
+    y: 60 + Math.min(2, Math.floor(slot / 10)) * 12
+  });
+  const DOOR = { x: 50, y: 104 }, EXIT = { x: 88, y: 104 };
+
+  /* ---------- Student actors ---------- */
+  function moodFor(elapsed){
+    if (elapsed < 10) return 0; if (elapsed < 25) return 1;
+    if (elapsed < 40) return 2; return 3;
+  }
+  const MOUTHS = [
+    "M14 25 Q20 30 26 25",   // smile
+    "M15 27 H25",            // flat
+    "M15 28 Q20 25 25 28",   // annoyed
+    "M14 29 Q20 23.5 26 29"  // furious
+  ];
+  function buildStudents(){
+    studentActors = { A: [], B: [] };
+    for (const key of ["A","B"]){
+      const layer = labRefs[key].studentLayer;
+      layer.innerHTML = "";
+      studentActors[key] = state.sims[key].results.map(r=>{
+        const s = state.students.find(x=>x.id===r.id) || {};
+        const el = document.createElement("div");
+        el.className = "student";
+        el.innerHTML =
+          `<div class="wait-bubble"></div>
+           <div class="student-inner"><svg viewBox="0 0 40 40" aria-hidden="true">
+             <circle cx="20" cy="20" r="18" fill="${s.shirt||'#38bdf8'}" stroke="rgba(0,0,0,.35)" stroke-width="1.5"/>
+             <circle cx="20" cy="20" r="12.5" fill="#ffd9b3"/>
+             <path d="M7.5 16 a12.5 12.5 0 0 1 25 0 l0 2.5 a12.5 6.5 0 0 0 -25 0 z" fill="${s.hair||'#1e293b'}"/>
+             <circle cx="15.8" cy="19" r="1.6" fill="#1e293b"/><circle cx="24.2" cy="19" r="1.6" fill="#1e293b"/>
+             <path class="mouth" d="${MOUTHS[0]}" fill="none" stroke="#7c2d12" stroke-width="1.8" stroke-linecap="round"/>
+           </svg></div>`;
+        layer.appendChild(el);
+        return { el, bubble: el.querySelector(".wait-bubble"),
+                 mouth: el.querySelector(".mouth"), result: r,
+                 x: DOOR.x, y: DOOR.y, lastMood: -1, lastBubble: "" };
+      });
+    }
+    state.snapPositions = true;
+  }
+  function isWaitingForSlot(r, t){
+    if (t < r.arrival) return false;
+    if (!r.attempts.length) return t < closeMin();
+    if (t < r.attempts[0].start - WALK_MIN) return r.attempts[0].start - r.arrival > WALK_MIN;
+    for (let i=0;i<r.attempts.length-1;i++){
+      if (r.attempts[i].interrupted && t >= r.attempts[i].end && t < r.attempts[i+1].start - WALK_MIN) return true;
+    }
+    const last = r.attempts[r.attempts.length-1];
+    if (last.interrupted) return t >= last.end && t < closeMin(); // interrupted, never restarted: waits until closing
+    return false;
+  }
+  function computeTarget(key, r, t, slot){
+    if (t < r.arrival) return null;
+    if (r.attempts.length){
+      for (let i=0;i<r.attempts.length;i++){
+        const at = r.attempts[i];
+        if (t < at.start - WALK_MIN){
+          if (i === 0 && at.start - r.arrival <= WALK_MIN) return printerTarget(key, at.printer);
+          return queueTarget(slot == null ? 0 : slot);
+        }
+        if (t >= at.start - WALK_MIN && t < at.end) return printerTarget(key, at.printer);
+        if (t >= at.end && at.interrupted) continue;
+      }
+      const last = r.attempts[r.attempts.length-1];
+      if (last.interrupted){ // never restarted: stay queued until closing, then leave
+        if (t < closeMin()) return queueTarget(slot == null ? 0 : slot);
+        return t < closeMin() + WALK_MIN ? EXIT : null;
+      }
+      if (t >= last.end) return t < last.end + WALK_MIN ? EXIT : null;
+      return queueTarget(slot == null ? 0 : slot);
+    }
+    if (t < closeMin()) return queueTarget(slot == null ? 0 : slot);
+    return t < closeMin() + WALK_MIN ? EXIT : null;
+  }
+  function updateStudents(key, t, deltaSim){
+    const sim = state.sims[key];
+    const waiting = sim.results
+      .filter(r => isWaitingForSlot(r, t))
+      .sort((a,b)=> a.arrival - b.arrival || a.id - b.id);
+    const slotById = new Map(waiting.map((r,i)=>[r.id, i]));
+    const printingIds = new Set();
+    for (const r of sim.results) for (const at of r.attempts)
+      if (t >= at.start && t < at.end) printingIds.add(r.id);
+
+    for (const actor of studentActors[key]){
+      const r = actor.result;
+      const target = computeTarget(key, r, t, slotById.get(r.id));
+      if (!target){ actor.el.style.display = "none"; continue; }
+      actor.el.style.display = "block";
+      if (state.snapPositions || deltaSim <= 0){
+        actor.x = target.x; actor.y = target.y;
+      } else {
+        const dx = target.x - actor.x, dy = target.y - actor.y;
+        const dist = Math.hypot(dx, dy), step = WALK_SPEED * deltaSim;
+        if (dist <= step || dist < 0.01){ actor.x = target.x; actor.y = target.y; }
+        else { actor.x += dx/dist*step; actor.y += dy/dist*step; }
+      }
+      actor.el.style.left = actor.x + "%";
+      actor.el.style.top = actor.y + "%";
+
+      const waitingNow = waiting.includes(r);
+      const printingNow = printingIds.has(r.id);
+      actor.el.classList.toggle("waiting", waitingNow);
+      actor.el.classList.toggle("furious", waitingNow && moodFor(t - r.arrival) === 3);
+      let mood, bubble = "";
+      if (waitingNow){
+        mood = moodFor(t - r.arrival);
+        bubble = Math.floor(t - r.arrival) + " min";
+      } else if (printingNow){
+        mood = 0;
+      } else if (r.status === "walkout" && t >= closeMin()){
+        mood = 3;
+      } else {
+        mood = r.wait != null ? Math.min(2, moodFor(r.wait)) : 0;
+      }
+      if (mood !== actor.lastMood){
+        actor.lastMood = mood;
+        actor.mouth.setAttribute("d", MOUTHS[mood]);
+        actor.el.classList.remove("mood-0","mood-1","mood-2","mood-3");
+        actor.el.classList.add("mood-" + mood);
+      }
+      if (bubble !== actor.lastBubble){ actor.lastBubble = bubble; actor.bubble.textContent = bubble; }
+    }
+  }
+
+  /* ---------- Printers & live readouts ---------- */
+  function updatePrinters(key, t){
+    const ref = labRefs[key]; if (!ref) return;
+    ref.printerEls.forEach((el, idx)=>{
+      const broken = isBrokenAt(state.breakdowns[key], idx, t);
+      let attempt = null;
+      for (const r of state.sims[key].results)
+        for (const at of r.attempts)
+          if (at.printer === idx && t >= at.start && t < at.end) attempt = at;
+      el.classList.toggle("broken", broken);
+      const statusEl = el.querySelector(".p-status");
+      const bar = el.querySelector(".p-progress i");
+      const obj = el.querySelector(".print-object");
+      const nozzle = el.querySelector(".nozzle");
+      if (broken){
+        statusEl.textContent = "BROKEN";
+      } else if (attempt){
+        const p = Math.min(1, Math.max(0, (t - attempt.start) / (attempt.end - attempt.start)));
+        statusEl.textContent = "PRINTING";
+        bar.style.width = (p*100).toFixed(1) + "%";
+        obj.style.height = (6 + p*32).toFixed(1) + "px";
+        nozzle.style.left = (50 + Math.sin(p * Math.PI * 8) * 38) + "%";
+      } else {
+        statusEl.textContent = "READY";
+        bar.style.width = "0%"; obj.style.height = "0px"; nozzle.style.left = "50%";
+      }
+    });
+    const waiting = state.sims[key].results.filter(r=>isWaitingForSlot(r,t)).length;
+    let printing = 0;
+    for (const r of state.sims[key].results) for (const at of r.attempts)
+      if (t >= at.start && t < at.end) printing++;
+    const live = $(key === "A" ? "liveA" : "liveB");
+    live.innerHTML = `Waiting <b>${waiting}</b> · Printing <b>${printing}</b>`;
+  }
+
+  /* ---------- Stats, verdict, table, faults ---------- */
+  function updateStats(){
+    for (const key of ["A","B"]){
+      const s = state.sims[key].stats;
+      $(key==="A"?"avgA":"avgB").textContent = s.printed ? fmtMin(s.avgWait) : "—";
+      $(key==="A"?"maxA":"maxB").textContent = s.printed ? fmtMin(s.longestWait) : "—";
+      $(key==="A"?"printedA":"printedB").textContent = s.printed;
+      $(key==="A"?"walkedA":"walkedB").textContent = s.walkedHome;
+      $(key==="A"?"footA":"footB").innerHTML =
+        `Printer time busy: <b>${Math.round(s.utilization)}%</b> of opening hours · ${s.arrivals} students arrived`;
+    }
+    const a = state.sims.A.stats, b = state.sims.B.stats;
+    // Build the sentence from only the differences that actually exist,
+    // so it never says "+0 more students" or "cuts the wait by 0 min".
+    const printedDiff = b.printed - a.printed;
+    const waitDiff = a.avgWait - b.avgWait; // positive = Lab B waits less
+    const printedPart =
+      printedDiff > 0 ? `prints <b>${printedDiff} more</b> student${printedDiff === 1 ? "" : "s"}` :
+      printedDiff < 0 ? `prints <b>${-printedDiff} fewer</b> student${printedDiff === -1 ? "" : "s"}` :
+      `gets the <b>same number</b> of students through`;
+    const waitPart =
+      waitDiff > 0.5 ? `and cuts the average wait by <b>${Math.round(waitDiff)} min</b>` :
+      waitDiff < -0.5 ? `but the average wait is <b>${Math.round(-waitDiff)} min higher</b>` :
+      `with almost the <b>same average wait</b>`;
+    let msg;
+    if (printedDiff > 0 || waitDiff > 0.5)
+      msg = `Adding printers helps: Lab B ${printedPart} ${waitPart}.`;
+    else if (printedDiff < 0 || waitDiff < -0.5)
+      msg = `Lab B is actually worse on this day: it ${printedPart} ${waitPart} — check for faults.`;
+    else
+      msg = `On this day the two labs come out almost the same — Lab B ${printedPart} ${waitPart}, so the extra printers are not the bottleneck.`;
+    $("verdict").innerHTML = msg;
+    $("studentTable").innerHTML = state.students.map(s=>
+      `<tr><td>${s.id}</td><td>${s.name}</td><td>${formatTime(s.arrival)}</td><td>${s.duration} min</td></tr>`).join("");
+  }
+  function updateFaultLog(){
+    const parts = [];
+    for (const key of ["A","B"])
+      for (const b of state.breakdowns[key].slice().sort((x,y)=>x.time-y.time))
+        parts.push(`<b>Lab ${key} · Printer ${b.printer+1}</b> ${b.broken ? "broken" : "fixed"} at ${formatTime(b.time)}`);
+    $("faultLog").innerHTML = parts.length
+      ? "Faults: " + parts.join(" &nbsp;·&nbsp; ")
+      : "No printer faults yet — click any printer to break it.";
+  }
+
+  /* ---------- Chart ---------- */
+  function drawChart(){
+    const canvas = $("chart"), ctx = canvas.getContext("2d");
+    if (!state.sims.A || !state.sims.B) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = canvas.clientWidth || 900, H = canvas.clientHeight || 250;
+    if (canvas.width !== Math.round(W*dpr) || canvas.height !== Math.round(H*dpr)){
+      canvas.width = Math.round(W*dpr); canvas.height = Math.round(H*dpr);
+    }
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,W,H);
+    const padL=42, padR=14, padT=14, padB=30, pw=W-padL-padR, ph=H-padT-padB;
+    const open=openMin(), close=closeMin();
+    const maxQ = Math.max(5, ...state.sims.A.queueSeries.map(p=>p.count), ...state.sims.B.queueSeries.map(p=>p.count));
+    const yMax = Math.ceil(maxQ / 5) * 5;
+    const X = t => padL + (t-open)/Math.max(1,close-open) * pw;
+    const Y = v => padT + ph - (v/yMax)*ph;
+    ctx.font = "12px ui-sans-system, sans-serif";
+    // gridlines + y labels
+    ctx.strokeStyle = "#22385a"; ctx.fillStyle = "#9fb4d0"; ctx.lineWidth = 1;
+    for (let v=0; v<=yMax; v+= Math.max(1, Math.round(yMax/4))){
+      ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(padL+pw, Y(v)); ctx.stroke();
+      ctx.textAlign = "right"; ctx.fillText(String(v), padL-8, Y(v)+4);
+    }
+    // hourly x labels
+    ctx.textAlign = "center";
+    for (let t=Math.ceil(open/60)*60; t<=close; t+=60){
+      ctx.strokeStyle = "#1a2c49"; ctx.beginPath(); ctx.moveTo(X(t), padT); ctx.lineTo(X(t), padT+ph); ctx.stroke();
+      ctx.fillStyle = "#9fb4d0"; ctx.fillText(formatTime(t), X(t), H-10);
+    }
+    const drawLine = (series, color) => {
+      ctx.beginPath();
+      series.forEach((p,i)=> i ? ctx.lineTo(X(p.t), Y(p.count)) : ctx.moveTo(X(p.t), Y(p.count)));
+      ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.lineJoin = "round"; ctx.stroke();
+      ctx.lineTo(X(series[series.length-1].t), padT+ph); ctx.lineTo(X(series[0].t), padT+ph); ctx.closePath();
+      ctx.fillStyle = color === "#fb923c" ? "rgba(251,146,60,.10)" : "rgba(45,212,191,.10)"; ctx.fill();
+    };
+    drawLine(state.sims.A.queueSeries, "#fb923c");
+    drawLine(state.sims.B.queueSeries, "#2dd4bf");
+    // playhead
+    const px = X(Math.min(state.playTime, close));
+    ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, padT+ph); ctx.stroke();
+    for (const [series,color] of [[state.sims.A.queueSeries,"#fb923c"],[state.sims.B.queueSeries,"#2dd4bf"]]){
+      let best = series[0];
+      for (const p of series) if (Math.abs(p.t - state.playTime) < Math.abs(best.t - state.playTime)) best = p;
+      ctx.beginPath(); ctx.arc(X(best.t), Y(best.count), 4.5, 0, Math.PI*2);
+      ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = "#0b1220"; ctx.lineWidth = 2; ctx.stroke();
+    }
+  }
+
+  /* ---------- Core recompute ---------- */
+  function resimulate(resetPlayback){
+    state.sims.A = simulateLab(state.students, state.printersA, openMin(), closeMin(), state.breakdowns.A);
+    state.sims.B = simulateLab(state.students, state.printersB, openMin(), closeMin(), state.breakdowns.B);
+    let end = closeMin();
+    for (const key of ["A","B"])
+      for (const r of state.sims[key].results)
+        for (const at of r.attempts) end = Math.max(end, at.end);
+    state.endTime = end + WALK_MIN;
+    $("badgeA").textContent = state.printersA + " PRINTERS";
+    $("badgeB").textContent = state.printersB + " PRINTERS";
+    if (resetPlayback) state.playTime = openMin();
+    buildStudents();
+    updateStats(); updateFaultLog(); drawChart();
+  }
+  function regenerateStudents(){
+    state.mode = "random";
+    state.breakdowns = { A: [], B: [] };
+    state.students = generateStudents({
+      count: state.numStudents, open: openMin(), close: closeMin(),
+      minPrint: state.minPrint, maxPrint: state.maxPrint, seed: state.seed
+    });
+    resimulate(true);
+  }
+  function togglePrinter(key, idx){
+    if (state.playTime >= closeMin()) return;   // faults only matter before closing
+    const list = state.breakdowns[key];
+    const currentlyBroken = isBrokenAt(list, idx, state.playTime);
+    list.push({ printer: idx, time: state.playTime, broken: !currentlyBroken });
+    list.sort((a,b)=> a.time - b.time);
+    resimulate(false);   // keep the clock where it is; past events are unchanged
+  }
+
+  /* ---------- Playback loop (animation only) ---------- */
+  function tick(now){
+    if (lastFrame == null) lastFrame = now;
+    const dtReal = Math.min(0.1, (now - lastFrame)/1000); lastFrame = now;
+    let deltaSim = 0;
+    if (state.playing){
+      deltaSim = dtReal * BASE_MIN_PER_SEC * state.speed;
+      state.playTime += deltaSim;
+      if (state.playTime >= state.endTime){ state.playTime = state.endTime; setPlaying(false); }
+    }
+    $("clock").textContent = formatTime(state.playTime);
+    $("phaseLabel").textContent =
+      state.playTime < closeMin() ? "Day in progress" :
+      state.playTime < state.endTime ? "After closing — finishing prints" : "Day complete";
+    $("progressBar").style.width =
+      (100 * (state.playTime - openMin()) / Math.max(1, state.endTime - openMin())).toFixed(1) + "%";
+    updateStudents("A", state.playTime, deltaSim);
+    updateStudents("B", state.playTime, deltaSim);
+    state.snapPositions = false; // snap only on the first frame after a rebuild; then walk smoothly
+    updatePrinters("A", state.playTime);
+    updatePrinters("B", state.playTime);
+    drawChart();
+    requestAnimationFrame(tick);
+  }
+  function setPlaying(v){
+    state.playing = v;
+    $("playBtn").innerHTML = v ? "⏸&nbsp; Pause" : "▶&nbsp; Play";
+  }
+
+  /* ---------- Controls ---------- */
+  function syncOutputs(){
+    $("printersAOut").textContent = state.printersA;
+    $("printersBOut").textContent = state.printersB;
+    $("studentsOut").textContent = state.numStudents;
+    $("minPrintOut").textContent = state.minPrint + " min";
+    $("maxPrintOut").textContent = state.maxPrint + " min";
+    $("seedOut").textContent = state.seed;
+    $("speedOut").textContent = state.speed.toFixed(1) + "× · " + Math.round(BASE_MIN_PER_SEC*state.speed) + " min/s";
+  }
+  $("printersA").addEventListener("input", e=>{ state.printersA = +e.target.value; syncOutputs(); buildLab("A"); resimulate(true); });
+  $("printersB").addEventListener("input", e=>{ state.printersB = +e.target.value; syncOutputs(); buildLab("B"); resimulate(true); });
+  $("students").addEventListener("input", e=>{ state.numStudents = +e.target.value; syncOutputs(); regenerateStudents(); });
+  $("minPrint").addEventListener("input", e=>{
+    state.minPrint = +e.target.value;
+    if (state.maxPrint < state.minPrint){ state.maxPrint = state.minPrint; $("maxPrint").value = state.maxPrint; }
+    syncOutputs(); regenerateStudents();
+  });
+  $("maxPrint").addEventListener("input", e=>{
+    state.maxPrint = +e.target.value;
+    if (state.minPrint > state.maxPrint){ state.minPrint = state.maxPrint; $("minPrint").value = state.minPrint; }
+    syncOutputs(); regenerateStudents();
+  });
+  $("openTime").addEventListener("change", e=>{
+    state.open = e.target.value;
+    if (parseTime(state.open) >= parseTime(state.close)){
+      state.close = formatTime(Math.min(1439, parseTime(state.open) + 60));
+      $("closeTime").value = state.close;
+    }
+    regenerateStudents();
+  });
+  $("closeTime").addEventListener("change", e=>{
+    state.close = e.target.value;
+    if (parseTime(state.close) <= parseTime(state.open)){
+      state.open = formatTime(Math.max(0, parseTime(state.close) - 60));
+      $("openTime").value = state.open;
+    }
+    regenerateStudents();
+  });
+  $("speed").addEventListener("input", e=>{ state.speed = +e.target.value; syncOutputs(); }); // playback only
+  $("playBtn").addEventListener("click", ()=>{
+    if (state.playTime >= state.endTime) state.playTime = openMin();
+    setPlaying(!state.playing);
+  });
+  $("restartBtn").addEventListener("click", ()=>{ state.playTime = openMin(); setPlaying(true); });
+  $("newStudentsBtn").addEventListener("click", ()=>{ state.seed += 1; syncOutputs(); regenerateStudents(); });
+  $("clearFaultsBtn").addEventListener("click", ()=>{ state.breakdowns = { A: [], B: [] }; resimulate(false); });
+  $("exampleBtn").addEventListener("click", ()=>{
+    state.mode = "example";
+    state.printersA = 1; state.printersB = 2;
+    state.open = "10:00"; state.close = "14:00";
+    state.numStudents = 3; state.minPrint = 60; state.maxPrint = 60;
+    $("printersA").value = 1; $("printersB").value = 2;
+    $("openTime").value = "10:00"; $("closeTime").value = "14:00";
+    $("minPrint").value = 60; $("maxPrint").value = 60; $("students").value = 3;
+    state.students = [
+      { id:1, name:"Ada", arrival:600, duration:60, shirt:SHIRTS[0], hair:HAIRS[0] },
+      { id:2, name:"Ben", arrival:610, duration:60, shirt:SHIRTS[1], hair:HAIRS[1] },
+      { id:3, name:"Cleo", arrival:620, duration:60, shirt:SHIRTS[2], hair:HAIRS[2] }
+    ];
+    state.breakdowns = { A: [], B: [] };
+    syncOutputs(); buildLab("A"); buildLab("B"); resimulate(true);
+  });
+  window.addEventListener("resize", ()=>{ refreshCenters("A"); refreshCenters("B"); drawChart(); });
+
+  /* ---------- Init ---------- */
+  buildLab("A"); buildLab("B");
+  state.students = generateStudents({
+    count: state.numStudents, open: openMin(), close: closeMin(),
+    minPrint: state.minPrint, maxPrint: state.maxPrint, seed: state.seed
+  });
+  syncOutputs();
+  resimulate(true);
+  setPlaying(false);
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

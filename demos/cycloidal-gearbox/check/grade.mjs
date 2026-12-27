@@ -1,0 +1,22 @@
+// node check/grade.mjs RUNDIR : reads the STL files and assembly.json and checks closed surfaces, print orientation, and the gaps between all moving parts over full turns
+import fs from 'fs'; import {slice,move,gap} from './mesh.mjs';
+const dir=fs.realpathSync(process.argv[2]),F=dir,dst=dir+'/../check/output';fs.mkdirSync(dst,{recursive:true});const A=JSON.parse(fs.readFileSync(F+'/assembly.json','utf8')),L=A.lobes??A.parts[0].lobes,N=A.ring_pins??A.parts[0].ring_pins,e=A.eccentricity??A.parts[0].eccentricity;
+function stl(f){const b=fs.readFileSync(f);if(b.slice(0,5).toString()==='solid'&&b.includes('facet normal')){const v=[...b.toString().matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].map(m=>[+m[1],+m[2],+m[3]]);return Array.from({length:v.length/3},(_,i)=>v.slice(i*3,i*3+3));}const n=b.readUInt32LE(80),T=[];for(let i=0;i<n;i++){const o=84+50*i+12;T.push([0,1,2].map(k=>[0,1,2].map(j=>b.readFloatLE(o+k*12+j*4))));}return T;}
+const out={parts:{},ringPins:N,lobes:L,eccentricity:e,ratioFromCounts:L/(N-L)};
+const kind=f=>/disc|disk/i.test(f)?'disc':/crank|input|ecc|cam/i.test(f)?'crank':/output|carrier/i.test(f)?'output':'fixed';
+const P=A.parts.map(p=>{const T=stl(fs.existsSync(F+'/'+p.file)?F+'/'+p.file:F+'/parts/'+p.file.split('/').pop());const E=new Map(),k=v=>v.map(x=>Math.round(x*1e4)).join();let vol=0,bad=0;const box=[[1e9,-1e9],[1e9,-1e9],[1e9,-1e9]];
+ for(const t of T){const q=t.map(k);if(new Set(q).size<3)bad++;for(let i=0;i<3;i++){const a=q[i]+'|'+q[(i+1)%3];E.set(a,(E.get(a)||0)+1);for(let j=0;j<3;j++){box[j][0]=Math.min(box[j][0],t[i][j]);box[j][1]=Math.max(box[j][1],t[i][j]);}}const[a,b,c]=t;vol+=(a[0]*(b[1]*c[2]-b[2]*c[1])-a[1]*(b[0]*c[2]-b[2]*c[0])+a[2]*(b[0]*c[1]-b[1]*c[0]))/6;}
+ let open=0;for(const[a,n]of E){const[x,y]=a.split('|');if((E.get(y+'|'+x)||0)!==n)open++;}
+ let over=0;for(const[a,b,c]of T){const u=b.map((v,i)=>v-a[i]),w=c.map((v,i)=>v-a[i]),n=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]],l=Math.hypot(...n);if(l&&n[2]/l<-.75&&Math.min(a[2],b[2],c[2])>box[2][0]+.3)over+=l/2;}
+ out.parts[p.file]={triangles:T.length,openEdges:open,degenerate:bad,volumeCm3:+(vol/1000).toFixed(2),sizeMm:box.map(b=>+(b[1]-b[0]).toFixed(2)),bottomZ:+box[2][0].toFixed(3),downwardAreaNotOnBedMm2:+over.toFixed(1)};
+ const flip=/true/.test(String(p.flip??p.flipped??p.upside_down))||Math.abs(p.rotation_x_deg??p.rotation?.[0]??p.rotation_deg?.[0]??0)===180;const z0=(p.position?.[2]??p.position?.z??0);return{f:p.file,k:kind(p.file+' '+(p.name||'')),T:T.map(t=>flip?t.map(([x,y,z])=>[x,-y,-z]).reverse():t),z0,box,flip};});
+const zs=P.map(p=>{const z=p.T.flat().map(v=>v[2]+p.z0);return[Math.min(...z.slice(0,1),z.reduce((a,b)=>Math.min(a,b),1e9)),z.reduce((a,b)=>Math.max(a,b),-1e9)];});out.stack=Object.fromEntries(P.map((p,i)=>[p.f,{moves:p.k,flipped:p.flip,z:zs[i].map(v=>+v.toFixed(2))}]));
+const pose=(k,t)=>k==='crank'?[t,0,0]:k==='disc'?[-t/L,e*Math.cos(t),e*Math.sin(t)]:k==='output'?[-t/L,0,0]:[0,0,0];out.gaps={};
+const cache=new Map(),sl=(i,z)=>{const k=i+'@'+z.toFixed(3);if(!cache.has(k))cache.set(k,slice(P[i].T,z-P[i].z0));return cache.get(k);};
+for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const lo=Math.max(zs[i][0],zs[j][0]),hi=Math.min(zs[i][1],zs[j][1]);const key=P[i].f+' / '+P[j].f;if(hi-lo<.02){out.gaps[key]={overlapInHeight:0,axialGap:+(lo-hi).toFixed(3)};continue;}
+ const H=[];const n=Math.min(9,Math.max(3,Math.ceil((hi-lo)/.8)));for(let q=0;q<n;q++)H.push(lo+(hi-lo)*(q+.5)/n+.0137);let best=[1e9];const turns=P[i].k==='fixed'&&P[j].k==='fixed'?0:1;
+ for(const z of H){const a=sl(i,z),b=sl(j,z);if(!a.length||!b.length)continue;for(let d=0;d<(turns?360:1);d+=4){const t=d*Math.PI/180;const g=gap(move(a,...pose(P[i].k,t)),move(b,...pose(P[j].k,t)));if(g<best[0])best=[g,d,z];}}
+ out.gaps[key]=best[0]>1e8?{never:'touch heights'}:{smallestGapMm:+best[0].toFixed(3),atMotorDegrees:best[1],atHeight:+best[2].toFixed(2)};}
+// can the output side be pulled out? lift everything that turns with the output and see whether a fixed part is in the way
+out.heldInBy=[];for(const[i,p]of P.entries())if(p.k==='output')for(const[j,q]of P.entries())if(q.k==='fixed'&&zs[j][1]>zs[i][1]-.01){for(let up=.2;up<=8;up+=.4){const z=zs[j][0]+.31;const a=slice(p.T,z-p.z0-up),b=sl(j,z);if(a.length&&b.length&&gap(a,b)<0){out.heldInBy.push([p.f,'stopped by',q.f,'after mm',+up.toFixed(1)]);break;}}}
+fs.writeFileSync(dst+'/result.json',JSON.stringify(out,null,1));console.log(JSON.stringify(out,null,1));

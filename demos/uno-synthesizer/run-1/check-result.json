@@ -1,0 +1,32 @@
+{
+ "build": [
+  "Sketch uses 5070 bytes (15%) of program storage space. Maximum is 32256 bytes.",
+  "Global variables use 287 bytes (14%) of dynamic memory, leaving 1761 bytes for local variables. Maximum is 2048 bytes."
+ ],
+ "processorTimeInInterrupts": "22.2 %",
+ "pwmHz": 62500,
+ "timerInterrupts": {
+  "11": {
+   "perSecond": 8000,
+   "shortestGapCycles": 1891,
+   "longestGapCycles": 2109
+  },
+  "16": {
+   "perSecond": 976.5,
+   "shortestGapCycles": 15744,
+   "longestGapCycles": 17111
+  },
+  "19": {
+   "perSecond": 29.3,
+   "shortestGapCycles": 16115,
+   "longestGapCycles": 31018716
+  }
+ },
+ "loudestQuarter": 0.244,
+ "silentQuarters": "0 of 320",
+ "strongPartialsMoreThan20CentsOff": "0 of 778",
+ "distinctNotes": 26,
+ "songRepeatsAfterSeconds": 32,
+ "repeatMatch": 1,
+ "serial": "ISR avg 287 cyc, max 663 cyc, load 14% (8000 Hz sample rate)\r\nISR avg 287 cyc, max 662 cyc, load 14% (8000 Hz sample rate)\r\nISR avg 297 cyc, max 662 cyc, load 14% (8000 Hz sample rate)\r\nISR avg 297 cyc, max 662 cyc, load 14% (8000 Hz sample rate)\r\nISR avg 297 cyc, max 665 cyc, load 14% (8000 Hz samp"
+}

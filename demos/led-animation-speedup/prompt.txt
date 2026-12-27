@@ -1,0 +1,5 @@
+This plasma animation runs on a 16x16 LED matrix with an Arduino Uno, but it only gets about 2 frames per second, so it looks awful. Make it as fast as you can. It has to keep looking the same though: every color value within 4 of the original, for every pixel in every frame, no matter how long it runs. Same Uno, same pin, no overclocking, and no skipping or repeating frames.
+
+I don't have the board with me, so there's a simulator in sim/. `node sim/bench.mjs` compiles the sketch, runs the real machine code and tells you the frame rate and the biggest color difference. Measure first, find out where the time actually goes, then change one thing at a time and measure again. Don't change anything in sim/.
+
+Keep going until you can't get it meaningfully faster. When you're done, tell me what you changed and how many fps each change gave.

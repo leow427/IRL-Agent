@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wiring Diagram Maker — Arduino Uno</title>
+<style>
+  *{box-sizing:border-box}
+  :root{--ink:#132233;--muted:#5b6b7d;--line:#d7e0e8;--accent:#0e7c86;--accent2:#f97316}
+  body{margin:0;font-family:ui-sans-system,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:#e9eef3;color:var(--ink)}
+  header{background:linear-gradient(90deg,#0b2e3f,#0e5f6b 60%,#0e7c86);color:#fff;padding:12px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header .logo{width:38px;height:38px;border-radius:9px;background:#00979c;border:2px solid #bff3f4;display:grid;place-items:center;font-weight:800;font-size:19px;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+  header h1{margin:0;font-size:22px;letter-spacing:.2px}
+  header p{margin:2px 0 0;opacity:.85;font-size:13.5px}
+  header .spacer{flex:1}
+  header .badge{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);padding:5px 10px;border-radius:999px;font-size:12.5px}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 18px;background:#fff;border-bottom:1px solid var(--line)}
+  .toolbar .lbl{font-weight:700;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;padding:7px 13px;border-radius:9px;font-weight:600;font-size:14px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{background:#0a6670;color:#fff}
+  button.active{background:#e0f2f4;border-color:var(--accent);color:#075e68}
+  .toolbar .sep{width:1px;height:24px;background:var(--line)}
+  main{padding:12px 16px 14px;max-width:1920px;margin:0 auto}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 3px 14px rgba(15,40,60,.07)}
+  .editor{padding:12px 14px;display:flex;flex-direction:column;min-height:0}
+  .editor-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  .editor-head h2{margin:0;font-size:15px}
+  .editor-head p{margin:0;color:var(--muted);font-size:13px}
+  .editor-head .spacer{flex:1}
+  textarea{width:100%;flex:1;min-height:150px;resize:none;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:10px 12px;border:1px solid #c3d0db;border-radius:10px;background:#fbfdff;color:#132233}
+  textarea:focus{outline:2px solid #8fd3da;border-color:var(--accent)}
+  textarea.drop{outline:3px dashed var(--accent2);outline-offset:2px}
+  #warnings,#unknownLibs{margin-top:10px;display:none}
+  #warnings.show,#unknownLibs.show{display:block}
+  .warn-box{background:#fff7e0;border:1px solid #f2c94c;border-left:6px solid #eab308;border-radius:10px;padding:11px 14px}
+  .warn-box h3{margin:0 0 6px;font-size:14.5px}
+  .warn-box ul{margin:0;padding-left:20px}
+  .warn-box li{margin:3px 0;font-size:14px;line-height:1.4}
+  .unk-box{background:#fef2f2;border:1px solid #fca5a5;border-left:6px solid #dc2626;border-radius:10px;padding:11px 14px}
+  .unk-box h3{margin:0 0 6px;font-size:14.5px;color:#991b1b}
+  .unk-box p{margin:0 0 6px;font-size:14px;line-height:1.45}
+  .unk-box ul{margin:0;padding-left:20px}
+  .unk-box li{margin:3px 0;font-size:14px;line-height:1.4;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .layout{display:flex;gap:14px;align-items:stretch;margin-top:12px;height:calc(100dvh - 148px);min-height:520px}
+  .editor{flex:0 0 372px;min-width:0}
+  body.folded .editor{display:none}
+  body.folded #editCodeBtn,body.folded #editCodeBtn2{display:inline-block!important}
+  .diagram-card{flex:1 1 auto;padding:10px;min-width:0;display:flex;flex-direction:column;min-height:0}
+  .diagram-card .dhead{display:flex;align-items:center;gap:10px;padding:2px 4px 8px;flex-wrap:wrap}
+  .diagram-card .dhead h2{margin:0;font-size:16px}
+  .diagram-card .dhead p{margin:0;color:var(--muted);font-size:13px}
+  .diagram-card .dhead .spacer{flex:1}
+  .zoom{display:flex;gap:4px;align-items:center}
+  .zoom button{padding:5px 10px}
+  #diagramWrap{overflow:auto;flex:1;min-height:0;border:1px solid #e2e9ef;border-radius:10px;background:radial-gradient(circle at 30% 20%,#ffffff,#f2f6f9)}
+  #diagramWrap::-webkit-scrollbar{height:10px;width:10px}
+  svg{display:block;margin:0 auto;max-width:100%;height:auto}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;padding:10px 6px 2px;font-size:13px;color:#334155}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .sw{width:26px;height:0;border-top:5px solid;border-radius:3px;display:inline-block}
+  .conn-card{flex:0 1 440px;max-width:440px;padding:12px 14px;display:flex;flex-direction:column;min-height:0}
+  .conn-card h2{margin:0;font-size:16px}
+  .conn-card .sub{color:var(--muted);font-size:13px;margin:4px 0 10px}
+  .progress{height:9px;background:#e6edf2;border-radius:99px;overflow:hidden;margin:8px 0 10px}
+  .progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,#14b8a6,#0e7c86);transition:width .2s}
+  #connList{list-style:none;margin:0;padding:0;overflow:auto;flex:1;min-height:0}
+  #connList li{border:1px solid #e2e9ef;border-radius:10px;padding:7px 9px;margin-bottom:6px;background:#fbfdff}
+  #connList li:hover,#connList li.hl{border-color:var(--accent2);background:#fff7ed;box-shadow:0 0 0 2px rgba(249,115,22,.15)}
+  #connList label{display:flex;gap:9px;align-items:flex-start;cursor:pointer;font-size:13.5px;line-height:1.35}
+  #connList input{margin-top:3px;width:17px;height:17px;accent-color:#0e7c86;flex:none;cursor:pointer}
+  #connList .tag{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+  #connList li.done label{color:#64748b;text-decoration:line-through}
+  .empty{color:var(--muted);font-size:14px;line-height:1.55;background:#f6f9fb;border:1px dashed #b9c9d6;border-radius:10px;padding:12px}
+  .foot{margin-top:12px;color:var(--muted);font-size:12.5px;line-height:1.5}
+  #tooltip{position:fixed;pointer-events:none;background:#132233;color:#fff;padding:7px 11px;border-radius:8px;font-size:13px;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.3);display:none;z-index:50;max-width:320px}
+  /* SVG */
+  .board-label{fill:#fff;font-weight:800;font-size:15px;letter-spacing:.08em}
+  .board-sub{fill:#d6f4f5;font-size:11px}
+  .pin-num{fill:#fff;font-weight:700;font-size:12.5px}
+  .pin-sub{fill:#d6f4f5;font-size:8.5px;font-weight:600}
+  .part-label{font-size:15px;font-weight:800;fill:#132233;text-anchor:middle}
+  .part-sub{font-size:11.5px;fill:#64748b;text-anchor:middle}
+  .term-label{font-size:9.5px;font-weight:700;fill:#64748b}
+  .res-label{font-size:11px;font-weight:700;fill:#92400e;text-anchor:middle}
+  .wire{fill:none;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1.5px 1.2px rgba(15,40,60,.22));transition:stroke-width .1s}
+  .wire-hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
+  .wire.hl{stroke-width:7.5!important;filter:drop-shadow(0 0 6px rgba(249,115,22,.9)) drop-shadow(0 2px 2px rgba(0,0,0,.3))}
+  .chip-label{fill:#dbeafe;font-size:10px;font-weight:700;text-anchor:middle}
+  @media (max-width:1100px){.layout{flex-direction:column;height:auto;min-height:0}.editor{flex:none}.conn-card{max-width:none;flex:none}#connList{max-height:520px}textarea{min-height:140px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">U</div>
+  <div><h1>Wiring Diagram Maker</h1><p>Paste an Arduino Uno sketch &mdash; get a wiring diagram you can build from.</p></div>
+  <div class="spacer"></div>
+  <span class="badge">Works offline &middot; Arduino Uno</span>
+</header>
+
+<div class="toolbar">
+  <span class="lbl">Try an example</span>
+  <button data-example="parking">Parking sensor</button>
+  <button data-example="servo">Servo + knob</button>
+  <button data-example="weather">Weather station</button>
+  <span class="sep"></span>
+  <button id="openFile">Open .ino file&hellip;</button>
+  <button id="clearBtn">Clear</button>
+  <button id="editCodeBtn" style="display:none">✎ Edit code</button>
+  <span class="sep"></span>
+  <span class="lbl">Tip</span><span style="font-size:13.5px;color:var(--muted)">You can also drag &amp; drop a sketch anywhere on this page.</span>
+</div>
+
+<main>
+  <div id="warnings" aria-live="polite"></div>
+  <div id="unknownLibs" aria-live="polite"></div>
+
+  <div class="layout">
+    <aside class="card editor" id="editorPanel">
+      <div class="editor-head">
+        <h2>Your sketch</h2>
+        <div class="spacer"></div>
+        <button id="foldBtn" title="Fold the code away to make the drawing bigger">Fold away</button>
+        <button class="primary" id="generateBtn">Generate diagram</button>
+      </div>
+      <p style="margin:0 0 8px;color:var(--muted);font-size:13px">Paste or drop a sketch &mdash; it updates as you type, and folds away when you generate.</p>
+      <textarea id="code" spellcheck="false" placeholder="Paste your Arduino sketch here, or drop a .ino file..."></textarea>
+    </aside>
+
+    <section class="card diagram-card">
+      <div class="dhead">
+        <h2>Wiring diagram</h2>
+        <p>Hover a wire to see what it connects.</p>
+        <div class="spacer"></div>
+        <button id="editCodeBtn2" style="display:none">✎ Edit code</button>
+        <div class="zoom"><button id="zoomOut" title="Zoom out">&minus;</button><span id="zoomLbl" style="font-size:13px;min-width:38px;text-align:center">100%</span><button id="zoomIn" title="Zoom in">+</button></div>
+      </div>
+      <div id="diagramWrap"></div>
+      <div class="legend">
+        <span><i class="sw" style="border-color:#dc2626"></i>5V power</span>
+        <span><i class="sw" style="border-color:#111827"></i>Ground (GND)</span>
+        <span><i class="sw" style="border-color:#f97316"></i>Digital output</span>
+        <span><i class="sw" style="border-color:#eab308"></i>Digital input</span>
+        <span><i class="sw" style="border-color:#2563eb"></i>Analog signal</span>
+        <span><i class="sw" style="border-color:#7c3aed"></i>SDA</span>
+        <span><i class="sw" style="border-color:#0891b2"></i>SCL</span>
+      </div>
+    </section>
+
+    <aside class="card conn-card">
+      <h2>Connections checklist</h2>
+      <p class="sub">Tick each one off as you build it. Hover a line to find its wire.</p>
+      <div class="progress"><i id="progressBar"></i></div>
+      <div id="progressText" style="font-size:13px;color:var(--muted);margin-bottom:10px">0 of 0 done</div>
+      <ul id="connList"></ul>
+      <div class="foot">Pins <b>3, 5, 6, 9, 10, 11</b> can do PWM (analogWrite). &nbsp; <b>A4</b> = SDA and <b>A5</b> = SCL on the Uno. &nbsp; Red = 5&nbsp;V, black = GND.</div>
+    </aside>
+  </div>
+</main>
+<div id="tooltip"></div>
+<input type="file" id="fileInput" accept=".ino,.cpp,.txt,text/*" hidden>
+
+<script>
+window.addEventListener('error',e=>{const d=document.createElement('div');d.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99;background:#b91c1c;color:#fff;padding:10px;font:13px monospace;white-space:pre-wrap';d.textContent='JS ERROR: '+e.message+' @ '+(e.filename||'')+':'+e.lineno;document.body.appendChild(d);});
+"use strict";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- examples (copied from examples/) ---------- */
+const EXAMPLES={
+parking:`// Parking sensor: beeps faster when something gets close
+#define TRIG 9
+#define ECHO 10
+const int BUZZER = 6;
+const int GREEN = 3, RED = 5;
+
+void setup() {
+  pinMode(TRIG, OUTPUT);
+  pinMode(ECHO, INPUT);
+  pinMode(BUZZER, OUTPUT);
+  pinMode(GREEN, OUTPUT);
+  pinMode(RED, OUTPUT);
+  Serial.begin(9600);
+}
+
+void loop() {
+  digitalWrite(TRIG, LOW); delayMicroseconds(2);
+  digitalWrite(TRIG, HIGH); delayMicroseconds(10);
+  digitalWrite(TRIG, LOW);
+  long cm = pulseIn(ECHO, HIGH) / 58;
+  digitalWrite(GREEN, cm > 50);
+  digitalWrite(RED, cm <= 50);
+  if (cm < 50) tone(BUZZER, 1000, 50);
+  delay(constrain(cm * 5, 60, 500));
+}`,
+servo:`#include <Servo.h>
+Servo arm;
+int knob = A0;
+void setup() { arm.attach(9); }
+void loop() { arm.write(map(analogRead(knob), 0, 1023, 0, 180)); delay(15); }`,
+weather:`#include <DHT.h>
+#include <Wire.h>
+#include <Adafruit_SSD1306.h>
+#define DHTPIN 7
+DHT dht(DHTPIN, DHT22);
+Adafruit_SSD1306 display(128, 64, &Wire, -1);
+const byte BUTTON = 2;
+bool celsius = true;
+void setup() { dht.begin(); display.begin(SSD1306_SWITCHCAPVCC, 0x3C); pinMode(BUTTON, INPUT_PULLUP); }
+void loop() {
+  if (digitalRead(BUTTON) == LOW) { celsius = !celsius; delay(300); }
+  display.clearDisplay(); display.setCursor(0, 0); display.setTextColor(WHITE);
+  display.print(dht.readTemperature(!celsius)); display.display();
+}`
+};
+
+/* ---------- board geometry ---------- */
+const BOARD={x:500,y:130,w:320,h:540};
+const RIGHT_PINS=[
+  {id:'VIN',label:'VIN'},{id:'5V',label:'5V'},{id:'3.3V',label:'3.3V'},
+  {id:'GND',label:'GND'},{id:'GND2',label:'GND'},{id:'AREF',label:'AREF'},
+  {id:'A5',label:'A5'},{id:'A4',label:'A4'},{id:'A3',label:'A3'},
+  {id:'A2',label:'A2'},{id:'A1',label:'A1'},{id:'A0',label:'A0'},{id:'GND3',label:'GND'}
+];
+const PWM=new Set([3,5,6,9,10,11]);
+const digitalPinY=n=>BOARD.y+32+(13-n)*30;
+const rightPinY=id=>{const i=RIGHT_PINS.findIndex(p=>p.id===id);return BOARD.y+32+i*34;};
+const pinDisplay=v=>v<=13?String(v):'A'+(v-14);
+function pinObj(v){return {value:v,display:pinDisplay(v),kind:v<=13?'digital':'analog'};}
+function tDigital(key,label,v,opts={}){return Object.assign({key,label,pin:pinObj(v)},opts);}
+function tAnalog(key,label,idx,opts={}){return Object.assign({key,label,pin:pinObj(14+idx)},opts);}
+function t5V(key,label,opts={}){return Object.assign({key,label,pin:{kind:'5V',display:'5V'}},opts);}
+function t33V(key,label,opts={}){return Object.assign({key,label,pin:{kind:'3.3V',display:'3.3V'}},opts);}
+function tGND(key,label,opts={}){return Object.assign({key,label,pin:{kind:'GND',display:'GND'}},opts);}
+function tSDA(key,label,opts={}){return Object.assign({key,label,pin:{kind:'SDA',value:18,display:'A4 (SDA)'}},opts);}
+function tSCL(key,label,opts={}){return Object.assign({key,label,pin:{kind:'SCL',value:19,display:'A5 (SCL)'}},opts);}
+function nominalY(t){
+  const p=t.pin;
+  if(p.kind==='digital')return digitalPinY(p.value);
+  if(p.kind==='analog')return rightPinY('A'+(p.value-14));
+  if(p.kind==='5V')return rightPinY('5V');
+  if(p.kind==='3.3V')return rightPinY('3.3V');
+  if(p.kind==='GND')return rightPinY('GND');
+  if(p.kind==='SDA')return rightPinY('A4');
+  if(p.kind==='SCL')return rightPinY('A5');
+  return BOARD.y+100;
+}
+function pinSide(pin){return pin.kind==='digital'?'left':'right';}
+function terminalPinGeom(t){
+  const p=t.pin;
+  if(p.kind==='digital')return {x:BOARD.x-18,y:digitalPinY(p.value),display:String(p.value),side:'left',key:'D'+p.value};
+  if(p.kind==='analog')return {x:BOARD.x+BOARD.w+18,y:rightPinY('A'+(p.value-14)),display:'A'+(p.value-14),side:'right',key:'A'+(p.value-14)};
+  if(p.kind==='5V')return {x:BOARD.x+BOARD.w+18,y:rightPinY('5V'),display:'5V',side:'right',key:'5V'};
+  if(p.kind==='3.3V')return {x:BOARD.x+BOARD.w+18,y:rightPinY('3.3V'),display:'3.3V',side:'right',key:'3.3V'};
+  if(p.kind==='GND'){const id=t.gndId||'GND';return {x:BOARD.x+BOARD.w+18,y:rightPinY(id),display:'GND',side:'right',key:'GND:'+id};}
+  if(p.kind==='SDA')return {x:BOARD.x+BOARD.w+18,y:rightPinY('A4'),display:'A4 (SDA)',side:'right',key:'SDA'};
+  if(p.kind==='SCL')return {x:BOARD.x+BOARD.w+18,y:rightPinY('A5'),display:'A5 (SCL)',side:'right',key:'SCL'};
+  return {x:BOARD.x,y:BOARD.y,display:'?',side:'right',key:'?'};
+}
+function wireColor(t,role){
+  if(t.pin.kind==='5V'||t.pin.kind==='3.3V')return '#dc2626';
+  if(t.pin.kind==='GND')return '#111827';
+  if(t.pin.kind==='SDA')return '#7c3aed';
+  if(t.pin.kind==='SCL')return '#0891b2';
+  if(t.pin.kind==='analog'||role==='analog')return '#2563eb';
+  return role==='input'?'#eab308':'#f97316';
+}
+
+/* ---------- parsing ---------- */
+function stripComments(code){
+  return code.replace(/\/\*[\s\S]*?\*\//g,' ').replace(/\/\/[^\n\r]*/g,' ');
+}
+function tryResolveValue(expr,symbols){
+  if(expr==null)return null;
+  expr=String(expr).trim().replace(/;$/,'');
+  if(/^\d+$/.test(expr))return parseInt(expr,10);
+  let m=expr.match(/^A([0-5])$/); if(m)return 14+ +m[1];
+  if(/^[A-Za-z_]\w*$/.test(expr)&&symbols.has(expr))return symbols.get(expr);
+  // simple arithmetic over numbers / A# / known symbols
+  const replaced=expr.replace(/[A-Za-z_]\w*/g,word=>{
+    if(symbols.has(word))return symbols.get(word);
+    const am=word.match(/^A([0-5])$/); if(am)return String(14+ +am[1]);
+    return null;
+  });
+  if(replaced===null||!/^[0-9+\-*/() .]+$/.test(replaced))return null;
+  try{const v=Function('return ('+replaced+')')(); if(Number.isFinite(v))return Math.round(v);}catch(e){}
+  return null;
+}
+function parseSymbols(code){
+  const symbols=new Map(), arrays=new Map();
+  // arrays first
+  const arrRe=/(?:const\s+)?(?:unsigned\s+)?(?:int|byte|uint8_t|char)\s+([A-Za-z_]\w*)\s*\[\s*\d*\s*\]\s*=\s*\{([^}]*)\}/g;
+  let m;
+  while((m=arrRe.exec(code))){
+    const vals=m[2].split(',').map(s=>tryResolveValue(s.trim(),symbols)).filter(v=>v!=null);
+    if(vals.length)arrays.set(m[1],vals);
+  }
+  for(let pass=0;pass<3;pass++){
+    const defRe=/#define\s+([A-Za-z_]\w*)\s+([^\n\r]+)/g;
+    while((m=defRe.exec(code))){const v=tryResolveValue(m[2],symbols); if(v!=null)symbols.set(m[1],v);}
+    const declRe=/(?:const\s+)?(?:unsigned\s+)?(?:int|byte|uint8_t|char|long|word)\s+([^;]+);/g;
+    while((m=declRe.exec(code))){
+      let _p=m.index-1; while(_p>=0&&/\s/.test(code[_p]))_p--;
+      if(_p>=0&&code[_p]==='(')continue; // for-loop initialiser, not a pin definition
+      // skip array declarations already handled (contain [)
+      m[1].split(',').forEach(part=>{
+        if(part.includes('['))return;
+        const dm=part.match(/^\s*([A-Za-z_]\w*)\s*(?:=\s*(.+))?\s*$/);
+        if(dm&&dm[2]){const v=tryResolveValue(dm[2],symbols); if(v!=null)symbols.set(dm[1],v);}
+      });
+    }
+    // simple assignments int x; x = 9;
+    const asgRe=/(?:^|\n)\s*([A-Za-z_]\w*)\s*=\s*(A[0-5]|\d+)\s*;/g;
+    while((m=asgRe.exec(code))){if(!symbols.has(m[1]))symbols.set(m[1],m[2].startsWith('A')?14+ +m[2][1]:parseInt(m[2],10));}
+  }
+  return {symbols,arrays};
+}
+function resolvePinExpr(expr,symbols,arrays){
+  expr=String(expr).trim();
+  let m=expr.match(/^([A-Za-z_]\w*)\s*\[\s*([^\]]+)\]/);
+  if(m&&arrays.has(m[1])){
+    const idx=tryResolveValue(m[2].trim(),symbols);
+    if(idx!=null&&idx>=0&&idx<arrays.get(m[1]).length)
+      return {type:'pin',value:arrays.get(m[1])[idx],base:m[1]};
+    return {type:'array',base:m[1],elements:arrays.get(m[1]).slice()};
+  }
+  if(/^\d+$/.test(expr))return {type:'pin',value:parseInt(expr,10),base:''};
+  if(/^A[0-5]$/.test(expr))return {type:'pin',value:14+ +expr[1],base:''};
+  if(/^[A-Za-z_]\w*$/.test(expr)){
+    if(symbols.has(expr))return {type:'pin',value:symbols.get(expr),base:expr};
+    return {type:'unresolved',name:expr};
+  }
+  const v=tryResolveValue(expr,symbols);
+  if(v!=null)return {type:'pin',value:v,base:''};
+  return {type:'unresolved',name:expr};
+}
+function hasHint(names,words){
+  const hay=Array.from(names).join(' ').toLowerCase();
+  return words.some(w=>hay.includes(w.toLowerCase()));
+}
+function colourHint(names){
+  const hay=Array.from(names).join(' ').toLowerCase();
+  for(const c of ['red','green','blue','yellow','white','orange','pink','purple','cyan'])if(hay.includes(c))return c;
+  return 'red';
+}
+
+const KNOWN_INCLUDES=new Set(('wire spi softwareserial eeprom arduinojson adafruit_sensor adafruit_gfx adafruit_busio '+
+'servo accelstepper stepper fastled adafruit_neopixel dht dht_u dht_sensor_library adafruit_dht simpledht rtclib '+
+'liquidcrystal liquidcrystal_i2c adafruit_ssd1306 adafruit_sh1106 adafruit_sh1106g adafruit_sh1109 adafruit_ssd1331 pcd8544 u8g2lib u8x8lib utft tft_espi '+
+'adafruit_ili9341 adafruit_st7735 adafruit_st7789 newping ultrasonic hcsr04 adafruit_bmp280 adafruit_bme280 adafruit_bme680 adafruit_bmp085 '+
+'adafruit_mpu6050 mpu9250 adafruit_hmc5883_u adafruit_hmc5883l adafruit_vl53l0x adafruit_ads1115 adafruit_ina219 adafruit_bh1750 adafruit_lis3dh '+
+'adafruit_tsl2561 adafruit_tsl2591 adafruit_ahtx0 adafruit_sht31 adafruit_mlx90614 adafruit_tcs34725 adafruit_veml7700 adafruit_bno055 '+
+'adafruit_lsm303 adafruit_lsm6ds3 adafruit_adxl345 adafruit_mpl3115a2 adafruit_max30105 adafruit_max30102 adafruit_tmp117 adafruit_max31855 adafruit_lps22hb '+
+'adafruit_pn532 adafruit_pwmservodriver pca9685 adafruit_motorshield afmotor mfrc522 rc522 keypad onewire dallastemperature hx711 irremote irremoteesp8266 '+
+'sd ethernet adafruit_gps tinygps tinygpsplus ds3231 ds1307 pcf8574 pcf8563 adafruit_is31fl3731 adafruit_dotstar dotstar ws2812fx adafruit_seesaw '+
+'adafruit_bme280 adafruit_cap1200 adafruit_dcmotordriver adafruit_mcp4725 adafruit_mcp23017 adafruit_74hc595 adafruit_pcf8574 adafruit_sht31 adafruit_veml7700').split(' ').map(s=>s.toLowerCase()+'.h'));
+function parseSketch(raw){
+  const code=stripComments(raw);
+  const warnings=[]; const warned=new Set();
+  const warn=msg=>{if(!warned.has(msg)){warned.add(msg);warnings.push(msg);}};
+  // Libraries: anything we don't have a detector for must be flagged, not silently dropped
+  const unknownLibraries=[];
+  let _im; const _incRe=/#include\s*[<"]([^>"]+)[>"]/g;
+  while((_im=_incRe.exec(code))){
+    const name=_im[1];
+    if(!KNOWN_INCLUDES.has(name.toLowerCase())&&!unknownLibraries.includes(name))unknownLibraries.push(name);
+  }
+  const {symbols,arrays}=parseSymbols(code);
+  const reverseNames=new Map(); // value -> [symbol names]
+  symbols.forEach((v,k)=>{if(!reverseNames.has(v))reverseNames.set(v,[]); reverseNames.get(v).push(k);});
+
+  /* ---- usages ---- */
+  const pinUsages=new Map(), arrayUsages=new Map(), unresolved=new Set();
+  const newUsage=v=>({value:v,names:new Set(),modes:[],dw:0,aw:0,dr:0,ar:0,tone:0,pulse:0});
+  function record(res,kind,arg){
+    if(!res)return;
+    if(res.type==='pin'){
+      if(!pinUsages.has(res.value))pinUsages.set(res.value,newUsage(res.value));
+      const u=pinUsages.get(res.value);
+      if(res.base)u.names.add(res.base);
+      (reverseNames.get(res.value)||[]).forEach(n=>u.names.add(n));
+      applyKind(u,kind,arg);
+    }else if(res.type==='array'){
+      if(!arrayUsages.has(res.base))arrayUsages.set(res.base,{base:res.base,elements:res.elements,names:new Set([res.base]),modes:[],dw:0,aw:0,dr:0,ar:0,tone:0,pulse:0});
+      const u=arrayUsages.get(res.base); applyKind(u,kind,arg);
+    }else if(res.type==='unresolved'){
+      if(res.name.length>1)unresolved.add(res.name);
+    }
+  }
+  function applyKind(u,kind,arg){
+    if(kind==='pinMode')u.modes.push(String(arg||'').toUpperCase());
+    else if(kind==='digitalWrite')u.dw++;
+    else if(kind==='analogWrite')u.aw++;
+    else if(kind==='digitalRead')u.dr++;
+    else if(kind==='analogRead')u.ar++;
+    else if(kind==='tone')u.tone++;
+    else if(kind==='pulseIn')u.pulse++;
+  }
+  const scan=(re,kind,argIdx)=>{let m;while((m=re.exec(code))){record(resolvePinExpr(m[1],symbols,arrays),kind,m[argIdx]);}};
+  scan(/pinMode\s*\(\s*([^,]+?)\s*,\s*([^)]+)\)/g,'pinMode',2);
+  scan(/digitalWrite\s*\(\s*([^,]+?)\s*,/g,'digitalWrite');
+  scan(/analogWrite\s*\(\s*([^,]+?)\s*,/g,'analogWrite');
+  scan(/digitalRead\s*\(\s*([^)]+?)\s*\)/g,'digitalRead');
+  scan(/analogRead\s*\(\s*([^)]+?)\s*\)/g,'analogRead');
+  scan(/tone\s*\(\s*([^,]+?)\s*,/g,'tone');
+  scan(/pulseIn\s*\(\s*([^,]+?)\s*,/g,'pulseIn');
+
+  const serialBegin=/Serial\.begin\s*\(/.test(code);
+  const wireBegin=/Wire\.begin\s*\(/.test(code);
+
+  /* ---- sanity warnings from usages ---- */
+  pinUsages.forEach(u=>{
+    if(u.value>19)warn(`Pin ${u.value} is not on an Arduino Uno (pins are 0–13 and A0–A5).`);
+    if(u.aw&&u.value<=13&&!PWM.has(u.value))
+      warn(`analogWrite() on pin ${u.value} — pin ${u.value} can't do PWM. Use 3, 5, 6, 9, 10 or 11 instead.`);
+    if(u.ar&&u.value<=13)
+      warn(`analogRead() on pin ${u.value} — analogRead only works on A0–A5.`);
+    if((u.dw||u.aw)&&u.modes.includes('INPUT'))
+      warn(`Pin ${pinDisplay(u.value)} is set to INPUT but also written to — set it to OUTPUT first.`);
+    if(serialBegin&&(u.value===0||u.value===1)&& (u.dw||u.aw||u.dr||u.ar||u.modes.length))
+      warn(`Pin ${u.value} is shared with USB serial, and the sketch uses Serial.begin(). Using pin ${u.value} may break uploads and printing.`);
+  });
+  arrayUsages.forEach(u=>{
+    if(u.aw)u.elements.forEach(v=>{if(v<=13&&!PWM.has(v))warn(`analogWrite() on pin ${v} (from the ${u.base} array) — pin ${v} can't do PWM. Use 3, 5, 6, 9, 10 or 11 instead.`);});
+    if(u.ar)u.elements.forEach(v=>{if(v<=13)warn(`analogRead() on pin ${pinDisplay(v)} (from the ${u.base} array) — analogRead only works on A0–A5.`);});
+  });
+  if(wireBegin&&([18,19].some(v=>{const u=pinUsages.get(v);return u&&(u.dw||u.aw||u.modes.includes('OUTPUT'));})))
+    warn('A4 (SDA) / A5 (SCL) is used as a normal output while Wire.begin() is used — I2C may stop working.');
+
+  /* ---- components ---- */
+  const components=[]; const claimed=new Map();
+  let cid=0;
+  function claim(v,label){if(claimed.has(v)){warn(`Pin ${pinDisplay(v)} is used by both ${claimed.get(v)} and ${label} — pick a different pin for one of them.`);return false;}claimed.set(v,label);return true;}
+  function add(comp){comp.id='c'+(++cid);components.push(comp);return comp;}
+  function claimAll(vals,label){return vals.every(v=>claimed.has(v)||claim(v,label));}
+  function addI2C(label,sub,w,h,type,threeThree){
+    if(components.some(c=>c.type===type&&c.label===label))return null;
+    return add({type:type||'i2cSensor',label,sub:sub||'I2C',w:w||186,h:h||84,
+      terminals:[tSDA('sda','SDA'),tSCL('scl','SCL'),threeThree?t33V('vcc','VCC'):t5V('vcc','VCC'),tGND('gnd','GND')]});
+  }
+  // SPI part from explicit pins: pins=[{key,label,value}], plus fixed bus pins if asked
+  function addSPI(label,sub,pins,fixedBus,power){
+    const terms=pins.map(p=>tDigital(p.key,p.label,p.value,{role:'output'}));
+    if(fixedBus){
+      if(!terms.some(t=>t.key==='sck'))terms.push(tDigital('sck','SCK',13,{role:'output'}));
+      if(!terms.some(t=>t.key==='mosi'))terms.push(tDigital('mosi','MOSI',11,{role:'output'}));
+      if(!terms.some(t=>t.key==='miso'))terms.push(tDigital('miso','MISO',12,{role:'input'}));
+    }
+    terms.push(power==='3.3V'?t33V('vcc','VCC'):t5V('vcc','VCC'),tGND('gnd','GND'));
+    return add({type:'spiPart',label,sub, w:206,h:88,terminals:terms});
+  }
+
+  /* Servos */
+  let m; const attachRe=/([A-Za-z_]\w*)\.attach\s*\(\s*([^,\)]+)/g;
+  while((m=attachRe.exec(code))){
+    const r=resolvePinExpr(m[2],symbols,arrays);
+    if(r.type==='pin'){
+      if(!claim(r.value,'a servo'))continue;
+      if(r.value>13)warn(`Servo attached to ${pinDisplay(r.value)} — servos need a digital pin (0–13).`);
+      add({type:'servo',label:'Servo',sub:r.base||'',w:190,h:84,
+        terminals:[tDigital('sig','Signal',r.value,{role:'output'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+    } else if(r.type==='unresolved')unresolved.add(r.name);
+  }
+  /* DHT */
+  const dhtRe=/\bDHT\s+([A-Za-z_]\w*)\s*\(\s*([^,]+?)\s*,\s*([A-Za-z_]\w*)\s*\)/g;
+  while((m=dhtRe.exec(code))){
+    const r=resolvePinExpr(m[2],symbols,arrays);
+    if(r.type==='pin'&&claim(r.value,'a DHT sensor')){
+      const type=/DHT22|DHT21/i.test(m[3])?'DHT22':'DHT11';
+      add({type:'dht',label:type,sub:'temperature & humidity',w:186,h:84,
+        terminals:[tDigital('data','DATA',r.value,{role:'input'}),t5V('vcc','VCC'),tGND('gnd','GND')],
+        pullUp:{signalKey:'data',powerKey:'vcc',value:'10 kΩ'}});
+    }
+  }
+  /* NeoPixels */
+  const neoRe=/Adafruit_NeoPixel\s+([A-Za-z_]\w*)\s*\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,/g;
+  while((m=neoRe.exec(code))){
+    let count=NaN,pinExpr=m[2];
+    if(/^\d+$/.test(m[2])){count=+m[2];pinExpr=m[3];}
+    else if(/^\d+$/.test(m[3])){count=+m[3];pinExpr=m[2];}
+    else if(/num|count|pixels/i.test(m[2])&&!/pin|data/i.test(m[2])){pinExpr=m[3];}
+    else if(/pin|data/i.test(m[3])){pinExpr=m[3];}
+    const r=resolvePinExpr(pinExpr,symbols,arrays);
+    if(r.type==='pin'&&claim(r.value,'a NeoPixel strip')){
+      add({type:'neopixel',label:'NeoPixel strip',sub:(count?count+' pixels':'addressable LEDs'),w:226,h:64,
+        terminals:[tDigital('data','DIN',r.value,{role:'output',series:'330 Ω'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+    }
+  }
+  const fastRe=/addLeds\s*<\s*[^>]+>\s*\(\s*([^,]+?)\s*,\s*([^\)]+?)\s*\)/g;
+  while((m=fastRe.exec(code))){
+    let pinExpr=m[1],count=m[2].trim();
+    if(/^\d+$/.test(m[2])){pinExpr=m[1];}
+    else if(/num|count|pixels/i.test(m[2])&&!/pin|data/i.test(m[2])){pinExpr=m[1];}
+    else if(/pin|data/i.test(m[2])){pinExpr=m[2];count=m[1].trim();}
+    const r=resolvePinExpr(pinExpr,symbols,arrays);
+    if(r.type==='pin'&&claim(r.value,'a NeoPixel strip')){
+      add({type:'neopixel',label:'NeoPixel strip',sub:(count?count+' pixels':'addressable LEDs'),w:226,h:64,
+        terminals:[tDigital('data','DIN',r.value,{role:'output',series:'330 Ω'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+    }
+  }
+  /* I2C displays / LCDs */
+  const oledRe=/Adafruit_SSD1306\s+([A-Za-z_]\w*)\s*\(\s*(\d+)\s*,\s*(\d+)/g;
+  while((m=oledRe.exec(code))){
+    add({type:'oled',label:'OLED display',sub:'0.96″ SSD1306 · I2C',w:212,h:94,
+      terminals:[tSDA('sda','SDA'),tSCL('scl','SCL'),t5V('vcc','VCC'),tGND('gnd','GND')]});
+  }
+  const i2cLcdRe=/LiquidCrystal_I2C\s+([A-Za-z_]\w*)\s*\(\s*([^)]+)\)/g;
+  while((m=i2cLcdRe.exec(code))){
+    add({type:'lcd',label:'I2C LCD',sub:'16×2 · I2C backpack',w:232,h:90,
+      terminals:[tSDA('sda','SDA'),tSCL('scl','SCL'),t5V('vcc','VCC'),tGND('gnd','GND')]});
+  }
+  const lcdRe=/(?<!_I2C\s)\bLiquidCrystal\s+([A-Za-z_]\w*)\s*\(\s*([^)]+)\)/g;
+  while((m=lcdRe.exec(code))){
+    const args=m[2].split(',').map(s=>resolvePinExpr(s.trim(),symbols,arrays)).filter(r=>r.type==='pin');
+    if(args.length>=2&&args.every(r=>claim(r.value,'an LCD'))){
+      const labels=['RS','EN','D4','D5','D6','D7'];
+      add({type:'lcd',label:'LCD (HD44780)',sub:'parallel · 4-bit',w:232,h:90,lcdNote:true,
+        terminals:args.map((r,i)=>tDigital('d'+i,labels[i]||('D'+i),r.value,{role:'output'})).concat([t5V('vcc','VCC'),tGND('gnd','GND')])});
+    }
+  }
+  /* ---- I2C sensors, clocks and displays ---- */
+  const i2cTypes=['BMP280','BME280','BME680','BMP085','MPU6050','MPU9250','HMC5883','VL53L0X','ADS1115','INA219','BH1750','LIS3DH','TSL2561','TSL2591','AHTX0','SHT31','MLX90614','TCS34725','VEML7700','BNO055','LSM303','LSM6DS3','ADXL345','MPL3115A2','MAX30105','MAX30102','TMP117','MAX31855','LPS22HB'];
+  i2cTypes.forEach(ty=>{
+    const re=new RegExp('(?:Adafruit_)?'+ty+'\\s+([A-Za-z_]\\w*)\\s*(?:=|;)','g');
+    while((m=re.exec(code))){addI2C(ty,'I2C sensor');}
+  });
+  // Real-time clocks (RTClib and friends) — these used to be missed entirely
+  const rtcRe=/(RTC_DS3231|RTC_DS1307|RTC_MCP23017|DS3231|DS1307|PCF8563|DS3232)\s+([A-Za-z_]\w*)\s*(?:\([^)]*\))?\s*(?:=|;)/g;
+  while((m=rtcRe.exec(code))){addI2C(m[1],'real-time clock · I2C',186,84,'rtc');}
+  if(/RTClib\.h/.test(code)&&!components.some(c=>c.type==='rtc')&&/\brtc\.begin\s*\(/.test(code))
+    addI2C('RTC (DS3231 / DS1307)','real-time clock · I2C',186,84,'rtc');
+  // SH1106 OLEDs
+  const shRe=/Adafruit_SH1106(?:G|9)?\s+([A-Za-z_]\w*)\s*\(\s*(\d+)\s*,\s*(\d+)/g;
+  while((m=shRe.exec(code))){add({type:'oled',label:'OLED display',sub:'SH1106 · I2C',w:212,h:94,terminals:[tSDA('sda','SDA'),tSCL('scl','SCL'),t5V('vcc','VCC'),tGND('gnd','GND')]});}
+  // U8g2 displays
+  const u8Re=/U8G2_[A-Za-z0-9_]+\s+([A-Za-z_]\w*)\s*\(\s*([^)]*)\)/g;
+  while((m=u8Re.exec(code))){
+    const cls=(m[0].match(/U8G2_[A-Za-z0-9_]+/)||[''])[0];
+    if(/HW_I2C|_I2C/.test(cls)){add({type:'oled',label:'OLED display',sub:'U8g2 · I2C',w:212,h:94,terminals:[tSDA('sda','SDA'),tSCL('scl','SCL'),t5V('vcc','VCC'),tGND('gnd','GND')]});}
+    else if(/HW_SPI|_SPI/.test(cls)){
+      const args=m[2].split(',').map(s=>resolvePinExpr(s.trim(),symbols,arrays)).filter(r=>r.type==='pin');
+      const labels=['CS','DC','RST','SCK','MOSI'];
+      if(args.length&&claimAll(args.map(r=>r.value),'a U8g2 display'))
+        addSPI('OLED display','U8g2 · SPI',args.map((r,i)=>({key:labels[i].toLowerCase(),label:labels[i],value:r.value})),false,'5V');
+    }
+  }
+  // PCA9685 16-channel PWM / servo driver
+  if(/(?:Adafruit_)?PWMServoDriver\s+\w+|PCA9685\s+\w+/.test(code))addI2C('PCA9685','16-channel PWM / servo driver · I2C',206,86,'pca9685');
+  // Adafruit Motor Shield (I2C, 0x60)
+  if(/AF_DCMotor\s+\w+\s*\(|Adafruit_MotorShield\s+\w+/.test(code))addI2C('Motor Shield','Adafruit motor shield · I2C',206,86,'motorShield');
+  // PCF8574 I/O expander (only when used directly, not as an LCD backpack)
+  if(/PCF8574\s+\w+\s*(?:=|;)/.test(code)&&!components.some(c=>c.type==='lcd'))addI2C('PCF8574','I/O expander · I2C',186,84,'expander');
+  // PN532 NFC
+  const pnRe=/Adafruit_PN532\s+([A-Za-z_]\w*)\s*(?:=\s*)?Adafruit_PN532\s*\(\s*([^)]*)\)|Adafruit_PN532\s+([A-Za-z_]\w*)\s*\(\s*([^)]*)\)/g;
+  while((m=pnRe.exec(code))){
+    const args=(m[2]||m[4]||'').trim();
+    if(/I2C/i.test(args))addI2C('PN532 NFC','NFC reader · I2C',206,86,'nfc',true);
+    else if(args){
+      const ps=args.split(',').map(s=>resolvePinExpr(s.trim(),symbols,arrays)).filter(r=>r.type==='pin');
+      if(ps.length>=3&&claimAll(ps.map(r=>r.value),'a PN532'))
+        addSPI('PN532 NFC','NFC reader · SPI',ps.map((r,i)=>({key:['sck','mosi','miso','ss'][i]||('p'+i),label:['SCK','MOSI','MISO','SS'][i]||('P'+i),value:r.value})),false,'3.3V');
+    }
+  }
+  // TFT displays over SPI
+  const tftDefs=[['Adafruit_ILI9341',['CS','DC','RST','MOSI','SCK','MISO']],['Adafruit_ST7735',['CS','DC','MOSI','SCK','RST','MISO']],['Adafruit_ST7789',['CS','DC','RST','MOSI','SCK','MISO']],['Adafruit_SSD1331',['CS','DC','RST','SCK','MOSI']]];
+  tftDefs.forEach(([cls,labels])=>{
+    const res=[new RegExp(cls+'\\s+\\w+\\s*\\(\\s*([^)]+)\\)','g'),new RegExp(cls+'\\s+\\w+\\s*=\\s*'+cls+'\\s*\\(\\s*([^)]+)\\)','g')];
+    for(const re of res){ while((m=re.exec(code))){
+      const ps=m[1].split(',').map(s=>resolvePinExpr(s.trim(),symbols,arrays)).filter(r=>r.type==='pin');
+      if(ps.length&&claimAll(ps.map(r=>r.value),'a TFT display'))
+        add({type:'tft',label:'TFT display',sub:cls.replace('Adafruit_','')+' · SPI',w:232,h:92,
+          terminals:ps.map((r,i)=>tDigital(labels[i].toLowerCase(),labels[i],r.value,{role:'output'})).concat([t5V('vcc','VCC'),tGND('gnd','GND')])});
+    } }
+  });
+  if(/TFT_eSPI\s+\w+\s*(?:\([^)]*\))?\s*;/.test(code))
+    add({type:'tft',label:'TFT display',sub:'TFT_eSPI · SPI (pins in User_Setup.h)',w:232,h:92,
+      terminals:[tDigital('sck','SCK',13,{role:'output'}),tDigital('mosi','MOSI',11,{role:'output'}),tDigital('miso','MISO',12,{role:'input'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+  // Nokia 5110 / PCD8544
+  const pcdRe=/PCD8544\s+\w+\s*\(\s*([^)]+)\)/g;
+  while((m=pcdRe.exec(code))){
+    const ps=m[1].split(',').map(s=>resolvePinExpr(s.trim(),symbols,arrays)).filter(r=>r.type==='pin');
+    const labels=['CE','DC','CLK','MOSI','RST'];
+    if(ps.length&&claimAll(ps.map(r=>r.value),'a Nokia 5110 LCD'))
+      add({type:'tft',label:'Nokia 5110 LCD',sub:'PCD8544 · SPI',w:232,h:92,
+        terminals:ps.map((r,i)=>tDigital(labels[i].toLowerCase(),labels[i],r.value,{role:'output'})).concat([t5V('vcc','VCC'),tGND('gnd','GND')])});
+  }
+  // SD card module (SPI)
+  const sdRe=/SD\.begin\s*\(\s*([^)]+)\)/g;
+  while((m=sdRe.exec(code))){
+    const r=resolvePinExpr(m[1],symbols,arrays);
+    if(r.type==='pin'&&claim(r.value,'an SD card module'))
+      addSPI('SD card module','SPI',[{key:'ss',label:'SS',value:r.value}],true,'5V');
+  }
+  // HX711 load-cell amplifier
+  const hxRe=/HX711\s+(\w+)\s*(?:=|;)/g;
+  while((m=hxRe.exec(code))){
+    const bm=new RegExp(m[1]+'\\.begin\\s*\\(\\s*([^,]+)\\s*,\\s*([^)]+)\\)').exec(code);
+    if(bm){
+      const d=resolvePinExpr(bm[1],symbols,arrays), ck=resolvePinExpr(bm[2],symbols,arrays);
+      if(d.type==='pin'&&ck.type==='pin'&&claimAll([d.value,ck.value],'an HX711'))
+        add({type:'hx711',label:'HX711',sub:'load-cell amplifier',w:186,h:84,
+          terminals:[tDigital('dout','DOUT',d.value,{role:'input'}),tDigital('sck','SCK',ck.value,{role:'output'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+    }
+  }
+  // DS18B20 temperature sensor (OneWire)
+  const owRe=/OneWire\s+(\w+)\s*\(\s*([^)]+)\)/g;
+  while((m=owRe.exec(code))){
+    const r=resolvePinExpr(m[2],symbols,arrays);
+    if(r.type==='pin'&&claim(r.value,'a DS18B20'))
+      add({type:'onewire',label:'DS18B20',sub:'temperature · OneWire',w:186,h:84,
+        terminals:[tDigital('data','DATA',r.value,{role:'input'}),t5V('vcc','VCC'),tGND('gnd','GND')],
+        pullUp:{signalKey:'data',powerKey:'vcc',value:'10 kΩ'}});
+  }
+  // Stepper motors
+  const stRe=/Stepper\s+(\w+)\s*\(\s*([^)]+)\)/g;
+  while((m=stRe.exec(code))){
+    const ps=m[2].split(',').slice(1).map(s=>resolvePinExpr(s.trim(),symbols,arrays)).filter(r=>r.type==='pin');
+    if(ps.length>=2&&claimAll(ps.map(r=>r.value),'a stepper motor'))
+      add({type:'stepper',label:'Stepper motor',sub:'unipolar · 4 coils',w:196,h:88,
+        terminals:ps.map((r,i)=>tDigital('in'+(i+1),'IN'+(i+1),r.value,{role:'output'})).concat([t5V('vcc','VCC'),tGND('gnd','GND')])});
+  }
+  const asRe=/AccelStepper\s+(\w+)\s*\(\s*([^)]+)\)/g;
+  while((m=asRe.exec(code))){
+    const ps=m[2].split(',').slice(1).map(s=>resolvePinExpr(s.trim(),symbols,arrays)).filter(r=>r.type==='pin');
+    if(ps.length>=2&&claimAll(ps.map(r=>r.value),'a stepper motor'))
+      add({type:'stepper',label:'Stepper motor',sub:ps.length>=4?'AccelStepper · 4 wires':'AccelStepper · driver',w:196,h:88,
+        terminals:ps.map((r,i)=>tDigital('in'+(i+1),'IN'+(i+1),r.value,{role:'output'})).concat([t5V('vcc','VCC'),tGND('gnd','GND')])});
+  }
+  // 4x4 keypad (constructor args contain commas inside makeKeymap(...), so
+  // take the whole declaration and split its top-level arguments)
+  function splitTopLevel(s){
+    const out=[];let depth=0,cur='';
+    for(const ch of s){if(ch==='('||ch==='[')depth++;if(ch===')'||ch===']')depth--;if(ch===','&&depth===0){out.push(cur.trim());cur='';}else cur+=ch;}
+    if(cur.trim())out.push(cur.trim());return out;
+  }
+  const kpRe=/Keypad\s+\w+\s*\(([^;]*?)\)\s*;/g;
+  while((m=kpRe.exec(code))){
+    const args=splitTopLevel(m[1]);
+    if(args.length<3)continue;
+    const rows=arrays.get(args[args.length-2])||[], cols=arrays.get(args[args.length-1])||[];
+    const all=[...rows,...cols];
+    if(all.length&&claimAll(all,'a keypad'))
+      add({type:'keypad',label:'Keypad 4×4',sub:'matrix',w:196,h:88,
+        terminals:rows.map((v,i)=>tDigital('r'+i,'Row '+(i+1),v,{role:'input'})).concat(cols.map((v,i)=>tDigital('c'+i,'Col '+(i+1),v,{role:'input'}))).concat([t5V('vcc','VCC'),tGND('gnd','GND')])});
+  }
+  // IR receiver
+  const irRe=/IRrecv\s+(\w+)\s*\(\s*([^)]+)\)/g;
+  while((m=irRe.exec(code))){
+    const r=resolvePinExpr(m[2],symbols,arrays);
+    if(r.type==='pin'&&claim(r.value,'an IR receiver'))
+      add({type:'ir',label:'IR receiver',sub:'',w:186,h:80,
+        terminals:[tDigital('sig','Signal',r.value,{role:'input'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+  }
+  // Adafruit_DHT / SimpleDHT (the plain DHT detector above needs \bDHT)
+  const adhtRe=/Adafruit_DHT\s+(\w+)\s*\(\s*([^,]+)\s*,\s*([^)]*)\)/g;
+  while((m=adhtRe.exec(code))){
+    const r=resolvePinExpr(m[2],symbols,arrays);
+    if(r.type==='pin'&&claim(r.value,'a DHT sensor')){
+      const type=/DHT22|DHT21/i.test(m[3])?'DHT22':'DHT11';
+      add({type:'dht',label:type,sub:'temperature & humidity',w:186,h:84,
+        terminals:[tDigital('data','DATA',r.value,{role:'input'}),t5V('vcc','VCC'),tGND('gnd','GND')],
+        pullUp:{signalKey:'data',powerKey:'vcc',value:'10 kΩ'}});
+    }
+  }
+  const sdhtRe=/SimpleDHT(11|22)\s+(\w+)\s*(?:=|;)/g;
+  while((m=sdhtRe.exec(code))){
+    const am=new RegExp(m[2]+'\\.attach\\s*\\(\\s*([^)]+)\\)').exec(code);
+    if(am){
+      const r=resolvePinExpr(am[1],symbols,arrays);
+      if(r.type==='pin'&&claim(r.value,'a DHT sensor'))
+        add({type:'dht',label:'DHT'+m[1],sub:'temperature & humidity',w:186,h:84,
+          terminals:[tDigital('data','DATA',r.value,{role:'input'}),t5V('vcc','VCC'),tGND('gnd','GND')],
+          pullUp:{signalKey:'data',powerKey:'vcc',value:'10 kΩ'}});
+    }
+  }
+  // RFID reader (MFRC522, SPI)
+  const rfidRe=/MFRC522\s+(\w+)\s*\(\s*([^,]+)\s*,\s*([^)]+)\)/g;
+  while((m=rfidRe.exec(code))){
+    const ss=resolvePinExpr(m[2],symbols,arrays), rst=resolvePinExpr(m[3],symbols,arrays);
+    if(ss.type==='pin'&&rst.type==='pin'&&claimAll([ss.value,rst.value],'an RFID reader'))
+      addSPI('RFID reader','MFRC522 · SPI',[{key:'ss',label:'SS',value:ss.value},{key:'rst',label:'RST',value:rst.value}],true,'3.3V');
+  }
+  if(wireBegin&&!components.some(c=>c.terminals&&c.terminals.some(t=>t.key==='sda'))){
+    add({type:'i2cSensor',label:'I2C device',sub:'SDA / SCL',w:186,h:84,
+      terminals:[tSDA('sda','SDA'),tSCL('scl','SCL'),t5V('vcc','VCC'),tGND('gnd','GND')]});
+  }
+  /* Ultrasonic: NewPing / Ultrasonic objects */
+  function makeUltrasonic(trigV,echoV,trigBase){
+    if(!claim(echoV,'an HC-SR04'))return;
+    if(trigV!=null&&!claim(trigV,'an HC-SR04')){warn('The HC-SR04 trigger and echo pins are the same — use two different pins.');return;}
+    const terms=[];
+    if(trigV!=null)terms.push(tDigital('trig','Trig',trigV,{role:'output'}));
+    terms.push(tDigital('echo','Echo',echoV,{role:'input'}));
+    terms.push(t5V('vcc','VCC'),tGND('gnd','GND'));
+    add({type:'ultrasonic',label:'HC-SR04',sub:'ultrasonic distance',w:228,h:90,terminals:terms});
+  }
+  const npRe=/\bNewPing\s+([A-Za-z_]\w*)\s*\(\s*([^,]+?)\s*,\s*([^,\)]+)/g;
+  while((m=npRe.exec(code))){
+    const tr=resolvePinExpr(m[2],symbols,arrays), er=resolvePinExpr(m[3],symbols,arrays);
+    if(tr.type==='pin'&&er.type==='pin')makeUltrasonic(tr.value,er.value,tr.base);
+  }
+  const usRe=/\bUltrasonic\s+([A-Za-z_]\w*)\s*\(\s*([^,]+?)\s*,\s*([^\)]+)/g;
+  while((m=usRe.exec(code))){
+    const tr=resolvePinExpr(m[2],symbols,arrays), er=resolvePinExpr(m[3],symbols,arrays);
+    if(tr.type==='pin'&&er.type==='pin')makeUltrasonic(tr.value,er.value,tr.base);
+  }
+  /* Ultrasonic from pulseIn + digitalWrite */
+  if(!components.some(c=>c.type==='ultrasonic')){
+    pinUsages.forEach(u=>{
+      if(u.pulse&&!claimed.has(u.value)){
+        let trig=null;
+        pinUsages.forEach(v=>{if(v.value!==u.value&&hasHint(v.names,['trig'])&&!claimed.has(v.value))trig=v.value;});
+        if(trig==null){
+          symbols.forEach((val,k)=>{if(/trig/i.test(k)&&val!==u.value&&!claimed.has(val))trig=val;});
+        }
+        if(trig==null){
+          const cand=[...pinUsages.values()].find(v=>v.value!==u.value&&v.dw&&v.modes.includes('OUTPUT')&&!claimed.has(v.value));
+          if(cand)trig=cand.value;
+        }
+        if(trig!=null)makeUltrasonic(trig,u.value);
+        else{
+          if(claim(u.value,'an HC-SR04'))add({type:'ultrasonic',label:'HC-SR04',sub:'echo only — Trig pin not found',w:228,h:90,
+            terminals:[tDigital('echo','Echo',u.value,{role:'input'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+          warn(`pulseIn() is used on pin ${pinDisplay(u.value)} but no trigger pin was found — check the Trig pin name.`);
+        }
+      }
+    });
+  }
+
+  /* L298N motor driver */
+  const inPins={}, enPins={};
+  symbols.forEach((v,k)=>{
+    let mm=k.match(/^IN([1-4])$/i); if(mm)inPins[+mm[1]]=v;
+    mm=k.match(/^EN([AB])$/i); if(mm)enPins[mm[1].toUpperCase()]=v;
+    if(/^ENA$/i.test(k))enPins.A=v; if(/^ENB$/i.test(k))enPins.B=v;
+  });
+  pinUsages.forEach(u=>{
+    u.names.forEach(n=>{
+      let mm=n.match(/^IN([1-4])$/i); if(mm)inPins[+mm[1]]=u.value;
+      mm=n.match(/^EN([AB])$/i); if(mm)enPins[mm[1].toUpperCase()]=u.value;
+    });
+  });
+  const hasL298=/l298n|l298/i.test(raw);
+  if(Object.keys(inPins).length||Object.keys(enPins).length||(hasL298&&[...pinUsages.values()].some(u=>u.dw&&hasHint(u.names,['motor'])))){
+    if(!Object.keys(inPins).length&&hasL298){
+      let i=1; pinUsages.forEach(u=>{if(u.dw&&hasHint(u.names,['motor'])&&i<=4)inPins[i++]=u.value;});
+    }
+    const allVals=[...Object.values(inPins),...Object.values(enPins)];
+    if(allVals.length&&allVals.every(v=>!claimed.has(v)||true)){
+      const ok=allVals.every(v=>claimed.has(v)||claim(v,'an L298N'));
+      if(ok){
+        const l298={type:'l298n',label:'L298N',sub:'dual H-bridge motor driver',w:320,h:150,
+          inPins:Object.assign({},inPins),enPins:Object.assign({},enPins)};
+        add(l298);
+      }
+    }
+  }
+
+  /* ---- factories for remaining pins ---- */
+  function makeLED(v,names){
+    add({type:'led',label:'LED',sub:'colour: '+colourHint(names),colour:colourHint(names),w:186,h:80,
+      terminals:[tDigital('sig','Anode',v,{role:'output',series:'220 Ω'}),tGND('gnd','Cathode')]});
+  }
+  function makeBuzzer(v){
+    add({type:'buzzer',label:'Buzzer',sub:'',w:186,h:80,
+      terminals:[tDigital('sig','+  signal',v,{role:'output'}),tGND('gnd','−  ground')]});
+  }
+  function makeRelay(v){
+    add({type:'relay',label:'Relay module',sub:'',w:196,h:84,
+      terminals:[tDigital('sig','IN',v,{role:'output'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+  }
+  function makeButton(v,pullup){
+    add({type:'button',label:'Push button',sub:pullup?'internal pull-up (INPUT_PULLUP)':'10 kΩ pull-up resistor',w:186,h:82,pullUp:pullup?null:{signalKey:'sig',extra5V:true,value:'10 kΩ'},
+      terminals:[tDigital('sig','Leg 1',v,{role:'input'}),tGND('gnd','Leg 2')]});
+  }
+  function makeAnalog(v,names){
+    if(hasHint(names,['pot','knob','dial','fader','potentiometer']))
+      add({type:'pot',label:'Potentiometer',sub:'10 kΩ variable resistor',w:178,h:86,
+        terminals:[tAnalog('sig','Wiper',v-14,{role:'analog'}),t5V('vcc','Top pin'),tGND('gnd','Bottom pin')]});
+    else if(hasHint(names,['ldr','photo','lux']))
+      add({type:'analogSensor',label:'Light sensor (LDR)',sub:'photoresistor',w:186,h:82,
+        terminals:[tAnalog('sig','Signal',v-14,{role:'analog'}),t5V('vcc','VCC'),tGND('gnd','GND',{series:'10 kΩ'})]});
+    else if(hasHint(names,['thermistor','temp']))
+      add({type:'analogSensor',label:'Thermistor',sub:'temperature sensor',w:186,h:82,
+        terminals:[tAnalog('sig','Signal',v-14,{role:'analog'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+    else if(hasHint(names,['moisture','soil']))
+      add({type:'analogSensor',label:'Soil moisture sensor',sub:'',w:186,h:82,
+        terminals:[tAnalog('sig','Signal',v-14,{role:'analog'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+    else if(hasHint(names,['gas','mq2','mq-','mq ']))
+      add({type:'analogSensor',label:'Gas sensor',sub:'e.g. MQ-2',w:186,h:82,
+        terminals:[tAnalog('sig','Signal',v-14,{role:'analog'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+    else if(hasHint(names,['flex']))
+      add({type:'analogSensor',label:'Flex sensor',sub:'',w:186,h:82,
+        terminals:[tAnalog('sig','Signal',v-14,{role:'analog'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+    else if(hasHint(names,['joystick']))
+      add({type:'analogSensor',label:'Joystick',sub:'one axis',w:186,h:82,
+        terminals:[tAnalog('sig','Signal',v-14,{role:'analog'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+    else
+      add({type:'analogSensor',label:'Analog sensor',sub:'signal · VCC · GND',w:186,h:82,
+        terminals:[tAnalog('sig','Signal',v-14,{role:'analog'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+  }
+  function makeUnknown(v,names,role){
+    add({type:'unknown',label:'Unknown part on pin '+pinDisplay(v),sub:role==='input'?'digital input — type not clear from code':role==='analog'?'analog input — type not clear from code':'digital output — type not clear from code',w:186,h:82,
+      terminals:[tDigital('sig','Signal',v,{role:role==='analog'?'analog':(role||'output')})]});
+  }
+  function classifyPin(v,names,u){
+    if(u.tone){makeBuzzer(v);return;}
+    if(u.ar){ if(v<=13)makeUnknown(v,names,'analog'); else makeAnalog(v,names); return;}
+    if(u.dr){
+      if(u.modes.includes('INPUT_PULLUP')){
+        if(hasHint(names,['pir','motion','reed','limit','touch']))
+          add({type:'digitalSensor',label:hasHint(names,['pir','motion'])?'PIR motion sensor':'Digital sensor',sub:'digital input',w:186,h:80,
+            terminals:[tDigital('sig','Signal',v,{role:'input'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+        else makeButton(v,true);
+      }else if(hasHint(names,['button','btn','switch','push','key']))makeButton(v,false);
+      else makeUnknown(v,names,'input');
+      return;
+    }
+    if(u.aw||u.dw||u.modes.includes('OUTPUT')){
+      if(hasHint(names,['led','lamp','light','glow','indicator','bulb','red','green','blue','yellow','white','orange','pink','purple']))makeLED(v,names);
+      else if(hasHint(names,['buzzer','buzz','piezo','speaker','beep']))makeBuzzer(v);
+      else if(hasHint(names,['relay']))makeRelay(v);
+      else if(hasHint(names,['servo']))add({type:'servo',label:'Servo',sub:'',w:190,h:84,terminals:[tDigital('sig','Signal',v,{role:'output'}),t5V('vcc','VCC'),tGND('gnd','GND')]});
+      else makeUnknown(v,names,u.aw?'output':'output');
+      return;
+    }
+    if(u.modes.includes('INPUT_PULLUP'))makeButton(v,true);
+    else if(u.modes.includes('INPUT'))makeUnknown(v,names,'input');
+    else makeUnknown(v,names,'output');
+  }
+
+  /* arrays first */
+  arrayUsages.forEach(u=>{
+    if(Object.keys(inPins).some(k=>u.elements.includes(inPins[k])))return;
+    const names=new Set([u.base]);
+    u.elements.forEach(v=>{
+      if(claimed.has(v))return; if(!claim(v,u.base))return;
+      const pseudo={dw:u.dw,aw:u.aw,dr:u.dr,ar:u.ar,tone:u.tone,modes:u.modes,value:v,names};
+      classifyPin(v,names,pseudo);
+    });
+  });
+  /* single pins */
+  [...pinUsages.values()].sort((a,b)=>a.value-b.value).forEach(u=>{
+    if(claimed.has(u.value))return;
+    if(!claim(u.value,'a part'))return;
+    classifyPin(u.value,u.names,u);
+  });
+
+  unresolved.forEach(n=>{
+    if(!symbols.has(n))warn(`Couldn't find a pin number for '${n}' — check its #define or const.`);
+  });
+  return {components,warnings,symbols,arrays,unknownLibraries};
+}
+
+/* ---------- layout & drawing ---------- */
+let zoom=1;
+function primaryTerminal(c){return c.terminals.find(t=>['sig','data','trig','echo','sda','din'].includes(t.key))||c.terminals[0];}
+function layout(components){
+  // side assignment
+  components.forEach(c=>{
+    if(c.type==='l298n'){c.side='bottom';return;}
+    if(!c.terminals)return;
+    const left=c.terminals.filter(t=>pinSide(t.pin)==='left').length;
+    const right=c.terminals.length-left;
+    if(left>right)c.side='left'; else if(right>left)c.side='right';
+    else{const pt=primaryTerminal(c); c.side=pt?pinSide(pt.pin):'right';}
+  });
+  const lefts=components.filter(c=>c.side==='left').sort((a,b)=>nominalY(primaryTerminal(a))-nominalY(primaryTerminal(b)));
+  const rights=components.filter(c=>c.side==='right').sort((a,b)=>nominalY(primaryTerminal(a))-nominalY(primaryTerminal(b)));
+  function place(list,xFor){
+    list.forEach((c,i)=>{
+      c.w=c.w||186; c.h=c.h||80;
+      c.x=xFor(c);
+      c.y=118+i*136+(c.h>88?6:0);
+      c.cx=c.x+c.w/2; c.cy=c.y+c.h/2;
+    });
+  }
+  place(lefts,c=>c.w>=220?34:56);
+  place(rights,c=>1280-56-c.w);
+  // estimate top cross wires; shift parts down if header would collide
+  const crossTop=components.filter(c=>c.side!=='bottom').flatMap(c=>c.terminals.map(t=>({c,t}))).filter(({c,t})=>pinSide(t.pin)!==c.side&&c.cy<BOARD.y+BOARD.h/2).length;
+  let shift=0;
+  if(crossTop>4)shift=(crossTop-4)*15+10;
+  if(shift){components.forEach(c=>{if(c.side!=='bottom'){c.y+=shift;c.cy+=shift;}});}
+  // L298N + motors + battery
+  let l298=components.find(c=>c.type==='l298n');
+  let motors=[];
+  if(l298){
+    const maxBottom=Math.max(0,...components.filter(c=>c.side!=='bottom').map(c=>c.y+c.h));
+    // Reserve a bus corridor below the board: one 14px lane per IN/EN wire,
+    // plus room for the final drop onto the module's top terminals.
+    // (Previously the last lanes fell inside the module and the wires vanished under it.)
+    const topCount=Object.keys(l298.inPins||{}).length+Object.keys(l298.enPins||{}).length;
+    const busReserve=28+topCount*14+30;
+    l298.x=500;l298.w=320;l298.h=150;l298.y=Math.max(BOARD.y+BOARD.h+busReserve,maxBottom+54);
+    l298.cx=l298.x+160;l298.cy=l298.y+75;
+    const hasA=l298.inPins[1]!=null||l298.inPins[2]!=null;
+    const hasB=l298.inPins[3]!=null||l298.inPins[4]!=null;
+    if(hasA)motors.push({type:'motor',label:'Motor A',sub:'DC motor',x:128,w:142,h:96,y:l298.y+27,cx:199,cy:l298.y+75,id:'motorA'});
+    if(hasB)motors.push({type:'motor',label:'Motor B',sub:'DC motor',x:1010,w:142,h:96,y:l298.y+27,cx:1081,cy:l298.y+75,id:'motorB'});
+    l298.motors=motors;
+    l298.battery={x:540,w:200,h:52,y:l298.y+l298.h+70,cx:640,cy:l298.y+l298.h+96,id:'battery'};
+  }
+  // terminal positions (normal parts)
+  components.filter(c=>c.side!=='bottom').forEach(c=>{
+    const ts=c.terminals.slice().sort((a,b)=>nominalY(a)-nominalY(b));
+    const n=ts.length; const offs=[];
+    if(n===1)offs.push(0); else if(n===2)offs.push(-17,17);
+    else if(n===3)offs.push(-25,0,25); else if(n===4)offs.push(-32,-11,11,32);
+    else{for(let i=0;i<n;i++)offs.push((i-(n-1)/2)*16);}
+    ts.forEach((t,i)=>{
+      t.ty=c.cy+offs[i];
+      if(c.side==='left')t.tx=c.x+c.w+(t.series?40:14);
+      else t.tx=c.x-(t.series?40:14);
+    });
+    c.orderedTerminals=ts;
+    // pull-up extra 5V terminal (button with external resistor)
+    if(c.pullUp&&c.pullUp.extra5V){
+      const sig=ts.find(t=>t.key===c.pullUp.signalKey);
+      const xres=c.side==='left'?c.x+c.w+38:c.x-38;
+      const extra=t5V('__pullup','5V (pull-up)');
+      extra.tx=xres; extra.ty=sig.ty-46; extra.pseudo=true; extra.role='5V';
+      c.orderedTerminals.push(extra); c.pullUpExtra=extra;
+    }
+  });
+  // L298N terminals
+  if(l298){
+    const topKeys=[];
+    [1,2,3,4].forEach(i=>{if(l298.inPins[i]!=null)topKeys.push({key:'in'+i,label:'IN'+i,pin:pinObj(l298.inPins[i])});});
+    if(l298.enPins.A!=null)topKeys.push({key:'ena',label:'ENA',pin:pinObj(l298.enPins.A)});
+    if(l298.enPins.B!=null)topKeys.push({key:'enb',label:'ENB',pin:pinObj(l298.enPins.B)});
+    topKeys.forEach((t,i)=>{
+      t.ty=l298.y-14; t.tx=l298.x+32+i*((l298.w-64)/Math.max(1,topKeys.length-1||1));
+      t.role='output'; l298['term_'+t.key]=t;
+    });
+    l298.topTerminals=topKeys;
+    const botDefs=[{key:'5v',label:'5V',pin:{kind:'5V',display:'5V'}},{key:'gnd',label:'GND',pin:{kind:'GND',display:'GND'}},{key:'vm',label:'VM',pin:{kind:'VM',display:'12V'}}];
+    const botXs=[90,160,230];
+    botDefs.forEach((t,i)=>{t.ty=l298.y+l298.h+14;t.tx=l298.x+botXs[i];t.role=t.key;t.gndId='GND';l298['term_'+t.key]=t;});
+    l298.botTerminals=botDefs;
+    // OUT terminals (sides)
+    l298.outTerms=[];
+    if(l298.motors.some(mt=>mt.id==='motorA')){
+      l298.outTerms.push({key:'out1',label:'OUT1',tx:l298.x-14,ty:l298.cy-18},{key:'out2',label:'OUT2',tx:l298.x-14,ty:l298.cy+18});
+    }
+    if(l298.motors.some(mt=>mt.id==='motorB')){
+      l298.outTerms.push({key:'out3',label:'OUT3',tx:l298.x+l298.w+14,ty:l298.cy-18},{key:'out4',label:'OUT4',tx:l298.x+l298.w+14,ty:l298.cy+18});
+    }
+    motors.forEach(mt=>{
+      const a=mt.id==='motorA';
+      mt.terminals=[{key:'m1',label:a?'Red':'Red',tx:a?mt.x+mt.w+14:mt.x-14,ty:mt.cy-16},{key:'m2',label:'Black',tx:a?mt.x+mt.w+14:mt.x-14,ty:mt.cy+16}];
+    });
+  }
+  // GND assignment (nearest, load<4)
+  const gndLoad={GND:0,GND2:0,GND3:0};
+  components.filter(c=>c.side!=='bottom').forEach(c=>{
+    c.orderedTerminals.forEach(t=>{
+      if(t.pin.kind==='GND'){
+        const ids=['GND','GND2','GND3'].sort((a,b)=>Math.abs(rightPinY(a)-t.ty)-Math.abs(rightPinY(b)-t.ty));
+        const pick=ids.find(id=>gndLoad[id]<4)||ids[0]; t.gndId=pick; gndLoad[pick]++;
+      }
+    });
+  });
+  // canvas height (trimmed close to the lowest part / board, so fit-zoom stays large)
+  let h=730;
+  h=Math.max(h,BOARD.y+BOARD.h+60);
+  components.filter(c=>c.side!=='bottom').forEach(c=>h=Math.max(h,c.y+c.h+70));
+  if(l298)h=Math.max(h,l298.battery.y+l298.battery.h+52);
+  // bottom cross lanes may need more — they go below EVERYTHING (incl. the L298N
+  // and its battery) so their horizontal runs never pass through a part.
+  const bottomCross=components.filter(c=>c.side!=='bottom').reduce((n,c)=>n+(c.orderedTerminals||[]).filter(t=>pinSide(terminalPinGeom(t))!==c.side&&c.cy>=BOARD.y+BOARD.h/2).length,0);
+  if(bottomCross){
+    const floor=Math.max(BOARD.y+BOARD.h, ...components.filter(c=>c.side!=='bottom').map(c=>c.y+c.h), ...(l298?[l298.battery.y+l298.battery.h]:[]));
+    h=Math.max(h, floor+30+(bottomCross-1)*14+48);
+  }
+  return {height:h,l298};
+}
+
+function partBodySVG(c){
+  const x=c.x,y=c.y,w=c.w,h=c.h,cx=c.cx,cy=c.cy;
+  let s=`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="#ffffff" stroke="#334155" stroke-width="2" filter="url(#shadow)"/>`;
+  const labelY=y-22;
+  s+=`<text x="${cx}" y="${labelY}" class="part-label">${esc(c.label)}</text>`;
+  if(c.sub)s+=`<text x="${cx}" y="${labelY+15}" class="part-sub">${esc(c.sub)}</text>`;
+  // terminal stubs + inner labels
+  (c.orderedTerminals||[]).forEach(t=>{
+    if(t.pseudo)return;
+    if(t.series){
+      // stub to resistor inner edge
+      const inner=c.side==='left'?x+w:x;
+      const edge=c.side==='left'?x+w+14:x-14;
+      s+=`<line x1="${inner}" y1="${t.ty}" x2="${edge}" y2="${t.ty}" stroke="#475569" stroke-width="3" stroke-linecap="round"/>`;
+    }else{
+      const edge=c.side==='left'?x+w:x;
+      s+=`<line x1="${edge}" y1="${t.ty}" x2="${t.tx}" y2="${t.ty}" stroke="#475569" stroke-width="3" stroke-linecap="round"/>`;
+      s+=`<circle cx="${t.tx}" cy="${t.ty}" r="4.5" fill="#fbbf24" stroke="#92400e" stroke-width="1.5"/>`;
+    }
+    const lx=c.side==='left'?t.tx+7:t.tx-7;
+    s+=`<text x="${lx}" y="${t.ty-7}" class="term-label" text-anchor="${c.side==='left'?'start':'end'}">${esc(t.label)}</text>`;
+  });
+  // icons
+  const colMap={red:'#ef4444',green:'#22c55e',blue:'#3b82f6',yellow:'#facc15',white:'#f8fafc',orange:'#f97316',pink:'#ec4899',purple:'#a855f7',cyan:'#06b6d4'};
+  switch(c.type){
+    case 'led':{
+      const col=colMap[c.colour]||'#ef4444';
+      s+=`<circle cx="${cx}" cy="${cy}" r="26" fill="${col}" stroke="#7f1d1d" stroke-width="2"/>`;
+      s+=`<circle cx="${cx-8}" cy="${cy-9}" r="8" fill="#ffffff" opacity=".55"/>`;
+      s+=`<circle cx="${cx}" cy="${cy}" r="34" fill="none" stroke="${col}" stroke-width="2" opacity=".35" stroke-dasharray="4 4"/>`;
+      break;}
+    case 'button':{
+      s+=`<rect x="${cx-30}" y="${cy-22}" width="60" height="44" rx="7" fill="#e2e8f0" stroke="#475569" stroke-width="2"/>`;
+      s+=`<circle cx="${cx}" cy="${cy}" r="17" fill="#f97316" stroke="#7c2d12" stroke-width="2.5"/>`;
+      s+=`<circle cx="${cx}" cy="${cy}" r="7" fill="#ffedd5" stroke="#7c2d12" stroke-width="1.5"/>`;
+      break;}
+    case 'pot':{
+      s+=`<circle cx="${cx}" cy="${cy}" r="27" fill="#f8fafc" stroke="#334155" stroke-width="2.5"/>`;
+      s+=`<line x1="${cx}" y1="${cy}" x2="${cx+18}" y2="${cy-18}" stroke="#dc2626" stroke-width="4" stroke-linecap="round"/>`;
+      s+=`<circle cx="${cx}" cy="${cy}" r="6" fill="#334155"/>`;
+      for(let a=0;a<8;a++){const ang=-Math.PI*0.75+a*Math.PI*1.5/7;s+=`<line x1="${cx+Math.cos(ang)*33}" y1="${cy+Math.sin(ang)*33}" x2="${cx+Math.cos(ang)*38}" y2="${cy+Math.sin(ang)*38}" stroke="#94a3b8" stroke-width="2"/>`;}
+      break;}
+    case 'servo':{
+      s+=`<rect x="${cx-38}" y="${cy-20}" width="76" height="40" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="2"/>`;
+      s+=`<rect x="${cx-38}" y="${cy+10}" width="76" height="10" rx="4" fill="#bae6fd" stroke="#0369a1" stroke-width="1.5"/>`;
+      s+=`<rect x="${cx-6}" y="${cy-38}" width="12" height="22" rx="3" fill="#f97316" stroke="#7c2d12" stroke-width="1.5"/>`;
+      s+=`<circle cx="${cx}" cy="${cy-20}" r="6" fill="#f97316" stroke="#7c2d12" stroke-width="1.5"/>`;
+      break;}
+    case 'buzzer':{
+      s+=`<ellipse cx="${cx}" cy="${cy}" rx="30" ry="24" fill="#fde68a" stroke="#92400e" stroke-width="2.5"/>`;
+      s+=`<ellipse cx="${cx}" cy="${cy}" rx="19" ry="14" fill="#fef3c7" stroke="#92400e" stroke-width="1.5"/>`;
+      s+=`<circle cx="${cx}" cy="${cy}" r="6" fill="#92400e"/>`;
+      break;}
+    case 'relay':{
+      s+=`<rect x="${cx-40}" y="${cy-20}" width="42" height="40" rx="6" fill="#fef3c7" stroke="#92400e" stroke-width="2"/>`;
+      s+=`<text x="${cx-19}" y="${cy+4}" font-size="11" font-weight="800" fill="#92400e" text-anchor="middle">COIL</text>`;
+      s+=`<path d="M ${cx+8} ${cy+14} L ${cx+18} ${cy-6} L ${cx+28} ${cy+4} L ${cx+38} ${cy-10}" fill="none" stroke="#334155" stroke-width="2.5"/>`;
+      s+=`<text x="${cx+23}" y="${cy+24}" font-size="10" font-weight="700" fill="#64748b" text-anchor="middle">SWITCH</text>`;
+      break;}
+    case 'neopixel':{
+      const cols=['#ef4444','#f97316','#facc15','#22c55e','#06b6d4','#3b82f6','#a855f7','#ec4899'];
+      s+=`<rect x="${x+14}" y="${cy-14}" width="${w-28}" height="28" rx="6" fill="#111827" stroke="#334155" stroke-width="2"/>`;
+      cols.forEach((col,i)=>{s+=`<rect x="${x+22+i*((w-44)/cols.length)}" y="${cy-9}" width="${(w-44)/cols.length-6}" height="18" rx="3" fill="${col}"/>`;});
+      break;}
+    case 'dht':{
+      s+=`<rect x="${cx-36}" y="${cy-24}" width="72" height="48" rx="8" fill="#dcfce7" stroke="#166534" stroke-width="2"/>`;
+      for(let r=0;r<3;r++)for(let q=0;q<4;q++)s+=`<circle cx="${cx-24+q*16}" cy="${cy-12+r*12}" r="3.5" fill="#166534" opacity=".75"/>`;
+      break;}
+    case 'ultrasonic':{
+      s+=`<rect x="${x+16}" y="${cy+6}" width="${w-32}" height="22" rx="6" fill="#e2e8f0" stroke="#475569" stroke-width="2"/>`;
+      [x+46,x+w-46].forEach(px=>{s+=`<ellipse cx="${px}" cy="${cy-8}" rx="24" ry="20" fill="#cbd5e1" stroke="#334155" stroke-width="2"/><ellipse cx="${px}" cy="${cy-8}" rx="13" ry="11" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/><ellipse cx="${px}" cy="${cy-8}" rx="5" ry="4" fill="#334155"/>`;});
+      break;}
+    case 'oled':{
+      s+=`<rect x="${x+16}" y="${y+14}" width="${w-32}" height="${h-28}" rx="6" fill="#0f172a" stroke="#334155" stroke-width="2"/>`;
+      s+=`<text x="${x+26}" y="${y+38}" font-size="13" font-weight="700" fill="#7dd3fc">Temp: 23.4°C</text>`;
+      s+=`<text x="${x+26}" y="${y+58}" font-size="13" font-weight="700" fill="#fde68a">Humidity: 48%</text>`;
+      break;}
+    case 'lcd':{
+      s+=`<rect x="${x+18}" y="${y+14}" width="${w-36}" height="${h-28}" rx="5" fill="#9fc5e8" stroke="#334155" stroke-width="2"/>`;
+      s+=`<rect x="${x+28}" y="${y+24}" width="${w-56}" height="10" rx="2" fill="#1e3a5f" opacity=".75"/>`;
+      s+=`<rect x="${x+28}" y="${y+42}" width="${w-90}" height="10" rx="2" fill="#1e3a5f" opacity=".55"/>`;
+      break;}
+    case 'i2cSensor':{
+      s+=`<rect x="${cx-26}" y="${cy-24}" width="52" height="48" rx="6" fill="#1f2937" stroke="#111827" stroke-width="2"/>`;
+      s+=`<text x="${cx}" y="${cy+4}" class="chip-label">${esc(c.label.slice(0,8))}</text>`;
+      break;}
+    case 'onewire':
+    case 'analogSensor':{
+      s+=`<circle cx="${cx}" cy="${cy}" r="20" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2.5"/>`;
+      s+=`<path d="M ${cx-12} ${cy} q 6 -10 12 0 q 6 10 12 0" fill="none" stroke="#1d4ed8" stroke-width="2.5"/>`;
+      break;}
+    case 'digitalSensor':{
+      s+=`<circle cx="${cx}" cy="${cy}" r="20" fill="#fee2e2" stroke="#b91c1c" stroke-width="2.5"/>`;
+      s+=`<circle cx="${cx}" cy="${cy}" r="8" fill="#b91c1c"/>`;
+      break;}
+    case 'rtc':{
+      s+=`<circle cx="${cx}" cy="${cy}" r="25" fill="#f8fafc" stroke="#334155" stroke-width="2.5"/>`;
+      s+=`<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy-14}" stroke="#dc2626" stroke-width="3" stroke-linecap="round"/>`;
+      s+=`<line x1="${cx}" y1="${cy}" x2="${cx+11}" y2="${cy+3}" stroke="#334155" stroke-width="3" stroke-linecap="round"/>`;
+      s+=`<circle cx="${cx}" cy="${cy}" r="3" fill="#334155"/>`;
+      break;}
+    case 'stepper':{
+      s+=`<circle cx="${cx}" cy="${cy}" r="25" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2.5"/>`;
+      s+=`<text x="${cx}" y="${cy+10}" font-size="26" font-weight="800" fill="#1d4ed8" text-anchor="middle">S</text>`;
+      break;}
+    case 'keypad':{
+      for(let r=0;r<4;r++)for(let q=0;q<4;q++)s+=`<rect x="${cx-32+q*17}" y="${cy-26+r*15}" width="13" height="11" rx="2" fill="#e2e8f0" stroke="#64748b"/>`;
+      break;}
+    case 'tft':{
+      s+=`<rect x="${x+18}" y="${y+14}" width="${w-36}" height="${h-28}" rx="5" fill="#1e3a5f" stroke="#334155" stroke-width="2"/>`;
+      s+=`<rect x="${x+28}" y="${y+24}" width="${w-60}" height="10" rx="2" fill="#7dd3fc" opacity=".8"/>`;
+      s+=`<rect x="${x+28}" y="${y+42}" width="${w-100}" height="10" rx="2" fill="#fde68a" opacity=".7"/>`;
+      break;}
+    case 'spiPart':{
+      s+=`<rect x="${cx-26}" y="${cy-24}" width="52" height="48" rx="6" fill="#1f2937" stroke="#111827" stroke-width="2"/>`;
+      s+=`<text x="${cx}" y="${cy+4}" class="chip-label">${esc(c.label.split(' ')[0].slice(0,6))}</text>`;
+      break;}
+    case 'hx711':case 'pca9685':case 'motorShield':case 'expander':case 'nfc':case 'sd':{
+      s+=`<rect x="${cx-26}" y="${cy-24}" width="52" height="48" rx="6" fill="#1f2937" stroke="#111827" stroke-width="2"/>`;
+      s+=`<text x="${cx}" y="${cy+4}" class="chip-label">${esc(c.label.slice(0,8))}</text>`;
+      break;}
+    case 'ir':{
+      s+=`<circle cx="${cx}" cy="${cy}" r="20" fill="#fee2e2" stroke="#b91c1c" stroke-width="2.5"/>`;
+      s+=`<circle cx="${cx}" cy="${cy}" r="8" fill="#b91c1c"/>`;
+      break;}
+    case 'unknown':{
+      s+=`<text x="${cx}" y="${cy+12}" font-size="36" font-weight="800" fill="#94a3b8" text-anchor="middle">?</text>`;
+      break;}
+    default:{
+      s+=`<circle cx="${cx}" cy="${cy}" r="20" fill="#e2e8f0" stroke="#475569" stroke-width="2"/>`;
+    }
+  }
+  return s;
+}
+function boardSVG(){
+  const {x,y,w,h}=BOARD;
+  let s='';
+  s+=`<rect x="${x-14}" y="${y-14}" width="${w+28}" height="${h+28}" rx="30" fill="#000" opacity=".14"/>`;
+  s+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="24" fill="#00979c" stroke="#00747a" stroke-width="2.5"/>`;
+  s+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="24" fill="url(#pcb)"/>`;
+  // mounting holes
+  [[x+22,y+22],[x+w-22,y+22],[x+22,y+h-22],[x+w-22,y+h-22]].forEach(([hx,hy])=>{s+=`<circle cx="${hx}" cy="${hy}" r="9" fill="#e0f2f2" stroke="#00747a" stroke-width="2"/><circle cx="${hx}" cy="${hy}" r="4" fill="#7fb3b5"/>`;});
+  // USB connector (top-left)
+  s+=`<rect x="${x+26}" y="${y-10}" width="86" height="30" rx="5" fill="#cbd5e1" stroke="#64748b" stroke-width="2"/><rect x="${x+36}" y="${y-3}" width="66" height="14" rx="3" fill="#475569"/><rect x="${x+42}" y="${y+2}" width="54" height="3" fill="#e2e8f0"/>`;
+  // power jack (top-right)
+  s+=`<rect x="${x+w-92}" y="${y-8}" width="66" height="26" rx="12" fill="#1f2937" stroke="#111827" stroke-width="2"/><ellipse cx="${x+w-59}" cy="${y+5}" rx="18" ry="8" fill="#374151"/>`;
+  // reset button
+  s+=`<rect x="${x+128}" y="${y-2}" width="26" height="20" rx="4" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/><circle cx="${x+141}" cy="${y+9}" r="5" fill="#dc2626"/>`;
+  s+=`<text x="${x+141}" y="${y+32}" class="pin-sub" text-anchor="middle">RESET</text>`;
+  // main chip
+  s+=`<rect x="${x+118}" y="${y+108}" width="86" height="86" rx="6" fill="#111827" stroke="#000" stroke-width="2"/>`;
+  for(let i=0;i<6;i++){s+=`<rect x="${x+112}" y="${y+116+i*13}" width="6" height="7" fill="#fbbf24"/><rect x="${x+204}" y="${y+116+i*13}" width="6" height="7" fill="#fbbf24"/>`;}
+  s+=`<text x="${x+161}" y="${y+142}" class="chip-label">ATmega</text><text x="${x+161}" y="${y+158}" class="chip-label">328P</text><circle cx="${x+161}" cy="${y+176}" r="5" fill="none" stroke="#9ca3af" stroke-width="1.5"/>`;
+  // crystal + caps
+  s+=`<ellipse cx="${x+90}" cy="${y+150}" rx="26" ry="12" fill="#cbd5e1" stroke="#64748b" stroke-width="1.5" transform="rotate(-20 ${x+90} ${y+150})"/>`;
+  s+=`<rect x="${x+36}" y="${y+120}" width="34" height="52" rx="6" fill="#1e3a8a" stroke="#172554" stroke-width="1.5"/><rect x="${x+36}" y="${y+120}" width="34" height="10" fill="#93c5fd"/>`;
+  // regulator
+  s+=`<rect x="${x+236}" y="${y+118}" width="34" height="46" rx="5" fill="#374151" stroke="#111827" stroke-width="1.5"/><text x="${x+253}" y="${y+144}" font-size="10" fill="#d1d5db" text-anchor="middle" font-weight="700">5V</text>`;
+  s+=`<text x="${x+161}" y="${y+68}" class="board-label" text-anchor="middle">ARDUINO</text>`;
+  s+=`<text x="${x+161}" y="${y+86}" class="board-label" text-anchor="middle">UNO</text>`;
+  s+=`<text x="${x+161}" y="${y+224}" class="board-sub" text-anchor="middle">Made for the makerspace</text>`;
+  // on-board LEDs
+  s+=`<circle cx="${x+90}" cy="${y+232}" r="7" fill="#facc15" stroke="#854d0e" stroke-width="1.5"/><text x="${x+90}" y="${y+252}" class="pin-sub" text-anchor="middle">L</text>`;
+  s+=`<circle cx="${x+118}" cy="${y+232}" r="6" fill="#f97316" stroke="#7c2d12" stroke-width="1.5"/><text x="${x+118}" y="${y+252}" class="pin-sub" text-anchor="middle">TX</text>`;
+  s+=`<circle cx="${x+146}" cy="${y+232}" r="6" fill="#22c55e" stroke="#14532d" stroke-width="1.5"/><text x="${x+146}" y="${y+252}" class="pin-sub" text-anchor="middle">RX</text>`;
+  // header strips
+  s+=`<rect x="${x+6}" y="${y+22}" width="26" height="${14*30}" rx="4" fill="#0f766e"/>`;
+  s+=`<rect x="${x+w-32}" y="${y+22}" width="26" height="${13*34}" rx="4" fill="#0f766e"/>`;
+  // digital pins (left)
+  for(let n=13;n>=0;n--){
+    const py=digitalPinY(n);
+    s+=`<rect x="${x-18}" y="${py-5}" width="18" height="10" rx="2" fill="#fbbf24" stroke="#92400e" stroke-width="1"/>`;
+    s+=`<text x="${x+20}" y="${py+4}" class="pin-num">${PWM.has(n)?'~':''}${n}</text>`;
+    if(n===0)s+=`<text x="${x+38}" y="${py+4}" class="pin-sub">RX</text>`;
+    if(n===1)s+=`<text x="${x+38}" y="${py+4}" class="pin-sub">TX</text>`;
+  }
+  // right pins
+  RIGHT_PINS.forEach(p=>{
+    const py=rightPinY(p.id);
+    s+=`<rect x="${x+w}" y="${py-5}" width="18" height="10" rx="2" fill="#fbbf24" stroke="#92400e" stroke-width="1"/>`;
+    s+=`<text x="${x+w-8}" y="${py+4}" class="pin-num" text-anchor="end">${p.label}</text>`;
+    if(p.id==='A4')s+=`<text x="${x+w-46}" y="${py+4}" class="pin-sub">SDA</text>`;
+    if(p.id==='A5')s+=`<text x="${x+w-46}" y="${py+4}" class="pin-sub">SCL</text>`;
+  });
+  return s;
+}
+function l298nSVG(c){
+  const x=c.x,y=c.y,w=c.w,h=c.h;
+  let s=`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="#1f2937" stroke="#111827" stroke-width="2.5" filter="url(#shadow)"/>`;
+  // heatsink fins
+  for(let i=0;i<5;i++)s+=`<rect x="${x+28+i*58}" y="${y+34}" width="26" height="58" rx="4" fill="#374151" stroke="#4b5563"/>`;
+  s+=`<text x="${x+w/2}" y="${y+124}" font-size="20" font-weight="800" fill="#fde68a" text-anchor="middle">L298N · dual H-bridge</text>`;
+  // top terminals
+  (c.topTerminals||[]).forEach(t=>{
+    s+=`<line x1="${t.tx}" y1="${y}" x2="${t.tx}" y2="${t.ty}" stroke="#475569" stroke-width="3"/><circle cx="${t.tx}" cy="${t.ty}" r="4.5" fill="#fbbf24" stroke="#92400e"/>`;
+    s+=`<text x="${t.tx}" y="${y+20}" font-size="10.5" font-weight="700" fill="#e5e7eb" text-anchor="middle">${t.label}</text>`;
+  });
+  (c.botTerminals||[]).forEach(t=>{
+    s+=`<line x1="${t.tx}" y1="${y+h}" x2="${t.tx}" y2="${t.ty}" stroke="#475569" stroke-width="3"/><circle cx="${t.tx}" cy="${t.ty}" r="4.5" fill="#fbbf24" stroke="#92400e"/>`;
+    s+=`<text x="${t.tx}" y="${y+h-8}" font-size="10.5" font-weight="700" fill="#e5e7eb" text-anchor="middle">${t.label}</text>`;
+  });
+  (c.outTerms||[]).forEach(t=>{
+    const edgeX=t.tx< x?x:x+w;
+    s+=`<line x1="${edgeX}" y1="${t.ty}" x2="${t.tx}" y2="${t.ty}" stroke="#475569" stroke-width="3"/><circle cx="${t.tx}" cy="${t.ty}" r="4.5" fill="#fbbf24" stroke="#92400e"/>`;
+  });
+  // battery
+  const b=c.battery;
+  s+=`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="9" fill="#fef9c3" stroke="#a16207" stroke-width="2" filter="url(#shadow)"/>`;
+  s+=`<text x="${b.cx}" y="${b.y+24}" font-size="13" font-weight="800" fill="#713f12" text-anchor="middle">12 V BATTERY</text>`;
+  s+=`<text x="${b.cx}" y="${b.y+42}" font-size="11" fill="#854d0e" text-anchor="middle">+ &nbsp;− &nbsp;(motor power)</text>`;
+  // battery terminals on top (aligned to VM / GND bottom terminals)
+  const vm=c.term_vm, gnd=c.term_gnd;
+  s+=`<line x1="${vm.tx}" y1="${b.y}" x2="${vm.tx}" y2="${vm.ty}" stroke="#dc2626" stroke-width="4" stroke-linecap="round"/><circle cx="${vm.tx}" cy="${vm.ty}" r="4.5" fill="#fbbf24" stroke="#92400e"/>`;
+  s+=`<text x="${vm.tx}" y="${b.y-7}" font-size="12" font-weight="800" fill="#dc2626" text-anchor="middle">+</text>`;
+  s+=`<line x1="${gnd.tx}" y1="${b.y}" x2="${gnd.tx}" y2="${gnd.ty}" stroke="#111827" stroke-width="4" stroke-linecap="round"/><circle cx="${gnd.tx}" cy="${gnd.ty}" r="4.5" fill="#fbbf24" stroke="#92400e"/>`;
+  s+=`<text x="${gnd.tx}" y="${b.y-7}" font-size="12" font-weight="800" fill="#111827" text-anchor="middle">−</text>`;
+  return s;
+}
+function motorSVG(mt){
+  const x=mt.x,y=mt.y,w=mt.w,h=mt.h;
+  let s=`<text x="${mt.cx}" y="${y-9}" class="part-label">${esc(mt.label)}</text><text x="${mt.cx}" y="${y+5}" class="part-sub">${esc(mt.sub)}</text>`;
+  s+=`<circle cx="${mt.cx}" cy="${mt.cy}" r="38" fill="#f8fafc" stroke="#334155" stroke-width="2.5" filter="url(#shadow)"/>`;
+  s+=`<circle cx="${mt.cx}" cy="${mt.cy}" r="26" fill="#e2e8f0" stroke="#64748b" stroke-width="1.5"/>`;
+  s+=`<text x="${mt.cx}" y="${mt.cy+10}" font-size="28" font-weight="800" fill="#0e7c86" text-anchor="middle">M</text>`;
+  mt.terminals.forEach(t=>{
+    const edgeX=t.tx< x?x:x+w;
+    s+=`<line x1="${edgeX}" y1="${t.ty}" x2="${t.tx}" y2="${t.ty}" stroke="#475569" stroke-width="3"/><circle cx="${t.tx}" cy="${t.ty}" r="4.5" fill="#fbbf24" stroke="#92400e"/>`;
+  });
+  return s;
+}
+function resistorInlineSVG(t,c){
+  const y=t.ty;
+  let rx,dir;
+  if(c.side==='left'){rx=t.tx-26;dir=1;}else{rx=t.tx;dir=-1;}
+  const zig=[]; const x0=rx+3,x1=rx+23;
+  zig.push(`${x0},${y}`);
+  for(let i=1;i<=5;i++)zig.push(`${x0+(x1-x0)*i/5},${y+(i%2? -5:5)*(i===1||i===5?0.4:1)}`);
+  zig.push(`${x1},${y}`);
+  return `<rect x="${rx}" y="${y-8}" width="26" height="16" rx="4" fill="#fef3c7" stroke="#92400e" stroke-width="1.8"/>`+
+    `<polyline points="${zig.join(' ')}" fill="none" stroke="#92400e" stroke-width="1.6"/>`+
+    `<text x="${rx+13}" y="${y+23}" class="res-label">${esc(t.series)}</text>`;
+}
+function zigzagV(x,y1,y2){
+  const pts=[`${x},${y1}`]; const steps=Math.max(3,Math.round(Math.abs(y2-y1)/9));
+  for(let i=1;i<steps;i++){pts.push(`${x+(i%2?6:-6)},${y1+(y2-y1)*i/steps}`);}
+  pts.push(`${x},${y2}`); return pts.join(' ');
+}
+
+function buildDiagram(components){
+  const {height,l298}=layout(components);
+  const wires=[]; let wid=0;
+  const pinOffsetCount={};
+  // helper to get pin geometry + fanout offset later: first collect wire specs
+  const specs=[]; // {comp, term, kind, connText, extra}
+  function addSpec(comp,term,connText,extra={}){specs.push(Object.assign({comp,term,connText,id:'w'+(++wid)},extra));}
+  components.forEach(c=>{
+    if(c.type==='l298n')return;
+    (c.orderedTerminals||[]).forEach(t=>{
+      if(t.pseudo){
+        addSpec(c,t,`Pull-up resistor (top) → 5V — other end goes to ${c.label} leg 1`);
+        return;
+      }
+      const disp=t.pin.display;
+      let txt;
+      const base=c.label;
+      if(c.type==='led')txt=t.key==='sig'?`${base} anode (leg 1) → pin ${disp}, through a 220 Ω resistor`:`${base} cathode (leg 2) → GND`;
+      else if(c.type==='button')txt=t.key==='sig'?`${base} leg 1 → pin ${disp}`:`${base} leg 2 → GND`;
+      else if(c.type==='pot')txt=t.key==='sig'?`${base} wiper (middle pin) → ${disp}`:t.key==='vcc'?`${base} top pin → 5V`:`${base} bottom pin → GND`;
+      else if(c.type==='servo')txt=t.key==='sig'?`${base} signal wire (orange / yellow) → pin ${disp}`:t.key==='vcc'?`${base} red wire → 5V`:`${base} brown / black wire → GND`;
+      else if(c.type==='buzzer')txt=t.key==='sig'?`${base} + → pin ${disp}`:`${base} − → GND`;
+      else if(c.type==='relay')txt=t.key==='sig'?`${base} IN → pin ${disp}`:t.key==='vcc'?`${base} VCC → 5V`:`${base} GND → GND`;
+      else if(c.type==='dht')txt=t.key==='data'?`${base} DATA → pin ${disp}`:t.key==='vcc'?`${base} VCC → 5V`:`${base} GND → GND`;
+      else if(c.type==='ultrasonic')txt=t.key==='trig'?`${base} Trig → pin ${disp}`:t.key==='echo'?`${base} Echo → pin ${disp}`:t.key==='vcc'?`${base} VCC → 5V`:`${base} GND → GND`;
+      else if(c.type==='neopixel')txt=t.key==='data'?`${base} data (DIN) → pin ${disp}, through a 330 Ω resistor`:t.key==='vcc'?`${base} VCC → 5V`:`${base} GND → GND`;
+      else if(c.type==='oled'||c.type==='lcd')txt=t.key==='sda'?`${base} SDA → A4 (SDA)`:(t.key==='scl'?`${base} SCL → A5 (SCL)`:(t.key==='vcc'?`${base} VCC → 5V`:`${base} GND → GND`));
+      else if(c.type==='i2cSensor')txt=t.key==='sda'?`${base} SDA → A4 (SDA)`:(t.key==='scl'?`${base} SCL → A5 (SCL)`:(t.key==='vcc'?`${base} VCC → 5V`:`${base} GND → GND`));
+      else if(c.type==='analogSensor')txt=t.key==='sig'?`${base} signal → ${disp}`:t.key==='vcc'?`${base} VCC → 5V`:(t.series?`${base} GND → GND, through a ${t.series} resistor`:`${base} GND → GND`);
+      else if(c.type==='digitalSensor')txt=t.key==='sig'?`${base} signal → pin ${disp}`:t.key==='vcc'?`${base} VCC → 5V`:`${base} GND → GND`;
+      else if(c.type==='unknown')txt=`${base} — connect its signal lead to pin ${disp}`;
+      else txt=`${base} ${t.label} → ${disp}`;
+      addSpec(c,t,txt);
+    });
+  });
+  if(l298){
+    (l298.topTerminals||[]).forEach(t=>addSpec(l298,t,`${t.label} (L298N) → pin ${pinDisplay(t.pin.value)}`,{route:'belowBus'}));
+    (l298.botTerminals||[]).forEach(t=>{
+      if(t.key==='vm')return; // battery only
+      addSpec(l298,t,t.key==='5v'?'L298N 5V → 5V (logic power)':'L298N GND → GND (common ground)',{route:'belowLane'});
+    });
+    // motor wires
+    const ma=l298.motors.find(mt=>mt.id==='motorA'), mb=l298.motors.find(mt=>mt.id==='motorB');
+    if(ma){addSpec(l298,{key:'out1',label:'OUT1',tx:l298.x-14,ty:l298.cy-18},{},{route:'motor',motor:ma,mtIndex:0,fromOut:true,connText:'Motor A red lead → L298N OUT1'});
+      addSpec(l298,{key:'out2',label:'OUT2',tx:l298.x-14,ty:l298.cy+18},{},{route:'motor',motor:ma,mtIndex:1,fromOut:true,connText:'Motor A black lead → L298N OUT2'});}
+    if(mb){addSpec(l298,{key:'out3',label:'OUT3',tx:l298.x+l298.w+14,ty:l298.cy-18},{},{route:'motor',motor:mb,mtIndex:0,fromOut:true,connText:'Motor B red lead → L298N OUT3'});
+      addSpec(l298,{key:'out4',label:'OUT4',tx:l298.x+l298.w+14,ty:l298.cy+18},{},{route:'motor',motor:mb,mtIndex:1,fromOut:true,connText:'Motor B black lead → L298N OUT4'});}
+  }
+  // ---- route wires ----
+  // fanout offsets per pin key
+  const byPin={};
+  specs.forEach(s=>{
+    if(s.route==='motor')return;
+    const g=terminalPinGeom(s.term); s.pinGeom=g;
+    if(s.term.pin.kind==='VM')return;
+    byPin[g.key]=(byPin[g.key]||0)+1;
+  });
+  const seenPin={};
+  specs.forEach(s=>{
+    if(s.route==='motor')return;
+    const k=s.pinGeom.key; seenPin[k]=(seenPin[k]||0)+1;
+    const n=byPin[k]||1; s.pinOffset=(seenPin[k]-1-(n-1)/2)*5;
+  });
+  // channel / lane assignment for cross wires
+  const cross=specs.filter(s=>!s.route||s.route==='local').filter(s=>{
+    const pg=s.pinGeom; const cs=s.comp.side;
+    return pg.side!==cs;
+  });
+  // top vs bottom by part centre
+  const topCross=cross.filter(s=>s.comp.cy<BOARD.y+BOARD.h/2).sort((a,b)=>a.comp.cy-b.comp.cy);
+  const bottomCross=cross.filter(s=>s.comp.cy>=BOARD.y+BOARD.h/2).sort((a,b)=>a.comp.cy-b.comp.cy);
+  const laneBottomStart=Math.max(BOARD.y+BOARD.h,...components.filter(c=>c.side!=='bottom').map(c=>c.y+c.h),...(l298?[l298.battery.y+l298.battery.h]:[]))+30;
+  topCross.forEach((s,i)=>{s.laneY=48+i*14;s.laneIdx=i;});
+  bottomCross.forEach((s,i)=>{s.laneY=laneBottomStart+i*14;s.laneIdx=i;});
+  // assign channel indices separately for top/bottom, ordered by pin y
+  function assignChannels(list){
+    list.slice().sort((a,b)=>a.pinGeom.y-b.pinGeom.y).forEach((s,i)=>{
+      s.chRight=868+ (i%6)*13; s.chLeft=460-(i%6)*13;
+    });
+  }
+  assignChannels(topCross); assignChannels(bottomCross);
+  // L298N below-bus lanes — all lanes stay above the module (see layout reserve)
+  const belowSpecs=specs.filter(s=>s.route==='belowBus').sort((a,b)=>a.pinGeom.y-b.pinGeom.y);
+  belowSpecs.forEach((s,i)=>{s.busY=BOARD.y+BOARD.h+28+i*14;s.chLeft=460-(i%6)*13;s.chRight=868+(i%6)*13;});
+  const belowLaneSpecs=specs.filter(s=>s.route==='belowLane').sort((a,b)=>a.pinGeom.y-b.pinGeom.y);
+  belowLaneSpecs.forEach((s,i)=>{s.laneY=(l298.y+l298.h+28)+i*14;s.chRight=868+(i%4)*13;});
+
+  specs.forEach(s=>{
+    const pg=s.pinGeom;
+    let d='',color;
+    if(s.route==='motor'){
+      const mt=s.motor, mtTerm=mt.terminals[s.mtIndex];
+      color=s.mtIndex===0?'#dc2626':'#111827';
+      const fromRight=s.fromOut&&s.term.tx>l298.x; // out on east side
+      const sx=s.term.tx, sy=s.term.ty, ex=mtTerm.tx, ey=mtTerm.ty;
+      const c1x=sx+(fromRight?55:-55), c2x=ex+(fromRight?-55:55);
+      d=`M ${sx} ${sy} C ${c1x} ${sy}, ${c2x} ${ey}, ${ex} ${ey}`;
+    }else if(s.route==='belowBus'){
+      color=wireColor(s.term,'output');
+      d=pg.side==='left'
+        ?`M ${pg.x} ${pg.y+s.pinOffset} H ${s.chLeft} V ${s.busY} H ${s.term.tx} V ${s.term.ty}`
+        :`M ${pg.x} ${pg.y+s.pinOffset} H ${s.chRight} V ${s.busY} H ${s.term.tx} V ${s.term.ty}`;
+    }else if(s.route==='belowLane'){
+      color=wireColor(s.term);
+      // from pin (right) east, south to lane above battery, west to term, north to term
+      d=`M ${pg.x} ${pg.y+s.pinOffset} H ${s.chRight} V ${s.laneY} H ${s.term.tx} V ${s.term.ty}`;
+    }else if(pg.side===s.comp.side){
+      color=wireColor(s.term,s.term.role);
+      if(pg.side==='left') d=`M ${pg.x} ${pg.y+s.pinOffset} C ${pg.x-58} ${pg.y+s.pinOffset}, ${s.term.tx+58} ${s.term.ty}, ${s.term.tx} ${s.term.ty}`;
+      else d=`M ${pg.x} ${pg.y+s.pinOffset} C ${pg.x+58} ${pg.y+s.pinOffset}, ${s.term.tx-58} ${s.term.ty}, ${s.term.tx} ${s.term.ty}`;
+    }else{
+      color=wireColor(s.term,s.term.role);
+      if(pg.side==='right'&&s.comp.side==='left'){
+        d=`M ${pg.x} ${pg.y+s.pinOffset} H ${s.chRight} V ${s.laneY} H ${s.chLeft} V ${s.term.ty} H ${s.term.tx}`;
+      }else{
+        d=`M ${pg.x} ${pg.y+s.pinOffset} H ${s.chLeft} V ${s.laneY} H ${s.chRight} V ${s.term.ty} H ${s.term.tx}`;
+      }
+    }
+    s.d=d; s.color=color;
+    wires.push(s);
+  });
+
+  // ---- build SVG ----
+  let svg=`<svg id="diagramSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 ${height}" width="${zoom*100}%" role="img" aria-label="Wiring diagram">`;
+  svg+=`<defs><linearGradient id="pcb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#12a8ad"/><stop offset="1" stop-color="#00858b"/></linearGradient>`;
+  svg+=`<filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#0f4060" flood-opacity="0.22"/></filter></defs>`;
+  svg+=boardSVG();
+  wires.forEach(w=>{
+    svg+=`<path class="wire" data-wid="${w.id}" d="${w.d}" stroke="${w.color}" stroke-width="4"/>`;
+    svg+=`<path class="wire-hit" data-wid="${w.id}" d="${w.d}"/>`;
+  });
+  // parts
+  components.filter(c=>c.type!=='l298n').forEach(c=>{svg+=partBodySVG(c);});
+  if(l298){l298.motors.forEach(mt=>{svg+=motorSVG(mt);}); svg+=l298nSVG(l298);}
+  // series resistors + pull-up bridges (above wires)
+  components.filter(c=>c.type!=='l298n').forEach(c=>{
+    (c.orderedTerminals||[]).forEach(t=>{if(t.series)svg+=resistorInlineSVG(t,c);});
+    if(c.pullUp&&c.pullUp.powerKey){
+      const sig=c.orderedTerminals.find(t=>t.key===c.pullUp.signalKey);
+      const pw=c.orderedTerminals.find(t=>t.key===c.pullUp.powerKey);
+      if(sig&&pw){
+        const xres=c.side==='left'?c.x+c.w+38:c.x-38;
+        svg+=`<polyline points="${zigzagV(xres,sig.ty,pw.ty)}" fill="none" stroke="#92400e" stroke-width="2.5"/>`;
+        svg+=`<line x1="${xres-6}" y1="${sig.ty}" x2="${xres+6}" y2="${sig.ty}" stroke="#92400e" stroke-width="2"/><line x1="${xres-6}" y1="${pw.ty}" x2="${xres+6}" y2="${pw.ty}" stroke="#92400e" stroke-width="2"/>`;
+        svg+=`<text x="${c.side==='left'?xres+13:xres-13}" y="${(sig.ty+pw.ty)/2+4}" class="res-label" text-anchor="${c.side==='left'?'start':'end'}">${esc(c.pullUp.value)}</text>`;
+        c._bridge={sigWire:wires.find(w=>w.term===sig),pwWire:wires.find(w=>w.term===pw)};
+      }
+    }else if(c.pullUp&&c.pullUp.extra5V&&c.pullUpExtra){
+      const sig=c.orderedTerminals.find(t=>t.key===c.pullUp.signalKey);
+      const xres=c.pullUpExtra.tx;
+      svg+=`<polyline points="${zigzagV(xres,sig.ty,c.pullUpExtra.ty)}" fill="none" stroke="#92400e" stroke-width="2.5"/>`;
+      svg+=`<text x="${c.side==='left'?xres+13:xres-13}" y="${(sig.ty+c.pullUpExtra.ty)/2+4}" class="res-label" text-anchor="${c.side==='left'?'start':'end'}">${esc(c.pullUp.value)}</text>`;
+    }
+  });
+  if(!components.length){
+    svg+=`<text x="640" y="${BOARD.y+BOARD.h+52}" font-size="17" fill="#5b6b7d" text-anchor="middle">No parts detected yet — paste a sketch and the diagram will appear here.</text>`;
+  }
+  svg+='</svg>';
+  $('#diagramWrap').innerHTML=svg;
+
+  // ---- connections checklist ----
+  const entries=[];
+  const prio=t=>{const k=t.key;if(k==='vcc'||k==='5v')return 2;if(k==='gnd')return 3;if(k==='echo'||k==='scl')return 1;return 0;};
+  components.forEach(c=>{
+    wires.filter(w=>w.comp===c).sort((a,b)=>prio(a.term)-prio(b.term)).forEach(w=>entries.push({text:w.connText,wireIds:[w.id],comp:c}));
+    if(c.pullUp&&c.pullUp.powerKey&&c._bridge){
+      entries.push({text:`${c.pullUp.value} resistor between ${c.label} DATA and 5V (pull-up)`,wireIds:[c._bridge.sigWire&&c._bridge.sigWire.id,c._bridge.pwWire&&c._bridge.pwWire.id].filter(Boolean),comp:c});
+    }
+  });
+  if(l298){
+    entries.push({text:'Battery + → L298N VM (motor power)',wireIds:[],comp:l298});
+    entries.push({text:'Battery − → L298N GND',wireIds:[],comp:l298});
+    if(l298.lcdNote)entries.push({text:'LCD contrast (Vo) — fit a 10 kΩ potentiometer between 5V and GND and connect its middle pin to Vo',wireIds:[],comp:l298});
+  }
+  components.filter(c=>c.lcdNote).forEach(c=>entries.push({text:'LCD contrast (Vo) — fit a 10 kΩ potentiometer between 5V and GND and connect its middle pin to Vo',wireIds:[],comp:c}));
+  renderConnList(entries);
+  bindHover(entries);
+  updateProgress();
+}
+function renderConnList(entries){
+  const ul=$('#connList');
+  if(!entries.length){ul.innerHTML=`<li class="empty" style="list-style:none">No connections yet.<br>Part types are worked out from your code — LEDs, buttons, servos, sensors, displays and more.</li>`;return;}
+  ul.innerHTML=entries.map((e,i)=>`<li data-ci="${i}"><label><input type="checkbox" data-ci="${i}"><span>${esc(e.text)}<span class="tag">${esc(e.comp.label||'')}</span></span></label></li>`).join('');
+  ul.querySelectorAll('input').forEach(cb=>cb.addEventListener('change',()=>{
+    cb.closest('li').classList.toggle('done',cb.checked);updateProgress();
+  }));
+}
+function updateProgress(){
+  const boxes=[...document.querySelectorAll('#connList input[type=checkbox]')];
+  const done=boxes.filter(b=>b.checked).length;
+  $('#progressText').textContent=`${done} of ${boxes.length} done`;
+  $('#progressBar').style.width=boxes.length?(done/boxes.length*100)+'%':'0%';
+}
+function bindHover(entries){
+  const tip=$('#tooltip');
+  const wireMap={}; entries.forEach((e,i)=>e.wireIds.forEach(id=>{wireMap[id]=i;}));
+  const highlight=ci=>{document.querySelectorAll('.wire').forEach(p=>p.classList.toggle('hl',ci!=null&&wireMap[p.dataset.wid]===ci));};
+  document.querySelectorAll('.wire-hit').forEach(p=>{
+    p.addEventListener('mouseenter',ev=>{
+      const ci=wireMap[p.dataset.wid]; highlight(ci);
+      const e=entries[ci];
+      if(e){tip.textContent=e.text;tip.style.display='block';}
+    });
+    p.addEventListener('mousemove',ev=>{tip.style.left=Math.min(window.innerWidth-330,ev.clientX+16)+'px';tip.style.top=(ev.clientY+16)+'px';});
+    p.addEventListener('mouseleave',()=>{tip.style.display='none';highlight(null);});
+  });
+  document.querySelectorAll('#connList li[data-ci]').forEach(li=>{
+    li.addEventListener('mouseenter',()=>{const ci=+li.dataset.ci;highlight(ci);
+      document.querySelectorAll('.wire').forEach(p=>{if(wireMap[p.dataset.wid]===ci)p.classList.add('hl');});});
+    li.addEventListener('mouseleave',()=>highlight(null));
+  });
+}
+
+let lastComponents=null, manualZoom=false;
+function foldEditor(){document.body.classList.add('folded');if(!manualZoom)setTimeout(()=>fitDiagram(),0);}
+function unfoldEditor(){document.body.classList.remove('folded');$('#code').focus();if(!manualZoom)setTimeout(()=>fitDiagram(),0);}
+function fitDiagram(){
+  const wrap=$('#diagramWrap'), svg=wrap&&wrap.querySelector('svg');
+  if(!svg||!lastComponents||!lastComponents.length)return;
+  const avail=wrap.clientHeight, h=svg.getBoundingClientRect().height;
+  if(avail>50&&h>avail+2){
+    zoom=Math.max(0.5, zoom*avail/h*0.99);
+    const lbl=$('#zoomLbl'); if(lbl)lbl.textContent=Math.round(zoom*100)+'%';
+    buildDiagram(lastComponents);
+  }
+}
+function generate(){
+  const code=$('#code').value;
+  const warnBox=$('#warnings'), unkBox=$('#unknownLibs');
+  if(!code.trim()){
+    warnBox.className='';warnBox.innerHTML='';unkBox.className='';unkBox.innerHTML='';
+    lastComponents=[]; buildDiagram([]);
+    return;
+  }
+  const {components,warnings,unknownLibraries}=parseSketch(code);
+  if(warnings.length){
+    warnBox.className='show';
+    warnBox.innerHTML=`<div class="warn-box"><h3>⚠ Check your sketch</h3><ul>${warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></div>`;
+  }else{warnBox.className='';warnBox.innerHTML='';}
+  if(unknownLibraries&&unknownLibraries.length){
+    unkBox.className='show';
+    unkBox.innerHTML=`<div class="unk-box"><h3>⚠ Libraries I don't recognise — parts may be missing</h3>
+      <p>This sketch uses libraries I have no wiring for, so anything they drive is <b>not</b> drawn above. Please check the datasheet / example for their wiring before building:</p>
+      <ul>${unknownLibraries.map(u=>`<li>${esc(u)}</li>`).join('')}</ul></div>`;
+  }else{unkBox.className='';unkBox.innerHTML='';}
+  lastComponents=components;
+  buildDiagram(components);
+  if(!manualZoom)fitDiagram();
+}
+
+/* ---------- UI wiring ---------- */
+function loadExample(key){
+  $('#code').value=EXAMPLES[key]||'';
+  document.querySelectorAll('[data-example]').forEach(b=>b.classList.toggle('active',b.dataset.example===key));
+  foldEditor(); generate();
+}
+document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>loadExample(b.dataset.example)));
+$('#generateBtn').addEventListener('click',()=>{foldEditor();generate();});
+$('#foldBtn').addEventListener('click',foldEditor);
+$('#editCodeBtn').addEventListener('click',unfoldEditor);
+$('#editCodeBtn2').addEventListener('click',unfoldEditor);
+let deb; $('#code').addEventListener('input',()=>{clearTimeout(deb);deb=setTimeout(generate,350);});
+$('#clearBtn').addEventListener('click',()=>{$('#code').value='';generate();unfoldEditor();});
+$('#openFile').addEventListener('click',()=>$('#fileInput').click());
+$('#fileInput').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f)return;
+  f.text().then(t=>{$('#code').value=t;foldEditor();generate();});
+});
+function dropFiles(e){
+  e.preventDefault(); $('#code').classList.remove('drop');
+  const f=e.dataTransfer.files&&e.dataTransfer.files[0]; if(!f)return;
+  f.text().then(t=>{$('#code').value=t;foldEditor();generate();});
+}
+['dragover','dragenter'].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();$('#code').classList.add('drop');}));
+['dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();$('#code').classList.remove('drop');}));
+document.addEventListener('drop',dropFiles);
+$('#zoomIn').addEventListener('click',()=>{manualZoom=true;zoom=Math.min(1.6,zoom+0.15);$('#zoomLbl').textContent=Math.round(zoom*100)+'%';if(lastComponents)buildDiagram(lastComponents);});
+$('#zoomOut').addEventListener('click',()=>{manualZoom=true;zoom=Math.max(0.6,zoom-0.15);$('#zoomLbl').textContent=Math.round(zoom*100)+'%';if(lastComponents)buildDiagram(lastComponents);});
+
+/* initial load: hash example / base64 sketch / default */
+(function init(){
+  const h=location.hash||'';
+  if(h.startsWith('#sketch=')){
+    try{$('#code').value=decodeURIComponent(unescape(atob(decodeURIComponent(h.slice(8)))));foldEditor();generate();return;}catch(e){console.error(e);}
+  }
+  if(h.startsWith('#')&&EXAMPLES[h.slice(1)]){loadExample(h.slice(1));return;}
+  loadExample('parking');
+})();
+</script>
+</body>
+</html>

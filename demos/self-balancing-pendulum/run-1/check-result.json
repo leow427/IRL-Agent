@@ -1,0 +1,105 @@
+{
+ "build": [
+  "Sketch uses 8080 bytes (25%) of program storage space. Maximum is 32256 bytes.",
+  "Global variables use 118 bytes (5%) of dynamic memory, leaving 1930 bytes for local variables. Maximum is 2048 bytes."
+ ],
+ "plain": {
+  "crashed": false,
+  "reached": 6.18,
+  "upFrom": 6.18,
+  "cartRangeMm": [
+   -161,
+   130
+  ],
+  "worstTiltAfterMs500": 1.6,
+  "endTiltDeg": 0.51,
+  "endCartMm": -2,
+  "ok": true,
+  "minSp": "0x87a"
+ },
+ "pushes": {
+  "crashed": false,
+  "reached": 6.18,
+  "upFrom": 6.18,
+  "cartRangeMm": [
+   -165,
+   217
+  ],
+  "worstTiltAfterMs500": 9.1,
+  "endTiltDeg": 0.47,
+  "endCartMm": 0,
+  "ok": true,
+  "minSp": "0x87a"
+ },
+ "heavyPendulum": {
+  "crashed": false,
+  "reached": 4.68,
+  "upFrom": 4.68,
+  "cartRangeMm": [
+   -124,
+   130
+  ],
+  "worstTiltAfterMs500": 4.5,
+  "endTiltDeg": 0.47,
+  "endCartMm": 6,
+  "ok": true,
+  "minSp": "0x87a"
+ },
+ "longer": {
+  "crashed": false,
+  "reached": 6.86,
+  "upFrom": 6.86,
+  "cartRangeMm": [
+   -125,
+   136
+  ],
+  "worstTiltAfterMs500": 5.7,
+  "endTiltDeg": 0.44,
+  "endCartMm": 11,
+  "ok": true,
+  "minSp": "0x87a"
+ },
+ "shorter": {
+  "crashed": false,
+  "reached": 6.91,
+  "upFrom": 6.91,
+  "cartRangeMm": [
+   -175,
+   129
+  ],
+  "worstTiltAfterMs500": 4.8,
+  "endTiltDeg": 0.46,
+  "endCartMm": 9,
+  "ok": true,
+  "minSp": "0x87a"
+ },
+ "stiffCart": {
+  "crashed": false,
+  "reached": 4.79,
+  "upFrom": 4.79,
+  "cartRangeMm": [
+   -197,
+   149
+  ],
+  "worstTiltAfterMs500": 5.3,
+  "endTiltDeg": 1.05,
+  "endCartMm": 8,
+  "ok": true,
+  "minSp": "0x87a"
+ },
+ "weakBattery": {
+  "crashed": false,
+  "reached": 6.48,
+  "upFrom": 6.48,
+  "cartRangeMm": [
+   -117,
+   116
+  ],
+  "worstTiltAfterMs500": 3.5,
+  "endTiltDeg": 0.6,
+  "endCartMm": 14,
+  "ok": true,
+  "minSp": "0x87a"
+ },
+ "passed": "7 of 7"
+}

@@ -1,0 +1,7 @@
+I'm building a pen plotter and I need the firmware for it. It's an Arduino Uno with two A4988 drivers: X step on pin 2, X direction on 3, Y step on 4, Y direction on 5, enable on 8 (low is on). A servo on pin 9 lifts the pen, 1000 us is up and 1500 us is down. Both axes are 80 steps per mm, direction high is positive, and the machine starts at 0,0.
+
+It gets G-code over serial at 115200, one line at a time, and answers `ok` when it can take the next line. It needs G0, G1, G2 and G3 (with I and J), G90, G91, M3 for pen down and M5 for pen up, F in mm per minute. G0 runs at 100 mm/s and nothing goes faster than that. Accelerate at 1000 mm/s², because the motors skip steps if you push them harder. A full circle is a G2 or G3 that ends where it started. The pen needs 150 ms to move before anything else moves.
+
+It shouldn't stop at every point of a curve made of tiny lines, so plan ahead and only slow down as much as the corner needs. Write it from scratch in plotter/plotter.ino without libraries (Servo isn't installed either).
+
+I don't have the machine here, so sim/ has a simulated one. `node sim/plot.mjs drawings/square.gcode` compiles the sketch, runs it, tells you if it skipped steps or drew in the wrong place, and saves what the pen really drew as an svg. Get all the files in drawings/ to come out GOOD, and as fast as you can. Don't change sim/. I'm going to try it with drawings you haven't seen.

@@ -1,0 +1,20 @@
+{
+ "fps": 57.46,
+ "baselineFps": 2.203,
+ "speedup": 26.1,
+ "slowestFrameMs": 17.42,
+ "framesCompared": 1500,
+ "worstDifference": 2,
+ "where": "frame 0 value 562",
+ "valuesOverLimit": 0,
+ "badFrames": 0,
+ "exactValues": "86.7%",
+ "meanDifference": 0.134,
+ "ledTimingErrors": 0,
+ "simUntouched": true,
+ "size": [
+  "Sketch uses 28530 bytes (88%) of program storage space. Maximum is 32256 bytes.",
+  "Global variables use 573 bytes (27%) of dynamic memory, leaving 1475 bytes for local variables. Maximum is 2048 bytes."
+ ],
+ "pass": true
+}

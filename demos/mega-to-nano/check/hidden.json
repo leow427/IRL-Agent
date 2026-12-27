@@ -1,0 +1,6 @@
+{
+ "fault": { "seconds": 30, "humidity": 55, "fault": [12.0, 18.0, 2], "commands": [[0.4, "use nylon"], [1.4, "start"], [2.4, "start"], [9.4, "status"], [16.4, "status"], [17.4, "json"], [21.4, "start"], [27.4, "status"]] },
+ "wet": { "seconds": 60, "humidity": 88, "chamber": 27, "heater": 30, "dry": 0.09, "commands": [[0.4, "USE pva"], [1.4, "temp 40.25"], [2.4, "  start "], [3.4, "log on"], [31.4, "status"], [48.4, "history"], [52.4, "save"], [53.4, "use abs"], [54.4, "load"], [55.4, "json"]] },
+ "odd": { "seconds": 16, "humidity": 2, "commands": [[0.4, "load"], [1.4, "use unobtainium"], [2.4, ""], [3.4, "Temp 85"], [4.4, "temp abc"], [5.4, "stop"], [6.4, "use pc"], [7.4, "status"], [8.4, "list"], [9.4, "log on"], [10.4, "use"], [11.4, "log maybe"]] },
+ "cold": { "seconds": 20, "heater": 3, "chamber": -4, "humidity": 97, "commands": [[0.4, "status"], [1.4, "use asa"], [2.4, "start"], [12.4, "status"], [15.4, "history"], [17.4, "help"]] }
+}

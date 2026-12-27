@@ -1,0 +1,15 @@
+Reference,Value,Quantity,Description,Footprint,Notes
+U1,NE555,1,555 timer IC,Package_DIP:DIP-8_W7.62mm,Pin 1 at top-left notch
+LED1,5mm RED,1,5 mm red LED (pad 1 flat side = cathode - pad 2 = anode +),LED_THT:LED_D5.0mm,Cathode up flat side up anode down
+LED2,5mm RED,1,5 mm red LED (pad 1 flat side = cathode - pad 2 = anode +),LED_THT:LED_D5.0mm,Cathode up flat side up anode down
+R1,10k,1,Resistor 10 kOhm 1/4 W axial,Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal,Timing RA
+R2,68k,1,Resistor 68 kOhm 1/4 W axial,Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal,Timing RB
+R4,470,1,Resistor 470 Ohm 1/4 W axial,Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal,LED1 current limit below LED1
+R5,470,1,Resistor 470 Ohm 1/4 W axial,Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal,LED2 current limit below LED2
+C1,10uF 25V,1,Capacitor 10 uF 25 V electrolytic radial,Capacitor_THT:C_Radial_D6.3mm_H11.0mm_P2.50mm,Timing capacitor pad 1 = +
+C2,10n,1,Capacitor 10 nF (0.01 uF) ceramic disc,Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P2.50mm,Pin 5 bypass to GND datasheet 0.01 uF no resistor
+C3,100n,1,Capacitor 100 nF ceramic disc,Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P2.50mm,Power decoupling VCC to GND
+J1,9V,1,9 V battery connection - two solder wire pads,Connector_Wire:SolderWire-0.75sqmm_1x02_P7mm_D1.25mm_OD3.5mm,Pad 1 = + pad 2 = - no separate part
+BAT1,9V,1,9 V battery (PP3),-,Solder wires to J1 + and -
+MH1,M3,1,Mounting hole 3.2 mm,MountingHole:MountingHole_3.2mm_M3,In left ear drilled in PCB - no part to buy
+MH2,M3,1,Mounting hole 3.2 mm,MountingHole:MountingHole_3.2mm_M3,In right ear drilled in PCB - no part to buy

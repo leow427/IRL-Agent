@@ -1,0 +1,3 @@
+#!/bin/sh
+# KiCad's own Python, which has the pcbnew module
+exec /Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3 "$@"

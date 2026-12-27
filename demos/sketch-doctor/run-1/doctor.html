@@ -1,0 +1,1949 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sketch Doctor — Arduino Uno</title>
+<style>
+  :root {
+    --ink: #1f2937;
+    --muted: #6b7280;
+    --line: #d1d5db;
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --accent: #2563eb;
+    --bad: #b91c1c;
+    --bad-bg: #fef2f2;
+    --warn-bg: #fffbeb;
+    --ok: #15803d;
+    --ok-bg: #f0fdf4;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.5;
+  }
+  header, main, footer { max-width: 980px; margin: 0 auto; padding: 0 16px; }
+  header { padding-top: 28px; padding-bottom: 8px; }
+  h1 { margin: 0 0 4px; font-size: 1.8rem; }
+  h2 { margin: 24px 0 10px; font-size: 1.15rem; }
+  .sub { color: var(--muted); margin: 0; max-width: 720px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 16px; margin: 14px 0;
+  }
+  #dropZone {
+    border: 2px dashed #9ca3af; border-radius: 12px; background: #fff;
+    padding: 28px 16px; text-align: center; cursor: pointer;
+  }
+  #dropZone.dragging { border-color: var(--accent); background: #eff6ff; }
+  #dropZone p { margin: 4px 0; }
+  #dropZone .big { font-size: 1.1rem; font-weight: 600; }
+  #dropZone a { color: var(--accent); }
+  .note { color: var(--muted); font-size: 0.9rem; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+  button {
+    font: inherit; padding: 8px 14px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:hover { filter: brightness(0.97); }
+  #fileName { color: var(--muted); font-size: 0.9rem; }
+  label.field { display: block; font-weight: 600; margin: 6px 0; }
+  textarea {
+    width: 100%; min-height: 280px; resize: vertical; font-family: var(--mono);
+    font-size: 0.92rem; line-height: 1.45; padding: 12px; border-radius: 8px;
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+  }
+  .results-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 22px;
+    align-items: start;
+  }
+  .results-grid .code-column {
+    position: sticky;
+    top: 16px;
+  }
+  .results-grid .code-column #codeView {
+    max-height: calc(100vh - 150px);
+    overflow: auto;
+  }
+  @media (max-width: 900px) {
+    .results-grid { grid-template-columns: minmax(0, 1fr); }
+    .results-grid .code-column { position: static; }
+    .results-grid .code-column #codeView { max-height: none; overflow-x: auto; }
+  }
+  #status { border-radius: 10px; padding: 12px 16px; margin: 16px 0 4px; border: 1px solid var(--line); background: #fff; }
+  #status.bad { background: var(--bad-bg); border-color: #fecaca; }
+  #status.ok { background: var(--ok-bg); border-color: #bbf7d0; }
+  #status strong { display: block; }
+  #codeView {
+    background: #fff; border: 1px solid var(--line); border-radius: 10px;
+    overflow-x: auto; font-family: var(--mono); font-size: 0.9rem; line-height: 1.55;
+  }
+  .code-row { display: flex; padding: 2px 10px 2px 0; white-space: pre; }
+  .code-row .no {
+    width: 44px; flex: 0 0 44px; text-align: right; padding-right: 12px;
+    color: #9ca3af; user-select: none;
+  }
+  .code-row .src { flex: 1; }
+  .code-row.problem { background: var(--bad-bg); box-shadow: inset 4px 0 0 var(--bad); }
+  .code-row.problem .no { color: var(--bad); font-weight: 700; }
+  .code-row.flash { background: #fef9c3; }
+  .badge {
+    display: inline-block; font-family: var(--mono); font-size: 0.78rem; font-weight: 700;
+    background: #fee2e2; color: var(--bad); border-radius: 999px; padding: 1px 8px; margin-right: 6px;
+  }
+  .diag {
+    background: #fff; border: 1px solid var(--line); border-left: 5px solid var(--bad);
+    border-radius: 8px; padding: 14px 16px; margin: 10px 0; cursor: pointer;
+  }
+  .diag:hover { border-left-color: #7f1d1d; }
+  .diag h3 { margin: 0 0 8px; font-size: 1.05rem; }
+  .diag h3 .line-label { font-family: var(--mono); color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+  .diag p { margin: 6px 0; }
+  .diag p.label { font-weight: 700; margin-top: 10px; }
+  .diag code, .diag pre {
+    font-family: var(--mono); background: #f3f4f6; border-radius: 6px;
+  }
+  .diag code { padding: 1px 5px; font-size: 0.9em; }
+  .diag pre { padding: 10px 12px; overflow-x: auto; white-space: pre; margin: 6px 0; }
+  .all-clear {
+    background: var(--ok-bg); border: 1px solid #bbf7d0; border-radius: 10px;
+    padding: 16px; color: var(--ok); font-weight: 600;
+  }
+  .checks { color: var(--muted); font-size: 0.9rem; }
+  footer { color: var(--muted); font-size: 0.9rem; padding: 8px 16px 32px; }
+  @media (max-width: 560px) {
+    h1 { font-size: 1.45rem; }
+    .code-row .no { width: 34px; flex-basis: 34px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sketch Doctor</h1>
+  <p class="sub">A patient second pair of eyes for Arduino Uno sketches. It finds the mistakes the
+    compiler happily lets through — the ones that make a project not work — and shows you
+    what is wrong, what you will see happen, and a fixed line to try.</p>
+</header>
+
+<main>
+  <section id="dropZone" tabindex="0" aria-label="Drop a sketch file">
+    <p class="big">Drop your <code>.ino</code> file here</p>
+    <p>or <a href="#" id="chooseLink">choose a file</a> — or paste the sketch in the box below.</p>
+    <p class="note">Everything runs in this page. Nothing is uploaded, and it works offline.</p>
+    <input type="file" id="fileInput" accept=".ino,.cpp,.txt" hidden>
+  </section>
+
+  <div class="controls">
+    <button type="button" class="primary" id="checkBtn">Check sketch</button>
+    <button type="button" id="brokenBtn">Load a broken example</button>
+    <button type="button" id="goodBtn">Load a good example</button>
+    <button type="button" id="clearBtn">Clear</button>
+    <span id="fileName"></span>
+  </div>
+
+  <label class="field" for="codeInput">Your sketch</label>
+  <textarea id="codeInput" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+
+  <div id="status" aria-live="polite"></div>
+
+  <div class="results-grid">
+    <section class="code-column">
+      <h2>Code</h2>
+      <p class="note">Problem lines are marked in red. Click a line or a problem card to jump to it.</p>
+      <div id="codeView"></div>
+    </section>
+    <section class="diag-column">
+      <h2>Problems found</h2>
+      <div id="diagnostics"></div>
+    </section>
+  </div>
+
+  <p class="checks">Checks: PWM pins, pins 0/1 with Serial, missing <code>Serial.begin</code>,
+    floating inputs, <code>=</code> instead of <code>==</code>, stray <code>;</code> after
+    <code>if</code>/<code>for</code>/<code>while</code>, <code>int</code> overflow,
+    <code>delay</code>/<code>Serial</code> in interrupts, missing <code>volatile</code>,
+    loops past the end of an array, integer division, and Servo + <code>analogWrite</code> on pins 9/10.</p>
+</main>
+
+<footer>
+  Uno facts used here: PWM pins are 3, 5, 6, 9, 10, 11. <code>int</code> is 16-bit
+  (-32,768 to 32,767). Pins 0 and 1 are the USB serial link.
+</footer>
+
+<!-- ================================================================
+     SKETCH CHECKER — shared code.
+     This script is the single source of truth for all checking.
+     check.js extracts exactly this block and runs it under Node,
+     so the page and the command line can never disagree.
+     It must stay free of DOM access and of any markup end tags.
+     ================================================================ -->
+<script id="sketch-checker">
+function checkSketch(source) {
+  if (typeof source !== 'string' || source.length === 0) return [];
+
+  var lines = source.split(/\r?\n/);
+  var diagnostics = [];
+  var seen = {};
+
+  function add(line, code, title, whatsWrong, symptom, fix) {
+    if (!line || line < 1) return;
+    var key = line + '|' + code;
+    if (seen[key]) return;
+    seen[key] = true;
+    diagnostics.push({
+      line: line, code: code, title: title,
+      whatsWrong: whatsWrong, symptom: symptom, fix: fix
+    });
+  }
+  function lineText(n) { return lines[n - 1] || ''; }
+
+  function lineOf(idx) {
+    if (idx < 0) return 1;
+    var lo = 0, hi = lineStarts.length - 1, ans = 0;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (lineStarts[mid] <= idx) { ans = mid; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return ans + 1;
+  }
+  function escapeRegExp(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+  function findMatching(str, openIdx, openCh, closeCh) {
+    var depth = 0;
+    for (var i = openIdx; i < str.length; i++) {
+      if (str[i] === openCh) depth++;
+      else if (str[i] === closeCh) { depth--; if (depth === 0) return i; }
+    }
+    return -1;
+  }
+  function findMatchingBackward(str, closeIdx, openCh, closeCh) {
+    var depth = 0;
+    for (var i = closeIdx; i >= 0; i--) {
+      if (str[i] === closeCh) depth++;
+      else if (str[i] === openCh) { depth--; if (depth === 0) return i; }
+    }
+    return -1;
+  }
+  function splitArgs(argStr) {
+    var parts = [], depth = 0, start = 0;
+    for (var i = 0; i < argStr.length; i++) {
+      var c = argStr[i];
+      if (c === '(' || c === '[' || c === '{') depth++;
+      else if (c === ')' || c === ']' || c === '}') depth--;
+      else if (c === ',' && depth === 0) { parts.push(argStr.slice(start, i).trim()); start = i + 1; }
+    }
+    var last = argStr.slice(start).trim();
+    if (last !== '' || parts.length) parts.push(last);
+    return parts.filter(function (p) { return p !== ''; });
+  }
+  function findCalls(name) {
+    var results = [];
+    var re = new RegExp('\\b' + escapeRegExp(name) + '\\s*\\(', 'g');
+    var m;
+    while ((m = re.exec(masked)) !== null) {
+      var openIdx = m.index + m[0].length - 1;
+      var closeIdx = findMatching(masked, openIdx, '(', ')');
+      if (closeIdx === -1) continue;
+      results.push({
+        start: m.index, open: openIdx, close: closeIdx,
+        args: splitArgs(masked.slice(openIdx + 1, closeIdx)),
+        line: lineOf(m.index)
+      });
+    }
+    return results;
+  }
+  // Serial aliases (#define USE_SERIAL Serial) are collected with the
+  // other #defines, before this is first called.
+  var serialAliases = {}; // macro name -> real port, e.g. USE_SERIAL -> Serial
+  function serialPortAlternation() {
+    var names = ['Serial', 'Serial1', 'Serial2', 'Serial3']
+      .concat(Object.keys(serialAliases));
+    return names.map(escapeRegExp).join('|');
+  }
+  function findSerialCalls() {
+    var results = [];
+    var re = new RegExp('\\b(' + serialPortAlternation() +
+      ')\\s*\\.\\s*([A-Za-z_]\\w*)\\s*\\(', 'g');
+    var m;
+    while ((m = re.exec(masked)) !== null) {
+      var openIdx = m.index + m[0].length - 1;
+      var closeIdx = findMatching(masked, openIdx, '(', ')');
+      if (closeIdx === -1) continue;
+      results.push({
+        start: m.index, open: openIdx, close: closeIdx,
+        port: serialAliases[m[1]] || m[1],
+        method: m[2], args: splitArgs(masked.slice(openIdx + 1, closeIdx)),
+        line: lineOf(m.index)
+      });
+    }
+    return results;
+  }
+  function findFunctionBody(name) {
+    var re = new RegExp('\\b' + escapeRegExp(name) + '\\s*\\(', 'g');
+    var m;
+    while ((m = re.exec(masked)) !== null) {
+      var openIdx = m.index + m[0].length - 1;
+      var closeIdx = findMatching(masked, openIdx, '(', ')');
+      if (closeIdx === -1) continue;
+      var p = closeIdx + 1;
+      while (p < masked.length && /\s/.test(masked[p])) p++;
+      if (masked[p] === '{') {
+        var endIdx = findMatching(masked, p, '{', '}');
+        if (endIdx !== -1) {
+          return {
+            name: name, open: openIdx, close: closeIdx,
+            bodyStart: p, bodyEnd: endIdx,
+            body: masked.slice(p, endIdx + 1), line: lineOf(m.index)
+          };
+        }
+      }
+    }
+    return null;
+  }
+  function editLineAt(lineNum, fromIdx, toIdx, replacement) {
+    var ls = lineStarts[lineNum - 1];
+    if (ls === undefined) return lineText(lineNum);
+    var startCol = fromIdx - ls;
+    var endCol = toIdx - ls;
+    if (startCol < 0 || endCol < startCol) return lineText(lineNum);
+    return lineText(lineNum).slice(0, startCol) + replacement + lineText(lineNum).slice(endCol);
+  }
+  function fixByRemovingCall(callStartIdx, callCloseIdx) {
+    if (lineOf(callStartIdx) === lineOf(callCloseIdx)) {
+      return editLineAt(lineOf(callStartIdx), callStartIdx, callCloseIdx + 1, '');
+    }
+    return '// removed this call from the interrupt handler';
+  }
+
+  // --- Mask comments and literals so they can never trigger a check. ---
+  function maskSource(src) {
+    var out = src.split('');
+    function blank(j) { if (out[j] !== '\n' && out[j] !== '\r') out[j] = ' '; }
+    var i = 0, n = src.length;
+    while (i < n) {
+      var c = src[i], d = i + 1 < n ? src[i + 1] : '';
+      if (c === '/' && d === '/') {
+        while (i < n && src[i] !== '\n') { blank(i); i++; }
+        continue;
+      }
+      if (c === '/' && d === '*') {
+        blank(i); blank(i + 1); i += 2;
+        while (i < n && !(src[i] === '*' && i + 1 < n && src[i + 1] === '/')) { blank(i); i++; }
+        if (i < n) { blank(i); blank(i + 1); i += 2; }
+        continue;
+      }
+      if (c === 'R' && d === '"') {
+        var paren = src.indexOf('(', i + 2);
+        if (paren !== -1) {
+          var delim = src.slice(i + 2, paren);
+          var close = ')' + delim + '"';
+          var endIdx = src.indexOf(close, paren + 1);
+          if (endIdx !== -1) {
+            for (var k = i; k < endIdx + close.length; k++) blank(k);
+            i = endIdx + close.length;
+            continue;
+          }
+        }
+      }
+      if (c === '"') {
+        blank(i); i++;
+        while (i < n && src[i] !== '\n') {
+          if (src[i] === '\\' && i + 1 < n) {
+            blank(i);
+            if (src[i + 1] !== '\n') blank(i + 1);
+            i += 2; continue;
+          }
+          if (src[i] === '"') { blank(i); i++; break; }
+          blank(i); i++;
+        }
+        continue;
+      }
+      if (c === "'") {
+        var j = i + 1, ok = false;
+        if (j < n && src[j] === '\\' && j + 1 < n) {
+          j += 2; if (j < n && src[j] === "'") ok = true;
+        } else if (j < n && src[j] !== "'" && src[j] !== '\n' && src[j] !== '\\') {
+          j += 1; if (j < n && src[j] === "'") ok = true;
+        }
+        if (ok) {
+          for (var k2 = i; k2 <= j; k2++) blank(k2);
+          i = j + 1; continue;
+        }
+        i++; continue;
+      }
+      i++;
+    }
+    return out.join('');
+  }
+
+  // --- Preprocessor: blank branches that cannot be compiled for the Uno ---
+  // A doctor for the Uno should not judge code that is guarded out on the
+  // Uno (e.g. Serial in the #else of #ifdef UDR0, or #ifdef ESP8266
+  // blocks). Only branches that are *definitely* inactive for the Uno
+  // are blanked; unknown conditions are left alone, so a real bug under
+  // a feature flag is still reported.
+  var UNO_DEFINED = new Set(['__AVR__', '__AVR_ATmega328P__', 'ARDUINO',
+    'ARDUINO_AVR_UNO', 'ARDUINO_AVR_GENERIC', 'UDR0', 'UDR', 'UBRR0H',
+    'UBRR0L', 'UCSR0A', 'UCSR0B', 'UCSR0C']);
+  var UNO_UNDEFINED = new Set(['ESP8266', 'ESP32', 'ARDUINO_ARCH_ESP32',
+    'ARDUINO_ARCH_ESP8266', 'ARDUINO_ARCH_SAMD', 'ARDUINO_ARCH_RP2040',
+    'ARDUINO_ARCH_STM32', 'ARDUINO_ARCH_NRF52', '__arm__']);
+  function macroTruth(name) {
+    if (UNO_DEFINED.has(name)) return true;
+    if (UNO_UNDEFINED.has(name)) return false;
+    return null;
+  }
+  function evalIfExpr(expr) {
+    expr = String(expr || '').trim();
+    if (/^-?\d+$/.test(expr)) return expr !== '0' && expr !== '-0';
+    // Only defined(X) / identifiers / numbers joined by ! && || ( ) are
+    // decidable; anything with arithmetic or comparisons is unknown.
+    if (/[+\-*\/<>%?=]/.test(expr)) return null;
+    var tokens = expr.match(/defined\s*\(\s*[A-Za-z_]\w*\s*\)|[A-Za-z_]\w*|\d+|&&|\|\||!|\(|\)/g);
+    if (!tokens || tokens.join('') !== expr.replace(/\s+/g, '')) return null;
+    var pos = 0;
+    function peek() { return tokens[pos]; }
+    function parseOr() {
+      var v = parseAnd();
+      while (peek() === '||') {
+        pos++;
+        var r = parseAnd();
+        v = (v === true || r === true) ? true : (v === false && r === false) ? false : null;
+      }
+      return v;
+    }
+    function parseAnd() {
+      var v = parseNot();
+      while (peek() === '&&') {
+        pos++;
+        var r = parseNot();
+        v = (v === false || r === false) ? false : (v === true && r === true) ? true : null;
+      }
+      return v;
+    }
+    function parseNot() {
+      if (peek() === '!') { pos++; var v = parseNot(); return v === null ? null : !v; }
+      return parseAtom();
+    }
+    function parseAtom() {
+      var t = tokens[pos++];
+      if (t === '(') { var v = parseOr(); if (tokens[pos] === ')') pos++; return v; }
+      if (/^defined\s*\(/.test(t)) {
+        var name = /defined\s*\(\s*([A-Za-z_]\w*)\s*\)/.exec(t)[1];
+        return macroTruth(name);
+      }
+      if (/^\d+$/.test(t)) return t !== '0';
+      if (/^[A-Za-z_]/.test(t)) return macroTruth(t);
+      return null;
+    }
+    var result = parseOr();
+    return pos === tokens.length ? result : null;
+  }
+  function blankInactivePreprocessorBranches(src, masked) {
+    var srcLines = src.split(/\r?\n/);
+    var inactive = {};
+    var stack = [];
+    function currentActive() { return stack.length ? stack[stack.length - 1].active : true; }
+    srcLines.forEach(function (raw, idx) {
+      var dir = /^#\s*(\w+)\b\s*(.*)$/.exec(raw.trim());
+      if (!dir) {
+        if (currentActive() === false) inactive[idx + 1] = true;
+        return;
+      }
+      var kw = dir[1], rest = dir[2] || '';
+      if (kw === 'ifdef' || kw === 'ifndef') {
+        var name = rest.trim().split(/\s+/)[0] || '';
+        var truth = macroTruth(name);
+        var val = kw === 'ifdef' ? truth : (truth === null ? null : !truth);
+        var parentInactive = currentActive() === false;
+        stack.push({
+          parentInactive: parentInactive,
+          active: parentInactive ? false : val,
+          taken: val === true, unknown: val === null
+        });
+      } else if (kw === 'if') {
+        var v = evalIfExpr(rest);
+        var parentInactive2 = currentActive() === false;
+        stack.push({
+          parentInactive: parentInactive2,
+          active: parentInactive2 ? false : v,
+          taken: v === true, unknown: v === null
+        });
+      } else if (kw === 'elif' && stack.length) {
+        var frame = stack[stack.length - 1];
+        if (frame.parentInactive) {
+          frame.active = false;
+        } else if (frame.taken) {
+          frame.active = false;
+        } else if (frame.unknown) {
+          frame.active = null;
+        } else {
+          var v2 = evalIfExpr(rest);
+          frame.active = v2;
+          frame.taken = v2 === true;
+          frame.unknown = v2 === null;
+        }
+      } else if (kw === 'else' && stack.length) {
+        var f = stack[stack.length - 1];
+        if (f.parentInactive) f.active = false;
+        else if (f.taken) f.active = false;
+        else if (f.unknown) f.active = null;
+        else f.active = true;
+      } else if (kw === 'endif') {
+        stack.pop();
+      }
+    });
+    var out = masked.split('');
+    var starts = [0];
+    for (var i = 0; i < masked.length; i++) if (masked[i] === '\n') starts.push(i + 1);
+    Object.keys(inactive).forEach(function (lineNum) {
+      var start = starts[Number(lineNum) - 1];
+      var end = Number(lineNum) < starts.length ? starts[Number(lineNum)] : masked.length;
+      for (var j = start; j < end; j++) if (out[j] !== '\n' && out[j] !== '\r') out[j] = ' ';
+    });
+    return out.join('');
+  }
+  // True when the sketch clearly targets a 32-bit board (ESP8266 / ESP32 /
+  // SAMD / RP2040 / ...), where int is 32-bit and the Uno PWM pin map and
+  // pins 0/1 USB link do not apply. Unambiguous includes and arch macros
+  // only; a bare mention of ESP8266 in a guard is not enough.
+  function detect32BitArch(src) {
+    var activeLines = src.split(/\r?\n/).filter(function (l) {
+      return l.trim().indexOf('//') !== 0;
+    }).join('\n');
+    return /#\s*include\s*[<"]ESP(?:8266|32)/.test(activeLines) ||
+           /#\s*include\s*[<"]ESP32\.h/.test(activeLines) ||
+           /\bESP_ARDUINO_VERSION\b/.test(activeLines) ||
+           /#\s*ifdef\s+ESP(?:8266|32)\b/.test(activeLines) ||
+           /#\s*if\s+defined\s*\(\s*ESP(?:8266|32)\s*\)/.test(activeLines) ||
+           /\bARDUINO_ARCH_(?:ESP32|ESP8266|SAMD|RP2040|STM32|NRF52)\b/.test(activeLines);
+  }
+  var masked = blankInactivePreprocessorBranches(source, maskSource(source));
+  var is32BitArch = detect32BitArch(source);
+  var lineStarts = [0];
+  for (var li = 0; li < masked.length; li++) {
+    if (masked[li] === '\n') lineStarts.push(li + 1);
+  }
+
+  // --- Integer / pin resolution -----------------------------------------
+  var constValues = {}; // name -> integer value (defines + simple consts)
+  var defineRe = /^\s*#\s*define\s+([A-Za-z_]\w*)\s+([^\s(]+)/gm;
+  var dm;
+  while ((dm = defineRe.exec(masked)) !== null) {
+    var dv = parsePinToken(dm[2]);
+    if (dv !== null) constValues[dm[1]] = dv;
+  }
+  // #define USE_SERIAL Serial / Serial1 — treat the alias as the port.
+  var aliasRe = /^\s*#\s*define\s+([A-Za-z_]\w*)\s+(Serial\d*)\s*$/gm;
+  var am0;
+  while ((am0 = aliasRe.exec(masked)) !== null) {
+    serialAliases[am0[1]] = am0[2];
+  }
+  function parsePinToken(tok) {
+    if (tok === null || tok === undefined) return null;
+    tok = String(tok).trim();
+    if (/^-?\d+$/.test(tok)) return parseInt(tok, 10);
+    if (/^0[xX][0-9a-fA-F]+$/.test(tok)) return parseInt(tok, 16);
+    if (/^0[bB][01]+$/.test(tok)) return parseInt(tok.slice(2), 2);
+    if (/^A[0-5]$/.test(tok)) return 14 + parseInt(tok.slice(1), 10);
+    return null;
+  }
+  function resolveInt(arg) {
+    if (arg === null || arg === undefined) return null;
+    arg = String(arg).trim();
+    var v = parsePinToken(arg);
+    if (v !== null) return v;
+    if (/^[A-Za-z_]\w*$/.test(arg) && Object.prototype.hasOwnProperty.call(constValues, arg)) {
+      return constValues[arg];
+    }
+    return null;
+  }
+
+  // --- Declarations ------------------------------------------------------
+  var TYPE_PATTERN = '(?:unsigned\\s+long|unsigned\\s+int|unsigned\\s+short|unsigned\\s+char|' +
+    'long\\s+long|long|short|int|byte|char|bool|boolean|float|double|' +
+    'uint8_t|uint16_t|uint32_t|int8_t|int16_t|int32_t|size_t)';
+  var declarations = []; // {name, type, volatile, line, startIdx, initializer, arraySizeRaw, arrayBracketIdx, isGlobal}
+  function braceDepthBefore(idx) {
+    var depth = 0;
+    for (var i = 0; i < idx; i++) {
+      if (masked[i] === '{') depth++; else if (masked[i] === '}') depth--;
+    }
+    return depth;
+  }
+  var declRe = new RegExp('((?:volatile\\s+|static\\s+|const\\s+|extern\\s+)*)\\b(' +
+    TYPE_PATTERN + ')\\s+(\\*?)\\s*([A-Za-z_]\\w*)', 'g');
+  var declMatch;
+  while ((declMatch = declRe.exec(masked)) !== null) {
+    var prefix = declMatch[1] || '';
+    var type = declMatch[2].replace(/\s+/g, ' ');
+    var name = declMatch[4];
+    var p = declRe.lastIndex;
+    // Skip function definitions/declarations: name followed by '('
+    var probe = p;
+    while (probe < masked.length && /\s/.test(masked[probe])) probe++;
+    if (masked[probe] === '(') continue;
+    var isGlobal = braceDepthBefore(declMatch.index) === 0;
+    var currentName = name;
+    var guard = 0;
+    while (guard++ < 20) {
+      var arraySizeRaw = null, arrayBracketIdx = -1, initializer = null;
+      while (p < masked.length && /\s/.test(masked[p])) p++;
+      if (masked[p] === '[') {
+        arrayBracketIdx = p;
+        var cb = findMatching(masked, p, '[', ']');
+        if (cb === -1) break;
+        arraySizeRaw = masked.slice(p + 1, cb).trim();
+        p = cb + 1;
+      }
+      while (p < masked.length && /\s/.test(masked[p])) p++;
+      if (masked[p] === '=') {
+        p++;
+        var initStart = p;
+        var depthPar = 0, depthBrk = 0, depthBrace = 0;
+        while (p < masked.length) {
+          var ch = masked[p];
+          if (ch === '(') depthPar++; else if (ch === ')') depthPar--;
+          else if (ch === '[') depthBrk++; else if (ch === ']') depthBrk--;
+          else if (ch === '{') depthBrace++; else if (ch === '}') depthBrace--;
+          if (depthPar === 0 && depthBrk === 0 && depthBrace === 0 && (ch === ',' || ch === ';')) break;
+          p++;
+        }
+        initializer = masked.slice(initStart, p).trim();
+      }
+      declarations.push({
+        name: currentName, type: type,
+        isVolatile: /volatile/.test(prefix),
+        line: lineOf(declMatch.index), startIdx: declMatch.index,
+        initializer: initializer, arraySizeRaw: arraySizeRaw,
+        arrayBracketIdx: arrayBracketIdx, isGlobal: isGlobal
+      });
+      while (p < masked.length && /\s/.test(masked[p])) p++;
+      if (masked[p] === ',') {
+        p++;
+        while (p < masked.length && /\s/.test(masked[p])) p++;
+        if (masked[p] === '*') p++;
+        while (p < masked.length && /\s/.test(masked[p])) p++;
+        var nm = /^[A-Za-z_]\w*/.exec(masked.slice(p));
+        if (!nm) break;
+        currentName = nm[0];
+        p += nm[0].length;
+        continue;
+      }
+      if (masked[p] === ';') { p++; }
+      break;
+    }
+    if (p > declRe.lastIndex) declRe.lastIndex = p;
+  }
+
+  // Simple integer constants (first pass: defines already done).
+  // Only globals count: a local such as `for (int pin = 0; ...)` or
+  // `int value = 0;` inside a function is not a fixed pin, and treating
+  // it as one makes every later use of that name look like pin 0.
+  declarations.forEach(function (d) {
+    if (!d.isGlobal || !d.initializer) return;
+    if (/^(unsigned\s+)?(int|short|byte|long|char|uint8_t|uint16_t|uint32_t|int8_t|int16_t|int32_t|size_t)$/.test(d.type)) {
+      if (/^-?\d+$/.test(d.initializer) || /^0[xX][0-9a-fA-F]+$/.test(d.initializer) ||
+          /^0[bB][01]+$/.test(d.initializer) || /^A[0-5]$/.test(d.initializer)) {
+        var v = parsePinToken(d.initializer);
+        if (v !== null && !Object.prototype.hasOwnProperty.call(constValues, d.name)) {
+          constValues[d.name] = v;
+        }
+      } else if (/^[A-Za-z_]\w*$/.test(d.initializer) &&
+                 Object.prototype.hasOwnProperty.call(constValues, d.initializer)) {
+        if (!Object.prototype.hasOwnProperty.call(constValues, d.name)) {
+          constValues[d.name] = constValues[d.initializer];
+        }
+      }
+    }
+  });
+
+  // Array sizes and element values. An initializer like
+  // {"GGA", "GLL", "ZZ"} is masked to whitespace, so counting
+  // non-empty parts would give 0; count top-level commas instead.
+  function countListElements(inner) {
+    var depth = 0, count = 1;
+    for (var i = 0; i < inner.length; i++) {
+      var c = inner[i];
+      if (c === '(' || c === '[' || c === '{') depth++;
+      else if (c === ')' || c === ']' || c === '}') depth--;
+      else if (c === ',' && depth === 0) count++;
+    }
+    return count;
+  }
+  function splitListPreserve(inner) {
+    var parts = [], depth = 0, start = 0;
+    for (var i = 0; i < inner.length; i++) {
+      var c = inner[i];
+      if (c === '(' || c === '[' || c === '{') depth++;
+      else if (c === ')' || c === ']' || c === '}') depth--;
+      else if (c === ',' && depth === 0) { parts.push(inner.slice(start, i).trim()); start = i + 1; }
+    }
+    parts.push(inner.slice(start).trim());
+    return parts;
+  }
+  var arraySizes = {}; // name -> size
+  var arrayValues = {}; // name -> [{value, analog}] for pin arrays like {9, 10, A0}
+  var declBracketPositions = {};
+  declarations.forEach(function (d) {
+    if (d.arrayBracketIdx >= 0) declBracketPositions[d.arrayBracketIdx] = true;
+    if (d.arraySizeRaw === null || d.arraySizeRaw === '') {
+      if (d.arraySizeRaw === '' && d.initializer && d.initializer.indexOf('{') === 0 &&
+          d.initializer.charAt(d.initializer.length - 1) === '}') {
+        var inner = d.initializer.slice(1, -1).trim();
+        if (inner) arraySizes[d.name] = countListElements(inner);
+      }
+      // Fall through: element values are still worth recording when the
+      // initializer is a brace list (explicit size or not).
+    } else {
+      var sz = resolveInt(d.arraySizeRaw);
+      if (sz !== null && sz >= 0) arraySizes[d.name] = sz;
+    }
+    if (d.initializer && d.initializer.indexOf('{') === 0 &&
+        d.initializer.charAt(d.initializer.length - 1) === '}') {
+      var inner2 = d.initializer.slice(1, -1).trim();
+      if (inner2) {
+        arrayValues[d.name] = splitListPreserve(inner2).map(function (el) {
+          var v = resolveInt(el);
+          return { value: v, analog: /^A[0-5]$/.test(el) };
+        });
+      }
+    }
+  });
+  // Possible pin values for an argument: a literal, a global constant,
+  // or an array element. `leds[3]` resolves to one element; `leds[i]`
+  // with an unknown index resolves to every known element, so a check
+  // can flag it when any element is bad. Returns [] when unknown.
+  function resolvePinValues(arg) {
+    if (arg === null || arg === undefined) return [];
+    arg = String(arg).trim();
+    var m = /^([A-Za-z_]\w*)\s*\[\s*([^\]]*)\s*\]$/.exec(arg);
+    if (m && Object.prototype.hasOwnProperty.call(arrayValues, m[1])) {
+      var vals = arrayValues[m[1]];
+      var idxVals = resolvePinValues(m[2]);
+      if (idxVals.length === 1) {
+        var entry = vals[idxVals[0].value];
+        return entry && entry.value !== null ? [entry] : [];
+      }
+      return vals.filter(function (e) { return e.value !== null; });
+    }
+    var v = resolveInt(arg);
+    return v === null ? [] : [{ value: v, analog: /^A[0-5]$/.test(arg) }];
+  }
+
+  var varTypes = {}; // name -> {type, isVolatile, line}
+  var globalDeclByName = {};
+  declarations.forEach(function (d) {
+    varTypes[d.name] = { type: d.type, isVolatile: d.isVolatile, line: d.line };
+    if (d.isGlobal && !globalDeclByName[d.name]) {
+      globalDeclByName[d.name] = d;
+    }
+  });
+  function isIntFamily(type) {
+    return ['int', 'short', 'int16_t', 'int8_t'].indexOf(type) !== -1;
+  }
+  function isFloatType(type) { return type === 'float' || type === 'double'; }
+  function floatVarNames() {
+    var set = new Set();
+    Object.keys(varTypes).forEach(function (k) {
+      if (isFloatType(varTypes[k].type)) set.add(k);
+    });
+    return set;
+  }
+
+  // --- Shared: interrupt handlers ---------------------------------------
+  function collectHandlers() {
+    var handlers = [], seenNames = {};
+    findCalls('attachInterrupt').forEach(function (call) {
+      if (call.args.length >= 2) {
+        var handlerArg = call.args[1].trim().replace(/^&/, '').trim();
+        var hm = /^([A-Za-z_]\w*)/.exec(handlerArg);
+        if (hm && !seenNames[hm[1]]) {
+          seenNames[hm[1]] = true;
+          var fn = findFunctionBody(hm[1]);
+          if (fn) handlers.push(fn);
+        }
+      }
+    });
+    var isrRe = /\bISR\s*\([^)]*\)\s*\{/g;
+    var im;
+    while ((im = isrRe.exec(masked)) !== null) {
+      var braceIdx = im.index + im[0].length - 1;
+      var endIdx = findMatching(masked, braceIdx, '{', '}');
+      if (endIdx !== -1) {
+        handlers.push({
+          name: 'ISR', bodyStart: braceIdx, bodyEnd: endIdx,
+          body: masked.slice(braceIdx, endIdx + 1), line: lineOf(im.index)
+        });
+      }
+    }
+    return handlers;
+  }
+  var handlers = collectHandlers();
+
+  // --- pwm / servo-pwm ----------------------------------------------------
+  var PWM_PINS = [3, 5, 6, 9, 10, 11];
+  function nearestPwm(pin) {
+    var best = PWM_PINS[0], bestDist = 999;
+    PWM_PINS.forEach(function (p) {
+      var dist = Math.abs(p - pin);
+      if (dist < bestDist) { bestDist = dist; best = p; }
+    });
+    return best;
+  }
+  var servoUsed = source.split(/\r?\n/).some(function (rawLine) {
+    var trimmed = rawLine.trim();
+    if (trimmed.indexOf('//') === 0) return false; // commented-out include
+    return /#\s*include\s*[<"]Servo\.h[>"]/.test(rawLine);
+  }) || /\bServo\s+[A-Za-z_]\w*\s*;/.test(masked);
+  if (!is32BitArch) findCalls('analogWrite').forEach(function (call) {
+    if (!call.args.length) return;
+    var values = resolvePinValues(call.args[0]);
+    if (!values.length) return;
+    var argIdx = masked.indexOf(call.args[0].trim(), call.open + 1);
+    var fix;
+    var bad = values.filter(function (e) {
+      return (e.value === 9 || e.value === 10) && servoUsed;
+    });
+    if (bad.length) {
+      fix = argIdx === -1 ? 'analogWrite(6, 128);' :
+        editLineAt(call.line, argIdx, argIdx + call.args[0].trim().length, '6');
+      add(call.line, 'servo-pwm',
+        'Servo and analogWrite are fighting over pin ' + bad[0].value,
+        'The Servo library drives pins 9 and 10 with Timer1, and analogWrite on the same pin uses the same timer. Both are trying to control one piece of hardware.',
+        'The servo may twitch, freeze, or ignore its commands, and the PWM output may stay stuck instead of fading.',
+        fix);
+      return;
+    }
+    // Only 0-13 and A0-A5 (written as A-pins) are Uno digital pins. A
+    // plain number above 13 may be a digital pin on another board, so
+    // it is not judged here.
+    var nonPwm = values.filter(function (e) {
+      return (e.value >= 0 && e.value <= 13 && PWM_PINS.indexOf(e.value) === -1) ||
+             (e.value >= 14 && e.value <= 19 && e.analog);
+    });
+    if (nonPwm.length) {
+      var pin = nonPwm[0].value;
+      var nearest = nearestPwm(pin >= 14 ? 11 : pin);
+      fix = argIdx === -1 ? 'analogWrite(' + nearest + ', 128);' :
+        editLineAt(call.line, argIdx, argIdx + call.args[0].trim().length, String(nearest));
+      add(call.line, 'pwm',
+        'Pin ' + call.args[0].trim() + ' (' + pin + ') cannot do PWM',
+        'analogWrite() was used on pin ' + pin + ', but the Uno only has PWM on pins 3, 5, 6, 9, 10 and 11. Other pins are digital only.',
+        'Instead of fading smoothly the pin will be fully on or fully off, so a lamp looks steady instead of dimming.',
+        fix);
+    }
+  });
+
+  // --- serial-pins ---------------------------------------------------------
+  var serialCalls = findSerialCalls();
+  var usesUsbSerial = serialCalls.some(function (c) { return c.port === 'Serial'; });
+  if (usesUsbSerial && !is32BitArch) {
+    function checkPinArgForSerial(call, argIndex, label) {
+      if (call.args.length <= argIndex) return;
+      var arg = call.args[argIndex].trim();
+      var inner = null;
+      var dm2 = /^digitalPinToInterrupt\s*\(([^)]*)\)$/.exec(arg);
+      if (dm2) inner = dm2[1].trim();
+      var values = resolvePinValues(inner !== null ? inner : arg);
+      var bad = values.filter(function (e) { return e.value === 0 || e.value === 1; });
+      if (!bad.length) return;
+      var pin = bad[0].value;
+      var fix;
+      if (inner !== null) {
+        fix = lineText(call.line).replace(
+          /digitalPinToInterrupt\s*\([^)]*\)/, 'digitalPinToInterrupt(2)');
+      } else {
+        var argIdx = masked.indexOf(arg, call.open + 1);
+        fix = argIdx === -1 ? label + '(2, ...);' :
+          editLineAt(call.line, argIdx, argIdx + arg.length, '2');
+      }
+      add(call.line, 'serial-pins',
+        'Pin ' + pin + ' is reserved for USB Serial',
+        'Pin ' + pin + ' (the ' + (pin === 0 ? 'RX' : 'TX') + ' line) is used here while Serial is also used. Pins 0 and 1 talk to the USB cable.',
+        'Serial messages can be garbled or lost, and the circuit on that pin can interfere with uploading and with the Serial Monitor.',
+        fix);
+    }
+    ['pinMode', 'digitalWrite', 'digitalRead', 'analogWrite', 'analogRead'].forEach(function (fn) {
+      findCalls(fn).forEach(function (call) { checkPinArgForSerial(call, 0, fn); });
+    });
+    findCalls('digitalPinToInterrupt').forEach(function (call) {
+      checkPinArgForSerial(call, 0, 'digitalPinToInterrupt');
+    });
+    // attachInterrupt's first argument is an interrupt *number* (0 or 1
+    // on the Uno), not a pin — never flag it bare. Only flag the
+    // digitalPinToInterrupt(pin) form, which really names a pin.
+    findCalls('attachInterrupt').forEach(function (call) {
+      if (call.args.length && /^digitalPinToInterrupt\s*\(/.test(call.args[0].trim())) {
+        checkPinArgForSerial(call, 0, 'attachInterrupt');
+      }
+    });
+  }
+
+  // --- no-begin ------------------------------------------------------------
+  // Only the Uno's own Serial port is judged here. Serial1/2/3 do not
+  // exist on the Uno, and library objects often open them themselves
+  // (e.g. GPS.begin() opens the GPSSerial/Serial1 port it was given).
+  // USE_SERIAL.begin() counts as Serial.begin() via alias resolution.
+  var portCalls = serialCalls.filter(function (c) { return c.port === 'Serial'; });
+  if (portCalls.length && !portCalls.some(function (c) { return c.method === 'begin'; })) {
+    var firstUse = portCalls.filter(function (c) { return c.method !== 'begin'; })[0];
+    if (firstUse) {
+      add(firstUse.line, 'no-begin',
+        'Serial is used, but Serial.begin() is never called',
+        'Serial.' + firstUse.method + '() is used, but there is no Serial.begin() anywhere in the sketch. The port is never opened.',
+        'Nothing will appear in the Serial Monitor, and nothing will be sent or received — the sketch looks dead even though loop() is running.',
+        'Serial.begin(9600);  // put this at the start of setup()');
+    }
+  }
+
+  // --- floating -------------------------------------------------------------
+  var configuredNumbers = {}, configuredNames = {};
+  findCalls('pinMode').forEach(function (call) {
+    if (!call.args.length) return;
+    var a = call.args[0].trim();
+    configuredNames[a] = true;
+    resolvePinValues(a).forEach(function (e) { configuredNumbers[e.value] = true; });
+  });
+  findCalls('digitalRead').forEach(function (call) {
+    if (!call.args.length) return;
+    var arg = call.args[0].trim();
+    if (configuredNames[arg]) return;
+    // Only judge a specific pin. A variable that ranges over pins (a
+    // loop variable, a parameter) names no one pin, and pinMode may
+    // have been called for it in a form we cannot see.
+    var values = resolvePinValues(arg);
+    if (values.length !== 1) return;
+    if (configuredNumbers[values[0].value]) return;
+    add(call.line, 'floating',
+      'Pin ' + arg + ' (' + values[0].value + ') is floating — no pinMode',
+      'digitalRead(' + arg + ') is used, but pin ' + values[0].value +
+      ' was never set with pinMode(). Without INPUT_PULLUP (or a pull-down) the pin has nothing holding it high or low.',
+      'The pin picks up stray electrical noise, so the button looks pressed and released on its own — flickering, random readings, phantom presses.',
+      'pinMode(' + arg + ', INPUT_PULLUP);  // put this in setup()');
+  });
+
+  // --- assign (= instead of == in if / while) ------------------------------
+  function scanControlHeaders(keyword, callback) {
+    var re = new RegExp('\\b' + keyword + '\\b', 'g');
+    var m;
+    while ((m = re.exec(masked)) !== null) {
+      var p = m.index + m[0].length;
+      while (p < masked.length && /\s/.test(masked[p])) p++;
+      if (masked[p] !== '(') continue;
+      var closeIdx = findMatching(masked, p, '(', ')');
+      if (closeIdx === -1) continue;
+      callback(m, p, closeIdx);
+    }
+  }
+  scanControlHeaders('if', function (m, openIdx, closeIdx) { scanAssignInCondition(openIdx, closeIdx); });
+  scanControlHeaders('while', function (m, openIdx, closeIdx) { scanAssignInCondition(openIdx, closeIdx); });
+  function scanAssignInCondition(openIdx, closeIdx) {
+    var depth = 0;
+    for (var i = openIdx + 1; i < closeIdx; i++) {
+      var c = masked[i];
+      if (c === '(' || c === '[') depth++;
+      else if (c === ')' || c === ']') depth--;
+      else if (c === '=' && depth === 0) {
+        var prev = i > 0 ? masked[i - 1] : '';
+        var next = i + 1 < masked.length ? masked[i + 1] : '';
+        if (next === '=' || prev === '=' || prev === '!' || prev === '<' || prev === '>' ||
+            prev === '+' || prev === '-' || prev === '*' || prev === '/' || prev === '%' ||
+            prev === '&' || prev === '|' || prev === '^') continue;
+        var fix = editLineAt(lineOf(i), i, i + 1, '==');
+        add(lineOf(i), 'assign',
+          '= assigns — it does not compare',
+          'Inside an if or while, a single = sets the variable to a new value instead of testing whether it already has that value.',
+          'The condition is always true (the value you just assigned), so the body runs every time, even when it should not.',
+          fix);
+        return;
+      }
+    }
+  }
+
+  // --- semicolon right after if / for / while ------------------------------
+  var doWhileStarts = {};
+  (function markDoWhile() {
+    var re = /\bdo\b/g, m;
+    while ((m = re.exec(masked)) !== null) {
+      var p = m.index + m[0].length;
+      while (p < masked.length && /\s/.test(masked[p])) p++;
+      if (masked[p] === '{') {
+        var end = findMatching(masked, p, '{', '}');
+        if (end === -1) continue;
+        var q = end + 1;
+        while (q < masked.length && /\s/.test(masked[q])) q++;
+        if (masked.slice(q, q + 5) === 'while') doWhileStarts[q] = true;
+      } else {
+        var semi = masked.indexOf(';', p);
+        if (semi === -1) continue;
+        var q2 = semi + 1;
+        while (q2 < masked.length && /\s/.test(masked[q2])) q2++;
+        if (masked.slice(q2, q2 + 5) === 'while') doWhileStarts[q2] = true;
+      }
+    }
+  })();
+  // An empty while body is a deliberate wait or halt when the condition
+  // changes by itself: a constant-true halt (while (1);), a time or
+  // input poll (millis(), Serial, digitalRead(), a function call), or a
+  // volatile flag set from an interrupt. Only flag while loops whose
+  // condition is plain local data that nothing inside the loop changes.
+  function isIntentionalWait(cond) {
+    if (/^(1|true|!0|!false)$/i.test(cond.trim())) return true;
+    if (/\b(millis|micros|Serial\d*|digitalRead|analogRead)\b/.test(cond)) return true;
+    if (/\b[A-Za-z_]\w*\s*\(/.test(cond)) return true; // polling a function
+    var idRe = /[A-Za-z_]\w*/g, mm;
+    while ((mm = idRe.exec(cond)) !== null) {
+      if (varTypes[mm[0]] && varTypes[mm[0]].isVolatile) return true;
+      if (serialAliases[mm[0]]) return true;
+    }
+    return false;
+  }
+  ['if', 'for', 'while'].forEach(function (keyword) {
+    scanControlHeaders(keyword, function (m, openIdx, closeIdx) {
+      if (keyword === 'while' && doWhileStarts[m.index]) return; // do..while needs its ;
+      var cond = masked.slice(openIdx + 1, closeIdx);
+      if (keyword === 'while' && isIntentionalWait(cond)) return;
+      if (keyword === 'for' && cond.split(';').length > 1 && cond.split(';')[1].trim() === '') return; // for (;;) — deliberate infinite loop
+      var p = closeIdx + 1;
+      while (p < masked.length && /\s/.test(masked[p])) p++;
+      if (masked[p] === ';') {
+        var fix = editLineAt(lineOf(p), p, p + 1, '');
+        add(lineOf(p), 'semicolon',
+          'Stray ; after ' + keyword + '() cuts off the body',
+          'The ; right after ' + keyword + '() makes its body empty — the statement that follows runs on its own.',
+          'The next line runs every time, even when the condition is false, so the condition appears to be ignored.',
+          fix);
+      }
+    });
+  });
+
+  // --- overflow --------------------------------------------------------------
+  var RANGES = {
+    int: [-32768, 32767], uint: [0, 65535],
+    long: [-2147483648, 2147483647], ulong: [0, 4294967295]
+  };
+  function numberInfo(raw) {
+    if (/^0[xX]/.test(raw)) {
+      var rest = raw.slice(2), suffix = '';
+      while (rest.length && /[uUlL]/.test(rest.charAt(rest.length - 1))) {
+        suffix = rest.charAt(rest.length - 1) + suffix; rest = rest.slice(0, -1);
+      }
+      var hv = parseInt(rest, 16);
+      if (/[lL]/.test(suffix)) return { value: hv, type: /[uU]/.test(suffix) ? 'ulong' : 'long', isFloat: false };
+      if (/[uU]/.test(suffix)) return { value: hv, type: hv > 65535 ? 'ulong' : 'uint', isFloat: false };
+      return { value: hv, type: hv > 32767 ? (hv > 65535 ? 'long' : 'uint') : 'int', isFloat: false };
+    }
+    if (/^0[bB]/.test(raw)) {
+      var restB = raw.slice(2), suffixB = '';
+      while (restB.length && /[uUlL]/.test(restB.charAt(restB.length - 1))) {
+        suffixB = restB.charAt(restB.length - 1) + suffixB; restB = restB.slice(0, -1);
+      }
+      var bv = parseInt(restB, 2);
+      if (/[lL]/.test(suffixB)) return { value: bv, type: /[uU]/.test(suffixB) ? 'ulong' : 'long', isFloat: false };
+      if (/[uU]/.test(suffixB)) return { value: bv, type: bv > 65535 ? 'ulong' : 'uint', isFloat: false };
+      return { value: bv, type: bv > 32767 ? 'long' : 'int', isFloat: false };
+    }
+    var isFloat = raw.indexOf('.') !== -1 || /[eE][+-]?\d/.test(raw) || /[fF]$/.test(raw);
+    var core = raw, suffixD = '';
+    if (/[uUlL]$/.test(raw) && !isFloat) {
+      var sm = /([uUlL]+)$/.exec(raw); suffixD = sm[1];
+      core = raw.slice(0, raw.length - suffixD.length);
+    } else if (/[fF]$/.test(raw)) {
+      core = raw.slice(0, -1);
+    }
+    if (isFloat) return { value: parseFloat(core), type: 'float', isFloat: true };
+    var dv = parseInt(core, 10);
+    if (/[lL]/.test(suffixD)) return { value: dv, type: /[uU]/.test(suffixD) ? 'ulong' : 'long', isFloat: false };
+    if (/[uU]/.test(suffixD)) return { value: dv, type: dv > 65535 ? 'ulong' : 'uint', isFloat: false };
+    return { value: dv, type: dv > 32767 ? 'long' : 'int', isFloat: false };
+  }
+  function tokenize(src) {
+    var tokens = [], i = 0;
+    while (i < src.length) {
+      var c = src[i];
+      if (/\s/.test(c)) { i++; continue; }
+      if (/[A-Za-z_]/.test(c)) {
+        var s = i;
+        while (i < src.length && /[A-Za-z0-9_]/.test(src[i])) i++;
+        tokens.push({ kind: 'id', value: src.slice(s, i), index: s, line: lineOf(s) });
+        continue;
+      }
+      if (/\d/.test(c) || (c === '.' && /\d/.test(src[i + 1] || ''))) {
+        var mNum = /^(0[xX][0-9a-fA-F]+[uUlL]*|0[bB][01]+[uUlL]*|\d+\.\d*(?:[eE][+-]?\d+)?[fF]?|\.\d+(?:[eE][+-]?\d+)?[fF]?|\d+(?:[eE][+-]?\d+)?[uUlLfF]*)/.exec(src.slice(i));
+        if (mNum) {
+          tokens.push({ kind: 'num', value: mNum[0], index: i, line: lineOf(i) });
+          i += mNum[0].length; continue;
+        }
+      }
+      var three = src.slice(i, i + 3);
+      if (three === '<<=' || three === '>>=') { tokens.push({ kind: 'op', value: three, index: i, line: lineOf(i) }); i += 3; continue; }
+      var two = src.slice(i, i + 2);
+      if (['++', '--', '==', '!=', '<=', '>=', '&&', '||', '<<', '>>', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '->'].indexOf(two) !== -1) {
+        tokens.push({ kind: 'op', value: two, index: i, line: lineOf(i) }); i += 2; continue;
+      }
+      tokens.push({ kind: 'op', value: c, index: i, line: lineOf(i) }); i++;
+    }
+    return tokens;
+  }
+  function canStartPrimary(tokens, pos) {
+    if (pos >= tokens.length) return false;
+    var t = tokens[pos];
+    if (t.kind === 'num' || t.kind === 'id') return t.kind === 'num';
+    if (t.kind === 'op' && t.value === '(') return true;
+    if (t.kind === 'op' && (t.value === '+' || t.value === '-')) return canStartPrimary(tokens, pos + 1);
+    return false;
+  }
+  function promoteType(a, b) {
+    if (a === 'ulong' || b === 'ulong') return 'ulong';
+    if (a === 'long' || b === 'long') return 'long';
+    if (a === 'uint' || b === 'uint') return 'uint';
+    return 'int';
+  }
+  function parsePrimary(state, tokens) {
+    var t = tokens[state.pos];
+    if (!t) { state.ok = false; return null; }
+    if (t.kind === 'num') {
+      var info = numberInfo(t.value);
+      if (info.isFloat) { state.ok = false; return null; }
+      state.pos++;
+      return info;
+    }
+    if (t.kind === 'op' && t.value === '(') {
+      state.pos++;
+      var inner = parseShift(state, tokens);
+      if (!state.ok) return null;
+      if (!tokens[state.pos] || tokens[state.pos].value !== ')') { state.ok = false; return null; }
+      state.pos++;
+      return inner;
+    }
+    state.ok = false; return null;
+  }
+  function parseUnary(state, tokens) {
+    var t = tokens[state.pos];
+    if (t && t.kind === 'op' && (t.value === '+' || t.value === '-')) {
+      var sign = t.value; state.pos++;
+      var operand = parseUnary(state, tokens);
+      if (!state.ok || !operand) return null;
+      if (sign === '-') {
+        var neg = { value: -operand.value, type: operand.type, isFloat: false };
+        var r = RANGES[neg.type];
+        if (r && (neg.value < r[0] || neg.value > r[1])) state.overflow = true;
+        return neg;
+      }
+      return operand;
+    }
+    return parsePrimary(state, tokens);
+  }
+  function applyBinary(left, right, op, state) {
+    var type = promoteType(left.type, right.type);
+    var value;
+    if (op === '+') value = left.value + right.value;
+    else if (op === '-') value = left.value - right.value;
+    else if (op === '*') value = left.value * right.value;
+    else if (op === '/') value = right.value === 0 ? 0 : Math.trunc(left.value / right.value);
+    else value = right.value === 0 ? 0 : left.value % right.value;
+    var r = RANGES[type];
+    if (r && (value < r[0] || value > r[1])) state.overflow = true;
+    return { value: value, type: type, isFloat: false };
+  }
+  function parseMul(state, tokens) {
+    var left = parseUnary(state, tokens);
+    if (!state.ok) return null;
+    while (state.pos < tokens.length && tokens[state.pos].kind === 'op' &&
+           ['*', '/', '%'].indexOf(tokens[state.pos].value) !== -1 &&
+           canStartPrimary(tokens, state.pos + 1)) {
+      var op = tokens[state.pos].value; state.pos++; state.hasBinary = true;
+      var right = parseUnary(state, tokens);
+      if (!state.ok) return null;
+      left = applyBinary(left, right, op, state);
+    }
+    return left;
+  }
+  function parseAdd(state, tokens) {
+    var left = parseMul(state, tokens);
+    if (!state.ok) return null;
+    while (state.pos < tokens.length && tokens[state.pos].kind === 'op' &&
+           (tokens[state.pos].value === '+' || tokens[state.pos].value === '-') &&
+           canStartPrimary(tokens, state.pos + 1)) {
+      var op = tokens[state.pos].value; state.pos++; state.hasBinary = true;
+      var right = parseMul(state, tokens);
+      if (!state.ok) return null;
+      left = applyBinary(left, right, op, state);
+    }
+    return left;
+  }
+  function parseShift(state, tokens) {
+    var left = parseAdd(state, tokens);
+    if (!state.ok) return null;
+    while (state.pos < tokens.length && tokens[state.pos].kind === 'op' &&
+           (tokens[state.pos].value === '<<' || tokens[state.pos].value === '>>') &&
+           canStartPrimary(tokens, state.pos + 1)) {
+      var op = tokens[state.pos].value; state.pos++; state.hasBinary = true;
+      var right = parseAdd(state, tokens);
+      if (!state.ok) return null;
+      var value;
+      if (right.value < 0 || right.value >= 32) {
+        state.overflow = true;
+        value = op === '<<' ? left.value : 0;
+      } else if (op === '<<') {
+        value = left.value * Math.pow(2, right.value);
+      } else {
+        value = Math.trunc(left.value / Math.pow(2, right.value));
+      }
+      var r = RANGES[left.type];
+      if (r && (value < r[0] || value > r[1])) state.overflow = true;
+      left = { value: value, type: left.type, isFloat: false };
+    }
+    return left;
+  }
+  function parseConstExpr(tokens, startIdx) {
+    var state = { pos: startIdx, overflow: false, hasBinary: false, ok: true };
+    var result = parseShift(state, tokens);
+    if (!state.ok || !result) return null;
+    return { result: result, endPos: state.pos, overflow: state.overflow, hasBinary: state.hasBinary };
+  }
+  function evaluateConstantString(rhs) {
+    var toks = tokenize(rhs);
+    if (!toks.length) return null;
+    var parsed = parseConstExpr(toks, 0);
+    if (!parsed || parsed.endPos !== toks.length) return null;
+    return parsed.result.value;
+  }
+  function fixWithUL(lineNum, rawValue) {
+    var text = lineText(lineNum);
+    var idx = text.indexOf(rawValue);
+    if (idx === -1) return text;
+    return text.slice(0, idx + rawValue.length) + 'UL' + text.slice(idx + rawValue.length);
+  }
+
+  // Constant arithmetic that overflows a 16-bit int. (On 32-bit boards
+  // int is 32-bit, so these checks do not apply there.)
+  if (!is32BitArch) {
+  var allTokens = tokenize(masked);
+  var ti = 0;
+  while (ti < allTokens.length) {
+    var tok = allTokens[ti];
+    if (tok.kind === 'num' && !numberInfo(tok.value).isFloat) {
+      var parsed = parseConstExpr(allTokens, ti);
+      if (parsed && parsed.hasBinary && parsed.endPos > ti + 1) {
+        if (parsed.overflow) {
+          add(tok.line, 'overflow',
+            'That number does not fit in a 16-bit int',
+            'The calculation is done with ordinary ints, and ints on the Uno only hold -32,768 to 32,767. The result goes past that, so the arithmetic overflows before it is used.',
+            'The result wraps around to a wrong (often negative) number — a delay can become tiny, a count can go backwards, and the behaviour looks random.',
+            fixWithUL(tok.line, tok.value));
+        }
+        ti = parsed.endPos;
+        continue;
+      }
+    }
+    ti++;
+  }
+
+  // millis()/micros() and large constants stored in an int.
+  function flagMillisInInt(lineNum, name, declarationLine) {
+    var fix;
+    var declLineToUse = declarationLine;
+    if (declLineToUse) {
+      fix = lineText(declLineToUse).replace(/\b(int|short|int16_t|int8_t)\b/, 'unsigned long');
+    } else if (name) {
+      var decl = declarations.filter(function (d) { return d.name === name; })[0];
+      if (decl) fix = lineText(decl.line).replace(/\b(int|short|int16_t|int8_t)\b/, 'unsigned long');
+      else fix = 'unsigned long ' + name + ' = millis();  // declare it as unsigned long';
+    } else {
+      fix = 'unsigned long value = millis();  // declare it as unsigned long';
+    }
+    add(lineNum, 'overflow',
+      'millis() does not fit in an int',
+      'millis() returns an unsigned long (32-bit), but it is being stored in an int, which is only 16-bit on the Uno.',
+      'After about 32 seconds the stored time wraps around, so elapsed-time checks break and the sketch suddenly misbehaves.',
+      fix);
+  }
+  declarations.forEach(function (d) {
+    if (!isIntFamily(d.type) || !d.initializer) return;
+    if (/\b(millis|micros)\s*\(/.test(d.initializer)) {
+      flagMillisInInt(d.line, d.name, d.line);
+      return;
+    }
+    var cv = evaluateConstantString(d.initializer);
+    if (cv !== null && (cv < -32768 || cv > 32767)) {
+      add(d.line, 'overflow',
+        'That number does not fit in an int',
+        'The value ' + cv + ' is being stored in an int, which only holds -32,768 to 32,767.',
+        'It wraps around to a different, often negative, number as soon as it is stored.',
+        fixWithUL(d.line, d.initializer.trim()));
+    }
+  });
+  var assignRe = /\b([A-Za-z_]\w*)\s*=(?!=)/g;
+  var am;
+  while ((am = assignRe.exec(masked)) !== null) {
+    var varName = am[1];
+    var info = varTypes[varName];
+    if (!info || !isIntFamily(info.type)) continue;
+    var semi = masked.indexOf(';', assignRe.lastIndex);
+    if (semi === -1) continue;
+    var rhs = masked.slice(assignRe.lastIndex, semi).trim();
+    if (!rhs) continue;
+    if (/\b(millis|micros)\s*\(/.test(rhs)) {
+      flagMillisInInt(lineOf(am.index), varName, null);
+    } else {
+      var cv2 = evaluateConstantString(rhs);
+      if (cv2 !== null && (cv2 < -32768 || cv2 > 32767)) {
+        add(lineOf(am.index), 'overflow',
+          'That number does not fit in an int',
+          'The value ' + cv2 + ' is being assigned to an int variable, which only holds -32,768 to 32,767.',
+          'It wraps around to a different, often negative, number as soon as it is stored.',
+          fixWithUL(lineOf(am.index), rhs));
+      }
+    }
+  }
+  } // end !is32BitArch overflow checks
+
+  // --- isr: delay / Serial inside an interrupt handler ----------------------
+  handlers.forEach(function (h) {
+    var delayRe = /\b(delay|delayMicroseconds)\s*\(/g;
+    var dm3;
+    while ((dm3 = delayRe.exec(h.body)) !== null) {
+      var globalStart = h.bodyStart + dm3.index;
+      var openIdx = globalStart + dm3[0].length - 1;
+      var closeIdx = findMatching(masked, openIdx, '(', ')');
+      add(lineOf(globalStart), 'isr',
+        dm3[1] + '() inside an interrupt handler',
+        'An interrupt handler must return almost immediately. ' + dm3[1] + '() blocks and stops everything else while it waits.',
+        'Interrupts get missed, timing becomes jittery, and the main loop stalls — buttons may drop presses and servos may stutter.',
+        closeIdx === -1 ? '// remove this call — set a flag instead' : fixByRemovingCall(globalStart, closeIdx));
+    }
+    var serialRe = new RegExp('\\b(' + serialPortAlternation() +
+      ')\\s*\\.\\s*([A-Za-z_]\\w*)\\s*\\(', 'g');
+    var sm;
+    while ((sm = serialRe.exec(h.body)) !== null) {
+      var gStart = h.bodyStart + sm.index;
+      var oIdx = gStart + sm[0].length - 1;
+      var cIdx = findMatching(masked, oIdx, '(', ')');
+      add(lineOf(gStart), 'isr',
+        'Serial inside an interrupt handler',
+        (serialAliases[sm[1]] || sm[1]) + '.' + sm[2] + '() inside an interrupt handler is slow and not safe there. Interrupt handlers must return almost immediately.',
+        'Interrupts get missed and the main loop stalls while the handler waits to send characters.',
+        cIdx === -1 ? '// remove this call — set a flag instead' : fixByRemovingCall(gStart, cIdx));
+    }
+  });
+
+  // --- volatile ---------------------------------------------------------------
+  (function checkVolatile() {
+    var loopFn = findFunctionBody('loop');
+    if (!loopFn) return;
+    var written = {};
+    handlers.forEach(function (h) {
+      var localNames = {};
+      declarations.forEach(function (d) {
+        if (d.startIdx >= h.bodyStart && d.startIdx <= h.bodyEnd) localNames[d.name] = true;
+      });
+      var re1 = /\b([A-Za-z_]\w*)\s*(\+\+|--|\+=|-=|\*=|%=|&=|\|=|\^=|<<=|>>=|=)(?!=)/g;
+      var mm;
+      while ((mm = re1.exec(h.body)) !== null) {
+        if (!localNames[mm[1]]) written[mm[1]] = true;
+      }
+      var re2 = /(\+\+|--)\s*([A-Za-z_]\w*)/g;
+      while ((mm = re2.exec(h.body)) !== null) {
+        if (!localNames[mm[2]]) written[mm[2]] = true;
+      }
+    });
+    Object.keys(written).forEach(function (name) {
+      var decl = globalDeclByName[name];
+      if (!decl || decl.isVolatile) return;
+      if (!new RegExp('\\b' + escapeRegExp(name) + '\\b').test(loopFn.body)) return;
+      var fixLine = lineText(decl.line);
+      var fix = fixLine.replace(/\b(volatile\s+)?(unsigned\s+long|unsigned\s+int|long|int|short|byte|char|bool|boolean|float|double|uint8_t|uint16_t|uint32_t|int8_t|int16_t|int32_t)\b/,
+        function (whole, vol, typeName) { return 'volatile ' + typeName; });
+      add(decl.line, 'volatile',
+        'Shared variable ' + name + ' needs volatile',
+        name + ' is changed inside an interrupt handler and read in loop(), but it is not declared volatile. The compiler may assume it cannot change on its own and cache the old value.',
+        'loop() may keep seeing the stale value, so the change from the interrupt appears to be ignored — the button or count seems dead.',
+        fix);
+    });
+  })();
+
+  // --- bounds ------------------------------------------------------------------
+  function conditionHolds(op, idx, bound) {
+    if (op === '<') return idx < bound;
+    if (op === '<=') return idx <= bound;
+    if (op === '>') return idx > bound;
+    if (op === '>=') return idx >= bound;
+    if (op === '==') return idx === bound;
+    if (op === '!=') return idx !== bound;
+    return false;
+  }
+  function parseLoopCondition(cond, loopVar) {
+    var patterns = [
+      new RegExp('\\b' + escapeRegExp(loopVar) + '\\s*(<=|>=|<|>|==|!=)\\s*(-?\\d+|[A-Za-z_]\\w*)'),
+      new RegExp('(-?\\d+|[A-Za-z_]\\w*)\\s*(<=|>=|<|>|==|!=)\\s*\\b' + escapeRegExp(loopVar) + '\\b')
+    ];
+    var first = patterns[0].exec(cond);
+    if (first) {
+      var bound = resolveInt(first[2]);
+      if (bound === null) return null;
+      return { op: first[1], bound: bound, opPos: cond.indexOf(first[1]) };
+    }
+    var second = patterns[1].exec(cond);
+    if (second) {
+      var bound2 = resolveInt(second[1]);
+      if (bound2 === null) return null;
+      var flip = { '<': '>', '>': '<', '<=': '>=', '>=': '<=', '==': '==', '!=': '!=' };
+      return { op: flip[second[2]], bound: bound2, opPos: cond.indexOf(second[2]) };
+    }
+    return null;
+  }
+  function parseLoopDelta(inc, loopVar) {
+    var esc = escapeRegExp(loopVar);
+    if (new RegExp('\\b' + esc + '\\s*\\+\\+').test(inc) || new RegExp('\\+\\+\\s*' + esc + '\\b').test(inc)) return 1;
+    if (new RegExp('\\b' + esc + '\\s*--').test(inc) || new RegExp('--\\s*' + esc + '\\b').test(inc)) return -1;
+    var m = new RegExp('\\b' + esc + '\\s*\\+=\\s*(-?\\d+)').exec(inc);
+    if (m) return parseInt(m[1], 10);
+    m = new RegExp('\\b' + esc + '\\s*-=\\s*(-?\\d+)').exec(inc);
+    if (m) return -parseInt(m[1], 10);
+    m = new RegExp('\\b' + esc + '\\s*=\\s*' + esc + '\\s*\\+\\s*(\\d+)').exec(inc);
+    if (m) return parseInt(m[1], 10);
+    m = new RegExp('\\b' + esc + '\\s*=\\s*' + esc + '\\s*-\\s*(\\d+)').exec(inc);
+    if (m) return -parseInt(m[1], 10);
+    return null;
+  }
+  function getBodyAfter(closeIdx) {
+    var p = closeIdx + 1;
+    while (p < masked.length && /\s/.test(masked[p])) p++;
+    if (masked[p] === '{') {
+      var end = findMatching(masked, p, '{', '}');
+      if (end !== -1) return masked.slice(p, end + 1);
+    }
+    var semi = masked.indexOf(';', p);
+    if (semi === -1) return masked.slice(p);
+    return masked.slice(p, semi + 1);
+  }
+  function checkLoopForBounds(loopVar, start, condInfo, delta, bodyText, lineNum, headerText) {
+    if (start === null || !condInfo || delta === null || !delta) return;
+    var accessed = {};
+    var accRe = /\b([A-Za-z_]\w*)\s*\[\s*([A-Za-z_]\w*)\s*\]/g;
+    var am2;
+    while ((am2 = accRe.exec(bodyText)) !== null) {
+      if (am2[2] === loopVar && Object.prototype.hasOwnProperty.call(arraySizes, am2[1])) {
+        accessed[am2[1]] = arraySizes[am2[1]];
+      }
+    }
+    var names = Object.keys(accessed);
+    if (!names.length) return;
+    var idx = start;
+    for (var step = 0; step < 10000; step++) {
+      if (!conditionHolds(condInfo.op, idx, condInfo.bound)) break;
+      for (var k = 0; k < names.length; k++) {
+        if (idx < 0 || idx >= accessed[names[k]]) {
+          var size = accessed[names[k]];
+          var fix = headerText;
+          if (start < 0 || start >= size) {
+            var clamped = start < 0 ? 0 : size - 1;
+            fix = headerText.replace(
+              new RegExp('(' + escapeRegExp(loopVar) + '\\s*=\\s*)' + String(start) + '\\b'),
+              '$1' + clamped);
+          } else if (condInfo.op === '<=') {
+            fix = headerText.replace(/<=\s*-?\d+/, '< ' + size);
+          } else if (condInfo.op === '<' && condInfo.bound > size) {
+            fix = headerText.replace(new RegExp('<\\s*' + String(condInfo.bound) + '\\b'), '< ' + size);
+          } else if (condInfo.op === '>=' && condInfo.bound < 0) {
+            fix = headerText.replace(/>=\s*-?\d+/, '>= 0');
+          } else if (condInfo.op === '>=' && condInfo.bound > size - 1) {
+            fix = headerText.replace(new RegExp('>=\\s*' + String(condInfo.bound) + '\\b'), '>= ' + (size - 1));
+          } else if (condInfo.op === '>' && condInfo.bound >= size - 1) {
+            fix = headerText.replace(new RegExp('>\\s*' + String(condInfo.bound) + '\\b'), '> ' + (size - 2));
+          }
+          add(lineNum, 'bounds',
+            'Loop runs past the end of ' + names[k] + ' (size ' + size + ')',
+            names[k] + ' has ' + size + ' entries, so its indexes run from 0 to ' + (size - 1) +
+            '. This loop reaches index ' + idx + ', which is outside the array.',
+            'Reading past the end pulls random values from memory that is not part of the array, and can corrupt other variables.',
+            fix);
+          return;
+        }
+      }
+      idx += delta;
+    }
+  }
+  // for loops
+  scanControlHeaders('for', function (m, openIdx, closeIdx) {
+    var header = masked.slice(openIdx + 1, closeIdx);
+    var parts = header.split(';');
+    if (parts.length !== 3) return;
+    var initM = /\b([A-Za-z_]\w*)\s*=\s*(-?\d+|[A-Za-z_]\w*)/.exec(parts[0]);
+    if (!initM) return;
+    var loopVar = initM[1];
+    var start = resolveInt(initM[2]);
+    if (start === null) return;
+    var condInfo = parseLoopCondition(parts[1], loopVar);
+    if (!condInfo) return;
+    var delta = parseLoopDelta(parts[2], loopVar);
+    if (delta === null) return;
+    var body = getBodyAfter(closeIdx);
+    checkLoopForBounds(loopVar, start, condInfo, delta, body, lineOf(m.index), lineText(lineOf(m.index)));
+  });
+  // simple while loops: start from the most recent assignment before the while
+  scanControlHeaders('while', function (m, openIdx, closeIdx) {
+    if (doWhileStarts[m.index]) return;
+    var cond = masked.slice(openIdx + 1, closeIdx);
+    var varM = /\b([A-Za-z_]\w*)\s*(<=|>=|<|>|==|!=)\s*(-?\d+|[A-Za-z_]\w*)/.exec(cond) ||
+               /(-?\d+|[A-Za-z_]\w*)\s*(<=|>=|<|>|==|!=)\s*\b([A-Za-z_]\w*)\b/.exec(cond);
+    if (!varM) return;
+    var loopVar, op, bound;
+    if (varM[3] !== undefined && /^[A-Za-z_]/.test(varM[1])) {
+      loopVar = varM[1]; op = varM[2]; bound = resolveInt(varM[3]);
+    } else {
+      bound = resolveInt(varM[1]);
+      loopVar = varM[3];
+      var flip2 = { '<': '>', '>': '<', '<=': '>=', '>=': '<=', '==': '==', '!=': '!=' };
+      op = flip2[varM[2]];
+    }
+    if (bound === null || !loopVar) return;
+    var before = masked.slice(0, m.index);
+    var initRe = new RegExp('\\b' + escapeRegExp(loopVar) + '\\s*=\\s*(-?\\d+|[A-Za-z_]\\w*)', 'g');
+    var lastStart = null, im;
+    while ((im = initRe.exec(before)) !== null) lastStart = im;
+    if (!lastStart) return;
+    var start = resolveInt(lastStart[1]);
+    if (start === null) return;
+    var body = getBodyAfter(closeIdx);
+    var delta = parseLoopDelta(body, loopVar);
+    if (delta === null) return;
+    checkLoopForBounds(loopVar, start, { op: op, bound: bound }, delta, body,
+      lineOf(m.index), lineText(lineOf(m.index)));
+  });
+  // direct literal indexes past the end
+  var indexRe = /\b([A-Za-z_]\w*)\s*\[\s*(-?\d+|[A-Za-z_]\w*)\s*\]/g;
+  var ixm;
+  while ((ixm = indexRe.exec(masked)) !== null) {
+    var bracketPos = ixm.index + ixm[0].indexOf('[');
+    if (declBracketPositions[bracketPos]) continue;
+    if (!Object.prototype.hasOwnProperty.call(arraySizes, ixm[1])) continue;
+    var idxVal = resolveInt(ixm[2]);
+    if (idxVal === null) continue;
+    var size = arraySizes[ixm[1]];
+    if (idxVal >= size || idxVal < 0) {
+      add(lineOf(ixm.index), 'bounds',
+        'Index ' + idxVal + ' is past the end of ' + ixm[1] + ' (size ' + size + ')',
+        ixm[1] + ' has ' + size + ' entries, so its indexes run from 0 to ' + (size - 1) + '. Index ' + idxVal + ' is outside the array.',
+        'Reading past the end pulls random values from memory that is not part of the array.',
+        editLineAt(lineOf(ixm.index), ixm.index + ixm[0].indexOf('[') + 1,
+          ixm.index + ixm[0].indexOf(']'), String(Math.max(0, size - 1))));
+    }
+  }
+
+  // --- int-division --------------------------------------------------------------
+  var floatNames = floatVarNames();
+  function findMatchingBackwardLocal(str, closeIdx) {
+    return findMatchingBackward(str, closeIdx, '(', ')');
+  }
+  function extractLeftOperand(expr, slashIdx) {
+    var i = slashIdx - 1;
+    while (i >= 0 && /\s/.test(expr[i])) i--;
+    if (i < 0) return null;
+    function withPrecedingCast(result) {
+      // (float)1 / 2 : the cast sits just before the operand itself.
+      var j = result.start - 1;
+      while (j >= 0 && /\s/.test(expr[j])) j--;
+      if (j >= 0 && expr[j] === ')') {
+        var open = findMatchingBackwardLocal(expr, j);
+        if (open !== -1 && /^\s*(float|double)\s*$/.test(expr.slice(open + 1, j))) {
+          result.cast = true;
+          result.start = open;
+          result.text = expr.slice(open, result.end);
+        }
+      }
+      return result;
+    }
+    if (expr[i] === ')') {
+      var open = findMatchingBackwardLocal(expr, i);
+      if (open === -1) return null;
+      var start = open;
+      var j = open - 1;
+      while (j >= 0 && /\s/.test(expr[j])) j--;
+      if (j >= 0 && /[A-Za-z0-9_]/.test(expr[j])) {
+        while (j >= 0 && /[A-Za-z0-9_]/.test(expr[j])) j--;
+        start = j + 1;
+      }
+      return withPrecedingCast({ text: expr.slice(start, i + 1), start: start, end: i + 1 });
+    }
+    if (/\d/.test(expr[i]) || expr[i] === '.') {
+      var s = i;
+      while (s >= 0 && /[A-Za-z0-9._]/.test(expr[s])) s--;
+      return withPrecedingCast({ text: expr.slice(s + 1, i + 1), start: s + 1, end: i + 1 });
+    }
+    if (/[A-Za-z_]/.test(expr[i])) {
+      var s2 = i;
+      while (s2 >= 0 && /[A-Za-z0-9_]/.test(expr[s2])) s2--;
+      return withPrecedingCast({ text: expr.slice(s2 + 1, i + 1), start: s2 + 1, end: i + 1 });
+    }
+    if (expr[i] === ']') {
+      var openB = findMatchingBackward(expr, i, '[', ']');
+      if (openB === -1) return null;
+      var startB = openB;
+      var jb = openB - 1;
+      while (jb >= 0 && /\s/.test(expr[jb])) jb--;
+      if (jb >= 0 && /[A-Za-z_]/.test(expr[jb])) {
+        while (jb >= 0 && /[A-Za-z0-9_]/.test(expr[jb])) jb--;
+        startB = jb + 1;
+      }
+      return withPrecedingCast({ text: expr.slice(startB, i + 1), start: startB, end: i + 1 });
+    }
+    return null;
+  }
+  function extractRightOperand(expr, slashIdx) {
+    var j = slashIdx + 1;
+    while (j < expr.length && /\s/.test(expr[j])) j++;
+    if (j >= expr.length) return null;
+    if (expr[j] === '+' || expr[j] === '-') {
+      var rest = extractRightOperand(expr, j);
+      if (!rest) return null;
+      return { text: expr[j] + rest.text, start: j, end: rest.end };
+    }
+    if (expr[j] === '(') {
+      var castM = /^\(\s*(float|double)\s*\)/.exec(expr.slice(j));
+      if (castM) return { text: castM[0], start: j, end: j + castM[0].length, cast: true };
+      var close = findMatching(expr, j, '(', ')');
+      if (close === -1) return null;
+      return { text: expr.slice(j, close + 1), start: j, end: close + 1 };
+    }
+    if (/\d/.test(expr[j]) || expr[j] === '.') {
+      var e = j;
+      while (e < expr.length && /[A-Za-z0-9._]/.test(expr[e])) e++;
+      return { text: expr.slice(j, e), start: j, end: e };
+    }
+    if (/[A-Za-z_]/.test(expr[j])) {
+      var e2 = j;
+      while (e2 < expr.length && /[A-Za-z0-9_]/.test(expr[e2])) e2++;
+      var k = e2;
+      while (k < expr.length && /\s/.test(expr[k])) k++;
+      if (expr[k] === '(') {
+        var close2 = findMatching(expr, k, '(', ')');
+        if (close2 !== -1) return { text: expr.slice(j, close2 + 1), start: j, end: close2 + 1 };
+      }
+      return { text: expr.slice(j, e2), start: j, end: e2 };
+    }
+    return null;
+  }
+  function operandIsFloat(op) {
+    if (!op) return false;
+    if (op.cast) return true;
+    var text = op.text;
+    if (/\(\s*(float|double)\s*\)/.test(text)) return true;
+    if (/^[A-Za-z_]\w*\s*\(/.test(text.trim())) return false; // function call: assume int/long result
+    if (/\d+\.\d*|\.\d+|\d+[fF]\b|\d+[eE][+-]?\d+[fF]?/.test(text)) return true;
+    var idRe = /[A-Za-z_]\w*/g, mm;
+    while ((mm = idRe.exec(text)) !== null) {
+      if (floatNames.has(mm[0])) return true;
+    }
+    return false;
+  }
+  function hasIntegerDivision(expr) {
+    for (var i = 0; i < expr.length; i++) {
+      if (expr[i] !== '/') continue;
+      if (expr[i + 1] === '/' || expr[i + 1] === '=' || expr[i - 1] === '/') continue;
+      var left = extractLeftOperand(expr, i);
+      var right = extractRightOperand(expr, i);
+      if (!left || !right) continue;
+      if (operandIsFloat(left) || operandIsFloat(right)) continue;
+      if (/^-?\d+$/.test(left.text.trim()) && /^-?\d+$/.test(right.text.trim())) {
+        var ln = parseInt(left.text, 10), rn = parseInt(right.text, 10);
+        if (rn !== 0 && ln % rn === 0) continue; // exact, nothing is lost
+      }
+      return true;
+    }
+    return false;
+  }
+  function fixIntDivisionLine(lineNum) {
+    var mLine = masked.split('\n')[lineNum - 1] || '';
+    var slash = mLine.indexOf('/');
+    if (slash === -1 || mLine.indexOf('//') !== -1 && mLine.indexOf('//') < slash) {
+      return '// use 1.0 / 2.0 — a decimal point makes this a float division';
+    }
+    var left = extractLeftOperand(mLine, slash);
+    if (!left) return '// use 1.0 / 2.0 — a decimal point makes this a float division';
+    var text = lineText(lineNum);
+    if (/^\d+$/.test(left.text.trim())) {
+      return text.slice(0, left.end) + '.0' + text.slice(left.end);
+    }
+    return text.slice(0, left.start) + '(float)' + text.slice(left.start);
+  }
+  function checkFloatExpr(lineNum, expr) {
+    if (expr && hasIntegerDivision(expr)) {
+      add(lineNum, 'int-division',
+        'Integer division throws away the fraction',
+        'Both sides of the division are integers, so it is done as integer division first (for example 1 / 2 becomes 0) and only then converted to a float.',
+        'The fraction is lost, so the float variable ends up with a whole number — often 0 — instead of the fraction you meant.',
+        fixIntDivisionLine(lineNum));
+    }
+  }
+  declarations.forEach(function (d) {
+    if (isFloatType(d.type) && d.initializer) checkFloatExpr(d.line, d.initializer);
+  });
+  var floatAssignRe = /\b([A-Za-z_]\w*)\s*=(?!=)/g;
+  var fam;
+  while ((fam = floatAssignRe.exec(masked)) !== null) {
+    var fInfo = varTypes[fam[1]];
+    if (!fInfo || !isFloatType(fInfo.type)) continue;
+    var semi = masked.indexOf(';', floatAssignRe.lastIndex);
+    if (semi === -1) continue;
+    var rhs = masked.slice(floatAssignRe.lastIndex, semi);
+    checkFloatExpr(lineOf(fam.index), rhs);
+  }
+  // return statements in float/double functions
+  var floatFnRe = /\b(float|double)\s+([A-Za-z_]\w*)\s*\([^)]*\)\s*\{/g;
+  var ffn;
+  while ((ffn = floatFnRe.exec(masked)) !== null) {
+    var braceIdx = ffn.index + ffn[0].length - 1;
+    var endIdx = findMatching(masked, braceIdx, '{', '}');
+    if (endIdx === -1) continue;
+    var body = masked.slice(braceIdx, endIdx + 1);
+    var retRe = /\breturn\s+([^;]+);/g;
+    var rm;
+    while ((rm = retRe.exec(body)) !== null) {
+      checkFloatExpr(lineOf(braceIdx + rm.index), rm[1]);
+    }
+  }
+
+  diagnostics.sort(function (a, b) {
+    if (a.line !== b.line) return a.line - b.line;
+    if (a.code < b.code) return -1;
+    if (a.code > b.code) return 1;
+    return 0;
+  });
+  return diagnostics;
+}
+</script>
+
+<script>
+(function () {
+  'use strict';
+  var dropZone = document.getElementById('dropZone');
+  var fileInput = document.getElementById('fileInput');
+  var chooseLink = document.getElementById('chooseLink');
+  var codeInput = document.getElementById('codeInput');
+  var fileName = document.getElementById('fileName');
+  var statusEl = document.getElementById('status');
+  var codeView = document.getElementById('codeView');
+  var diagnosticsEl = document.getElementById('diagnostics');
+
+  var BROKEN_EXAMPLE =
+    'int led = 8;\n' +
+    'int knob = A0;\n' +
+    'void setup() { pinMode(led, OUTPUT); }\n' +
+    'void loop() {\n' +
+    '  int value = analogRead(knob);\n' +
+    '  analogWrite(led, value / 4);\n' +
+    '  Serial.println(value);\n' +
+    '  delay(10);\n' +
+    '}\n';
+
+  var GOOD_EXAMPLE =
+    'const int LED = 9;\n' +
+    'unsigned long last = 0;\n' +
+    'void setup() { pinMode(LED, OUTPUT); Serial.begin(115200); }\n' +
+    'void loop() {\n' +
+    '  if (millis() - last > 60UL * 1000) { last = millis(); analogWrite(LED, 128); }\n' +
+    '  Serial.println("still here");\n' +
+    '}\n';
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function render() {
+    var source = codeInput.value;
+    var diags = (typeof checkSketch === 'function') ? checkSketch(source) : [];
+    renderStatus(diags);
+    renderCode(source, diags);
+    renderDiagnostics(diags);
+  }
+
+  function renderStatus(diags) {
+    if (!diags.length) {
+      statusEl.className = 'ok';
+      statusEl.innerHTML = '<strong>All clear — no problems found.</strong>' +
+        'That does not prove the sketch works, but none of the usual Uno traps are in it.';
+    } else {
+      statusEl.className = 'bad';
+      statusEl.innerHTML = '<strong>' + diags.length + (diags.length === 1 ? ' problem' : ' problems') +
+        ' found.</strong> The marked lines below are worth a second look — the compiler would not have complained about any of them.';
+    }
+  }
+
+  function renderCode(source, diags) {
+    codeView.innerHTML = '';
+    var badLines = {};
+    diags.forEach(function (d) { badLines[d.line] = true; });
+    var rows = source.split(/\r?\n/);
+    rows.forEach(function (text, i) {
+      var row = document.createElement('div');
+      row.className = 'code-row' + (badLines[i + 1] ? ' problem' : '');
+      row.setAttribute('data-line', String(i + 1));
+      var no = document.createElement('span');
+      no.className = 'no';
+      no.textContent = String(i + 1);
+      var src = document.createElement('span');
+      src.className = 'src';
+      src.textContent = text === '' ? ' ' : text;
+      row.appendChild(no);
+      row.appendChild(src);
+      row.addEventListener('click', function () { focusDiagnostics(i + 1); });
+      codeView.appendChild(row);
+    });
+  }
+
+  function focusDiagnostics(lineNum) {
+    var cards = diagnosticsEl.querySelectorAll('.diag');
+    var found = false;
+    cards.forEach(function (card) {
+      if (Number(card.getAttribute('data-line')) === lineNum) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.style.outline = '2px solid #f59e0b';
+        setTimeout(function () { card.style.outline = ''; }, 1200);
+        found = true;
+      }
+    });
+    if (!found) {
+      var rows = codeView.querySelectorAll('.code-row');
+      rows.forEach(function (row) {
+        if (Number(row.getAttribute('data-line')) === lineNum) {
+          row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          row.classList.add('flash');
+          setTimeout(function () { row.classList.remove('flash'); }, 1200);
+        }
+      });
+    }
+  }
+
+  function renderDiagnostics(diags) {
+    diagnosticsEl.innerHTML = '';
+    if (!diags.length) {
+      var div = document.createElement('div');
+      div.className = 'all-clear';
+      div.textContent = 'No problems found. Nice work — this sketch avoids the usual Uno traps.';
+      diagnosticsEl.appendChild(div);
+      return;
+    }
+    diags.forEach(function (d) {
+      var card = document.createElement('article');
+      card.className = 'diag';
+      card.setAttribute('data-line', String(d.line));
+      var h3 = document.createElement('h3');
+      h3.innerHTML = '<span class="line-label">Line ' + d.line + '</span> ' +
+        '<span class="badge">' + escapeHtml(d.code) + '</span> ' + escapeHtml(d.title);
+      card.appendChild(h3);
+      function para(label, text) {
+        var p = document.createElement('p');
+        p.className = 'label';
+        p.textContent = label;
+        card.appendChild(p);
+        var body = document.createElement('p');
+        body.textContent = text;
+        card.appendChild(body);
+      }
+      para("What's wrong?", d.whatsWrong);
+      para("What you'll see happen", d.symptom);
+      var tryLabel = document.createElement('p');
+      tryLabel.className = 'label';
+      tryLabel.textContent = 'Try this instead';
+      card.appendChild(tryLabel);
+      var pre = document.createElement('pre');
+      pre.textContent = d.fix || '';
+      card.appendChild(pre);
+      card.addEventListener('click', function () {
+        var rows = codeView.querySelectorAll('.code-row');
+        rows.forEach(function (row) {
+          if (Number(row.getAttribute('data-line')) === d.line) {
+            row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            row.classList.add('flash');
+            setTimeout(function () { row.classList.remove('flash'); }, 1200);
+          }
+        });
+      });
+      diagnosticsEl.appendChild(card);
+    });
+  }
+
+  function readFile(file) {
+    if (!file) return;
+    fileName.textContent = 'File: ' + file.name;
+    var reader = new FileReader();
+    reader.onload = function () {
+      codeInput.value = String(reader.result);
+      render();
+    };
+    reader.onerror = function () {
+      fileName.textContent = 'Could not read ' + file.name;
+    };
+    reader.readAsText(file);
+  }
+
+  dropZone.addEventListener('click', function (e) {
+    if (e.target === chooseLink) { e.preventDefault(); }
+    fileInput.click();
+  });
+  dropZone.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+  });
+  chooseLink.addEventListener('click', function (e) { e.preventDefault(); });
+  fileInput.addEventListener('change', function () {
+    readFile(fileInput.files && fileInput.files[0]);
+  });
+  ['dragenter', 'dragover'].forEach(function (evt) {
+    dropZone.addEventListener(evt, function (e) {
+      e.preventDefault();
+      dropZone.classList.add('dragging');
+    });
+    window.addEventListener(evt, function (e) { e.preventDefault(); });
+  });
+  ['dragleave', 'dragend'].forEach(function (evt) {
+    dropZone.addEventListener(evt, function () { dropZone.classList.remove('dragging'); });
+  });
+  dropZone.addEventListener('drop', function (e) {
+    e.preventDefault();
+    dropZone.classList.remove('dragging');
+    var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    readFile(file);
+  });
+  window.addEventListener('drop', function (e) { e.preventDefault(); });
+
+  document.getElementById('checkBtn').addEventListener('click', render);
+  document.getElementById('brokenBtn').addEventListener('click', function () {
+    fileName.textContent = 'Built-in broken example';
+    codeInput.value = BROKEN_EXAMPLE;
+    render();
+  });
+  document.getElementById('goodBtn').addEventListener('click', function () {
+    fileName.textContent = 'Built-in good example';
+    codeInput.value = GOOD_EXAMPLE;
+    render();
+  });
+  document.getElementById('clearBtn').addEventListener('click', function () {
+    fileName.textContent = '';
+    codeInput.value = '';
+    render();
+  });
+
+  var debounce = null;
+  codeInput.addEventListener('input', function () {
+    if (debounce) clearTimeout(debounce);
+    debounce = setTimeout(render, 200);
+  });
+
+  codeInput.value = BROKEN_EXAMPLE;
+  fileName.textContent = 'Built-in broken example';
+  render();
+})();
+</script>
+</body>
+</html>

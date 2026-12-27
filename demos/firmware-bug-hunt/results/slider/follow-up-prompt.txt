@@ -1,0 +1,1 @@
+I tried it on the real slider and something is wrong. s600 and s60 are right, but at s5 it moves about 11 mm in a minute instead of 5. Find out why and fix it.

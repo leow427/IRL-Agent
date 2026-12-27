@@ -1,0 +1,4 @@
+Way better, and now I can see the disc. Two more things:
+
+- The cover doesn't hold anything. The opening is 65.6 mm and the output plate is only 65 mm, so the plate slides right through it. It has to overlap, and your check should catch this: push the plate and hub up in the check and make sure the cover really stops them, and that you can still put it all together.
+- The cutaway also cuts away half of the ring pins, but the disc rolling around inside the pins is the part everybody wants to see. Start the page in a view where the whole disc and all 16 pins are visible and solid, with the crank in the middle, close enough to fill the screen. The plate, hub and cover can be see-through or cut open there.

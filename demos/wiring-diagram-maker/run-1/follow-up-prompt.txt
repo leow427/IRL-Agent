@@ -1,0 +1,7 @@
+This is really useful, I want to use it in our next workshop. I tried it with four more sketches and found this:
+
+- A sketch with an RTC_DS3231 from RTClib and an I2C LCD only shows the LCD, the clock is missing completely. That's the worst kind of mistake because you don't notice it. Go through the libraries people really use on an Uno, and when a sketch includes a library you don't know, say so on the page instead of leaving the part out.
+- With the L298N, the wires from the ENA and ENB pins stop at the side of the module, they never reach ENA and ENB. Check for every wire in every drawing that both ends really sit on the right pin.
+- On our 1920x1080 projector I have to scroll to see the whole drawing. Put the code in a narrow column or fold it away after pasting, so the full drawing and the whole list are on screen together and as big as possible.
+
+I'll try it with other sketches again.

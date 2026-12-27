@@ -1,0 +1,542 @@
+[
+{
+"file": "01.csv",
+"channel": 1,
+"temperature_c": "-0.8",
+"humidity": 55,
+"battery": "low",
+"kind": "good",
+"frame": "f99dec1a55bf"
+},
+{
+"file": "02.csv",
+"channel": 1,
+"temperature_c": "44.5",
+"humidity": 57,
+"battery": "ok",
+"kind": "good",
+"frame": "f90eb13a576f"
+},
+{
+"file": "03.csv",
+"channel": 3,
+"temperature_c": "40.9",
+"humidity": 96,
+"battery": "ok",
+"kind": "good",
+"frame": "f9418d3a9687"
+},
+{
+"file": "04.csv",
+"channel": 1,
+"temperature_c": "-4.1",
+"humidity": 83,
+"battery": "ok",
+"kind": "good",
+"frame": "f902cb1a8374"
+},
+{
+"file": "05.csv",
+"channel": 1,
+"temperature_c": "25.9",
+"humidity": 56,
+"battery": "ok",
+"kind": "damaged",
+"frame": "6015f72a5697"
+},
+{
+"file": "06.csv",
+"channel": 3,
+"temperature_c": "-2.9",
+"humidity": 24,
+"battery": "low",
+"kind": "noise",
+"frame": "e1d8d71a24ce"
+},
+{
+"file": "07.csv",
+"channel": 2,
+"temperature_c": "-1.5",
+"humidity": 84,
+"battery": "ok",
+"kind": "good",
+"frame": "6029e51a84dc"
+},
+{
+"file": "08.csv",
+"channel": 1,
+"temperature_c": "10.9",
+"humidity": 75,
+"battery": "ok",
+"kind": "good",
+"frame": "f90b612a754b"
+},
+{
+"file": "09.csv",
+"channel": 3,
+"temperature_c": "15.5",
+"humidity": 58,
+"battery": "ok",
+"kind": "good",
+"frame": "605c8f2a5820"
+},
+{
+"file": "10.csv",
+"channel": 2,
+"temperature_c": "-19.8",
+"humidity": 25,
+"battery": "ok",
+"kind": "good",
+"frame": "f93f2e1a251b"
+},
+{
+"file": "11.csv",
+"channel": 3,
+"temperature_c": "12.2",
+"humidity": 86,
+"battery": "ok",
+"kind": "damaged",
+"frame": "f9406e2a86ed"
+},
+{
+"file": "12.csv",
+"channel": 1,
+"temperature_c": "40.8",
+"humidity": 86,
+"battery": "ok",
+"kind": "noise",
+"frame": "60028c3a8619"
+},
+{
+"file": "13.csv",
+"channel": 3,
+"temperature_c": "31.8",
+"humidity": 78,
+"battery": "ok",
+"kind": "good",
+"frame": "f945323a78d2"
+},
+{
+"file": "14.csv",
+"channel": 3,
+"temperature_c": "22.6",
+"humidity": 71,
+"battery": "low",
+"kind": "good",
+"frame": "e1c8d62a714a"
+},
+{
+"file": "15.csv",
+"channel": 2,
+"temperature_c": "44.6",
+"humidity": 54,
+"battery": "ok",
+"kind": "good",
+"frame": "603bb23a543c"
+},
+{
+"file": "16.csv",
+"channel": 2,
+"temperature_c": "-6.6",
+"humidity": 27,
+"battery": "ok",
+"kind": "good",
+"frame": "602eb21a2775"
+},
+{
+"file": "17.csv",
+"channel": 2,
+"temperature_c": "5.2",
+"humidity": 95,
+"battery": "ok",
+"kind": "damaged",
+"frame": "6020282a9572"
+},
+{
+"file": "18.csv",
+"channel": 1,
+"temperature_c": "45.0",
+"humidity": 89,
+"battery": "low",
+"kind": "noise",
+"frame": "6092b63a8919"
+},
+{
+"file": "19.csv",
+"channel": 1,
+"temperature_c": "41.6",
+"humidity": 17,
+"battery": "ok",
+"kind": "good",
+"frame": "e115943a17e8"
+},
+{
+"file": "20.csv",
+"channel": 3,
+"temperature_c": "21.7",
+"humidity": 94,
+"battery": "ok",
+"kind": "good",
+"frame": "6056cd2a9401"
+},
+{
+"file": "21.csv",
+"channel": 1,
+"temperature_c": "-16.6",
+"humidity": 67,
+"battery": "low",
+"kind": "good",
+"frame": "60884e1a675c"
+},
+{
+"file": "22.csv",
+"channel": 1,
+"temperature_c": "18.5",
+"humidity": 44,
+"battery": "ok",
+"kind": "good",
+"frame": "600aad2a4495"
+},
+{
+"file": "23.csv",
+"channel": 1,
+"temperature_c": "42.2",
+"humidity": 45,
+"battery": "ok",
+"kind": "damaged",
+"frame": "600b9a3a45b2"
+},
+{
+"file": "24.csv",
+"channel": 2,
+"temperature_c": "4.1",
+"humidity": 70,
+"battery": "ok",
+"kind": "noise",
+"frame": "e12c1d2a707a"
+},
+{
+"file": "25.csv",
+"channel": 2,
+"temperature_c": "-13.6",
+"humidity": 81,
+"battery": "low",
+"kind": "good",
+"frame": "e1bf6c1a8174"
+},
+{
+"file": "26.csv",
+"channel": 2,
+"temperature_c": "33.1",
+"humidity": 83,
+"battery": "ok",
+"kind": "good",
+"frame": "f9313f3a8314"
+},
+{
+"file": "27.csv",
+"channel": 3,
+"temperature_c": "4.6",
+"humidity": 79,
+"battery": "ok",
+"kind": "good",
+"frame": "6042222a79bd"
+},
+{
+"file": "28.csv",
+"channel": 3,
+"temperature_c": "39.0",
+"humidity": 18,
+"battery": "ok",
+"kind": "good",
+"frame": "f9557a3a189d"
+},
+{
+"file": "29.csv",
+"channel": 1,
+"temperature_c": "-8.4",
+"humidity": 55,
+"battery": "ok",
+"kind": "damaged",
+"frame": "6016a01a552d"
+},
+{
+"file": "30.csv",
+"channel": 3,
+"temperature_c": "7.0",
+"humidity": 72,
+"battery": "ok",
+"kind": "noise",
+"frame": "e1583a2a725c"
+},
+{
+"file": "31.csv",
+"channel": 1,
+"temperature_c": "27.6",
+"humidity": 41,
+"battery": "low",
+"kind": "good",
+"frame": "e19b083a419f"
+},
+{
+"file": "32.csv",
+"channel": 1,
+"temperature_c": "-3.4",
+"humidity": 39,
+"battery": "low",
+"kind": "good",
+"frame": "e19cd21a39bf"
+},
+{
+"file": "33.csv",
+"channel": 3,
+"temperature_c": "-11.6",
+"humidity": 87,
+"battery": "ok",
+"kind": "good",
+"frame": "605e801a8798"
+},
+{
+"file": "34.csv",
+"channel": 2,
+"temperature_c": "-3.5",
+"humidity": 32,
+"battery": "low",
+"kind": "good",
+"frame": "f9afd11a32d7"
+},
+{
+"file": "35.csv",
+"channel": 3,
+"temperature_c": "-12.5",
+"humidity": 13,
+"battery": "ok",
+"kind": "damaged",
+"frame": "e152771a1386"
+},
+{
+"file": "36.csv",
+"channel": 1,
+"temperature_c": "40.5",
+"humidity": 25,
+"battery": "ok",
+"kind": "noise",
+"frame": "f913893a250b"
+},
+{
+"file": "37.csv",
+"channel": 2,
+"temperature_c": "25.6",
+"humidity": 33,
+"battery": "ok",
+"kind": "good",
+"frame": "e126f42a337f"
+},
+{
+"file": "38.csv",
+"channel": 1,
+"temperature_c": "-11.3",
+"humidity": 57,
+"battery": "ok",
+"kind": "good",
+"frame": "e117831a57fb"
+},
+{
+"file": "39.csv",
+"channel": 1,
+"temperature_c": "-12.2",
+"humidity": 40,
+"battery": "ok",
+"kind": "good",
+"frame": "600a7a1a4098"
+},
+{
+"file": "40.csv",
+"channel": 1,
+"temperature_c": "43.4",
+"humidity": 95,
+"battery": "ok",
+"kind": "good",
+"frame": "601da63a9548"
+},
+{
+"file": "41.csv",
+"channel": 1,
+"temperature_c": "8.3",
+"humidity": 41,
+"battery": "ok",
+"kind": "damaged",
+"frame": "f900472a4107"
+},
+{
+"file": "42.csv",
+"channel": 1,
+"temperature_c": "-6.9",
+"humidity": 91,
+"battery": "ok",
+"kind": "noise",
+"frame": "6011af1a9177"
+},
+{
+"file": "43.csv",
+"channel": 1,
+"temperature_c": "-10.3",
+"humidity": 12,
+"battery": "ok",
+"kind": "good",
+"frame": "60138d1a129f"
+},
+{
+"file": "44.csv",
+"channel": 3,
+"temperature_c": "30.9",
+"humidity": 38,
+"battery": "ok",
+"kind": "good",
+"frame": "f946293a389b"
+},
+{
+"file": "45.csv",
+"channel": 3,
+"temperature_c": "-16.2",
+"humidity": 14,
+"battery": "ok",
+"kind": "good",
+"frame": "f949521a149b"
+},
+{
+"file": "46.csv",
+"channel": 3,
+"temperature_c": "38.1",
+"humidity": 26,
+"battery": "ok",
+"kind": "good",
+"frame": "e14b713a2692"
+},
+{
+"file": "47.csv",
+"channel": 1,
+"temperature_c": "11.7",
+"humidity": 81,
+"battery": "ok",
+"kind": "damaged",
+"frame": "f91d692a81c8"
+},
+{
+"file": "48.csv",
+"channel": 2,
+"temperature_c": "23.7",
+"humidity": 50,
+"battery": "low",
+"kind": "noise",
+"frame": "60b0e12a50ff"
+},
+{
+"file": "49.csv",
+"channel": 2,
+"temperature_c": "-17.2",
+"humidity": 74,
+"battery": "ok",
+"kind": "good",
+"frame": "e132481a7472"
+},
+{
+"file": "50.csv",
+"channel": 3,
+"temperature_c": "34.8",
+"humidity": 81,
+"battery": "ok",
+"kind": "good",
+"frame": "f943503a8115"
+},
+{
+"file": "51.csv",
+"channel": 3,
+"temperature_c": "-19.7",
+"humidity": 67,
+"battery": "low",
+"kind": "good",
+"frame": "f9d62f1a6727"
+},
+{
+"file": "52.csv",
+"channel": 3,
+"temperature_c": "23.6",
+"humidity": 79,
+"battery": "ok",
+"kind": "good",
+"frame": "e157e02a7982"
+},
+{
+"file": "53.csv",
+"channel": 1,
+"temperature_c": "31.8",
+"humidity": 76,
+"battery": "ok",
+"kind": "damaged",
+"frame": "6008323a76f7"
+},
+{
+"file": "54.csv",
+"channel": 1,
+"temperature_c": "26.3",
+"humidity": 51,
+"battery": "ok",
+"kind": "noise",
+"frame": "e10afb2a51e3"
+},
+{
+"file": "55.csv",
+"channel": 1,
+"temperature_c": "10.5",
+"humidity": 12,
+"battery": "ok",
+"kind": "good",
+"frame": "f90d5d2a12da"
+},
+{
+"file": "56.csv",
+"channel": 1,
+"temperature_c": "-15.3",
+"humidity": 98,
+"battery": "ok",
+"kind": "good",
+"frame": "f91f5b1a98d1"
+},
+{
+"file": "57.csv",
+"channel": 3,
+"temperature_c": "31.5",
+"humidity": 26,
+"battery": "ok",
+"kind": "good",
+"frame": "e1502f3a26eb"
+},
+{
+"file": "58.csv",
+"channel": 1,
+"temperature_c": "38.7",
+"humidity": 12,
+"battery": "ok",
+"kind": "good",
+"frame": "e103773a12f6"
+},
+{
+"file": "59.csv",
+"channel": 3,
+"temperature_c": "30.3",
+"humidity": 66,
+"battery": "low",
+"kind": "damaged",
+"frame": "e1c6233a661c"
+},
+{
+"file": "60.csv",
+"channel": 3,
+"temperature_c": "42.6",
+"humidity": 98,
+"battery": "ok",
+"kind": "noise",
+"frame": "f9499e3a98e5"
+}
+]

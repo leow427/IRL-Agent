@@ -1,0 +1,9 @@
+Cool, the disc math is right. But I looked at it closer and it wouldn't work if I printed it:
+
+- The 4 pillars under the output plate run right into the ring pins when it turns. You only checked the disc, so check every part against every other part for a full turn.
+- The output plate can't be printed like that. The pins point down and the big plate would be hanging in the air.
+- Nothing holds the output plate on. If I turn the gearbox over it just falls out. It needs a cover or something that keeps it in, screwed on with M3 screws, and it still has to turn freely.
+
+Fix those, and check in the STL files that nothing hangs in the air when it prints.
+
+The page is nice but the triangle lines all over the parts look messy. Only draw the real edges, make the parts look like actual plastic parts with good light, and let me see inside (see-through housing or cut it open), because the disc is the coolest part and right now you can't see it. Take screenshots and look at them before you say it is done: `tools/screenshot gearbox.html out.png` opens the page in Chrome and saves a picture (you can add a # part to the page name if you want it to start in another view).

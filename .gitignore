@@ -32,3 +32,6 @@ roster*.json
 
 # Raw V-15 scan results stay local
 docs/results/data/session-v15-*scan*.json
+
+# Written when the check of a demo is run
+demos/*/check/output/

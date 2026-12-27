@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli "$@"
