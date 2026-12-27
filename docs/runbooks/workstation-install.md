@@ -228,7 +228,10 @@ Clients that still run release 0.7.1 or earlier keep working, but they show one 
 
 If Basalt itself fails with four slots, turn maintenance mode on before item 1. It ends every turn, so item 2 falls away.
 
-**Known limit.** A computer that reaches Basalt directly, through an SSH tunnel and with the engine's key, passes by the control service (section 12.5). The seats do not count or limit its requests. While four people work, each such request takes one of the four slots from them.
+**Known limits:**
+
+- A computer that reaches Basalt directly, through an SSH tunnel and with the engine's key, passes by the control service (section 12.5). The seats do not count or limit its requests. While four people work, each such request takes one of the four slots from them.
+- When Basalt has to read one person's long conversation from the beginning, for example after a long break or a restart of the engine, the next step of the other people can wait until that read ends. With four people at work, this took about 13 seconds for a conversation of 100,000 tokens, 38 seconds for 200,000 and up to 130 seconds for 390,000 (measured on 2026-12-27 with Basalt 0.11.0, which has no setting for it). Answers that are already being written continue more slowly. In the workstation's log, 83 of 4,806 requests read more than 50,000 tokens from the beginning.
 
 ## What the watchdog does and reports
 
