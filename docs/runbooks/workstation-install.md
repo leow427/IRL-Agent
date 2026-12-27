@@ -196,6 +196,40 @@ Expected: a file `irl-agent_<date>.out.log` that holds a `service.started` line,
 
 **Step 11. Sign in on a laptop** and send one message. Then close Window S. Keep `<repo-dir>` and `service.config.json.pre-phase-5` until the new setup has proved itself.
 
+## Part 4: Allow several people at once, and go back to one
+
+By default the machine has one seat: one person uses it at a time. The setting `People who can hold it at once` allows up to four (S-21, sections 4.8 and 7.1 of `ARCHITECTURE.md`). **It needs the owner's approval and the test V-28,** and a release later than 0.7.1.
+
+The setting and three settings of Basalt belong together. **When the number is raised, Basalt is changed first.** With more seats than Basalt has slots, people who have a seat wait for each other. The other way round does no harm: a Basalt with four slots serves one seat as well.
+
+| Setting of Basalt | Place in `<engine-config>` | One seat | Four seats |
+|---|---|---|---|
+| `max-running` | `engine` | not set, which means 1 | `4` |
+| `conversation-cache-mib` | `engine` | not set | `16384` |
+| `kv` | the model | `fp16` | `int8` |
+
+`<engine-config>` and the other placeholders of Basalt are in Part 7 of `docs/runbooks/upgrades.md`.
+
+**To allow four people:**
+
+1. Write a new configuration file beside `<engine-config>`, with the three values for four seats and everything else unchanged. Then follow Part 7 of `docs/runbooks/upgrades.md`, items 2 to 7, for a change of a setting of Basalt. It turns maintenance mode on and off again, and bookings that start meanwhile are cancelled.
+2. Check the number of slots with Step 9a of `docs/runbooks/phase-1-acceptance.md`. Expected: a line with `slots 4` in place of `slots 1`.
+3. On a laptop of an admin, open `/admin`, press `7` for Settings, and set `People who can hold it at once` to `4`. It takes effect at once. Expected: the status line ends with `of 4 seats in use`.
+4. Let two people send a request at the same time. Expected: both get an answer at once, and `/queue` names both.
+5. Record the values and the result in `docs/results/`.
+
+Clients that still run release 0.7.1 or earlier keep working, but they show one holder only, and their agents can still start subagents. The gateway runs the requests of one person one after the other in any case. A client updates itself at its next start.
+
+**To go back to one person:**
+
+1. Set `People who can hold it at once` to `1` first. The setting is refused while bookings overlap, and the message names the first such time. Cancel bookings there, or wait until they are over.
+2. The setting ends nobody's turn. Wait until the Bookings screen (`/admin`, `3`) shows one turn at most, or end turns there.
+3. Put Basalt's old configuration back, as in "To go back" in Part 7 of `docs/runbooks/upgrades.md`. This can wait for a quiet time.
+
+If Basalt itself fails with four slots, turn maintenance mode on before item 1. It ends every turn, so item 2 falls away.
+
+**Known limit.** A computer that reaches Basalt directly, through an SSH tunnel and with the engine's key, passes by the control service (section 12.5). The seats do not count or limit its requests. While four people work, each such request takes one of the four slots from them.
+
 ## What the watchdog does and reports
 
 The scheduled task `IRL Agent watchdog` runs every minute. It restarts Basalt when the model does not come back by itself, and the control service when it runs but has not answered for 5 minutes. After 3 restarts without success it tries once every 2 hours. A restart of Windows brings the quick attempts back, and so does a loaded model.

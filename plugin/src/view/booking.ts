@@ -26,8 +26,8 @@ const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
  * The bookings the person can ask for (S-02, S-17, S-26): starts and ends on the steps of the lab's clock, as the
  * service checks them (PA-28), starts at least the lead time ahead, everything within the horizon and within the
  * calendar read from `now`, overlapping no own booking or maintenance block and fewer bookings of others than there are
- * seats (S-21), and each day's part within that day's cap left from `own.cap`. The client only offers choices: the service decides (section 4.5). `left(day)` is the cap left
- * on a lab day.
+ * seats (S-21), and each day's part within that day's cap left from `own.cap`. The client only offers choices: the
+ * service decides (section 4.5). `left(day)` is the cap left on a lab day.
  */
 export function bookingChoices(now: number, tz: string, rules: BookingRules, own: OwnBookingsResponse, cal: CalendarResponse) {
   const limit = now + Math.min(rules.horizon_days, CALENDAR_SPAN_DAYS) * DAY;

@@ -1,10 +1,10 @@
 # IRL Agent: Architecture
 
 - **Status:** Phases 0 to 4 and the engineering half of phase 5 are built. Phases 1 to 5 have passed their acceptance runs on the workstation, except for the steps that each results file in `docs/results/` lists as not run. Release 0.7.1 was installed on the workstation on 2026-12-26 (`docs/results/release-0.7.1-install.md`), and only the owner uses it. The booking page is built and runs on the workstation for now. Only devices in the owner's private network can open it. The network path for staff, its hostname and certificate, the reverse proxy, the pilot and the penetration test are not built or done. They wait for open questions (section 18).
-- **Last updated:** 2026-12-24
+- **Last updated:** 2026-12-27
 - **Name:** The client is called "IRL Agent", and its command is `irl` (D-56, Proposed).
 
-IRL Agent is a self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University. One workstation with an RTX 5090 runs a language model. Staff run the agent in a terminal on their own laptops and take turns on that one model.
+IRL Agent is a self-hosted AI coding agent for staff of the Idea Realization Lab (IRL), the makerspace at DePaul University. One workstation with an RTX 5090 runs a language model. Staff run the agent in a terminal on their own laptops and share that one model by turns and bookings.
 
 This document is the design of the system as it is built, with the reasons for it. It records what has been decided, what is only proposed, and what is still unknown. A part that does not exist yet is marked as not built. Exact values, texts and file formats are in the code, and the choices made during the build are in the plans under `docs/plans/`.
 
@@ -204,13 +204,14 @@ The entry point lies outside all four. It forwards encrypted bytes and never hol
 
 ## 4. Sharing the GPU
 
-One person holds the machine at a time (D-02, Confirmed). Section 15.2 explains the reasons and the cost.
+The machine has seats, and each person who uses it holds one (D-02, Confirmed). The number of seats is a setting from 1 to 4 (S-21). It is 1 by default, and the lab uses one seat today. With one seat, one person holds the machine at a time, and the rules below are written for that case. Section 4.8 says what more than one seat changes, and section 15.2 explains the reasons and the cost.
 
 ### 4.1 Terms
 
-- **Holder:** the one person who can currently use the model.
+- **Seat:** the right of one person to use the model with one agent. The setting S-21 gives the number of seats.
+- **Holder:** a person who has a seat and can currently use the model.
 - **Turn:** a holder's period of time on the machine.
-- **Booking:** a reserved window that belongs to one person.
+- **Booking:** a reserved window in which its owner is certain of a seat.
 - **Walk-up:** a turn taken without a booking.
 - **Queue:** the people waiting for the machine, in order.
 
@@ -218,7 +219,7 @@ One person holds the machine at a time (D-02, Confirmed). Section 15.2 explains 
 
 | ID | Rule | Status |
 |---|---|---|
-| S-01 | One person holds the machine at a time. | Confirmed |
+| S-01 | Each person holds at most one seat, with one agent (D-65). As many people as there are seats (S-21) can use the machine at the same time. | Confirmed |
 | S-02 | A person can book up to 5 hours per day, up to 7 days ahead. | Confirmed |
 | S-03 | No one can interrupt a booked turn. | Confirmed |
 | S-04 | A booking that is not started within 5 minutes of its start time is released. | Confirmed |
@@ -238,7 +239,7 @@ One person holds the machine at a time (D-02, Confirmed). Section 15.2 explains 
 | S-18 | A person joins the queue by submitting an instruction while someone else holds the machine, by choosing to join from the client, or by selecting Rejoin after a turn of theirs has ended. An automatic request never joins the queue (S-27). Queue members remain listed while their client is open, and are removed after 2 minutes without contact. When the machine becomes free it is offered to the first in line, who has 2 minutes to start. A person who does not start in that time is removed from the queue and can rejoin. A client with a request waiting starts immediately, and any request that starts a turn leaves the queue. | Proposed |
 | S-19 | Every signed-in person can see who holds the machine, who is waiting, and the calendar with names. | Proposed |
 | S-20 | Admins can cancel a booking, end a turn, and block out maintenance time. These are the exceptions to S-03. Each action is logged. | Proposed |
-| S-21 | The number of people who can hold the machine at once is a setting, fixed at 1. | Proposed |
+| S-21 | The number of seats is an admin setting, a whole number from 1 to 4, and 1 by default. A lower value ends nobody's turn: no new turn starts until fewer people than the new value hold a seat. It is refused while bookings overlap more than it allows. | Confirmed. The details are Proposed. |
 | S-22 | Outages do not count against anyone. The no-show, quiet, turn-length and queue timers pause while the model or the service is down. Booking start and end times never move. A booking that nobody started is cancelled, and is no no-show, when outages left its owner less than the no-show time to start it. | Proposed. The treatment of a lost booking is Confirmed. |
 | S-23 | Times are stored in UTC and shown in the lab's local time. The 5-hour day is the local calendar day. | Proposed |
 | S-24 | Activity means a model request from the person's client. The server cannot detect who is at the keyboard, so it does not attempt to. A long command with no model call counts as quiet time. | Proposed |
@@ -303,6 +304,8 @@ stateDiagram-v2
 
 Every value in the table is an admin setting, and each change is logged (D-30, Proposed). The 5 free minutes after which a paused agent resumes (S-27) are fixed.
 
+The number of seats (S-21) is an admin setting as well, and it is changed together with the engine's settings (section 7.1).
+
 ### 4.5 Rule enforcement
 
 The control service is the only place where the rules are enforced. Every model request passes the turn check shown in section 3.3.
@@ -327,6 +330,14 @@ IRL · paused · your turn ended · press Enter to rejoin
 
 The last line is the paused state. The client shows it with the Rejoin card when an agent's request is held (S-27), and the person selects Rejoin on the card to join the queue (S-18). While the machine is offered to that person, the offer card and the offer line show instead, because a paused agent does not start on an offer (PA-471). The card also says that the agent resumes once the machine is free for 5 minutes. For an admin, the line ends with the number of unread alerts when there are any and the line has room (section 13.5).
 
+With several seats, the line also says how many are in use. `/queue` names every holder.
+
+```
+IRL · free · 2 of 4 seats in use
+IRL · yours · nobody waiting · 3 of 4 seats in use
+IRL · all 4 seats in use until 3:00 PM or later · you're 1st in line
+```
+
 The time is followed by "or later" when it can move: a booking can be extended (S-06), and the 15 minutes of a walk-up turn pause during an outage (S-22). The time covers the holder's own bookings that follow directly.
 
 The card from S-09 appears as follows in the TUI.
@@ -347,8 +358,8 @@ The card from S-09 appears as follows in the TUI.
 | A booking's owner arrives 7 minutes late. | The booking has been released (S-04). The owner takes a walk-up turn or joins the queue, as anyone else would. |
 | A booking starts while a walk-up reply is streaming. | The reply may finish within 60 seconds (S-13). The booking's owner then has the machine. |
 | The agent is mid-task when a turn ends. | A reply cut off by S-13 is requested again, and the agent's next model call is held by the client. The agent pauses (S-27), and the person sees the Rejoin card. If the person rejoins, the task continues when the next turn is granted (S-25). Session history stays on the laptop in either case. |
-| The holder's client sends several requests at once. | Allowed. The service passes them to Basalt one at a time. |
-| One person uses two laptops. | There is still one holder. Both devices work during the turn. |
+| The holder's client sends several requests at once. | Allowed. The service passes them to Basalt one at a time, also while other people hold the other seats (section 7.2). |
+| One person uses two laptops. | They hold one seat. Both devices work during the turn. |
 | The service restarts mid-turn. | The holder keeps the turn. Paused timers are extended by the length of the outage (S-22). |
 | The service is down for 20 minutes of a booking. | The booking still ends at its booked time. The lost 20 minutes are credited back to the owner's daily cap (S-15). |
 | An outage covers a whole booking, or all but a few minutes of it. | A booking that nobody could start is cancelled as lost to the outage, at no charge, and is not counted as a no-show (S-22). |
@@ -359,6 +370,20 @@ The card from S-09 appears as follows in the TUI.
 | A person's booking starts while their agent is paused. | The client sends the held request, which starts the booking (S-14). |
 | The first person in line closed their laptop. | They are removed from the queue after 2 minutes without contact (S-18). |
 | A booking is extended while people wait. | Allowed under S-06. The queue does not limit extensions (D-34). The 5-hour cap still bounds them (S-02, S-15), and a person who needs the time can book it (S-26). |
+
+### 4.8 Several seats
+
+The owner decided on 2026-12-27 that up to four people may use the machine at the same time. The rules of section 4.2 then apply to each seat: where a rule speaks of the machine being free, held or offered, it means a seat. The additions below are Proposed, and their details are in `docs/plans/four-seats.md` (PA-495 to PA-509).
+
+- **No seat has a number.** The service lays the open turns, the bookings and the waiting people over the seats again at every decision, and applies the states of section 4.3 to each seat. A person never chooses a seat.
+- **A booking guarantees a seat, not the whole machine.** Bookings of different people may overlap until every seat is booked. Two bookings of one person may not overlap.
+- **A booking that starts** is met by the seat that its owner already has, then by a free seat, and then by the walk-up turn that has run longest. Only that one turn is warned and ended (S-12).
+- **People wait only while every seat is taken or promised.** The first in line gets the first seat that becomes free. One waiting person puts the 15-minute limit (S-08) on one walk-up turn, the one that has run longest, and two waiting people put it on two.
+- **An agent that paused** goes on by itself once a seat has been free with nobody waiting for 5 minutes (S-27).
+- **Maintenance and outages** apply to every seat.
+- **Hours.** Statistics about the machine count time in which several people used it once. Hours per person count each person's own time, so together they can be more.
+
+A client of release 0.7.1 or earlier knows one holder. It still works with several seats: the status it reads describes the seat that concerns its person, and it does not see the other holders.
 
 ## 5. Identity and access
 
@@ -572,7 +597,9 @@ Proposed, except that Basalt itself is Confirmed (D-55). The defaults come from 
 |---|---|---|
 | Listen address | `127.0.0.1:8080`, the default (`host`, `port`) | Basalt is never reachable from the network (D-11). |
 | API key | Set with `--api-key-file`, which names a file that only the Basalt account and the owner can read. Basalt reads no environment variable for the key, and the key itself is never a process argument. | Other users and programs on the workstation cannot use the model. |
-| `max-running` | 1, the default | One holder at a time (S-01). The whole context is allocated to one session. |
+| `max-running` | 1, the default. 4 with four seats | The number of requests that Basalt runs at the same time. It is never lower than the number of seats (S-21), or people with a seat wait for each other. |
+| `conversation-cache-mib` | The default, which Basalt derives from the free system memory. 16,384 with four seats | Holds the conversations that are not running, so that a person's next request does not read the whole conversation again. |
+| `kv`, set for the model | `fp16`. `int8` with four seats | The four running conversations share one memory pool. With `int8`, it held four conversations of 400,000 tokens in the measurement of 2026-12-27, and not five. |
 | `max-context` | 600,000 | Basalt's default is 8,192. The service tells clients 470,588 tokens, because OpenCode 2.5.1 keeps 15 percent in reserve and then compacts a conversation at about 400,000. |
 | `fit-max-tokens` | On | Basalt shortens a `max_tokens` that is larger than the remaining context. By default it refuses the request with status 400. |
 | Conversation cache disk tier (`conversation-cache-disk-mib`) | 0, the default, which turns it off | When on, it writes conversations of 8,192 tokens or more to disk. |
@@ -595,6 +622,8 @@ Basalt's documentation mentions no outside security audit, and Basalt is a young
 
 Basalt's Windows notes state that the driver counts every GPU allocation and all page-locked memory against the commit charge. The page file must therefore be large enough to cover it. With the present model loaded, the commit charge was 31,389 of 106,407 MiB on 2026-12-24, and about 54 GiB of system memory was free. The notes also describe a TDR timeout on a GPU that drives a display. Whether the RTX 5090 drives one is not settled: the NVIDIA driver reports no active display, but Windows reports a display mode on it.
 
+**Several seats.** The three settings that name four seats are changed together, before the seats are raised, as described in Part 4 of `docs/runbooks/workstation-install.md`. In a measurement on 2026-12-27, four people received about 96 tokens per second each, with conversations of 90,000 to 390,000 tokens. The engine's process ended unexpectedly once in about 330 requests of that measurement. The lab therefore raises the number of seats only after V-28.
+
 A Basalt upgrade consists of reading the release notes, unpacking the new archive beside the previous one outside lab hours, building its virtual environment, running `basalt doctor` and the smoke check (section 7.3), and keeping the previous version for rollback.
 
 ### 7.2 The gateway
@@ -606,7 +635,8 @@ The gateway is the part of the control service between clients and Basalt. Propo
 - It publishes the model's limits (context size and output cap) with that name. The plugin applies them at startup, so the client trims history at the correct point after a model change (V-06).
 - It copies only known fields from each request, sets the model name, and caps the output length. Bodies over a size limit are refused.
 - The output cap (131,072 tokens, D-50) covers reasoning and answer together. It was 32,768 until 2026-12-24. Basalt's `answer-room` setting, `auto` by default, keeps output tokens for closing the thinking and for the answer. By Basalt's documentation it keeps a quarter of a cap of this size, 32,768 tokens. This has not been measured on the workstation (V-27). `fit-max-tokens` is on, so Basalt shortens a cap that is larger than the remaining context. The gateway relays the status 400 for a prompt that is itself longer than the context.
-- The cap limits how long one reply can hold the machine, but only loosely. At the 67 to 277 tokens per second seen on 2026-12-24 (section 7.3), a reply of the full length takes between about 8 and 33 minutes, which can be longer than a 15-minute turn. When a turn ends, its running reply has the handover grace of 60 seconds to finish and is then cut off (S-13). A second request of the same person, such as one of a subagent, waits behind the running one. The client gives up on it after 3,600 seconds (PA-63), which covers one reply of the full length ahead of it. Behind two such replies at the slowest speed it still gives up. Clients have this limit since release 0.6.1. Those of release 0.6.0 and earlier give up after 900 seconds, a limit chosen for the earlier cap. The gateway sets no reasoning budget of its own.
+- The cap limits how long one reply can hold the machine, but only loosely. At the 67 to 277 tokens per second seen on 2026-12-24 (section 7.3), a reply of the full length takes between about 8 and 33 minutes, which can be longer than a 15-minute turn. When a turn ends, its running reply has the handover grace of 60 seconds to finish and is then cut off (S-13). A second request of the same person, such as one from a second window, waits behind the running one. The client gives up on it after 3,600 seconds (PA-63), which covers one reply of the full length ahead of it. Behind two such replies at the slowest speed it still gives up. Clients have this limit since release 0.6.1. Those of release 0.6.0 and earlier give up after 900 seconds, a limit chosen for the earlier cap. The gateway sets no reasoning budget of its own.
+- It passes at most one request of each person to Basalt at a time, and at most as many in total as there are seats (S-21), in the order of their arrival. A request that waits for the person's own running one does not hold up the others.
 - It refuses remote image links.
 - It always asks Basalt for a streamed reply. A streamed client request is passed on line by line as the reply arrives. For a client that asked for a plain reply, the gateway assembles the standard chat completion from the stream in memory and returns it when the reply ends. The assembled reply drops a tool call that the output cap cut off. If the client disconnects, the gateway closes the upstream connection so Basalt stops generating. Basalt logs a request ended this way as `disconnect`. V-04 passed on Strata and is still to be repeated on Basalt.
 - It times out a reply that stalls. Because every upstream reply is a stream, a hang shows as silence. The wait for Basalt's first byte is limited to 300 seconds, which covers a reload of the model after an engine crash. The present model loads in about 34 seconds. Qwen3.8-Flash-Next took about 222 (phase 1 acceptance run, 2026-12-11). Once the reply has started, 60 seconds of waiting for Basalt without a byte end it. Both are admin settings. A client that reads nothing for as long is cut off too, so that it does not hold the machine.
@@ -780,6 +810,8 @@ The rules that keep it inexpensive to maintain (D-17, Proposed):
 
 **Memory (D-53, Confirmed; D-54, Proposed).** The agent saves short notes about the person's coding style, conversation style and current projects as it works, inside the person's own turn, so memory takes no GPU time of its own. Each save shows in the conversation as it happens. The notes are kept in a file on the person's laptop, never on the workstation, and admins cannot see them. At the start of a session the plugin adds them to the IRL model's instructions after the profile. Other models do not receive them. `/memory` shows, edits and turns off the notes. The details are in the memory design (`docs/superpowers/specs/2026-12-11-memory-design.md`).
 
+**One agent for each person (D-65, Confirmed).** The plugin removes OpenCode's `subagent` tool from every request to the IRL model, and OpenCode refuses a call of a tool that was not offered. It also refuses an automation of the IRL model that would send its prompt to a new subagent. Other models in the same client keep both. OpenCode's own list of agents still offers `@explore` and similar names to the person. With the IRL model, such a name is ordinary text in the prompt.
+
 **One instance per folder.** OpenCode runs the server part once for each folder that is open in a window, and each instance has its own status connection and its own held requests. The window shows one instance and sends every button and command to it: the one with a paused request, else the one with a waiting request, else that of the folder in which the client started.
 
 **Lost connections (D-59, Confirmed).** A request that cannot reach the service is answered with status 503, which OpenCode retries for about 80 seconds, so a short loss of Wi-Fi or a restart of the service does not end an agent's run. The plugin writes failures to a small local file: the time, the operation and a code, never content.
@@ -946,7 +978,7 @@ The TUI is the only interface (D-37, Confirmed). Every staff and admin function 
 |---|---|
 | `/book` | Books time in 15-minute steps (S-17) and cancels a booking of the person's own. |
 | `/calendar` | Shows the week calendar with names (S-19). Bookings can be made and cancelled from it. |
-| `/queue` | Shows who holds the machine, who is waiting, and what is booked next. Joins or leaves the queue (S-18). |
+| `/queue` | Shows everyone who holds a seat, who is waiting, and what is booked next. Joins or leaves the queue (S-18). |
 | `/release` | Ends the person's turn, or ends a booked turn early (S-05). |
 | `/extend` | Extends the person's current booking (S-06). |
 | `/records` | Shows the person's own records: hours held, sessions and token counts by project, and everything else the service holds about the person. The records can be saved to a file. |
@@ -978,7 +1010,7 @@ Some items need no command.
 | Projects | The list that people choose from. |
 | Usage | Usage statistics (section 10.3). |
 | Hardware | Hardware utilization as text charts (section 10.3). |
-| Settings | Timers, caps, retention, client versions, the dashboard's prices, and the text of the usage rules and the notice. |
+| Settings | The number of seats (S-21), timers, caps, retention, client versions, the dashboard's prices, and the text of the usage rules and the notice. |
 | Audit log | Every admin action and every device enrollment. |
 | System | Alerts, versions, health, the watchdog's last run, disk space, the last backup, and recent security events. Runs a backup at once. Certificate expiry reads "not set up yet" and waits for Q-04. |
 | Viewers | Who can open the managers' dashboard (D-58). Adds and removes a viewer, and makes a new personal link. |
@@ -1018,7 +1050,7 @@ flowchart LR
   svc["Control service<br/>on the workstation"] -->|"asks for requests,<br/>sends answers"| site
 ```
 
-- **What it does.** A signed-in person sees one day at a time with everyone's bookings and names, as in `/calendar`, books a free time, and cancels a booking of their own that is not running. Everything else stays in the terminal interface: extending or releasing a booking, the queue, records and the admin screens.
+- **What it does.** A signed-in person sees one day at a time with everyone's bookings and names, as in `/calendar`, books a free time, and cancels a booking of their own that is not running. With several seats, overlapping bookings stand side by side, and a time is full when every seat is booked. Everything else stays in the terminal interface: extending or releasing a booking, the queue, records and the admin screens.
 - **After a booking.** The page names the booking in place of the form, so a second tap books nothing. It says within how many minutes a booking must be started (S-04). A booking whose time has come shows until when it can be started, and one that was not started in time shows as missed for 24 hours, after those that are coming (PA-463). One that somebody else cancelled shows for the same time, with the reason (PA-474).
 - **The connection.** The control service sends a request to the page and the page holds it for up to 25 seconds. When a person does something, the page answers that request with the question, and the service's next request carries the answer. The service checks the page's certificate, follows no redirect, and identifies itself with a key of its own. The page's server holds only the SHA-256 of that key.
 - **Authority.** The workstation decides every request by the same rules as a request from the terminal, in the same code. The page offers only times that look free, as `/book` does. The page stores nothing. Each view is what the workstation answers at that moment.
@@ -1209,7 +1241,7 @@ The other accepted risks:
 - Prompt text can pass through the page file or a crash dump on the workstation. Clearing the page file at shutdown, which is still to be turned on (section 13.2), and test V-15 limit this and cannot rule it out. The present model fits on the graphics card, and about 54 of 64 GB of system memory stayed free with it loaded on 2026-12-24. Windows still uses the page file. The page file has not yet been searched, because that part of V-15 needs someone at the machine.
 - Basalt's conversation cache has a disk tier. It is off by default and has a switch of its own, and the smoke check after every upgrade confirms that it is still off (sections 7.1 and 7.3). Basalt always writes an engine log, which has no switch. V-15 found no marker in it on Basalt 0.7.2, and has not been repeated on 0.11.0.
 - Proposed, not yet accepted by the owner: setup commands such as `create-admin` and `issue-code` open the database in the data folder while the service runs. They first refuse a data folder that is a link. A compromised service account could still replace the folder with a junction between that check and the opening, and the elevated command would then open a database of its choosing. Closing this would mean stopping the service for these commands or moving them into the admin routes.
-- At the owner's request, one computer of the owner reaches the engine directly, through an SSH tunnel and with the engine's API key (`docs/results/release-0.5.0-install.md`, O-5, and seen in use on 2026-12-24). These requests do not pass the control service. They need no turn, leave no usage record, and compete with the holder for the one request that the engine runs at a time.
+- At the owner's request, one computer of the owner reaches the engine directly, through an SSH tunnel and with the engine's API key (`docs/results/release-0.5.0-install.md`, O-5, and seen in use on 2026-12-24). These requests do not pass the control service. They need no turn, leave no usage record, and compete with the holders for the requests that the engine runs at a time. The seats (S-21) do not limit them: with four seats and four people at work, a fifth request through the tunnel takes one of the engine's four places, and a person with a seat waits for it.
 - The workstation's disk is not encrypted (D-36). A stolen workstation or disk exposes the database and the secrets stored on it, and the student IDs can then be recovered from their hashes (section 11.7). No conversation content is stored (D-07), every stored secret can be revoked or replaced, and backups are encrypted separately (D-27).
 
 ### 12.6 Security verification track
@@ -1312,9 +1344,9 @@ An alert appears in every admin's status line and on the admin screens, in the s
 
 ### 13.6 Limits and growth
 
-The design targets fewer than 15 accounts and one holder. It would stop fitting in the following cases.
+The design targets fewer than 15 accounts and up to four seats. It would stop fitting in the following cases.
 
-- **More than one holder at a time.** S-21 and Basalt's `max-running` setting would be raised. The scheduler would then need a fair way to share among holders, which is not designed here.
+- **More than four people at the same time.** The memory of the graphics card holds four long conversations and not five (section 7.1). A fifth seat would need shorter conversations or a smaller model.
 - **A second GPU or machine.** The gateway would need to route between engines.
 - **Many more people.** SQLite would handle the load. The sharing rules would stop fitting first.
 
@@ -1365,15 +1397,17 @@ The design targets fewer than 15 accounts and one holder. It would stop fitting 
 
 ### 15.2 Sharing the GPU
 
-**Chosen:** exclusive use with bookings and walk-up turns (D-02, Confirmed).
+**Chosen:** a fixed number of seats, with bookings and walk-up turns for each (D-02, Confirmed).
 
 | Option | Trade-off |
 |---|---|
-| Exclusive bookings plus walk-up turns | Full speed and the whole context for one person. Easy to explain. The GPU idles while a holder reads or types, and a quick question can wait up to 15 minutes. |
-| A fair queue over shared slots | Basalt can decode several requests together (`max-running`), so several people could work at once. Everyone slows a little under load and no one waits for a turn. It is less predictable, and each person has a smaller context. |
-| A fair queue plus optional priority bookings | The intermediate option. More to build and explain. |
+| One seat, with bookings and walk-up turns | Full speed for one person. Easy to explain. The GPU idles while the holder reads or types, and a quick question can wait up to 15 minutes. This was the choice until 2026-12-27, and it is what the default of one seat gives. |
+| Up to four seats, with the same bookings and turns (chosen) | Four people work at the same time, and a fifth waits. Basalt decodes their requests together (`max-running`). Each person is slower while the others' agents work: about 96 tokens per second each with four at work. The rules stay those of one seat. |
+| A fair queue over shared slots, without turns | No one waits for a turn. Nobody can count on the machine at a given time, and there is no limit to how slow it gets. |
 
-The owner chose exclusive use for its predictability. The capacity setting (S-21) keeps shared use possible later, and the queue-wait numbers on the Usage screen will show whether it is needed.
+**The context does not shrink.** Basalt does not divide the context among its slots. The slots share one memory pool, and each conversation can reach the whole context as long as the pool has room for all of them (section 7.1).
+
+The owner first chose one seat for its predictability. Bookings keep that predictability with several seats, because a booked seat is certain. The limit of one agent for each person (D-65) keeps one person's work from taking the speed of the others.
 
 ### 15.3 Network path
 
@@ -1518,13 +1552,14 @@ V-07, V-08 and V-10 are withdrawn and keep their rows.
 | V-25 | The client is checked for a way to keep a private key in the laptop's key store and to sign each request. | A request signed on the laptop verifies on the service on every platform staff use, or the gap is documented. |
 | V-26 | After phase 3, ten scripted sessions on the IRL model each contain one clear preference or project fact. | The agent saves at least seven of the ten and no more than two notes that are trivia. Below that, the memory tool's wording is tuned and the check runs again. A result still below the bar goes back to the owner. |
 | V-27 | Basalt's settings and behaviour are checked on the workstation: each setting in section 7.1, which routes answer without the API key, whether it fetches remote links or makes any outbound connection, how `answer-room` divides the output cap, what its engine log holds, what `/v1/models` answers while a model loads, and how long a model load takes after the engine stops. | Each value is recorded. A route that answers without the key, or an outbound connection, is blocked or accepted in section 12.5. |
+| V-28 | Before the number of seats is raised in the lab: Basalt runs with the settings for four seats (section 7.1) and serves four conversations at the same time, without a break, for several hours. | Basalt's process does not end, no request fails, and the speed for each person stays near the 96 tokens per second measured on 2026-12-27. Otherwise the lab keeps one seat. |
 
 ## 17. Decision register
 
 | ID | Decision | Status | Section |
 |---|---|---|---|
 | D-01 | The agent runs on staff laptops. The workstation only serves the model. | Confirmed | 3 |
-| D-02 | Exclusive use: one person holds the machine at a time, through bookings and walk-up turns (S-01 to S-09). | Confirmed | 4 |
+| D-02 | Up to four people use the machine at the same time, each on a seat of their own, through bookings and walk-up turns (S-01 to S-09). The number of seats is a setting (S-21). It stays at 1 until the owner raises it. Decided by the owner on 2026-12-27, in place of exclusive use by one person. | Confirmed | 4, 15.2 |
 | D-03 | Lab-only access from makerspace Wi-Fi, with no campus IT involvement. | Confirmed | 6 |
 | D-04 | No outside tunnel service in the network path. | Confirmed | 6 |
 | D-05 | Moving the workstation onto the makerspace network later must be easy. | Confirmed | 6.3 |
@@ -1587,6 +1622,7 @@ V-07, V-08 and V-10 are withdrawn and keep their rows.
 | D-62 | Staff can book and cancel in any browser, on a public page that runs on a server the lab already rents. The workstation calls the page and accepts no connection from it, and it decides every request. Decided by the owner on 2026-12-23. Until it is on that server, it runs on the workstation, for the owner's private network only. The details are Proposed. | Confirmed | 10.5, 15.9 |
 | D-63 | People sign in to the booking page with their student ID, admins included. A person who requires a code for new devices needs a code from `/browser`, which anyone may use. The page has a limit of its own for wrong student IDs. The exposure this leaves is an accepted risk, for the public server as well. Decided by the owner on 2026-12-24. | Confirmed | 10.5, 12.5 |
 | D-64 | The client updates itself when `irl` starts, on macOS, Linux and Windows. Decided by the owner on 2026-12-24. The details are Proposed: the check at each start of the full client with a limit of 4 seconds, no update while another `irl` is open, and no setting to turn it off. | Confirmed | 9.4, 12.4, 13.4 |
+| D-65 | One agent for each person: the lab's model starts no subagents. The client does not offer it OpenCode's subagent tool, and refuses an automation of it that would start one. Other models in the same client are not affected. Decided by the owner on 2026-12-27. | Confirmed | 9.2 |
 
 ## 18. Open questions
 
@@ -1650,7 +1686,7 @@ Phases 0 to 4, the engineering half of phase 5 and the booking page are built. O
 | Admin screens | The TUI screens behind `/admin`, where admins manage people, devices, bookings and settings, and see usage and hardware (section 10.2). |
 | Automatic request | A prompt that the agent sends while it works, with no new instruction from the person. It never joins the queue (S-27). |
 | Basalt | The program that runs the language model on the GPU (D-55). |
-| Booking | A reserved window on the machine that belongs to one person. |
+| Booking | A reserved window in which its owner is certain of a seat. |
 | Browser interface | OpenCode's built-in web interface, served by the client's local server. It remains present in the client and is not supported (D-37). |
 | Client | Stock OpenCode at a pinned version, with the IRL plugin, configuration and launcher, on staff laptops. Its interface is the TUI. |
 | Control service | The one custom program on the workstation that handles accounts, turns, the gateway and records. |
@@ -1658,7 +1694,7 @@ Phases 0 to 4, the engineering half of phase 5 and the booking page are built. O
 | Enrollment | The step that adds a laptop to an account. The person enters a student ID, and a one-time code where one is required, and the laptop receives a device key (section 5.2). |
 | Entry point | The component on makerspace Wi-Fi that passes port 443 to the workstation. |
 | Gateway | The part of the control service between clients and Basalt. |
-| Holder | The one person who can currently use the model. |
+| Holder | A person who has a seat and can currently use the model. |
 | Instruction | A prompt that the person submits. A person who submits one while someone else holds the machine joins the queue (S-18). |
 | Launcher | The command staff run. It starts the pinned OpenCode with the client's own folders and settings (section 9.4). |
 | Memory notes | Short notes the agent saves about how a person works, kept in a file on their laptop (section 9.2). |
@@ -1671,6 +1707,7 @@ Phases 0 to 4, the engineering half of phase 5 and the booking page are built. O
 | Queue | The people waiting for the machine, in order. |
 | Records | Counts, times and names about use. Never the content of anyone's work. |
 | Rejoin | The action a person selects, after a turn of theirs has ended, to join the queue again (S-18). The Rejoin card offers it when an agent pauses (S-27). |
+| Seat | The right of one person to use the model with one agent. Their number is a setting from 1 to 4 (S-21). |
 | Strata | The engine used before Basalt, and the project Basalt forks. The first workstation session ran on it. |
 | Student ID | The number on a person's university ID card. A person enters it to sign in, and the service stores it as a keyed hash (section 5.2). |
 | TUI | Terminal user interface. The client's interface inside a terminal window, including the terminal inside VS Code. It is the interface for staff and admins (D-37). Staff can also book on a web page (D-62). |

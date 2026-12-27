@@ -27,7 +27,7 @@ flowchart LR
 
 - **The agent runs on your own laptop.** It reads and edits your files there. The workstation never holds your code or runs your commands.
 - **One workstation runs the model.** It uses [Basalt](https://github.com/jesdga95/basalt), an inference engine built for NVIDIA Blackwell GPUs such as the RTX 5090. Basalt is a fork of [Strata](https://github.com/Niko1221/Strata), which the project used until 2026-12-08.
-- **One person uses the model at a time.** You can book time in advance, or start working when the machine is free.
+- **The model is shared by turns.** You can book time in advance, or start working when the machine is free. One person uses it at a time, unless the lab allows several people at once, up to four. Each person has one agent, which starts no subagents.
 - **You sign in once per laptop with your student ID.** You can also require a one-time code before a new device or browser is added to your account. There are no passwords.
 - **The lab's model works only on makerspace Wi-Fi.**
 - **Other models stay available.** The client keeps most of what OpenCode offers, and you can connect a Codex or Claude Code subscription of your own. Turns and bookings apply to the lab's model only.
@@ -89,7 +89,7 @@ The architecture labels every statement as Confirmed, Proposed or Open.
 **Confirmed**
 
 - The agent runs on staff laptops.
-- One person holds the machine at a time, through bookings and walk-up turns.
+- People hold the machine through bookings and walk-up turns: one at a time by default, and up to four at the same time when the lab allows it.
 - An agent left running never joins the line by itself. It resumes only on a machine that nobody else wants.
 - Access to the model is lab-only, with no campus IT changes.
 - Staff reach the workstation directly through the makerspace router, with no extra equipment, if the network test passes.

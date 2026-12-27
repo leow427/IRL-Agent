@@ -1,6 +1,6 @@
 # Four Seats
 
-- **Status:** in progress since 2026-12-27.
+- **Status:** built on 2026-12-27. The number of seats is 1 by default, and no lab uses more yet. The decisions below were made under delegation and are Proposed.
 - **Origin:** on 2026-12-27 the owner decided that up to four people may use the machine at the same time, each with exactly one agent that never starts a subagent. The owner approved this design as a direction and delegated the details. They are recorded here and in `ARCHITECTURE.md`.
 - **Measurement of the same day:** with four slots in Basalt, four people receive about 96 tokens per second each in a realistic mix of contexts from 90,000 to 390,000 tokens. The engine's memory holds four full conversations of 400,000 tokens, and not five. The engine's process ended unexpectedly once in about 330 requests, so the lab turns on more than one seat only after a separate endurance test.
 
@@ -17,9 +17,29 @@ Several people work at once, one agent each, under the rules that exist today. W
    - A booking goes to its owner's seat, then to a free seat, then to the walk-up turn that has run longest. A waiting person goes to a free seat, then to the walk-up turn that has run longest. One waiting person therefore limits one walk-up turn.
    - The other rules of section 4.2 apply to each seat. Maintenance and outages apply to all seats.
 3. **Gateway.** At most one request of each person reaches the engine at a time, and at most as many in total as there are seats, in order of arrival.
-4. **No subagents.** The lab's model is never offered OpenCode's subagent tool. Other models in the same client keep it.
+4. **No subagents.** The lab's model is never offered OpenCode's subagent tool (D-65). Other models in the same client keep it.
 5. **Display.** The status names the number of seats and every holder. The fields for a single holder remain, so a client of release 0.7.1 keeps working. The terminal, the managers' dashboard and the booking page show several holders and overlapping bookings. With one seat, their texts are unchanged.
 6. **Documents.** `ARCHITECTURE.md` and the workstation runbook describe the seats, the engine settings that belong to them, and the way back.
+
+## Decisions
+
+| ID | Decision |
+|---|---|
+| PA-495 | Bookings under way, and bookings of people who have a seat, are laid out first and on that seat. The others follow in the order of their starts. Each takes a seat that no booking has at its start: a free one, then one in its grace, then the walk-up turn that has run longest, then a booked turn. |
+| PA-496 | A walk-up turn that began after a booking's first warning was due is the one that the booking ends. It took the seat that was kept for the booking, and its holder was told so. |
+| PA-497 | Waiting people are matched to seats in the order of the queue. A person who was offered a seat keeps it. A walk-up turn whose seat a booking takes first is passed over. At the end of a booking, its holder goes on as a walk-up unless a waiting person is matched to that seat. |
+| PA-498 | The grace after a turn (S-13) occupies the seat, and its person gets no other one meanwhile. |
+| PA-499 | After the number was lowered below the number of holders, one free seat needs several turns to end. The first booking and the first waiting person therefore end or limit as many walk-up turns as that takes. |
+| PA-500 | When a turn ends and another one goes on at the same instant, the end is applied first. A booking then takes the seat of the person whom it warned. |
+| PA-501 | A person's requests, status and refusals are about one seat: their own, else one reserved for them, else one offered to them, else a free one, else the one they wait for, else the one that is expected to be free first. |
+| PA-502 | A paused agent goes on when a seat has been free with nobody waiting for 5 minutes (S-27). |
+| PA-503 | Lowering the number is refused while bookings, the ones under way included, overlap more than the new value allows. The refusal names the first such time. Raising it is always possible. |
+| PA-504 | At the gateway, a person's second request waits for the first and holds up nobody else. Lowering the number stops no running request. |
+| PA-505 | Statistics about the machine count time in which several people used it once. Hours per person count each person's own time. The dashboard says so when there are several seats. |
+| PA-506 | The new fields of the status are optional additions, and a client of release 0.7.1 ignores them. The fields for a single holder describe the seat of PA-501. |
+| PA-507 | With several seats, the texts count seats, and a refusal names no holder. An administrator who ends a turn chooses which one. With one seat, every text is unchanged. |
+| PA-508 | An automation can send its prompt to a new subagent, so the client refuses to make such an automation for the lab's model. In an automation's script it looks for the word only. A session that another model started as a subagent can still use the lab's model. The gateway treats its requests as its person's own, one at a time. |
+| PA-509 | The database allows one open turn for each person, in place of one in all. After a restart, every open turn goes on. |
 
 ## Out of scope
 

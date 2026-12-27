@@ -84,7 +84,8 @@ function cellText(cal: CalendarResponse, day: string, hour: number): string {
 /**
  * The week calendar (S-19, V-06) from `weekStartDay` (`YYYY-MM-DD`, the lab's day): a 5-column hour label and 7 day
  * columns of 10, 76 columns in all, one row per hour of the lab's clock. Each cell shows `·`, a name cut to 9 columns,
- * `you` or `maint.`, and with several seats `you +1` for an own booking beside one of another person. The cursor's cell is in brackets, which sit in the gaps beside it. A legend line ends the grid.
+ * `you` or `maint.`, and with several seats `you +1` for an own booking beside one of another person. The cursor's cell
+ * is in brackets, which sit in the gaps beside it. A legend line ends the grid.
  * In fewer than 76 columns of `width`, only the days of `shownDays` are drawn, and the legend wraps between its items.
  */
 export function weekGrid(cal: CalendarResponse, weekStartDay: string, rows: Rows, cursor: Cursor, width = GRID_WIDTH): string[] {
