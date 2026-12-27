@@ -82,6 +82,27 @@ test("one request of each person and the capacity in total run at once, in arriv
   expect(slot.waiting()).toBe(0);
 });
 
+test("a capacity that cannot be read for a moment loses no slot: the last known one counts", async () => {
+  let broken = false;
+  const slot = createUpstreamSlot(() => {
+    if (broken) throw new Error("disk I/O error");
+    return 2;
+  });
+  const { signal } = new AbortController();
+  const [a, b] = [await slot.acquire(signal, 1), await slot.acquire(signal, 2)];
+  broken = true;
+  const [c, d] = [slot.acquire(signal, 3), slot.acquire(signal, 4)];
+  expect(slot.waiting()).toBe(2);
+  a();
+  (await c)();
+  broken = false;
+  (await d)();
+  b();
+  // Every slot is back, for the same people too.
+  for (const userId of [1, 2, 3, 4]) (await slot.acquire(signal, userId))();
+  expect(slot.waiting()).toBe(0);
+});
+
 test("the engine client posts to /v1/chat/completions with only its own key", async () => {
   const fake = await startFakeEngine({ kind: "json", body: { ok: true } });
   stops.push(fake.stop);

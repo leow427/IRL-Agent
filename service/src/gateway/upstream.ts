@@ -37,9 +37,16 @@ export interface UpstreamSlot {
 export function createUpstreamSlot(capacity: () => number = () => 1): UpstreamSlot {
   const running = new Set<number>();
   let line: Array<{ userId: number; grant: () => void }> = [];
+  let seats = 1;
   const serve = () => {
+    // Read before the line is touched: a failed read here would leave a request in it that nobody waits for any more.
+    try {
+      seats = capacity();
+    } catch {
+      // The last known number counts until the next read.
+    }
     line = line.filter(({ userId, grant }) => {
-      if (running.size >= capacity() || running.has(userId)) return true;
+      if (running.size >= seats || running.has(userId)) return true;
       running.add(userId);
       grant();
       return false;
