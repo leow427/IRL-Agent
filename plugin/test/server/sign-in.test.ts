@@ -90,6 +90,7 @@ async function window(s: ReturnType<typeof service>, dataDir: string, options: R
  * clock, then lets what that started run.
  */
 async function step(s: ReturnType<typeof service>): Promise<void> {
+  await files.idle();
   s.t.clock.advance(100);
   await flush();
   await Bun.sleep(1);

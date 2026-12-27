@@ -80,6 +80,7 @@ test("concurrent writes to different keys are all kept", async () => {
   const all = Promise.all([a.set("x", 1), b.set("y", 2), a.set("z", 3)]).then(() => void (done = true));
   while (!done) {
     await until(() => done || clock.pendingTimers() > 0);
+    await files.idle();
     clock.advance(50);
   }
   await all;

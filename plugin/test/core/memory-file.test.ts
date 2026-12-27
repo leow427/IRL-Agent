@@ -48,6 +48,7 @@ test("Review Focus 3: two stores saving at once both keep their note", async () 
   // A store that meets the other's lock retries on the fake clock, so time moves on only while one waits and no file work is under way.
   while (!done) {
     await until(() => done || clock.pendingTimers() > 0);
+    await files.idle();
     if (!done) clock.advance(50);
   }
   for (const r of await all) expect(r).toHaveProperty("notes");
