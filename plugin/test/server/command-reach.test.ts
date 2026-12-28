@@ -285,7 +285,8 @@ test("an automation with a prompt asks when it is made, because its commands run
 });
 
 test("OpenCode's scratch folder needs no question, and every other folder keeps the answer of the rules", async () => {
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), "irl-plugin-")));
+  // In full: CI's temporary folder on Windows has a short name, and OpenCode and the plugin use the long one.
+  const temp = realpathSync.native(mkdtempSync(join(tmpdir(), "irl-plugin-")));
   cleanups.push(() => rmSync(temp, { recursive: true, force: true }));
   mkdirSync(join(temp, "real/opencode/newplant"), { recursive: true });
   // On macOS the temporary folder is behind a link, and OpenCode tells the model the path behind it.
