@@ -400,6 +400,10 @@ export const scenarios: Record<string, Scenario> = {
     await agent(...copy, allowedAlways);
     expect(existsSync(join(one, "copy.txt")), "the copy, once the folder is allowed");
     await agent(...shell("cat ../two/other.txt"), runs);
+    // OpenCode's scratch folder needs no question either.
+    const scratch = join(x.laptop.root, "opencode");
+    await agent("shell", { command: "touch note.txt", workdir: scratch, description: "a command of the check" }, runs);
+    expect(existsSync(join(scratch, "note.txt")), "the file in the scratch folder");
 
     // OpenCode leaves this `cd` out of the text that the shipped rules read.
     mkdirSync(join(one, ".opencode"));

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { FakeClock } from "../../../service/test/support/fake-clock";
@@ -247,4 +247,31 @@ test("an automation with a prompt asks when it is made, because its commands run
   expect(host.asked()).toEqual([
     { sessionID: "ses_1", agent: "build", action: "shell", resources: ["Later, with nobody present: Run ./sync.sh"], metadata: { unattended: true }, source: { type: "tool", messageID: "msg_1", id: "call_1" } },
   ]);
+});
+
+test("OpenCode's scratch folder needs no question, and every other folder keeps the answer of the rules", async () => {
+  const temp = realpathSync(mkdtempSync(join(tmpdir(), "irl-plugin-")));
+  cleanups.push(() => rmSync(temp, { recursive: true, force: true }));
+  mkdirSync(join(temp, "real/opencode/newplant"), { recursive: true });
+  // On macOS the temporary folder is behind a link, and OpenCode tells the model the path behind it.
+  symlinkSync(join(temp, "real"), join(temp, "link"), "junction");
+  const names = ["TMPDIR", "TEMP", "TMP"];
+  const before = names.map((name) => process.env[name]);
+  cleanups.push(() => names.forEach((name, i) => (before[i] === undefined ? delete process.env[name] : (process.env[name] = before[i]))));
+  for (const name of names) process.env[name] = join(temp, "link");
+  const { host } = await client();
+  const folder = (...parts: string[]) => join(temp, ...parts, "*").replaceAll("\\", "/");
+  const ask = { action: "external_directory", effect: "ask" } as const;
+  const scratch = folder("real/opencode/newplant");
+  for (const resources of [[folder("real/opencode")], [scratch], [folder("link/opencode/newplant")], [scratch, folder("real/opencode")]])
+    expect([resources, await host.evaluate({ ...ask, resources })]).toEqual([resources, "allow"]);
+  const root = join(temp, "real/opencode").replaceAll("\\", "/");
+  for (const pattern of [`${root}/../other/*`, `${root}/newplant/../../other/*`, `${root}/..`, `${root}/newplant/../*`])
+    expect([pattern, await host.evaluate({ ...ask, resources: [pattern] })]).toEqual([pattern, "ask"]);
+  // `*` is OpenCode's resource for a command that it cannot read.
+  for (const resources of [["*"], [folder("real")], [folder("real/opencode-old")], [folder("other")], [scratch, folder("other")]])
+    expect([resources, await host.evaluate({ ...ask, resources })]).toEqual([resources, "ask"]);
+  expect(await host.evaluate({ ...ask, effect: "deny", resources: [scratch] })).toBe("deny");
+  // The other rules still ask in that folder.
+  for (const action of ["edit", "read", "shell"]) expect([action, await host.evaluate({ action, effect: "ask", resources: [scratch] })]).toEqual([action, "ask"]);
 });
