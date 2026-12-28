@@ -302,6 +302,84 @@ test("a waiting person passes over the walk-up whose seat a booking takes first"
   expect(status(p[1]!).your_turn).toMatchObject({ ends_at: null, limit_at: new Date(at + 5 * MIN).toISOString() });
 });
 
+/** What each of these people is told of the time limit that the queue puts on their turn. */
+const limitsOf = (ids: number[]) => ids.map((id) => status(id).your_turn!.limit_at);
+const iso = (min: number) => new Date(start + min * MIN).toISOString();
+
+test("PA-497: the first in line gets the seat of a booking that ends before a walk-up's limit, and no walk-up is limited", () => {
+  seedBooking(t, p[0]!, start, start + 30 * MIN);
+  p.slice(0, 4).forEach(work);
+  t.clock.advance(25 * MIN);
+  wait(p[4]!);
+  expect(status(p[4]!).machine).toMatchObject({ phase: "booked", holder: { display_name: "Person A" }, free_at: iso(30), free_at_may_move: true });
+  expect(limitsOf(p.slice(1, 4))).toEqual([null, null, null]);
+  expect(types(p[0]!)).toContain("booking_warning");
+  t.clock.advance(5 * MIN);
+  // S-16: the holder goes on as a walk-up only while no one is waiting.
+  expect([lastEnd(p[0]!), holders()]).toEqual([{ end_reason: "booking_ended", ended_at: start + 30 * MIN }, p.slice(1, 4)]);
+  t.clock.advance(MIN);
+  expect(status(p[4]!).machine.offer?.to_you).toBe(true);
+  expect(limitsOf(p.slice(1, 4))).toEqual([null, null, null]);
+});
+
+test("PA-497: an extension moves the waiting person to the longest walk-up, whose 15 minutes began when they joined", () => {
+  const b = seedBooking(t, p[0]!, start, start + 30 * MIN);
+  p.slice(0, 4).forEach(work);
+  t.clock.advance(25 * MIN);
+  wait(p[4]!);
+  t.clock.advance(4 * MIN);
+  expect(limitsOf(p.slice(1, 4))).toEqual([null, null, null]);
+  extendBooking(t.ctx, p[0]!, b.id, start + 45 * MIN);
+  expect(limitsOf(p.slice(1, 4))).toEqual([iso(40), null, null]);
+  expect(status(p[4]!).machine).toMatchObject({ holder: { display_name: "Person B" }, free_at: iso(40) });
+  t.clock.advance(11 * MIN);
+  expect([lastEnd(p[1]!)?.end_reason, t.engine.current(p[0]!)?.kind]).toEqual(["queue_turn_over", "booked"]);
+});
+
+test("PA-497: of two waiting people the first gets the booking that ends, and the second limits a walk-up until the first leaves", () => {
+  setUp(3);
+  seedBooking(t, p[0]!, start, start + 10 * MIN);
+  p.slice(0, 3).forEach(work);
+  wait(p[3]!);
+  t.clock.advance(MIN);
+  wait(p[4]!);
+  expect([p[3]!, p[4]!].map((id) => status(id).machine.free_at)).toEqual([iso(10), iso(16)]);
+  expect(limitsOf(p.slice(1, 3))).toEqual([iso(16), null]);
+  s().leaveQueue(p[3]!);
+  expect(status(p[4]!).machine.free_at).toBe(iso(10));
+  expect(limitsOf(p.slice(1, 3))).toEqual([null, null]);
+});
+
+test("PA-497: a booking that ends gives its seat to the first in line, also when a later booking is laid on that seat", () => {
+  setUp(2);
+  seedBooking(t, p[0]!, start, start + 30 * MIN);
+  seedBooking(t, p[1]!, start, start + 60 * MIN);
+  p.slice(0, 2).forEach(work);
+  seedBooking(t, p[2]!, start + 60 * MIN, start + 120 * MIN);
+  wait(p[3]!);
+  expect(status(p[3]!).machine).toMatchObject({ holder: { display_name: "Person A" }, free_at: iso(30) });
+  t.clock.advance(30 * MIN);
+  expect(lastEnd(p[0]!)?.end_reason).toBe("booking_ended");
+});
+
+test("PA-497, S-22: an outage moves a walk-up's limit and not the end of a booking, so the booking can be the first to end", () => {
+  setUp(2);
+  seedBooking(t, p[0]!, start, start + 20 * MIN);
+  p.slice(0, 2).forEach(work);
+  wait(p[2]!);
+  expect(limitsOf([p[1]!])).toEqual([iso(15)]);
+  t.clock.advance(5 * MIN);
+  t.sharing.ledger.open("model", t.clock.now());
+  s().reconcile({ changed: true });
+  t.clock.advance(10 * MIN);
+  t.sharing.ledger.close("model", t.clock.now());
+  s().reconcile({ changed: true });
+  // The walk-up would now have until minute 25.
+  expect([limitsOf([p[1]!]), status(p[2]!).machine.free_at]).toEqual([[null], iso(20)]);
+  t.clock.advance(5 * MIN);
+  expect([lastEnd(p[0]!)?.end_reason, t.engine.current(p[1]!)?.kind]).toEqual(["booking_ended", "walk_up"]);
+});
+
 test("bookings of different people overlap up to the capacity, a person's own never", () => {
   setUp(2);
   const [from, to] = [start + 60 * MIN, start + 120 * MIN];

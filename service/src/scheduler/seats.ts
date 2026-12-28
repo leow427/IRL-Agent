@@ -71,13 +71,14 @@ export function layOut(lab: LabView): MachineView[] {
     more = 0;
   }
 
-  /** When the bookings on the seat that follow each other without a gap end, from the first one not over. */
+  /** When the bookings on the seat that follow each other without a gap end, from the one under way or the first one not over. */
   const bookedUntil = (s: Seat) => {
-    const [first, ...rest] = bookings.filter((b) => s.bookings.has(b) && b.endAt > now);
+    const [first, ...rest] = bookings.filter((b) => s.bookings.has(b) && (b.state === "active" || b.endAt > now));
     return rest.reduce((end, b) => (b.startAt === end ? b.endAt : end), first?.endAt ?? now);
   };
-  // PA-497: in the order of the queue, but people already offered a seat keep it. A walk-up whose seat a booking takes before
-  // the waiting person could have it, is passed over.
+  // PA-497: in the order of the queue, but people already offered a seat keep it. Each gets a free seat, one in its grace, or
+  // the one that is free first: a walk-up at its S-08 limit, or a seat whose bookings end, those that take a walk-up's seat
+  // before its limit included.
   more = over;
   for (const e of queue.toSorted((a, b) => Number(a.offeredAt === null) - Number(b.offeredAt === null))) {
     const own = ownSeat(e.userId) ?? seats.find((s) => [...s.bookings].some((b) => b.ownerUserId === e.userId && b.state === "scheduled" && covers(b, now)));
@@ -85,11 +86,12 @@ export function layOut(lab: LabView): MachineView[] {
       own.queue.add(e);
       continue;
     }
-    const taken = (s: Seat) => {
-      const from = s.turn ? Math.max(s.turn.startedAt, e.joinedAt) + d.queueTurnMs : now;
-      return s.turn?.kind === "booked" || [...s.bookings].some((b) => b.state === "scheduled" && b.startAt <= from && b.endAt > now);
-    };
-    const ranked = byRank(seats, (s) => [s.queue.size, ...(taken(s) ? [3, bookedUntil(s)] : [s.turn ? 2 : s.handover ? 1 : 0, 0])]);
+    const ranked = byRank(seats, (s) => {
+      // Outages move the limit (S-22), and no booking.
+      const limitAt = s.turn ? now + d.queueTurnMs - shared.elapsed(Math.max(s.turn.startedAt, e.joinedAt)) : now;
+      const booked = s.turn?.kind === "booked" || [...s.bookings].some((b) => b.state === "scheduled" && b.startAt <= limitAt && b.endAt > now);
+      return [s.queue.size, booked || s.turn ? 2 : s.handover ? 1 : 0, booked ? bookedUntil(s) : limitAt];
+    });
     for (const s of ranked.slice(0, 1 + more)) s.queue.add(e);
     more = 0;
   }
