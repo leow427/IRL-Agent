@@ -238,10 +238,11 @@ export function expectedFreeAt(v: MachineView): { at: number | null; mayMove: bo
 /**
  * PA-511: the `expectedFreeAt` that this person is told. For one who waits for the seat, it is when the seat can be theirs:
  * after the bookings of others that cover the end of the hold or follow without a gap, up to a booking of their own.
+ * With one seat the texts put this time beside the holder's name, so it stays the end of the holder's own hold.
  */
-export function freeAtFor(v: MachineView, userId: number): { at: number | null; mayMove: boolean } {
+export function freeAtFor(seats: MachineView[], v: MachineView, userId: number): { at: number | null; mayMove: boolean } {
   let { at, mayMove } = expectedFreeAt(v);
-  if (at === null || ["maintenance", "handover"].includes(phaseOf(v)) || !v.queue.some((e) => e.userId === userId)) return { at, mayMove };
+  if (seats.length === 1 || at === null || ["maintenance", "handover"].includes(phaseOf(v)) || !v.queue.some((e) => e.userId === userId)) return { at, mayMove };
   for (const b of v.bookings) {
     if (b.state !== "scheduled" || b.startAt > at) continue;
     if (b.ownerUserId === userId) break;

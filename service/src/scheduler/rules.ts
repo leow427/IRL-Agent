@@ -7,10 +7,11 @@ import type { AdmissionRule, RefusalReason } from "./types";
 export function createSharingRules(s: Scheduler): AdmissionRule[] {
   return [
     ({ now, userId }) => {
-      const v = seatFor(s.seats(now), userId);
+      const seats = s.seats(now);
+      const v = seatFor(seats, userId);
       const refuse = (reason: RefusalReason, freeAt: number | null, mayMove = false) =>
         ({ action: "refuse", code: "machine_busy", reason, freeAt, ...(mayMove && { freeAtMayMove: true }), queuePosition: s.queuePosition(userId), holderUserId: v.turn?.holderUserId ?? null }) as const;
-      const { at, mayMove } = freeAtFor(v, userId);
+      const { at, mayMove } = freeAtFor(seats, v, userId);
       switch (phaseOf(v)) {
         // S-07.
         case "free":

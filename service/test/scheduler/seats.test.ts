@@ -401,7 +401,7 @@ const lastSeat = (capacity: number, joins: number) => {
 };
 const book = (id: number, from: number, to: number) => seedBooking(t, id, start + from * MIN, start + to * MIN);
 
-for (const capacity of [4, 1]) {
+for (const capacity of [4, 2]) {
   test(`PA-511: a waiting person is told the end of the booking that takes the seat first (seats: ${capacity})`, () => {
     lastSeat(capacity, 5);
     book(p[5]!, 17, 22);
@@ -445,6 +445,12 @@ for (const capacity of [4, 1]) {
     }
   });
 }
+
+test("PA-511: with one seat the time stays the end of the holder's own hold, whose name stands beside it", () => {
+  lastSeat(1, 5);
+  book(p[5]!, 17, 22);
+  expect(told(p[4]!)).toEqual([iso(17), false]);
+});
 
 test("PA-511: a person whose own booking has begun is told its end, whatever follows", () => {
   lastSeat(1, 5);
