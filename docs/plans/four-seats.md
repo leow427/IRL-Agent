@@ -17,7 +17,7 @@ Several people work at once, one agent each, under the rules that exist today. W
    - A booking goes to its owner's seat, then to a free seat, then to the walk-up turn that has run longest. A waiting person goes to a free seat, then to the seat that is expected to be free first: that of a booking that ends, or of the walk-up turn that has run longest at its 15-minute limit. One waiting person therefore limits at most one walk-up turn.
    - The other rules of section 4.2 apply to each seat. Maintenance and outages apply to all seats.
 3. **Gateway.** At most one request of each person reaches the engine at a time, and at most as many in total as there are seats, in order of arrival.
-4. **No subagents.** The lab's model is never offered OpenCode's subagent tool (D-65). Other models in the same client keep it.
+4. **No subagents.** The lab's model is never offered OpenCode's subagent tool (D-65), and its shell commands `irl run` and `opencode run` are refused. Other models in the same client keep both.
 5. **Display.** The status names the number of seats and every holder. The fields for a single holder remain, so a client of release 0.7.1 keeps working. The terminal, the managers' dashboard and the booking page show several holders and overlapping bookings. With one seat, their texts are unchanged.
 6. **Documents.** `ARCHITECTURE.md` and the workstation runbook describe the seats, the engine settings that belong to them, and the way back.
 
@@ -41,6 +41,7 @@ Several people work at once, one agent each, under the rules that exist today. W
 | PA-508 | An automation can send its prompt to a new subagent, so the client refuses to make such an automation for the lab's model. In an automation's script it looks for the word only. A session that another model started as a subagent can still use the lab's model. The gateway treats its requests as its person's own, one at a time. |
 | PA-509 | The database allows one open turn for each person, in place of one in all. After a restart, every open turn goes on. |
 | PA-510 | A walk-up turn that a booking ends has the whole warning (S-12), with four exceptions. An extension has no lead time, so it can take the seat that was planned for the next booking shortly before it starts. The same follows from a lower number of seats, from a booking whose start an outage delayed, and from the cancellation of a later booking for which a turn was passed over (PA-495). The turn then has the warning for the time that is left. |
+| PA-511 | Amends PA-45. With several seats, for a person who waits in line, `free_at` is the time at which the seat can be theirs. When a scheduled booking of another person covers the expected end of the present hold, `free_at` is the end of that booking, or of the last booking of others that follows it without a gap, and it may then move (S-06). A booking of the waiting person ends this sequence. The status and the refusal give the same time. The grace after a turn (S-13), maintenance, the list of holders and what people outside the line are told do not change. With one seat nothing changes, because the texts put this time beside the name of the holder. Proposed on 2026-12-28 after a test with simulated users. |
 
 ## Out of scope
 

@@ -380,6 +380,86 @@ test("PA-497, S-22: an outage moves a walk-up's limit and not the end of a booki
   expect([lastEnd(p[0]!)?.end_reason, t.engine.current(p[1]!)?.kind]).toEqual(["booking_ended", "walk_up"]);
 });
 
+/** What the status and a refusal tell the person about when the seat is free, which must agree. */
+const told = (id: number) => {
+  const r = t.engine.admit(id);
+  if (r.ok) throw new Error("admitted");
+  const { free_at, free_at_may_move } = status(id).machine;
+  expect(machineBusyBody(t.ctx, r).details).toMatchObject({ free_at, free_at_may_move });
+  return [free_at, free_at_may_move];
+};
+/** Person D is a walk-up on the last seat, every other seat is booked for an hour, and person E waits from minute `joins`. */
+const lastSeat = (capacity: number, joins: number) => {
+  setUp(capacity);
+  for (const id of p.slice(0, capacity - 1)) {
+    seedBooking(t, id, start, start + 60 * MIN);
+    work(id);
+  }
+  work(p[3]!);
+  t.clock.advance(joins * MIN);
+  wait(p[4]!);
+};
+const book = (id: number, from: number, to: number) => seedBooking(t, id, start + from * MIN, start + to * MIN);
+
+for (const capacity of [4, 2]) {
+  test(`PA-511: a waiting person is told the end of the booking that takes the seat first (seats: ${capacity})`, () => {
+    lastSeat(capacity, 5);
+    book(p[5]!, 17, 22);
+    expect(told(p[4]!)).toEqual([iso(22), true]);
+    // The list keeps the end of the walk-up's own hold, and a person who is not in line is told that too.
+    expect(status(p[4]!).machine.holders!.find((h) => h.display_name === "Person D")).toMatchObject({ free_at: iso(17), free_at_may_move: false });
+    expect(told(p[6]!)).toEqual([iso(17), false]);
+    // The grace tells its own end, as for everyone (owner decision). While the seat is reserved and once the booking is
+    // under way, the time is the booking's end again.
+    t.clock.advance(12 * MIN);
+    expect([status(p[4]!).machine.phase, told(p[4]!)]).toEqual(["handover", [iso(18), false]]);
+    t.clock.advance(MIN);
+    expect([status(p[4]!).machine.phase, told(p[4]!)]).toEqual(["reserved", [iso(22), true]]);
+    work(p[5]!);
+    expect([status(p[4]!).machine.phase, told(p[4]!)]).toEqual(["booked", [iso(22), true]]);
+  });
+
+  test(`PA-511: bookings of others that follow without a gap count, up to one of the person's own (seats: ${capacity})`, () => {
+    lastSeat(capacity, 5);
+    book(p[5]!, 17, 22);
+    book(p[6]!, 22, 30);
+    book(p[5]!, 31, 40);
+    expect(told(p[4]!)).toEqual([iso(30), true]);
+    lastSeat(capacity, 5);
+    book(p[5]!, 17, 22);
+    book(p[4]!, 22, 30);
+    book(p[6]!, 30, 40);
+    expect(told(p[4]!)).toEqual([iso(22), true]);
+  });
+
+  test(`PA-511: a booking of the person's own, or one after the walk-up's limit, changes nothing (seats: ${capacity})`, () => {
+    lastSeat(capacity, 5);
+    book(p[4]!, 17, 22);
+    book(p[5]!, 22, 30);
+    expect(told(p[4]!)).toEqual([iso(17), false]);
+    // The seat is free at minute 15, whether the booking starts long after that or shortly.
+    for (const from of [45, 17]) {
+      lastSeat(capacity, 0);
+      book(p[5]!, from, from + 5);
+      expect(told(p[4]!)).toEqual([iso(15), true]);
+    }
+  });
+}
+
+test("PA-511: with one seat the time stays the end of the holder's own hold, whose name stands beside it", () => {
+  lastSeat(1, 5);
+  book(p[5]!, 17, 22);
+  expect(told(p[4]!)).toEqual([iso(17), false]);
+});
+
+test("PA-511: a person whose own booking has begun is told its end, whatever follows", () => {
+  lastSeat(1, 5);
+  book(p[4]!, 17, 22);
+  book(p[5]!, 22, 30);
+  t.clock.advance(13 * MIN);
+  expect(status(p[4]!).machine).toMatchObject({ phase: "reserved", reserved: { yours: true }, free_at: iso(22) });
+});
+
 test("bookings of different people overlap up to the capacity, a person's own never", () => {
   setUp(2);
   const [from, to] = [start + 60 * MIN, start + 120 * MIN];
