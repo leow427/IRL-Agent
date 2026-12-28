@@ -25,7 +25,9 @@ async function client() {
   };
   const automate = (action: unknown) =>
     host.fireTool("execute.before", { tool: "automation.create", input: { name: "n", action }, codemode: true, sessionID: "ses_root", agent: "build", messageID: "msg_1", id: "call_1" });
-  return { host, offered, automate };
+  const shell = (command: string) =>
+    host.fireTool("execute.before", { tool: "shell", input: { command }, codemode: false, sessionID: "ses_root", agent: "build", messageID: "msg_1", id: "call_1" });
+  return { host, offered, automate, shell };
 }
 
 test("D-65: the lab's model is offered no subagent tool, and another model keeps it", async () => {
@@ -52,4 +54,15 @@ test("D-65: the lab's model makes no automation that starts a subagent, and anot
   // The session goes on with another model.
   await offered(OTHER);
   for (const action of actions) await automate(action);
+});
+
+test("D-65: the lab's model starts no second agent through the shell, and another model may", async () => {
+  const { host, offered, shell } = await client();
+  await offered(IRL);
+  for (const command of ['irl run "x"', "opencode -m a/b run x"]) await expect(shell(command)).rejects.toThrow("no subagents");
+  await shell("opencode --version");
+  // The session goes on with another model.
+  await offered(OTHER);
+  await shell('irl run "x"');
+  expect(host.asked()).toEqual([]);
 });

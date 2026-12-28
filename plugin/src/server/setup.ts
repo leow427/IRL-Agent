@@ -812,7 +812,7 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         // Owner decision of 2026-12-24: commands run without a question inside the project. What OpenCode does not see
         // gets OpenCode's own question first, with its "Allow always". A refusal is thrown on and stops the call.
         if (tool === "shell" && typeof input.command === "string") {
-          const { folders, opencode } = await commandReach(
+          const { folders, opencode, startsAgent } = await commandReach(
             { command: input.command, workdir: typeof input.workdir === "string" ? input.workdir : undefined },
             {
               directory: ctx.location.directory,
@@ -823,6 +823,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
               look: (path) => stat(path).then((s) => (s.isDirectory() ? "folder" : "file"), () => null),
             },
           );
+          if (startsAgent && onLab.has(event.sessionID))
+            throw new Error("The lab's model works alone and starts no subagents. Do the work yourself, one step after the other.");
           if (opencode.length > 0) await ask({ action: "shell", resources: opencode, save: opencode });
           if (folders.length > 0) await ask({ action: "external_directory", resources: folders, save: folders });
           return;

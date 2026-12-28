@@ -17,6 +17,8 @@ export interface Reach {
   folders: string[];
   /** What the shipped rule `*.opencode*` must see and the text that OpenCode matches does not hold, in a form it matches. */
   opencode: string[];
+  /** It runs `irl run` or `opencode run`, which starts another agent (D-65). */
+  startsAgent: boolean;
 }
 
 interface Word {
@@ -41,7 +43,8 @@ const BODY = "\0";
 const SHELL = /(?:^|[\\/])(?:(?:ba|z|da)?sh|pwsh|powershell|cmd)(?:\.exe)?$/i;
 const CHANGES_FOLDER = /^(?:cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)$/i;
 /** What can stand before the name of a command: a keyword, or a variable for it. */
-const BEFORE_NAME = /^(?:if|elif|then|else|while|until|do|!|time|command|builtin|\w+=.*)$/s;
+const BEFORE_NAME = /^(?:if|elif|then|else|while|until|do|!|time|nohup|command|builtin|\w+=.*)$/s;
+const AGENT = /(?:^|[\\/])(?:irl|opencode)(?:\.(?:exe|cmd))?$/i;
 /** The ones whose target OpenCode reads (core/src/shell/parse.ts). */
 const OPENCODE_READS = /^(?:cd|chdir|pushd|set-location|push-location)$/i;
 const OPENCODE = /(?<![\w.-])\.opencode(?![\w.-])/i;
@@ -60,6 +63,7 @@ export async function commandReach(input: { command: string; workdir?: string },
   const windows = rules.sep === "\\";
   const folders = new Set<string>();
   const opencode = new Set<string>();
+  let startsAgent = false;
   const ruleSeesOpencode = (windows ? input.command.toLowerCase() : input.command).includes(".opencode");
 
   const variable = (text: string, index: number): { raw: string; value: string } | null => {
@@ -188,6 +192,8 @@ export async function commandReach(input: { command: string; workdir?: string },
     /** Whether OpenCode reads the target of this change of folder. */
     let opencodeReads = false;
     let timed = false;
+    /** The word before, while the subcommand of `irl` or `opencode` has not come yet. */
+    let beforeSubcommand: string | null = null;
     const move = (path: string) => {
       previous = base;
       base = enter(path, hidden);
@@ -204,6 +210,7 @@ export async function commandReach(input: { command: string; workdir?: string },
         if (word === ")") base = outer.pop() ?? base;
         state = "start";
         timed = false;
+        beforeSubcommand = null;
         continue;
       }
       if (word.startsWith(BODY)) {
@@ -222,8 +229,14 @@ export async function commandReach(input: { command: string; workdir?: string },
         continue;
       }
       if (word === "time") timed = true;
+      if (beforeSubcommand !== null) {
+        if (word === "run") startsAgent = true;
+        // A word after a flag can be the value of that flag.
+        beforeSubcommand = word.startsWith("-") || beforeSubcommand.startsWith("-") ? word : null;
+      }
       if (state === "start" && !BEFORE_NAME.test(word)) {
         state = "named";
+        if (AGENT.test(word)) beforeSubcommand = word;
         if (CHANGES_FOLDER.test(word)) {
           opencodeReads = OPENCODE_READS.test(word) && !timed;
           if (/^push/i.test(word)) pushed.push(base);
@@ -254,5 +267,5 @@ export async function commandReach(input: { command: string; workdir?: string },
   const workdir = input.workdir ?? "";
   const first = enter(locate(workdir, at.directory) ?? rules.resolve(at.directory, workdir), false);
   await read(input.command, first, false);
-  return { folders: [...folders], opencode: [...opencode] };
+  return { folders: [...folders], opencode: [...opencode], startsAgent };
 }

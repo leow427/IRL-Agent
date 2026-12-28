@@ -170,6 +170,41 @@ test("a command in .opencode, or one that names it in a form the shipped rule do
   expect((await reach(windows as unknown as typeof laptop)("ni .OpenCode\\a.js")).opencode).toEqual([]);
 });
 
+test("D-65: a command that starts a second agent is told by its words", async () => {
+  const starts = async (at: unknown, command: string) => (await reach(at as typeof laptop)(command)).startsAgent;
+  for (const command of [
+    'irl run "x"',
+    "cd sub && opencode run x",
+    "opencode -m a/b run x",
+    "opencode --print-logs --model=a/b run x",
+    "FOO=1 irl run x",
+    "nohup opencode run x &",
+    "(irl run a & irl run b)",
+    "/usr/local/bin/opencode run x",
+    "bash -c 'cd a && irl run x'",
+    'echo "$(irl run x)"',
+    "bash <<E\nirl run x\nE",
+  ])
+    expect([command, await starts(laptop, command)]).toEqual([command, true]);
+  for (const command of ["C:\\irl\\bin\\irl.exe run x", '& "C:\\P Q\\irl.cmd" run x', "OpenCode.exe run x"])
+    expect([command, await starts(windows, command)]).toEqual([command, true]);
+  for (const command of [
+    'grep -rn "opencode run" docs',
+    'git commit -m "describe opencode run"',
+    "echo irl run",
+    "bun run irl",
+    "npm run opencode",
+    "opencode --version",
+    "irl --help",
+    "cat run",
+    "opencode; time run",
+    "opencode mcp add run",
+    "my-irl run x",
+    "cat > a.sh <<E\nirl run x\nE",
+  ])
+    expect([command, await starts(laptop, command)]).toEqual([command, false]);
+});
+
 async function client() {
   const work = realpathSync(mkdtempSync(join(tmpdir(), "irl-plugin-")));
   cleanups.push(() => rmSync(work, { recursive: true, force: true }));

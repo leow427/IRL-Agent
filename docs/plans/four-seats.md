@@ -17,7 +17,7 @@ Several people work at once, one agent each, under the rules that exist today. W
    - A booking goes to its owner's seat, then to a free seat, then to the walk-up turn that has run longest. A waiting person goes to a free seat, then to the seat that is expected to be free first: that of a booking that ends, or of the walk-up turn that has run longest at its 15-minute limit. One waiting person therefore limits at most one walk-up turn.
    - The other rules of section 4.2 apply to each seat. Maintenance and outages apply to all seats.
 3. **Gateway.** At most one request of each person reaches the engine at a time, and at most as many in total as there are seats, in order of arrival.
-4. **No subagents.** The lab's model is never offered OpenCode's subagent tool (D-65). Other models in the same client keep it.
+4. **No subagents.** The lab's model is never offered OpenCode's subagent tool (D-65), and its shell commands `irl run` and `opencode run` are refused. Other models in the same client keep both.
 5. **Display.** The status names the number of seats and every holder. The fields for a single holder remain, so a client of release 0.7.1 keeps working. The terminal, the managers' dashboard and the booking page show several holders and overlapping bookings. With one seat, their texts are unchanged.
 6. **Documents.** `ARCHITECTURE.md` and the workstation runbook describe the seats, the engine settings that belong to them, and the way back.
 
