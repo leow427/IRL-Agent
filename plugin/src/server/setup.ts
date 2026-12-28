@@ -702,6 +702,10 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       const roots = [...own, ...scratch];
       return [...new Set([...roots, ...(await Promise.all(roots.map((root) => realpath(root).catch(() => root))))])];
     };
+    // OpenCode creates this folder before it loads a plugin, and tells the model that it is approved.
+    const scratch = join(tmpdir(), "opencode");
+    const scratchPaths = [scratch, await realpath(scratch).catch(() => scratch)].map((path) => `${path.replaceAll("\\", "/")}/`);
+    const inScratch = (pattern: string) => scratchPaths.some((path) => pattern.startsWith(path)) && !pattern.split(/[\\/]/).includes("..");
     /** The sessions whose last model call went to the lab, because a tool call names no provider. */
     const onLab = new Set<string>();
     const hooks = await Promise.all([
@@ -789,6 +793,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       // `execute` when its script needs no other approval. The rule that lets commands run must not answer for the person.
       ctx.permission.hook("evaluate", (event) => {
         if (["shell", "execute"].includes(event.action) && event.metadata?.unattended === true && event.effect === "allow") event.effect = "ask";
+        // The shipped rule for folders outside the project also covers the scratch folder.
+        if (event.action === "external_directory" && event.effect === "ask" && event.resources.every(inScratch)) event.effect = "allow";
         // `fetch` in a script has the permission of the webfetch tool, which only reads and names no method. OpenCode
         // gives the method in capitals.
         if (event.action === "webfetch" && event.effect === "allow" && !["GET", "HEAD"].includes(String(event.metadata?.method ?? "GET"))) event.effect = "ask";
