@@ -235,6 +235,21 @@ export function expectedFreeAt(v: MachineView): { at: number | null; mayMove: bo
   }
 }
 
+/**
+ * PA-511: the `expectedFreeAt` that this person is told. For one who waits for the seat, it is when the seat can be theirs:
+ * after the bookings of others that cover the end of the hold or follow without a gap, up to a booking of their own.
+ */
+export function freeAtFor(v: MachineView, userId: number): { at: number | null; mayMove: boolean } {
+  let { at, mayMove } = expectedFreeAt(v);
+  if (at === null || ["maintenance", "handover"].includes(phaseOf(v)) || !v.queue.some((e) => e.userId === userId)) return { at, mayMove };
+  for (const b of v.bookings) {
+    if (b.state !== "scheduled" || b.startAt > at) continue;
+    if (b.ownerUserId === userId) break;
+    if (b.endAt > at) [at, mayMove] = [b.endAt, true];
+  }
+  return { at, mayMove };
+}
+
 /** PA-47: while a turn is open, a booking whose whole window passed unstarted (after downtime) closes at once. */
 const closePassed = (v: MachineView): MachineAction | null => {
   const passed = v.bookings.find((b) => b.state === "scheduled" && b.endAt <= v.now);

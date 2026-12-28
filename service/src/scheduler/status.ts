@@ -3,7 +3,7 @@ import { sharingOf, type ServiceContext } from "../context";
 import { unreadAlerts } from "../ops/alerts";
 import type { Settings } from "../settings";
 import { getUser } from "../identity/users";
-import { deadlines, expectedFreeAt, reservedBooking, stillHere } from "./machine";
+import { deadlines, expectedFreeAt, freeAtFor, reservedBooking, stillHere } from "./machine";
 import { layOut, seatFor } from "./seats";
 import type { TurnKind } from "./types";
 
@@ -40,7 +40,7 @@ export function buildStatus(ctx: ServiceContext, userId: number): StatusResponse
   };
   const turn = v.turn;
   const mine = turn?.holderUserId === userId ? turn : null;
-  const free = expectedFreeAt(v);
+  const free = freeAtFor(v, userId);
   const place = lab.queue.findIndex((q) => q.userId === userId);
   const offer = v.queue.find((q) => q.offeredAt !== null);
   const reserved = dl.phase === "reserved" ? reservedBooking(v) : null;

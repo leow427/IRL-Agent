@@ -1,4 +1,4 @@
-import { expectedFreeAt, phaseOf, reservedBooking } from "./machine";
+import { freeAtFor, phaseOf, reservedBooking } from "./machine";
 import type { Scheduler } from "./scheduler";
 import { seatFor } from "./seats";
 import type { AdmissionRule, RefusalReason } from "./types";
@@ -10,7 +10,7 @@ export function createSharingRules(s: Scheduler): AdmissionRule[] {
       const v = seatFor(s.seats(now), userId);
       const refuse = (reason: RefusalReason, freeAt: number | null, mayMove = false) =>
         ({ action: "refuse", code: "machine_busy", reason, freeAt, ...(mayMove && { freeAtMayMove: true }), queuePosition: s.queuePosition(userId), holderUserId: v.turn?.holderUserId ?? null }) as const;
-      const { at, mayMove } = expectedFreeAt(v);
+      const { at, mayMove } = freeAtFor(v, userId);
       switch (phaseOf(v)) {
         // S-07.
         case "free":
