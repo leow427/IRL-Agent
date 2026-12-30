@@ -2,7 +2,7 @@
 
 - **Dates:** 2026-12-27, 2026-12-28 and 2026-12-30. All times are in UTC.
 - **Purpose:** the test V-28 of `ARCHITECTURE.md`, and a trial of the rules for several seats (section 4.8) with the real client and the real engine.
-- **Result:** V-28 passed. Four people can work at the same time. The trial found four faults, which are corrected in release 0.8.0.
+- **Result:** V-28 passed. Four people can work at the same time. The trial found four faults, which are corrected in release 0.8.0. The virtual laptops showed two more, which are corrected after it (PA-512 and PA-513).
 - **State of the lab:** unchanged. The service of the lab was not used for these tests, and it still has one seat. After each test the engine received its original configuration again. The hash of the file, the start command, the health of the engine and of the service, and one reply were checked each time.
 
 ## Setup
@@ -95,11 +95,39 @@ Four virtual machines with Ubuntu 24.04 stood in for laptops, each with one proc
 | A laptop loses its power during a reply | After the restart, `irl -c` opened the conversation. The seat and the files were kept. The reply that was running was lost, and the next question was answered. |
 | One seat, four people | One worked and three waited in the right order. When the first ended the turn, the waiting request of the next person ran by itself. |
 
-One thing was noticed: while OpenCode shows `Finishing startup…`, it ignores the Enter key. The typed text stays in the input, and Enter sends it a moment later. This was seen on a slow hard disk and comes from OpenCode.
+One fault was noticed: while OpenCode shows `Finishing startup…` on a slow hard disk, it ignores the Enter key, and the typed text stays in the input. A closer look showed a worse case. For a moment, OpenCode knows only its own free model `Big Pickle`, and an Enter then sends the prompt to that provider. Both are corrected by PA-512 (`ARCHITECTURE.md`, section 9): the client keeps the prompt until the lab's model is there.
 
 The virtual machines and the test service were deleted afterwards, and the engine received its original configuration again.
 
+## Trial with a virtual Windows laptop
+
+2026-12-30 16:30 to 17:40, with release 0.8.0 as installed on the workstation.
+
+One virtual machine with Windows 11 Enterprise (evaluation copy, version 26H2, OpenSSH 9.5, Windows PowerShell 5.1) ran on the same Ubuntu server, on a hard disk. The client ran in Windows Terminal. The installation and the updates used the lab's real address. Everything after the sign-in used a test service from the program of the installed release, with its own port, its own empty database and made-up people.
+
+| Check | Result |
+|---|---|
+| First installation with the documented command | Passed in about three minutes. No warning from SmartScreen or Defender. `irl` was found in a new terminal. |
+| Start of `irl` | About two and a half minutes at the very first start, more than three minutes directly after Windows had started, and 8 to 23 seconds otherwise. The hard disk of the server was the limit. |
+| Sign-in, notice and greeting | Passed. |
+| Coding task: a PowerShell module with tests and an umlaut in the data | The agent used PowerShell, found and corrected a fault of its own, and all 17 checks of its test passed. |
+| The laptop sleeps for 35 seconds during a reply | The reply continued to its end. |
+| The laptop loses the network for 19 seconds during a reply | The reply continued to its end. |
+| The laptop loses its power during a reply | After the restart, `irl -c` opened the conversation. The reply that was running was lost, and the next question was answered. |
+| Automatic update from 0.7.1 to 0.8.0 | Passed. The old files came from a relay on the server, and the new ones from the lab's real address. |
+| Ctrl+C during the update | Windows asks `Terminate batch job (Y/N)?`. `N` opened the installed 0.7.1, and the next start installed 0.8.0. |
+| `irl run` while somebody else has the machine | **Failed with 0.8.0.** The request waited in line, but the window stayed empty. Corrected, see below. |
+| Ctrl+C while `irl run` waits | The person left the line, and the window took commands again after `Y` and after `N`. |
+| `irl run "…" > reply.txt` | Only the reply was in the file. |
+| Enter before the lab's model is there, with a plugin that delays the start by ten seconds | **Failed with 0.8.0.** The prompt went to `Big Pickle`. The test had blocked all outside addresses, so nothing left the machine. With the correction (PA-512), the prompt went to the lab's model. |
+
+**The empty window of `irl run`.** The plugin wrote its line to the console of its own process. On Windows, OpenCode gives that process a hidden console, so nobody saw the line. A short helper process now writes it in the console of `irl run` (PA-513). In the same virtual machine, the window then showed `IRL · in use by Test Admin until 11:20 AM or later · you're 1st in line`, and after it the reply with correct umlauts. A test for this runs on Windows in the continuous integration.
+
+Both corrections were tested by copying the changed files into the installed client. They reach laptops with the next release.
+
 ## Not tested
 
-- Windows laptops with the real client, and the makerspace network.
+- The makerspace network.
+- Windows on a real laptop or on an ARM processor, the VS Code extension on Windows, and Windows with an OpenSSH older than 8.1.
+- On Windows, an early Enter after a change to another folder. This was tested on macOS only.
 - Four long replies at the same time through the control service for longer than a few minutes, or with contexts above 135,000 tokens. The endurance test did not use the service.

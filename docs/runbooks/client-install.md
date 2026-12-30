@@ -58,7 +58,7 @@ The client lies in `~/.irl-agent`, or in `%LOCALAPPDATA%\irl-agent` on Windows.
 
 **A laptop on release 0.6.2 or older needs one last update by hand.** Close `irl` and run `irl-update` once, as described below. Later releases update by themselves.
 
-- During an update, `irl` shows `Updating IRL Agent to <version>. Press Ctrl+C to skip it this time.` The download can take a minute or longer. After Ctrl+C the installed version opens, and the next start tries again. On Windows, the command prompt may ask `Terminate batch job (Y/N)?` first. `N` should then open the installed version, which has not been tried yet. If it does not open, run `irl` again.
+- During an update, `irl` shows `Updating IRL Agent to <version>. Press Ctrl+C to skip it this time.` The download can take a minute or longer. After Ctrl+C the installed version opens, and the next start tries again. On Windows, the command prompt asks `Terminate batch job (Y/N)?` first. `N` opens the installed version, and `Y` returns to the prompt.
 - While another `irl` is open on the laptop, nothing is installed. Close every `irl`, also those in VS Code, and start it again.
 - Commands such as `irl run` and `irl mini` never update.
 - If the service does not answer, or the network is too slow for the check, the installed version opens after 4 seconds at most, without a message.

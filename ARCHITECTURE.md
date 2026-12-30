@@ -318,7 +318,7 @@ Turn state is kept in the database. The service also writes a heartbeat every 5 
 
 ### 4.6 Status display
 
-The status appears in the bottom row of the TUI, at full width. Inside VS Code the row belongs to the same TUI (section 9.5). `irl run`, which has no TUI, prints a line while its request waits in the queue, and a new one when its place changes. It has no Rejoin card, so a request that would pause is cancelled with a message instead. The most common lines are these.
+The status appears in the bottom row of the TUI, at full width. Inside VS Code the row belongs to the same TUI (section 9.5). `irl run`, which has no TUI, prints a line while its request waits in the queue, and a new one when its place changes. On Windows, OpenCode gives its server process a hidden console of its own, so a short helper process writes the line in the console of `irl run` (PA-513, Proposed). It has no Rejoin card, so a request that would pause is cancelled with a message instead. The most common lines are these.
 
 ```
 IRL · free · nothing booked until 2:00 PM
@@ -1519,7 +1519,7 @@ Each test is small. Together they remove the largest unknowns before the work th
 | V-16 | The web page half passed. The probe from a second device is still to do, because none was available. |
 | V-21 | Passed in the phase 5 run. In phase 3 the status line, one card and the screens were seen, but `/calendar` was unreadable in a side pane (F-2, fixed since). |
 | V-22 | Met for Anthropic, not established for OpenAI (section 9.8). |
-| V-11 | Run on macOS only, with a test release and, over https, with release 0.5.0. On Linux, the first installation and the automatic update passed on virtual machines on 2026-12-30, with releases 0.7.1 and 0.8.0 (`docs/results/four-seats-tests.md`). Windows laptops are still to do. |
+| V-11 | Run on macOS only, with a test release and, over https, with release 0.5.0. On Linux and on Windows 11, the first installation and the automatic update passed on virtual machines on 2026-12-30, with releases 0.7.1 and 0.8.0 (`docs/results/four-seats-tests.md`). A real Windows laptop and Windows on an ARM processor are still to do. |
 | V-13 | Not finished. The week started on 2026-12-21, was interrupted by the installations of releases 0.5.0, 0.6.0, 0.6.1, 0.6.2, 0.7.0, 0.7.1 and 0.8.0, and is to be started again. The owner decides when. |
 | V-27 | Partly answered. The acceptance runs showed that `/v1/*` refuses a request without the key, what `/v1/models` answers during a load, and how long a load takes. The settings were read on 2026-12-24 on Basalt 0.11.0: `max-running` is 1, `fit-max-tokens` is on, the disk tier is off and there is no totals file (`docs/results/release-0.6.0-install.md`). Still open are the other routes without the key, the fetching of remote links, which Basalt's documentation describes for requests from the same machine, `answer-room`, the content of the engine log on 0.11.0, and outbound connections. None was seen in one look, which is not a watch over time. |
 | V-28 | Passed on 2026-12-28 on Basalt 0.11.0 with Muse Glimmer 1.5 (`four-seats-tests.md`). |
