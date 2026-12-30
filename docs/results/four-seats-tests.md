@@ -1,0 +1,82 @@
+# Tests with four seats
+
+- **Dates:** 2026-12-27 and 2026-12-28. All times are in UTC.
+- **Purpose:** the test V-28 of `ARCHITECTURE.md`, and a trial of the rules for several seats (section 4.8) with the real client and the real engine.
+- **Result:** V-28 passed. Four people can work at the same time. The trial found four faults, which are corrected in release 0.8.0.
+- **State of the lab:** unchanged. The service of the lab was not used for these tests, and it still has one seat. After each test the engine received its original configuration again. The hash of the file, the start command, the health of the engine and of the service, and one reply were checked each time.
+
+## Setup
+
+Basalt 0.11.0 with Muse Glimmer 1.5 (30B) on the workstation's RTX 5090, with the settings for four seats of section 7.1: `max-running` 4, `conversation-cache-mib` 16384 and `kv` `int8`.
+
+The endurance test sent its requests directly to the engine. The other two tests used a separate control service on the workstation, with its own port, its own empty database and made-up people, and one client on a Mac for each person.
+
+## Endurance test (V-28)
+
+2026-12-27 16:43 to 2026-12-28 02:44. Four conversations ran at the same time without a break. New ones began throughout.
+
+| | First hour: replies cut at 900 tokens | Nine hours: the client's own limit |
+|---|---|---|
+| Requests | 1,242 | 8,394 |
+| Requests with pictures | 0 | 2,251 |
+| Ends of the engine's process | 0 | 0 |
+| Failed requests | 0 | 0 |
+| Context, median and largest | 98,000 and 280,000 tokens | 187,000 and 415,000 tokens |
+| Tokens per second for each person, over all replies | 67 | 87 |
+| Tokens per second, median of the replies | 108 | 113 |
+| Replies below 40 tokens per second | 11.0% | 2.7% |
+| Wait for the first token of a further request, median and 95th percentile | 0.4 s and 13.2 s | 0.6 s and 2.9 s |
+
+The first hour was made to repeat the end of the engine's process that was seen once in the measurement of 2026-12-27. It did not happen again, and its cause is not known.
+
+About 1 in 80 further requests of the nine hours waited longer than 30 seconds, and the longest wait was 211 seconds. This happens while the engine reads another person's long conversation from its beginning. No setting of the engine prevents it.
+
+The speed over all replies, 87 tokens per second, is near the 96 of the first measurement, as V-28 requires.
+
+## Trial with simulated staff
+
+2026-12-28 02:50 to 03:25. Four agents acted as staff members with tasks of their own: a correction and a new function in a Python tool, a page built from a picture, questions and a change in a large code base, and a new command-line tool. A fifth person asked for a seat while all four were taken.
+
+| Person | Replies | Tokens per second | Largest context |
+|---|---|---|---|
+| A | 159 | 211 | 139,000 |
+| B | 118 | 205 | 158,000 |
+| C | 77 | 153 | 221,000 |
+| D | 153 | 224 | 255,000 |
+
+No reply failed because of the service or the engine. The first token came after 0.3 seconds at the median and 1.6 seconds at the 95th percentile. Four replies ran at the same moment in only 3% of the busy time, with about 135 tokens per second each. The endurance test is therefore the measure for full use.
+
+| Case | What happened |
+|---|---|
+| A fifth person waits | Only the person who had worked longest received the 15-minute limit. The waiting person's request then ran by itself. The person whose turn ended joined the line again and continued without a loss. |
+| A booking starts while every seat is taken | One walk-up turn was warned and ended. The others were not affected. |
+| Two requests of one person | The second waited for the first. Nobody else waited. |
+| The network fails for 12 seconds during a reply | The reply continued by itself. The engine read the conversation again, which took 18.8 seconds. |
+| The client is killed | After it was opened again, the person still had the seat and the conversation. |
+| The service is killed with four open turns and three running replies | It was back after about 5 seconds. Every turn was kept, and the three replies were completed. |
+| The number of seats is lowered from 4 to 2 | Nobody lost a turn at once. Two people received a time limit. |
+
+### Faults that were found
+
+| Fault | Correction |
+|---|---|
+| A waiting person could be passed over when a booking ended. | Pull request 31, PA-497 |
+| The client asked for permission to use OpenCode's own folder for temporary files. | Pull request 32 |
+| The lab's model could start a second agent with `irl run` or `opencode run` in the shell. | Pull request 33, D-65. This is a guard against mistakes: a script can still start one. |
+| A person in line was told the start of somebody else's booking as the time of their seat. | Pull request 33, PA-511 |
+
+## Check of the corrections on the real engine
+
+2026-12-28 09:19 to 09:30, with the service and the client built from commit `1ab121b`.
+
+| Check | Result |
+|---|---|
+| OpenCode's folder for temporary files | No question for a command that starts there, for `cd`, and for writing and reading a file, also when the folder is reached through a link. Another folder outside the project was asked about in each of these ways. |
+| `irl run` and `opencode run` by the lab's model | Both were refused with `The lab's model works alone and starts no subagents. Do the work yourself, one step after the other.` Both agents then did the task themselves. No second session was created. |
+| The time told in line, four seats | The person in line was told the end of the other person's booking from the first moment. It did not change when the booking started, and the seat was theirs at that time. |
+| The time told in line, one seat | Unchanged. The time belongs to the holder who is named. |
+
+## Not tested
+
+- Windows laptops with the real client, and the makerspace network.
+- Four long replies at the same time through the control service for longer than a few minutes. The endurance test did not use the service.

@@ -198,7 +198,7 @@ Expected: a file `irl-agent_<date>.out.log` that holds a `service.started` line,
 
 ## Part 4: Allow several people at once, and go back to one
 
-By default the machine has one seat: one person uses it at a time. The setting `People who can hold it at once` allows up to four (S-21, sections 4.8 and 7.1 of `ARCHITECTURE.md`). **It needs the owner's approval and the test V-28,** and a release later than 0.7.1.
+By default the machine has one seat: one person uses it at a time. The setting `People who can hold it at once` allows up to four (S-21, sections 4.8 and 7.1 of `ARCHITECTURE.md`). **It needs the owner's approval,** and release 0.8.0 or later. The test V-28, which must come first, passed on 2026-12-28 (`docs/results/four-seats-tests.md`).
 
 The setting and three settings of Basalt belong together. **When the number is raised, Basalt is changed first.** With more seats than Basalt has slots, people who have a seat wait for each other. The other way round does no harm: a Basalt with four slots serves one seat as well.
 
