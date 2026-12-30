@@ -1,6 +1,6 @@
 # Four Seats
 
-- **Status:** built on 2026-12-27. The number of seats is 1 by default, and no lab uses more yet. The decisions below were made under delegation and are Proposed.
+- **Status:** built on 2026-12-27, and part of release 0.8.0. The number of seats is 1 by default, and no lab uses more yet. Tested with four seats on 2026-12-27 and 2026-12-28 (`docs/results/four-seats-tests.md`). The decisions below were made under delegation and are Proposed.
 - **Origin:** on 2026-12-27 the owner decided that up to four people may use the machine at the same time, each with exactly one agent that never starts a subagent. The owner approved this design as a direction and delegated the details. They are recorded here and in `ARCHITECTURE.md`.
 - **Measurement of the same day:** with four slots in Basalt, four people receive about 96 tokens per second each in a realistic mix of contexts from 90,000 to 390,000 tokens. The engine's memory holds four full conversations of 400,000 tokens, and not five. The engine's process ended unexpectedly once in about 330 requests, so the lab turns on more than one seat only after a separate endurance test.
 

@@ -373,7 +373,7 @@ The card from S-09 appears as follows in the TUI.
 
 ### 4.8 Several seats
 
-The owner decided on 2026-12-27 that up to four people may use the machine at the same time. The rules of section 4.2 then apply to each seat: where a rule speaks of the machine being free, held or offered, it means a seat. The additions below are Proposed, and their details are in `docs/plans/four-seats.md` (PA-495 to PA-510).
+The owner decided on 2026-12-27 that up to four people may use the machine at the same time. The rules of section 4.2 then apply to each seat: where a rule speaks of the machine being free, held or offered, it means a seat. The additions below are Proposed, and their details are in `docs/plans/four-seats.md` (PA-495 to PA-511).
 
 - **No seat has a number.** The service lays the open turns, the bookings and the waiting people over the seats again at every decision, and applies the states of section 4.3 to each seat. A person never chooses a seat.
 - **A booking guarantees a seat, not the whole machine.** Bookings of different people may overlap until every seat is booked. Two bookings of one person may not overlap.
@@ -622,7 +622,7 @@ Basalt's documentation mentions no outside security audit, and Basalt is a young
 
 Basalt's Windows notes state that the driver counts every GPU allocation and all page-locked memory against the commit charge. The page file must therefore be large enough to cover it. With the present model loaded, the commit charge was 31,389 of 106,407 MiB on 2026-12-24, and about 54 GiB of system memory was free. The notes also describe a TDR timeout on a GPU that drives a display. Whether the RTX 5090 drives one is not settled: the NVIDIA driver reports no active display, but Windows reports a display mode on it.
 
-**Several seats.** The three settings that name four seats are changed together, before the seats are raised, as described in Part 4 of `docs/runbooks/workstation-install.md`. In a measurement on 2026-12-27, four people received about 96 tokens per second each, with conversations of 90,000 to 390,000 tokens. The engine's process ended unexpectedly once in about 330 requests of that measurement. The lab therefore raises the number of seats only after V-28.
+**Several seats.** The three settings that name four seats are changed together, before the seats are raised, as described in Part 4 of `docs/runbooks/workstation-install.md`. In a measurement on 2026-12-27, four people received about 96 tokens per second each, with conversations of 90,000 to 390,000 tokens. The engine's process ended unexpectedly once in about 330 requests of that measurement. The lab therefore raises the number of seats only after V-28, which passed on 2026-12-28: 9,636 requests in ten hours, with no such end and no failed request (`docs/results/four-seats-tests.md`).
 
 A Basalt upgrade consists of reading the release notes, unpacking the new archive beside the previous one outside lab hours, building its virtual environment, running `basalt doctor` and the smoke check (section 7.3), and keeping the previous version for rollback.
 
@@ -1519,6 +1519,7 @@ Each test is small. Together they remove the largest unknowns before the work th
 | V-11 | Run on macOS only, with a test release and, over https, with release 0.5.0. Linux and Windows laptops are still to do. |
 | V-13 | Not finished. The week started on 2026-12-21, was interrupted by the installations of releases 0.5.0, 0.6.0, 0.6.1, 0.6.2, 0.7.0 and 0.7.1, and is to be started again. The owner decides when. |
 | V-27 | Partly answered. The acceptance runs showed that `/v1/*` refuses a request without the key, what `/v1/models` answers during a load, and how long a load takes. The settings were read on 2026-12-24 on Basalt 0.11.0: `max-running` is 1, `fit-max-tokens` is on, the disk tier is off and there is no totals file (`docs/results/release-0.6.0-install.md`). Still open are the other routes without the key, the fetching of remote links, which Basalt's documentation describes for requests from the same machine, `answer-room`, the content of the engine log on 0.11.0, and outbound connections. None was seen in one look, which is not a watch over time. |
+| V-28 | Passed on 2026-12-28 on Basalt 0.11.0 with Muse Glimmer 1.5 (`four-seats-tests.md`). |
 | V-01, V-09, V-18, V-23 to V-26, and V-03 and V-04 on Basalt | Not run. |
 
 V-07, V-08 and V-10 are withdrawn and keep their rows.
