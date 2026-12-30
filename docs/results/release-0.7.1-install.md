@@ -4,6 +4,7 @@
 - **Procedure:** `docs/runbooks/release.md`, then `docs/runbooks/upgrades.md`, Part 1, with "When only SSH is available" of `docs/runbooks/workstation-install.md`, as for release 0.7.0. The booking page was updated with Part 5 of `docs/runbooks/booking-site.md`.
 - **Versions:** tag `v0.7.1` on commit `7c33650`, database schema 14, OpenCode 2.5.1. The release before it was 0.7.0, also with schema 14.
 - **Result:** Installed and running. The configuration, the engine and the model are unchanged. `docs/results/release-0.6.0-install.md` describes them.
+- **Later state:** Release 0.8.0 replaced this release on 2026-12-30 (`docs/results/release-0.8.0-install.md`).
 
 `<public-url>` stands for the https address of the service.
 
