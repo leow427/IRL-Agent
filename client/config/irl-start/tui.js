@@ -1,47 +1,71 @@
 /**
- * Keeps an early Enter (PA-512). OpenCode v2.5.1 shows its input before the server has told it the folder's agents,
- * settings and the lab's model. Enter then does nothing, or sends the text to the first model known so far, a free one of
- * OpenCode's hosted service.
- *
- * OpenCode shows its first input only after the setup of the plugins it finds in this folder, so this one waits in its
- * setup. The client's own plugin comes later, from the server. In a folder opened after that, the input shows at once,
- * and an Enter waits here instead. `location.config` is not in the plugin interface: recheck it when the pin is raised.
+ * Keeps an early Enter for the lab's model (PA-512). OpenCode shows its input before it knows the folder's agents and
+ * models. An Enter in that time is lost, or the text goes to the first model known so far, which is one outside the lab.
+ * OpenCode loads this folder itself and waits for its setup before it shows the first input. The client's other window
+ * part comes from OpenCode's server and starts too late for this.
  */
-const LIMIT_MS = 30_000;
+
+/** How long the lab's model may still take once OpenCode has started all plugins of a folder. */
+const GRACE_MS = 3000;
+const MISSING = "The lab's model did not load. A prompt now goes to the model named below the input.";
+
+// OpenCode sets up all plugins of a window again when one is added, so what holds for the whole window is kept here.
+/** The folders whose plugins have all started and which still have no model of the lab. */
+const without = new Set();
+/** The last early Enter of each folder. */
+const early = new Map();
+let opened = false;
 
 export default {
   id: "irl.start",
   async setup(ctx) {
     const { location } = ctx.data;
+    const folder = () => ctx.location ?? location.default();
     const loaded = (at) => Boolean(location.config.list(at) && location.agent.list(at)?.length && location.model.list(at)?.some((model) => model.providerID === "irl"));
-    /**
-     * False after the limit, so that a client whose settings remove the lab's model still opens, and when the person quits,
-     * because OpenCode ends only after this setup.
-     */
-    const until = async (done) => {
-      for (const end = Date.now() + LIMIT_MS; !done(); await new Promise((next) => setTimeout(next, 50))) if (ctx.renderer.isDestroyed || Date.now() > end) return false;
-      return true;
+    const waits = (at) => !loaded(at) && !without.has(at.directory);
+    /** The server lists a folder's plugins once it has started them all, and server.js makes this one a part of them. */
+    const started = (at) => ctx.client.plugin.list({ location: at }).then((r) => r.data.some((plugin) => plugin.id === "irl.start"), () => false);
+
+    /** Whether the lab's model came. However long OpenCode starts, nothing is sent to another model meanwhile. */
+    const arrives = async (at) => {
+      let since;
+      while (waits(at)) {
+        // OpenCode ends only after this setup.
+        if (ctx.renderer.isDestroyed) return false;
+        // Nothing else loads the first folder's lists this early. A list that is there or on its way is not asked for again.
+        location.sync(at).catch(() => {});
+        if (!since && (await started(at))) since = Date.now();
+        if (since && Date.now() > since + GRACE_MS) {
+          without.add(at.directory);
+          ctx.ui.toast.show({ variant: "warning", message: MISSING, duration: 15_000 });
+          return false;
+        }
+        await new Promise((next) => setTimeout(next, 50));
+      }
+      return loaded(at);
     };
 
-    const without = new Set();
-    const waits = () => !(ctx.location && (loaded(ctx.location) || without.has(ctx.location.directory)));
-    const text = () => ctx.renderer.currentFocusedEditor?.plainText;
-    let held = false;
-    const hold = async () => {
-      if (held) return;
-      held = true;
-      const typed = text();
-      const ready = await until(() => !waits());
-      held = false;
-      // Nothing is sent to a model the person has not seen. The next Enter works as without this plugin.
-      if (!ready) return void (ctx.location && without.add(ctx.location.directory));
-      // A person who went on typing presses Enter again.
-      if (text() === typed) ctx.keymap.dispatch("prompt.submit");
+    /** What the person sees around the text. A prompt is sent only where Enter was pressed, and only unchanged. */
+    const place = () => JSON.stringify([folder().directory, ctx.ui.router.current(), ctx.renderer.currentFocusedEditor?.plainText]);
+    const hold = async (id) => {
+      const at = folder();
+      const first = !early.has(at.directory);
+      early.set(at.directory, { id, place: place() });
+      if (!first) return;
+      const came = await arrives(at);
+      const last = early.get(at.directory);
+      early.delete(at.directory);
+      if (came && last.place === place()) ctx.keymap.dispatch(last.id);
     };
     // The basic mode has neither the dialogs nor the menu of the slash commands.
-    ctx.keymap.layer(() => ({ priority: 1000, enabled: waits, commands: ["input.submit", "prompt.queue"].map((id) => ({ id, run: () => void hold() })) }));
+    ctx.keymap.layer(() => ({
+      priority: 1000,
+      enabled: () => waits(folder()),
+      commands: Object.entries({ "input.submit": "prompt.submit", "prompt.queue": "prompt.queue" }).map(([id, sends]) => ({ id, run: () => void hold(sends) })),
+    }));
 
-    // Nothing else loads the first folder's lists this early. A list that is there or on its way is not asked for again.
-    await until(() => (location.sync().catch(() => {}), loaded()));
+    if (opened) return;
+    opened = true;
+    await arrives(folder());
   },
 };
