@@ -149,6 +149,8 @@ async function setUp(deps: SetupDeps): Promise<boolean> {
   if (!existsSync(join(config, "opencode.json"))) writeWhole(join(config, "opencode.json"), "{}\n");
   // OpenCode saves the person's TUI choices in cli.json, so an update keeps it (PA-69).
   if (!existsSync(join(config, "cli.json"))) writeWhole(join(config, "cli.json"), file(files, "client/config/cli.json"));
+  // Beside the person's own plugins. It works with every version, so it is not part of the switch below.
+  for (const name of START_FILES) writeWhole(join(config, "plugins/irl-start", name), file(files, `client/config/irl-start/${name}`));
 
   // Up to here the earlier version is untouched. What follows switches to the new one.
   const now = { version, opencode, service_url: serviceUrl.origin };
@@ -308,8 +310,10 @@ export async function pluginFiles(deps: Pick<SetupDeps, "pluginDir" | "run">): P
   return files;
 }
 
+/** PA-498: the plugin that OpenCode loads before it shows its input. */
+const START_FILES = ["tui.js", "server.js"];
 /** The client files that a release holds as they are in this repository. */
-export const PLAIN_FILES = ["client/config/opencode.jsonc.template", "client/config/cli.json", "client/launcher/irl", "client/launcher/irl.cmd"];
+export const PLAIN_FILES = ["client/config/opencode.jsonc.template", "client/config/cli.json", ...START_FILES.map((name) => `client/config/irl-start/${name}`), "client/launcher/irl", "client/launcher/irl.cmd"];
 
 /** The client files of this repository, by their path in a release. */
 async function repositoryFiles(deps: SetupDeps): Promise<Files> {

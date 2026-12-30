@@ -21,8 +21,11 @@ export const NOTE = "Prefers short functions.";
 export const AGENTS_LINE = "Write every length in millimeters.";
 const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 
-/** What OpenCode and tmux get of this computer: neither the person's home nor any of their variables. */
-export const cleanEnv = (root: string) => ({ HOME: join(root, "home"), TMPDIR: root, PATH: "/usr/bin:/bin:/usr/sbin:/sbin", SHELL: "/bin/sh", TERM: "xterm-256color", LANG: "en_US.UTF-8" });
+/**
+ * What OpenCode and tmux get of this computer: neither the person's home nor any of their variables. Every request to
+ * another computer goes to a proxy that does not exist, so no check reaches a model outside.
+ */
+export const cleanEnv = (root: string) => ({ HTTPS_PROXY: "http://127.0.0.1:9", NO_PROXY: "127.0.0.1", HOME: join(root, "home"), TMPDIR: root, PATH: "/usr/bin:/bin:/usr/sbin:/sbin", SHELL: "/bin/sh", TERM: "xterm-256color", LANG: "en_US.UTF-8" });
 
 export async function until<T>(what: string, look: () => T | Promise<T>, ms = PATIENCE_MS): Promise<NonNullable<T>> {
   for (const end = Date.now() + ms; ; await Bun.sleep(50)) {
@@ -139,7 +142,7 @@ export async function startLaptop(r: Releases, lab: Lab, scheme = "http") {
 export type Laptop = Awaited<ReturnType<typeof startLaptop>>;
 
 /** `irl` in a terminal of its own, on a tmux server of its own. */
-export function openWindow(laptop: Laptop, { folder = laptop.one, cols = 100, rows = 32 } = {}) {
+export function openWindow(laptop: Laptop, { folder = laptop.one, cols = 100, rows = 32, args = "" } = {}) {
   // In the root, because the path of a socket has to be short.
   const socket = mkdtempSync(join(laptop.root, "t")) + "/s";
   const tmux = (...args: string[]) => {
@@ -147,7 +150,7 @@ export function openWindow(laptop: Laptop, { folder = laptop.one, cols = 100, ro
     return { ok: r.exitCode === 0, text: r.stdout.toString(), error: r.stderr.toString() };
   };
   const variables = Object.entries(cleanEnv(laptop.root)).map(([name, value]) => `'${name}=${value}'`).join(" ");
-  const started = tmux("new-session", "-d", "-s", "irl", "-x", `${cols}`, "-y", `${rows}`, "-c", folder, `exec env -i ${variables} '${laptop.home}/bin/irl'`);
+  const started = tmux("new-session", "-d", "-s", "irl", "-x", `${cols}`, "-y", `${rows}`, "-c", folder, `exec env -i ${variables} '${laptop.home}/bin/irl' ${args}`);
   if (!started.ok) throw new Error(`tmux did not start: ${started.error}`);
 
   const w = {
@@ -167,6 +170,7 @@ export function openWindow(laptop: Laptop, { folder = laptop.one, cols = 100, ro
     shows: (text: string) => until(`"${text}" on screen`, () => w.text().includes(text)),
     lineShows: (text: string) => until(`"${text}" in the status line`, () => w.line().includes(text)),
     resize: (cols: number, rows: number) => void tmux("resize-window", "-t", "irl", "-x", `${cols}`, "-y", `${rows}`),
+    running: () => programsIn(laptop.home).length > 0,
     async close() {
       tmux("kill-server");
       await until("the end of OpenCode", () => programsIn(laptop.home).length === 0);

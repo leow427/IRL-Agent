@@ -59,6 +59,8 @@ async function release(version: string, o: { by?: string; trust?: string; openco
     "client/launcher/irl.cmd": readFileSync(join(CLIENT, "launcher/irl.cmd"), "utf8"),
     "client/config/opencode.jsonc.template": readFileSync(join(CLIENT, "config/opencode.jsonc.template"), "utf8"),
     "client/config/cli.json": "{}\n",
+    "client/config/irl-start/tui.js": `// start ${version}`,
+    "client/config/irl-start/server.js": "//",
     "client/vscode/package.json": JSON.stringify({ publisher: "irl", name: "irl-agent", version }),
     "client/vscode/LICENSE": "MIT",
     "client/vscode/README.md": "# IRL Agent",

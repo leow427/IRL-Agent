@@ -53,7 +53,7 @@ building("a release holds the files of the plan's layout, and its manifest lists
       ...platforms.map((p) => `client/${p}/irl-install${p.startsWith("windows") ? ".exe" : ""}`),
       ...["server.js", "tui.tsx", "rpc.ts"].map((p) => `client/plugin/${p}`),
       ...["irl", "irl.cmd"].map((p) => `client/launcher/${p}`),
-      ...["opencode.jsonc.template", "cli.json"].map((p) => `client/config/${p}`),
+      ...["opencode.jsonc.template", "cli.json", "irl-start/tui.js", "irl-start/server.js"].map((p) => `client/config/${p}`),
       ...VSCODE_FILES.map((p) => `client/vscode/${p}`),
       ...["install.sh.template", "install.ps1.template"].map((p) => `client/bootstrap/${p}`),
       ...["irl-service.exe", "irl-setup.exe", "irl-watchdog.exe", "winsw.exe", "age.exe"].map((p) => `service/${p}`),
