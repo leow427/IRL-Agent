@@ -56,5 +56,5 @@ Smaller corrections: `irl-setup init` repeats the instruction about the engine's
 
 ## Checks on real machines
 
-- **Open:** on a Windows laptop, update from release 0.7.0 to release 0.7.1 once, and start `irl` twice. On a Mac this passed on 2026-12-26 (`docs/results/release-0.7.1-install.md`).
+- **Open:** on a Windows laptop, update from release 0.7.0 or 0.7.1 to release 0.8.0 once, and start `irl` twice. On a Mac the update passed on 2026-12-26 (`docs/results/release-0.7.1-install.md`) and on 2026-12-30 (`docs/results/release-0.8.0-install.md`).
 - **Done on 2026-12-26:** the PowerShell lines of "When irl-agent.xml is missing or cannot be read" were run on the workstation against a damaged copy of the file.
