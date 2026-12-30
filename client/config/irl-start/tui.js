@@ -1,5 +1,5 @@
 /**
- * Keeps an early Enter (PA-498). OpenCode v2.5.1 shows its input before the server has told it the folder's agents,
+ * Keeps an early Enter (PA-512). OpenCode v2.5.1 shows its input before the server has told it the folder's agents,
  * settings and the lab's model. Enter then does nothing, or sends the text to the first model known so far, a free one of
  * OpenCode's hosted service.
  *

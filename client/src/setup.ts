@@ -310,7 +310,7 @@ export async function pluginFiles(deps: Pick<SetupDeps, "pluginDir" | "run">): P
   return files;
 }
 
-/** PA-498: the plugin that OpenCode loads before it shows its input. */
+/** PA-512: the plugin that OpenCode loads before it shows its input. */
 const START_FILES = ["tui.js", "server.js"];
 /** The client files that a release holds as they are in this repository. */
 export const PLAIN_FILES = ["client/config/opencode.jsonc.template", "client/config/cli.json", ...START_FILES.map((name) => `client/config/irl-start/${name}`), "client/launcher/irl", "client/launcher/irl.cmd"];

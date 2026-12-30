@@ -155,7 +155,7 @@ export const scenarios: Record<string, Scenario> = {
     await w.shows("ANSWER prompt");
   }),
 
-  /** PA-498: what is typed the moment the input shows reaches the lab's model once, however long OpenCode takes to start. */
+  /** PA-512: what is typed the moment the input shows reaches the lab's model once, however long OpenCode takes to start. */
   early: scenario(async (x) => {
     const send = async (text: string, args = "") => {
       const w = x.open({ args });
@@ -188,7 +188,7 @@ export const scenarios: Record<string, Scenario> = {
     expect(Date.now() - began < 8000, "an end without a wait");
   }),
 
-  /** PA-498: the same for a folder that is opened in a window that runs already, whose plugins start only then. */
+  /** PA-512: the same for a folder that is opened in a window that runs already, whose plugins start only then. */
   another: scenario(async (x) => {
     const { lab, laptop } = x;
     const before = x.open({ folder: laptop.two });

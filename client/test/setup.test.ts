@@ -259,7 +259,7 @@ test("running setup again replaces the plugin and the binary and keeps the perso
   expect(readFileSync(join(f.home, "config/cli.json"), "utf8")).toBe('{ "session": { "verbosity": "low" }, "theme": "own" }');
 });
 
-test("PA-498: setup places the start plugin beside the person's own plugins, and running it again replaces only that one", async () => {
+test("PA-512: setup places the start plugin beside the person's own plugins, and running it again replaces only that one", async () => {
   const f = fixture();
   await runSetup(f.deps);
   const plugins = join(f.home, "config/plugins");
