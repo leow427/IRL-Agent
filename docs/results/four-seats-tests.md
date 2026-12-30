@@ -1,6 +1,6 @@
 # Tests with four seats
 
-- **Dates:** 2026-12-27 and 2026-12-28. All times are in UTC.
+- **Dates:** 2026-12-27, 2026-12-28 and 2026-12-30. All times are in UTC.
 - **Purpose:** the test V-28 of `ARCHITECTURE.md`, and a trial of the rules for several seats (section 4.8) with the real client and the real engine.
 - **Result:** V-28 passed. Four people can work at the same time. The trial found four faults, which are corrected in release 0.8.0.
 - **State of the lab:** unchanged. The service of the lab was not used for these tests, and it still has one seat. After each test the engine received its original configuration again. The hash of the file, the start command, the health of the engine and of the service, and one reply were checked each time.
@@ -76,7 +76,30 @@ No reply failed because of the service or the engine. The first token came after
 | The time told in line, four seats | The person in line was told the end of the other person's booking from the first moment. It did not change when the booking started, and the seat was theirs at that time. |
 | The time told in line, one seat | Unchanged. The time belongs to the holder who is named. |
 
+## Trial with four virtual laptops
+
+2026-12-30 12:30 to 12:53, with release 0.8.0 as installed on the workstation.
+
+Four virtual machines with Ubuntu 24.04 stood in for laptops, each with one processor core and 1.5 GB of memory. They ran on an Ubuntu server with four cores and 16 GB of memory. Their test service was the program of the installed release, with its own port, its own empty database and made-up people. It was reached through a port forward that also passed through a Mac. The engine had the settings for four seats during the trial.
+
+| Check | Result |
+|---|---|
+| First installation | Three machines installed the client at the same moment with the documented command, from the lab's real address. Each showed the fingerprint of the release key and then the sign-in. |
+| Automatic update on Linux | The fourth machine had release 0.7.1. Its first start of `irl` installed 0.8.0 and opened it. The old files came from a relay on the machine, and the new ones from the lab's real address. |
+| Four tasks at the same time | A correction with a new function, a web page, questions and a change in a large code base, and a new command-line tool. The results were checked by hand. All tests that could run passed. The test of the change in the large code base was not run, because Bun was not installed there. |
+| Twelve long replies, three for each person without a pause | 135 to 159 tokens per second for each reply. All four ran at the same moment for 205 seconds. |
+| All requests | 87 completed. Three were told to wait in line, in the check of one seat. Two were cut by the checks of the network and of the power. The service logged no error. |
+| Wait for the first token | 0.2 seconds at the median, 1.2 at the 95th percentile and 2.0 at most. The largest context was 135,000 tokens. |
+| A laptop sleeps for 38 seconds during a reply | The reply continued to its end. |
+| A laptop loses the network for 16 seconds during a reply | The client said `cannot reach the lab service · retrying`, and then completed the reply by itself. |
+| A laptop loses its power during a reply | After the restart, `irl -c` opened the conversation. The seat and the files were kept. The reply that was running was lost, and the next question was answered. |
+| One seat, four people | One worked and three waited in the right order. When the first ended the turn, the waiting request of the next person ran by itself. |
+
+One thing was noticed: while OpenCode shows `Finishing startup…`, it ignores the Enter key. The typed text stays in the input, and Enter sends it a moment later. This was seen on a slow hard disk and comes from OpenCode.
+
+The virtual machines and the test service were deleted afterwards, and the engine received its original configuration again.
+
 ## Not tested
 
 - Windows laptops with the real client, and the makerspace network.
-- Four long replies at the same time through the control service for longer than a few minutes. The endurance test did not use the service.
+- Four long replies at the same time through the control service for longer than a few minutes, or with contexts above 135,000 tokens. The endurance test did not use the service.
