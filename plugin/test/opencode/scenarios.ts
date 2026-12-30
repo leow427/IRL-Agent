@@ -197,6 +197,10 @@ export const scenarios: Record<string, Scenario> = {
     await before.shows("ANSWER prompt");
     await before.close();
     slowPlugin(laptop);
+    // OpenCode asks git about a folder before it names it to the plugins, which takes seconds on a slow disk.
+    const bin = join(laptop.root, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "git"), `#!/bin/sh\ncase $PWD in ${laptop.two}*) sleep 0.5 ;; esac\nexec /usr/bin/git "$@"\n`, { mode: 0o755 });
     const w = x.open();
     await w.shows("ctrl+p commands");
     w.keys("C-o");

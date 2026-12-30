@@ -25,7 +25,7 @@ const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).
  * What OpenCode and tmux get of this computer: neither the person's home nor any of their variables. Every request to
  * another computer goes to a proxy that does not exist, so no check reaches a model outside.
  */
-export const cleanEnv = (root: string) => ({ HTTPS_PROXY: "http://127.0.0.1:9", NO_PROXY: "127.0.0.1", HOME: join(root, "home"), TMPDIR: root, PATH: "/usr/bin:/bin:/usr/sbin:/sbin", SHELL: "/bin/sh", TERM: "xterm-256color", LANG: "en_US.UTF-8" });
+export const cleanEnv = (root: string) => ({ HTTPS_PROXY: "http://127.0.0.1:9", NO_PROXY: "127.0.0.1", HOME: join(root, "home"), TMPDIR: root, PATH: `${join(root, "bin")}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: "/bin/sh", TERM: "xterm-256color", LANG: "en_US.UTF-8" });
 
 export async function until<T>(what: string, look: () => T | Promise<T>, ms = PATIENCE_MS): Promise<NonNullable<T>> {
   for (const end = Date.now() + ms; ; await Bun.sleep(50)) {

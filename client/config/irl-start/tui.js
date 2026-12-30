@@ -12,60 +12,60 @@ const MISSING = "The lab's model did not load. A prompt now goes to the model na
 // OpenCode sets up all plugins of a window again when one is added, so what holds for the whole window is kept here.
 /** The folders whose plugins have all started and which still have no model of the lab. */
 const without = new Set();
-/** The last early Enter of each folder. */
-const early = new Map();
+/** The last early Enter, while it is kept. */
+let early;
 let opened = false;
 
 export default {
   id: "irl.start",
   async setup(ctx) {
     const { location } = ctx.data;
-    const folder = () => ctx.location ?? location.default();
     const loaded = (at) => Boolean(location.config.list(at) && location.agent.list(at)?.length && location.model.list(at)?.some((model) => model.providerID === "irl"));
-    const waits = (at) => !loaded(at) && !without.has(at.directory);
+    /** `ctx.location` is the folder on the screen. It is undefined while OpenCode still opens that folder. */
+    const waits = () => !(ctx.location && (loaded(ctx.location) || without.has(ctx.location.directory)));
     /** The server lists a folder's plugins once it has started them all, and server.js makes this one a part of them. */
     const started = (at) => ctx.client.plugin.list({ location: at }).then((r) => r.data.some((plugin) => plugin.id === "irl.start"), () => false);
 
-    /** Whether the lab's model came. However long OpenCode starts, nothing is sent to another model meanwhile. */
-    const arrives = async (at) => {
-      let since;
-      while (waits(at)) {
+    /** Waits for the lab's model in the folder on the screen. However long OpenCode starts, nothing is sent to another model meanwhile. */
+    const arrives = async (goesOn = () => true) => {
+      let at, since;
+      while (waits()) {
         // OpenCode ends only after this setup.
-        if (ctx.renderer.isDestroyed) return false;
+        if (ctx.renderer.isDestroyed || !goesOn()) return;
+        if (at !== ctx.location?.directory) (at = ctx.location?.directory), (since = undefined);
         // Nothing else loads the first folder's lists this early. A list that is there or on its way is not asked for again.
-        location.sync(at).catch(() => {});
-        if (!since && (await started(at))) since = Date.now();
+        location.sync(ctx.location).catch(() => {});
+        if (at && !since && (await started({ directory: at }))) since = Date.now();
         if (since && Date.now() > since + GRACE_MS) {
-          without.add(at.directory);
+          without.add(at);
           ctx.ui.toast.show({ variant: "warning", message: MISSING, duration: 15_000 });
-          return false;
+          return;
         }
         await new Promise((next) => setTimeout(next, 50));
       }
-      return loaded(at);
     };
 
-    /** What the person sees around the text. A prompt is sent only where Enter was pressed, and only unchanged. */
-    const place = () => JSON.stringify([folder().directory, ctx.ui.router.current(), ctx.renderer.currentFocusedEditor?.plainText]);
+    const page = () => JSON.stringify(ctx.ui.router.current());
+    const text = () => ctx.renderer.currentFocusedEditor?.plainText;
     const hold = async (id) => {
-      const at = folder();
-      const first = !early.has(at.directory);
-      early.set(at.directory, { id, place: place() });
+      const first = !early;
+      early = { id, page: page(), text: text(), folder: ctx.location?.directory };
       if (!first) return;
-      const came = await arrives(at);
-      const last = early.get(at.directory);
-      early.delete(at.directory);
-      if (came && last.place === place()) ctx.keymap.dispatch(last.id);
+      await arrives(() => early.page === page());
+      const last = early;
+      early = undefined;
+      // A prompt is sent only to the lab's model, only where Enter was pressed, and only unchanged.
+      if (ctx.location && loaded(ctx.location) && last.page === page() && last.text === text() && (last.folder ?? ctx.location.directory) === ctx.location.directory) ctx.keymap.dispatch(last.id);
     };
     // The basic mode has neither the dialogs nor the menu of the slash commands.
     ctx.keymap.layer(() => ({
       priority: 1000,
-      enabled: () => waits(folder()),
+      enabled: waits,
       commands: Object.entries({ "input.submit": "prompt.submit", "prompt.queue": "prompt.queue" }).map(([id, sends]) => ({ id, run: () => void hold(sends) })),
     }));
 
     if (opened) return;
     opened = true;
-    await arrives(folder());
+    await arrives();
   },
 };

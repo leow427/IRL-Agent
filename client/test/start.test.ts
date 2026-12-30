@@ -26,12 +26,13 @@ async function start(ready: string[] = []) {
   // Each window of OpenCode loads the plugin once.
   const path = `../config/irl-start/tui.js?${++copies}`;
   const plugin = (await import(path)).default;
-  const x = { ready, started: [...ready], folder: "one", text: "", route: { type: "home" } as object, sent: [] as string[], toasts: [] as string[], destroyed: false };
+  const x = { ready, started: [...ready], folder: "one" as string | undefined, text: "", route: { type: "home" } as object, sent: [] as string[], toasts: [] as string[], destroyed: false };
   const has = (at: { directory: string }) => x.ready.includes(at.directory);
   let layer: { enabled: () => boolean; commands: Array<{ id: string; run: () => void }> };
   const ctx = {
     get location() {
-      return { directory: x.folder };
+      // OpenCode names no folder while it still opens one.
+      return x.folder === undefined ? undefined : { directory: x.folder };
     },
     client: { plugin: { list: async (o: { location: { directory: string } }) => ({ data: x.started.includes(o.location.directory) ? [{ id: "irl.start" }] : [] }) } },
     data: {
@@ -114,6 +115,31 @@ test("an Enter in a folder that still loads is sent once the lab's model is ther
   expect(w.enter()).toBe(true);
   await w.settle();
   expect(w.x.sent).toEqual(["prompt.submit: hello in two"]);
+});
+
+test("an Enter is kept while OpenCode still opens the folder, which it does not name yet", async () => {
+  const w = await start(["one"]);
+  await w.setup();
+  w.x.folder = undefined;
+  w.x.text = "hello";
+  w.at(10, () => (w.x.folder = "two"));
+  w.at(15, () => w.x.ready.push("two"));
+  expect(w.enter()).toBe(true);
+  await w.settle();
+  expect(w.x.sent).toEqual(["prompt.submit: hello in two"]);
+  expect(w.x.toasts).toEqual([]);
+});
+
+test("a folder that never opens is not waited for once the person has left it", async () => {
+  const w = await start(["one"]);
+  await w.setup();
+  w.x.folder = undefined;
+  w.x.text = "hello";
+  w.at(10, () => ((w.x.folder = "three"), (w.x.route = { type: "session", sessionID: "s3" })));
+  w.enter();
+  await w.settle();
+  expect(w.x.sent).toEqual([]);
+  expect(now).toBeLessThan(20_000);
 });
 
 test("a second Enter sends the text as it is then", async () => {
