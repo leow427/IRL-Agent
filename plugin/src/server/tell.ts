@@ -16,6 +16,8 @@ k.FreeConsole();
 if (k.AttachConsole(Number(process.argv[1]))) {
   const text = process.argv[2] + "\\r\\n";
   k.WriteConsoleW(k.CreateFileW(wide("CONOUT$"), 0xc0000000, 3, null, 3, 0, null), wide(text), text.length, ptr(new Uint32Array(1)), null);
+  // Bun ends with the code page it began with, which would garble what the run writes afterwards.
+  k.FreeConsole();
 }`;
 
 /**
