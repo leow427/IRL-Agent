@@ -8,6 +8,7 @@ The client reads its configuration from `$IRL_HOME/config`. `IRL_HOME` is `~/.ir
 | `cli.json` | Choices for the terminal interface | Created when it is missing, and never changed after that |
 | `skills/`, `agents/`, `commands/`, `AGENTS.md` | Personal skills, agents, commands and instructions | Never touched |
 | `opencode.jsonc` | The settings shipped with the client | Replaced |
+| `plugins/irl-start/` | A part of the client that keeps a prompt sent during the start for the lab's model. Other plugins in `plugins/` are personal. | Replaced |
 
 Changes to `opencode.jsonc` are lost at the next update. Keep `opencode.json` in place, even when it is empty (`{}`): without it, the commands below write to `opencode.jsonc`.
 

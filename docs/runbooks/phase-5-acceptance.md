@@ -409,7 +409,7 @@ Then try `irl run` while somebody else has the machine.
 
 1. Window W: `/release`, then quit. Window A: send a message as the admin, which takes the machine.
 2. Window W: `irl run "Say hello."` Expected: a line that names who has the machine and the place in the queue, written to the console.
-3. Window W: press Ctrl+C. Expected: the command ends, and the window takes commands as before. Window A, `/queue`: after a moment, nobody waits.
+3. Window W: press Ctrl+C, and answer `Y` or `N` to `Terminate batch job (Y/N)?`, which Windows asks. Expected: the command ends, and the window takes commands as before. Window A, `/queue`: after a moment, nobody waits.
 4. Window A: end the turn in `/queue`. Window W: `irl run "Say hello." > reply.txt; Get-Content reply.txt`. Expected: only the reply in the file.
 
 If a Windows with an OpenSSH older than 8.1 is available, run the line there too. Expected: `This computer's OpenSSH is older than 8.1, which the release signature needs. Update OpenSSH and run this again.`, and nothing installed. Otherwise record that this was not tested.

@@ -259,6 +259,20 @@ test("running setup again replaces the plugin and the binary and keeps the perso
   expect(readFileSync(join(f.home, "config/cli.json"), "utf8")).toBe('{ "session": { "verbosity": "low" }, "theme": "own" }');
 });
 
+test("PA-512: setup places the start plugin beside the person's own plugins, and running it again replaces only that one", async () => {
+  const f = fixture();
+  await runSetup(f.deps);
+  const plugins = join(f.home, "config/plugins");
+  const shipped = (name: string) => readFileSync(join(import.meta.dir, "../config/irl-start", name), "utf8");
+  for (const name of ["tui.js", "server.js"]) expect(readFileSync(join(plugins, "irl-start", name), "utf8")).toBe(shipped(name));
+  mkdirSync(join(plugins, "own"));
+  writeFileSync(join(plugins, "own/tui.js"), "own");
+  writeFileSync(join(plugins, "irl-start/tui.js"), "old");
+  await runSetup(f.deps);
+  expect(readFileSync(join(plugins, "irl-start/tui.js"), "utf8")).toBe(shipped("tui.js"));
+  expect(readFileSync(join(plugins, "own/tui.js"), "utf8")).toBe("own");
+});
+
 test("setup creates the personal opencode.json once and never changes it again", async () => {
   const f = fixture();
   await runSetup(f.deps);

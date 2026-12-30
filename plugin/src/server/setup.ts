@@ -1,4 +1,4 @@
-import { appendFile, realpath, stat, writeFile } from "node:fs/promises";
+import { realpath, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import nodePath, { isAbsolute, join, parse } from "node:path";
 import { AckAlertsRequest, AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest, HARDWARE_WINDOWS, USAGE_DAYS, type ViewerLinkResponse } from "@irl/shared";
@@ -34,6 +34,7 @@ import { usageFileName } from "../view/usage";
 import { viewerNames } from "../view/viewers";
 import { callOp, type RpcOpTable } from "./ops";
 import { readOptions } from "./options";
+import { tell } from "./tell";
 
 /** The parts of OpenCode's server context the plugin uses, which the fake host implements. */
 export type HostContext = Pick<Plugin.Context, "session" | "tool" | "model" | "shell" | "permission" | "rpc" | "options" | "location" | "app" | "event">;
@@ -208,13 +209,14 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       folder: ctx.location.directory,
     });
     // `irl run` draws no status line, and OpenCode drops this process's output, so the launcher names the terminal. The
-    // name is empty for a run without one. On Windows it is always the console, and the write fails without one.
+    // name is empty for a run without one. On Windows it is always the console, and nothing is written without one.
     const terminal = deps.env.IRL_RUN_TTY;
     // PA-442: `irl mini` and `irl acp` show no card either, but a further message can follow there.
     const run = terminal !== undefined;
     if (run || deps.env.IRL_NO_CARD) {
       let shown: number | string | null = null;
       let waited = false;
+      let told = Promise.resolve();
       store.onChange((s) => {
         // S-27: the agent never rejoins by itself, and a run has no Rejoin card, so a paused request ends it.
         const lost = waited;
@@ -227,8 +229,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         const place = s.status?.queue.your_position ?? text;
         if (!terminal || text === null || place === shown) return;
         shown = place;
-        // A Windows console is opened for reading and writing, not for appending.
-        appendFile(terminal, `${text}\n`, { flag: terminal.startsWith("\\\\.\\") ? "r+" : "a" }).catch(() => {});
+        // One after the other, so that the last line names the newest place.
+        told = told.then(() => tell(terminal, text)).catch(() => {});
       });
     }
     ops.rejoin = { input: z.object({}), run: async () => (await hold.rejoin(), {}) };

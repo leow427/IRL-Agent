@@ -5,7 +5,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launcherName, opencodeName, platformName } from "../../client/src/home";
-import { type Pin, zip } from "../../client/src/setup";
+import { type Pin, PLAIN_FILES, zip } from "../../client/src/setup";
 import { formatManifest } from "../../shared/src/release/manifest";
 import { parseAllowedSigners } from "../../shared/src/release/verify";
 import { spawnRun } from "../../shared/src/run";
@@ -181,7 +181,7 @@ test.skipIf(!Bun.which("ssh-keygen") || missing !== "")("D-64: a real launcher u
       writeFileSync(join(source, "client/src/setup.ts"), setup.replace(github, `http://127.0.0.1:${server.port}/opencode`));
       const installer = await program(join(source, INSTALLER), `irl-install-${version}`);
       const files = new Map<string, Uint8Array>([[`client/${platform}/irl-install${exe}`, readFileSync(installer)], ["client/plugin/server.js", new TextEncoder().encode(`// ${version}`)], ["trust/allowed_signers", new TextEncoder().encode(signers)]]);
-      for (const path of ["client/config/opencode.jsonc.template", "client/config/cli.json", "client/launcher/irl", "client/launcher/irl.cmd"]) files.set(path, readFileSync(join(source, path)));
+      for (const path of PLAIN_FILES) files.set(path, readFileSync(join(source, path)));
       const manifest = join(source, "release.txt");
       const listed = [...files].map(([path, data]) => ({ path, sha256: createHash("sha256").update(data).digest("hex") }));
       writeFileSync(manifest, formatManifest({ version, commit: "0".repeat(40), opencode: opencodeVersion, schema: 1, files: listed }));

@@ -7,8 +7,8 @@ import { AGENTS_LINE, killPrograms, type Laptop, NOTE, openWindow, PROFILE, type
 interface World {
   lab: Lab;
   laptop: Laptop;
-  /** Opens `irl`, in the first folder unless another is given. */
-  open(o?: { folder?: string; cols?: number; rows?: number }): Window;
+  /** Opens `irl` with `args`, in the first folder unless another is given. */
+  open(o?: { folder?: string; cols?: number; rows?: number; args?: string }): Window;
 }
 /** Runs in a lab, a laptop and a window of its own. Answers why it failed, or null. */
 export type Scenario = (releases: Releases, limitMs: number) => Promise<string | null>;
@@ -70,6 +70,16 @@ async function wait({ lab }: World, w: Window): Promise<void> {
   await lab.take();
   await w.send("please wait in line");
   await w.lineShows("1st in line");
+}
+
+/** A further plugin that takes `seconds` holds the lab's model back, as a slow disk or a virus scanner does. */
+function slowPlugin(laptop: Laptop, seconds = 6): void {
+  const slow = join(laptop.root, "slow");
+  mkdirSync(slow, { recursive: true });
+  writeFileSync(join(slow, "server.js"), `export default { id: "slow", setup: () => new Promise((done) => setTimeout(done, ${seconds * 1000})) };\n`);
+  const config = join(laptop.home, "config/opencode.jsonc");
+  const text = readFileSync(config, "utf8");
+  if (!text.includes(slow)) writeFileSync(config, text.replace('"plugins": [', `"plugins": [{ "package": ${JSON.stringify(slow)} }, `));
 }
 
 export const scenarios: Record<string, Scenario> = {
@@ -143,6 +153,68 @@ export const scenarios: Record<string, Scenario> = {
     await w.lineShows("free");
     await w.send("another prompt");
     await w.shows("ANSWER prompt");
+  }),
+
+  /** PA-512: what is typed the moment the input shows reaches the lab's model once, however long OpenCode takes to start. */
+  early: scenario(async (x) => {
+    const send = async (text: string, args = "") => {
+      const w = x.open({ args });
+      await until("the input", () => w.screen().includes("ctrl+p commands"));
+      w.type(text);
+      w.keys("Enter");
+      const sent = () => x.lab.asked.filter((a) => JSON.stringify(a.messages.at(-1)).includes(text)).length;
+      await until(`"${text}" at the lab`, () => sent() > 0);
+      await w.shows("ANSWER prompt");
+      expect(sent() === 1, "one request");
+      await w.close();
+    };
+    await send("typed at the first start");
+    await send("typed when the last session opens", "-c");
+    slowPlugin(x.laptop);
+    await send("typed at a slow start");
+    await send("typed when the last session opens slowly", "-c");
+    // OpenCode sends the text of --prompt by itself.
+    const w = x.open({ args: "--prompt 'sent without Enter'" });
+    await until("the prompt at the lab", () => JSON.stringify(x.lab.asked.at(-1)?.messages.at(-1)).includes("sent without Enter"));
+    await w.shows("ANSWER prompt");
+    await w.close();
+    // Ctrl+C ends OpenCode while it waits. OpenCode itself gives the slow plugin three seconds.
+    slowPlugin(x.laptop, 20);
+    const q = x.open();
+    await q.shows("Loading plugins");
+    q.keys("C-c");
+    const began = Date.now();
+    await until("the end of OpenCode", () => !q.running());
+    expect(Date.now() - began < 8000, "an end without a wait");
+  }),
+
+  /** PA-512: the same for a folder that is opened in a window that runs already, whose plugins start only then. */
+  another: scenario(async (x) => {
+    const { lab, laptop } = x;
+    const before = x.open({ folder: laptop.two });
+    await before.lineShows("free");
+    await before.send("prompt in two");
+    await before.shows("ANSWER prompt");
+    await before.close();
+    slowPlugin(laptop);
+    // OpenCode asks git about a folder before it names it to the plugins, which takes seconds on a slow disk.
+    const bin = join(laptop.root, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "git"), `#!/bin/sh\ncase $PWD in ${laptop.two}*) sleep 0.5 ;; esac\nexec /usr/bin/git "$@"\n`, { mode: 0o755 });
+    const w = x.open();
+    await w.shows("ctrl+p commands");
+    w.keys("C-o");
+    await w.shows("Projects");
+    w.type("two");
+    await until("the folder two selected", () => /┃ +two /.test(w.screen()));
+    w.keys("Enter");
+    await until("the end of the list", () => !w.text().includes("Projects"));
+    await w.shows("ctrl+p commands");
+    w.type("typed in the other folder");
+    w.keys("Enter");
+    await until("the prompt at the lab", () => JSON.stringify(lab.asked.at(-1)?.messages.at(-1)).includes("typed in the other folder"));
+    await w.shows("ANSWER prompt");
+    expect(lab.asked.filter((a) => JSON.stringify(a.messages.at(-1)).includes("typed in the other folder")).length === 1, "one request");
   }),
 
   /** S-27: nobody presses anything. The agent goes on when the machine has been free for 5 minutes. */
