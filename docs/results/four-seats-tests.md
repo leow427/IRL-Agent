@@ -2,7 +2,7 @@
 
 - **Dates:** 2026-12-27, 2026-12-28 and 2026-12-30. All times are in UTC.
 - **Purpose:** the test V-28 of `ARCHITECTURE.md`, and a trial of the rules for several seats (section 4.8) with the real client and the real engine.
-- **Result:** V-28 passed. Four people can work at the same time. The trial found four faults, which are corrected in release 0.8.0. The virtual laptops showed two more, which are corrected after it (PA-512 and PA-513).
+- **Result:** V-28 passed. Four people can work at the same time. The trial found four faults, which are corrected in release 0.8.0. The virtual laptops showed two more, which are corrected in release 0.8.1 (PA-512 and PA-513).
 - **State of the lab:** unchanged. The service of the lab was not used for these tests, and it still has one seat. After each test the engine received its original configuration again. The hash of the file, the start command, the health of the engine and of the service, and one reply were checked each time.
 
 ## Setup
@@ -123,7 +123,7 @@ One virtual machine with Windows 11 Enterprise (evaluation copy, version 26H2, O
 
 **The empty window of `irl run`.** The plugin wrote its line to the console of its own process. On Windows, OpenCode gives that process a hidden console, so nobody saw the line. A short helper process now writes it in the console of `irl run` (PA-513). In the same virtual machine, the window then showed `IRL · in use by Test Admin until 11:20 AM or later · you're 1st in line`, and after it the reply with correct umlauts. A test for this runs on Windows in the continuous integration.
 
-Both corrections were tested by copying the changed files into the installed client. They reach laptops with the next release.
+Both corrections were tested by copying the changed files into the installed client. They reach laptops with release 0.8.1.
 
 ## Not tested
 
