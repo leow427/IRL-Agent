@@ -4,6 +4,7 @@
 - **Procedure:** `docs/runbooks/release.md`, then `docs/runbooks/upgrades.md`, Part 1, with "When only SSH is available" of `docs/runbooks/workstation-install.md`, as for release 0.7.1. The booking page was updated with Part 5 of `docs/runbooks/booking-site.md`.
 - **Versions:** tag `v0.8.0` on commit `42f308a`, database schema 15, OpenCode 2.5.1. The release before it was 0.7.1, with schema 14.
 - **Result:** Installed and running with one seat. The configuration, the engine and the model are unchanged. `docs/results/release-0.6.0-install.md` describes them.
+- **Later state:** Release 0.8.1 replaced this release on 2026-12-31 (`docs/results/release-0.8.1-install.md`).
 
 `<public-url>` stands for the https address of the service.
 
@@ -49,7 +50,7 @@ Its program was built from the tagged commit and replaced after the installation
 
 - More than one seat in the lab. It needs the owner's approval and Part 4 of `docs/runbooks/workstation-install.md`.
 - An update of a Windows laptop, with two starts of `irl` after it (`docs/plans/installer-state-fixes.md`). The update was tried in CI on Windows with test releases.
-- An update of a laptop in use, and any update from this service on Windows. On Linux the automatic update passed later on the same day, on a virtual machine (`docs/results/four-seats-tests.md`).
+- An update of a laptop in use, and any update from this service on Windows. On Linux and on Windows the automatic update passed later on the same day, on virtual machines (`docs/results/four-seats-tests.md`).
 - A message to the model with client 0.8.0 through the installed service. On the same day, four virtual laptops used the same program with a test database (`docs/results/four-seats-tests.md`).
 - A sign-in to the new booking page.
 - The items under "Not done" in `docs/results/release-0.7.1-install.md`, except those named here.
