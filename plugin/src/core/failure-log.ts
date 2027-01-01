@@ -7,6 +7,8 @@ export const FAILURE_LOG_LIMIT = 64 * 1024;
 export const FAILURE_REPEAT_MS = 600_000;
 
 export interface FailureLog {
+  /** The lines recorded so far, null without any. */
+  read(): Promise<string | null>;
   /** `operation` and `code` are the client's own words: never content, a key, a name or an address. */
   record(operation: string, code: string): void;
   /** Settles when the lines recorded so far are written or dropped. */
@@ -39,6 +41,7 @@ export function createFailureLog(dir: string, clock: Clock): FailureLog {
       written.set(what, now);
       queue = queue.then(() => append(`${new Date(now).toISOString()} ${what}\n`)).catch(() => {});
     },
+    read: () => queue.then(() => readFile(file, "utf8")).catch(() => null),
     settled: () => queue,
   };
 }

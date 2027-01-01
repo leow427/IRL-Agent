@@ -53,6 +53,8 @@ export function allowedRange(setting: SettingInfo): string | null {
     const { minimum, maximum } = s.anyOf?.find(number) ?? s;
     return minimum === undefined || maximum === undefined ? null : `From $${num(minimum)} to $${num(maximum)}${s.anyOf ? ", or empty for not set" : ""}.`;
   }
+  // The contact (D-66) is the one text that can be empty.
+  if (unit === "text" && s.anyOf) return "One line, or empty for none.";
   if (s.const !== undefined) return `Fixed at ${s.const}.`;
   if (s.maxLength !== undefined) return `Up to ${num(s.maxLength)} characters.`;
   const allowed = range(s.items ?? s);
@@ -70,6 +72,7 @@ export function settingInput({ value }: SettingInfo): string {
 /** Reads what the admin wrote. Only its format is checked: the ranges and the rules between settings are the service's. */
 export function parseSettingInput({ unit, schema }: SettingInfo, text: string): { ok: true; value: unknown } | { ok: false; message: string } {
   const typed = text.trim();
+  if (unit === "text" && (schema as Schema).anyOf) return { ok: true, value: typed === "" ? null : typed };
   if (unit === "text") return typed === "" ? { ok: false, message: "Write a text. It cannot be empty." } : { ok: true, value: text };
   if (unit === "version") {
     if (typed === "") return { ok: true, value: null };
@@ -102,7 +105,7 @@ export function confirmFor(s: SettingInfo, value: unknown, ownVersion: string): 
     return `${question} This client is version ${ownVersion}. It loses the model and its status, but the admin screens keep working, so you can lower the minimum again here.`;
   }
   // The audit log holds only the length of a text (PA-80).
-  if (s.unit === "text" && value === s.default) return "Replace this text with the default? The service keeps no copy of the text it has now.";
+  if (s.unit === "text" && value !== null && value === s.default) return "Replace this text with the default? The service keeps no copy of the text it has now.";
   return null;
 }
 

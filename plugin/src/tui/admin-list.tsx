@@ -250,6 +250,8 @@ export function adminListScreen<T, K extends number | string | object>(
     isOpen: screen.isOpen,
     /** Reads again for a timer: only on screen, and never over a read that has not answered, so its failure is shown. Returns whether it reads. */
     refresh: (): boolean => screen.isOpen() && !reader.reading() && (void load(), true),
+    /** Reads again, also while another screen is over it. */
+    reload: () => void load(),
     unregister: screen.unregister,
   };
 }

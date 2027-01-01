@@ -18,7 +18,7 @@ export function registerScreen(
   render: (data?: Record<string, any>) => JSX.Element,
   keys: readonly Plugin.KeymapCommand[] = [],
   escape: () => boolean = () => false,
-): { open(data?: Record<string, any>): void; isOpen(): boolean; unregister(): void } {
+): { open(data?: Record<string, any>): void; isOpen(): boolean; close(): void; unregister(): void } {
   const router = ctx.ui.router;
   // Where each opening came from, the newest last: two screens opened from each other must not lead back to each other for good.
   const back: Plugin.Route[] = [];
@@ -26,10 +26,11 @@ export function registerScreen(
     const route = router.current();
     return route.type === "plugin" && route.name === name;
   };
+  const leave = () => router.navigate(back.pop() ?? { type: "home" });
   const unregister = router.register({ name, render: ({ data }) => render(data) });
   ctx.keymap.layer(() => ({
     enabled: isOpen,
-    commands: [{ id: `irl.${name}.back`, title: "Back", bind: "escape", run: () => void (escape() || router.navigate(back.pop() ?? { type: "home" })) }, ...keys],
+    commands: [{ id: `irl.${name}.back`, title: "Back", bind: "escape", run: () => void (escape() || leave()) }, ...keys],
   }));
   return {
     open(data) {
@@ -39,6 +40,8 @@ export function registerScreen(
       router.navigate({ type: "plugin", name, data });
     },
     isOpen,
+    /** Goes back as Escape does, if the screen is on screen. */
+    close: () => void (isOpen() && leave()),
     unregister,
   };
 }

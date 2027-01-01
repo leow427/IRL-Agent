@@ -58,6 +58,8 @@ export function enroll(ctx: ServiceContext, input: EnrollRequest): Enrolled {
   // The window is (now - windowMs, now], so an attempt stops counting exactly windowMs later.
   const since = now - windowMs + 1;
   const normalized = normalizeStudentId(input.student_id);
+  const contact = ctx.settings.get("support.contact");
+  const help = contact === null ? "" : ` For help, ask: ${contact}`;
   // Never stored or logged; a malformed ID gets a key too, so it is limited like any other.
   const idKey = hashStudentId(ctx.studentIdKey, normalized ?? input.student_id.trim());
 
@@ -69,11 +71,11 @@ export function enroll(ctx: ServiceContext, input: EnrollRequest): Enrolled {
       const lockout: [string, number] = [scope === "id" ? idKey : "service", oldestAt];
       if (!ctx.enrollmentLimiter.isNoted(...lockout)) recordSecurityEvent(ctx.db, ctx.clock, "enroll_rate_limited", null, { scope });
       const retry = Math.ceil((oldestAt + windowMs - now) / 1000);
-      return { ok: false, counted: false, lockout, error: new ApiError("enrollment_rate_limited", LIMITED_MESSAGE, { retry_after_seconds: retry }) };
+      return { ok: false, counted: false, lockout, error: new ApiError("enrollment_rate_limited", LIMITED_MESSAGE + help, { retry_after_seconds: retry }) };
     };
     const failed = (type: SecurityEventType, userId: number | null): Outcome => {
       recordSecurityEvent(ctx.db, ctx.clock, type, userId);
-      return { ok: false, counted: true, error: new ApiError("enrollment_failed", FAILED_MESSAGE) };
+      return { ok: false, counted: true, error: new ApiError("enrollment_failed", FAILED_MESSAGE + help) };
     };
 
     const failures = countSecurityEvents(ctx.db, { types: FAILURE_TYPES, since });

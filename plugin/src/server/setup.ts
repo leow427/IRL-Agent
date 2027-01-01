@@ -1,7 +1,7 @@
 import { realpath, stat, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { homedir, release, tmpdir } from "node:os";
 import nodePath, { isAbsolute, join, parse } from "node:path";
-import { AckAlertsRequest, AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest, HARDWARE_WINDOWS, USAGE_DAYS, type ViewerLinkResponse } from "@irl/shared";
+import { AckAlertsRequest, AdminBookingListQuery, CalendarQuery, CreateBlockRequest, CreateBookingRequest, CreateReportRequest, HARDWARE_WINDOWS, reportDetails, USAGE_DAYS, type ViewerLinkResponse } from "@irl/shared";
 import type { Plugin } from "@opencode/plugin";
 import { z } from "zod";
 import { createIrlApi, IrlApiError, isUnreachable } from "../core/api";
@@ -16,7 +16,7 @@ import { ATTEMPT_TIMEOUT_MS, createHoldController, errorReply } from "../core/ho
 import { createLiveStatus } from "../core/live-status";
 import { createMemory, TOOL_NAME } from "../core/memory/tool";
 import { entersOpencodeFolder, leavesWorktreeFolder } from "../core/session-move";
-import { createAccount, type Refusal } from "../core/sign-in";
+import { CONTACT_KEY, createAccount, type Refusal } from "../core/sign-in";
 import { notifyToToast } from "../core/notify";
 import { createProfile } from "../core/profile";
 import { createProjectChoice } from "../core/project";
@@ -62,6 +62,7 @@ const StoredLimits = z.object({ service: z.string(), context: z.number().int().p
 const BOOKINGS_SIGNED_OUT = "Sign in to IRL Agent to see the lab's bookings and queue.";
 const BOOKINGS_OTHER_ACCOUNT = "The account that opened this screen is no longer signed in. Open it again.";
 const RECORDS_SIGNED_OUT = "Sign in to IRL Agent to see your records and devices.";
+const REPORT_SIGNED_OUT = "Sign in to IRL Agent to send a report.";
 const NOTICE_SIGNED_OUT = "Sign in to IRL Agent to see the notice and the usage rules.";
 
 const CHAT_OPERATION = "POST /v1/chat/completions";
@@ -373,6 +374,29 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         return { path };
       }),
     };
+    // D-66. The details are read anew for each report, and the person sees them before they are sent.
+    ops.report_details = {
+      input: z.object({}),
+      run: async () => {
+        const contact = await storage.get(CONTACT_KEY).catch(() => null);
+        const s = store.get();
+        const details = reportDetails({
+          version: options.clientVersion,
+          opencode: ctx.app.version,
+          platform: deps.platform,
+          release: release(),
+          arch: process.arch,
+          env: deps.env,
+          more: [`Lab service: ${s.service}${s.hold === null ? "" : `, requests ${s.hold.mode}`}`],
+          failures: (await failures?.read()) ?? null,
+        });
+        return { details, contact: typeof contact === "string" ? contact : null };
+      },
+    };
+    ops.send_report = {
+      input: CreateReportRequest.extend({ user_id: userId.optional() }),
+      run: scoped(REPORT_SIGNED_OUT)(async ({ text, details }) => (await api.report({ text, details }), {})),
+    };
     // Section 5.3: the code setting is the account's, which the device list does not carry.
     ops.devices = {
       input: z.object({}),
@@ -498,6 +522,9 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     const whole = ({ path, ...r }: ViewerLinkResponse) => ({ ...r, link: new URL(path, options.serviceUrl).href });
     ops.admin_create_viewer = { input: z.object({ user_id: userId, name: z.string() }), run: forAdmin(async (i) => whole(await api.adminCreateViewer({ name: i.name }))) };
     ops.admin_issue_viewer_link = { input: target, run: forAdmin(async (i) => whole(await api.adminIssueViewerLink(i.id))) };
+    ops.admin_reports = { input: z.object({}), run: forAdmin(() => api.adminReports()) };
+    ops.admin_set_report = { input: target.extend({ done: z.boolean() }), run: forAdmin(async (i) => (await api.adminSetReport(i.id, i.done), {})) };
+    ops.admin_delete_report = { input: target, run: forAdmin(async (i) => (await api.adminDeleteReport(i.id), {})) };
     ops.admin_remove_viewer = { input: target, run: forAdmin(async (i) => (await api.adminRemoveViewer(i.id), {})) };
 
     /** A refused key signs out, and a refused client version pauses the lab's model, from any reply. */

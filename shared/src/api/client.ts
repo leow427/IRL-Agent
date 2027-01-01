@@ -2,16 +2,21 @@ import { z } from "zod";
 import { AccountInfo, DeviceInfo } from "./device";
 import { ProfileResponse } from "./profile";
 import { ProjectInfo } from "./projects";
+import { ReportInfo } from "./reports";
 import { BookingInfo, BookingRules, Card } from "./sharing";
 
 /** PA-12: the client's version, on every request to the service. */
 export const CLIENT_VERSION_HEADER = "X-IRL-Client-Version";
 
-/** `client`: the version settings, so the client can ask for an update (PA-79). */
+/**
+ * `client`: the version settings, so the client can ask for an update (PA-79). `support_contact`: whom to ask about a
+ * problem, null when the lab has named nobody or the service is older than the setting.
+ */
 export const MeResponse = z.object({
   user: AccountInfo,
   device: DeviceInfo,
   client: z.object({ minimum_version: z.string().nullable(), recommended_version: z.string().nullable() }),
+  support_contact: z.string().nullable().default(null),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 
@@ -161,6 +166,8 @@ export const UsageResponse = z.object({
   ),
   /** Every retained booking of the caller's (PA-50). */
   bookings: z.array(BookingInfo),
+  /** The caller's problem reports (D-66), newest first. A service from before them sends none. */
+  reports: z.array(ReportInfo).default([]),
   profile: ProfileResponse,
   /** Every project the caller's records name, archived ones included, so each record keeps its name (PA-83). */
   projects: z.array(ProjectInfo),

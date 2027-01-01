@@ -67,13 +67,13 @@ test("the admin menu lists the registered screens in section 10.2's order with t
     "> 2  Devices",
     "  4  Projects",
     "",
-    "Up and Down: select · Enter, or a screen's number: open · Escape: back",
+    "Up and Down: select · Enter, or a screen's key: open · Escape: back",
   ]);
   expect(adminMenu("admin", new Set<AdminScreenId>(["projects", "devices"]), 1)).toContain("> 4  Projects");
 });
 
-test("the tenth screen opens with 0, and System keeps 9", () => {
-  expect(adminMenu("admin", ALL, 8).slice(2, 12)).toEqual([
+test("the tenth screen opens with 0, the eleventh with p, and System keeps 9", () => {
+  expect(adminMenu("admin", ALL, 8).slice(2, 13)).toEqual([
     "  1  People",
     "  2  Devices",
     "  3  Bookings",
@@ -84,6 +84,7 @@ test("the tenth screen opens with 0, and System keeps 9", () => {
     "  8  Audit log",
     "> 9  System",
     "  0  Viewers",
+    "  p  Problem reports",
   ]);
 });
 

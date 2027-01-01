@@ -39,7 +39,7 @@ const request = (userId: number, startedAt: number): RequestRecord => ({
   projectId: null,
 });
 
-const empty = { requests: 0, dailyTotals: 0, dailyProjectTotals: 0, turns: 0, turnProjects: 0, securityEvents: 0, audit: 0, expiredDevices: 0, codes: 0, namesRemoved: 0, bookings: 0, outages: 0, maintenanceBlocks: 0, hardwareSamples: 0, hardwareHours: 0, viewerLinks: 0, viewerSessions: 0, browserCodes: 0, browserSessions: 0, alerts: 0 };
+const empty = { requests: 0, dailyTotals: 0, dailyProjectTotals: 0, turns: 0, turnProjects: 0, securityEvents: 0, audit: 0, expiredDevices: 0, codes: 0, namesRemoved: 0, bookings: 0, outages: 0, maintenanceBlocks: 0, hardwareSamples: 0, hardwareHours: 0, viewerLinks: 0, viewerSessions: 0, browserCodes: 0, browserSessions: 0, alerts: 0, reports: 0 };
 
 test("deletes request rows after 90 days and keeps daily totals until one year", () => {
   const { id } = seedUser(t.ctx);
@@ -76,6 +76,16 @@ test("retention periods follow the settings", () => {
   expect(runRetention(t.ctx).requests).toBe(0);
   t.ctx.settings.set("retention.requests_days", 30, { kind: "setup" });
   expect(runRetention(t.ctx).requests).toBe(1);
+});
+
+test("deletes problem reports after 90 days, open ones too, and follows the setting", () => {
+  const { id } = seedUser(t.ctx);
+  const add = (age: number) => t.ctx.db.run("INSERT INTO reports (user_id, created_at, text, details) VALUES (?, ?, 'x', '')", id, t.clock.now() - age);
+  for (const age of [90 * DAY + 1, 90 * DAY, 10 * DAY]) add(age);
+  expect(runRetention(t.ctx).reports).toBe(1);
+  t.ctx.settings.set("retention.reports_days", 30, { kind: "setup" });
+  expect(runRetention(t.ctx).reports).toBe(1);
+  expect(count("reports")).toBe(1);
 });
 
 test("deletes ended turns after one year and never the open turn", () => {

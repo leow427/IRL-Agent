@@ -1,7 +1,8 @@
 /**
  * The compiled installer of a release (PA-317). The bootstrap starts it with --service, --manifest and --signature, and it
  * stays on the computer as irl-update (PA-318), which checks the next release with the keys kept here and starts that
- * release's own installer in the same way. The launcher runs it with --auto before the full client (D-64).
+ * release's own installer in the same way. The launcher runs it with --auto before the full client (D-64), and with
+ * --report for `irl report` (PA-517).
  */
 import { createHash } from "node:crypto";
 import { chmodSync, closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -17,6 +18,7 @@ import signers from "../../release/allowed_signers" with { type: "text" };
 import pinFile from "../pin.json";
 import { activate, checkHome, type Files, holds, type InstallRecord, launcherName, newest, opencodeName, platformName, readRecord, trustFile, updaterName, writeRecord } from "./home";
 import { locked } from "./lock";
+import { report } from "./report";
 import { defaultHome, type Host, host, oldRecord, type Pin, runSetup } from "./setup";
 import { remove } from "./shell-path";
 
@@ -405,7 +407,7 @@ export async function removePath(deps: InstallerDeps): Promise<number> {
 export async function run(deps: Omit<InstallerDeps, "home">, argv: string[]): Promise<number> {
   const { values } = parseArgs({
     args: argv,
-    options: { service: { type: "string" }, manifest: { type: "string" }, signature: { type: "string" }, home: { type: "string" }, previous: { type: "boolean" }, "remove-path": { type: "boolean" }, auto: { type: "boolean" } },
+    options: { service: { type: "string" }, manifest: { type: "string" }, signature: { type: "string" }, home: { type: "string" }, previous: { type: "boolean" }, "remove-path": { type: "boolean" }, auto: { type: "boolean" }, report: { type: "boolean" } },
   });
   const { service, manifest, signature } = values;
   if (manifest !== undefined || signature !== undefined) {
@@ -423,6 +425,10 @@ export async function run(deps: Omit<InstallerDeps, "home">, argv: string[]): Pr
   if (values.auto) {
     if (service || values.previous || values["remove-path"]) throw new Error("Use --auto alone.");
     return autoUpdate({ ...deps, home });
+  }
+  if (values.report) {
+    if (service || values.previous || values["remove-path"]) throw new Error("Use --report alone.");
+    return report({ ...deps, home });
   }
   if (values["remove-path"]) {
     if (service || values.previous) throw new Error("Use --remove-path alone.");

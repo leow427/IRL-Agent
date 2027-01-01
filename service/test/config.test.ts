@@ -232,6 +232,14 @@ test("backup recipients are one to four age post-quantum public keys, and a priv
   expect(() => win({ backup: { recipients: [PQ_KEY] } })).toThrow();
 });
 
+test("notify_url follows the same rule, may have a path, and is not quoted in the refusal", () => {
+  expect(win({ notify_url: "https://push.example.org/made-up-topic" }).notify_url).toBe("https://push.example.org/made-up-topic");
+  for (const bad of ["http://push.example.org/made-up-topic", "https://push.example.org/made-up-topic?a=1", "made-up-topic"]) {
+    expect(() => win({ notify_url: bad })).toThrow("The address for messages");
+    expect(() => win({ notify_url: bad })).not.toThrow("made-up-topic");
+  }
+});
+
 test("booking_site_url follows the same rule and may have a path", () => {
   expect(win({ booking_site_url: "https://lab.example.org/book/" }).booking_site_url).toBe("https://lab.example.org/book");
   expect(win({ booking_site_url: "https://book.example.org" }).booking_site_url).toBe("https://book.example.org");

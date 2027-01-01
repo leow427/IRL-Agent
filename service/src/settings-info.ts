@@ -44,6 +44,7 @@ export const SETTING_INFO: Record<SettingKey, ReturnType<ReturnType<typeof info>
   "gateway.first_byte_timeout_seconds": requests("Longest wait for a reply to start", "seconds"),
   "client.min_version": client("Oldest client version allowed", "version"),
   "client.recommended_version": client("Recommended client version", "version"),
+  "support.contact": client("Whom to ask for help", "text"),
   "notice.recorded_text": notice("Notice of what is recorded", "text"),
   "notice.usage_rules_text": notice("Usage rules", "text"),
   // The client asks before one is shortened, with the label without "kept".
@@ -56,6 +57,7 @@ export const SETTING_INFO: Record<SettingKey, ReturnType<ReturnType<typeof info>
   "retention.disabled_name_days": retention("Names of disabled accounts kept", "days"),
   "retention.hardware_fine_days": retention("Detailed hardware readings kept", "days"),
   "retention.hardware_hourly_days": retention("Hourly hardware readings kept", "days"),
+  "retention.reports_days": retention("Problem reports kept", "days"),
   "machine.capacity": machine("People who can hold it at once", null),
   "dashboard.price_per_million_tokens": dashboard("Paid service, price per 1M tokens", "dollars"),
   "dashboard.price_per_kwh": dashboard("Electricity, price per kilowatt-hour", "dollars"),

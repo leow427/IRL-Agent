@@ -8,9 +8,10 @@ import { SETTINGS, type SettingKey } from "../../../service/src/settings";
 import { settingsCatalog } from "../../../service/src/settings-info";
 import { BOOKING_COPY } from "../../src/view/booking";
 import { changedElsewhere, DISCARD_TEXT, dialogTextRows, PROFILE_CHANGED, PROFILE_EDITOR, SCROLL_HINT, tooLong } from "../../src/view/profile";
-import type { Alert } from "@irl/shared";
+import type { AdminReport, Alert } from "@irl/shared";
 import type { BookingInfo } from "../../src/core/replies";
 import { labDay, labInstant } from "../../src/view/time";
+import { REPORT_COPY, REPORT_LIMIT } from "../../src/view/reports";
 import { widthOf } from "../../src/view/width";
 import { terminal } from "../support/jsx";
 import { at, booking, holder, MIN, NOW, state, status } from "../support/status-fixtures";
@@ -563,7 +564,7 @@ test("the slash and palette commands are global, so the palette and the slash li
   const d = await drive();
   const commands = d.layers().find((l) => l.commands?.some((c) => c.id === "irl.profile"))!;
   expect(commands.mode).toBe("global");
-  expect(commands.commands!.map((c) => c.id)).toEqual(["irl.profile", "irl.memory", "irl.book", "irl.browser", "irl.calendar", "irl.queue", "irl.release", "irl.extend", "irl.records", "irl.devices", "irl.notice", "irl.admin", "irl.project"]);
+  expect(commands.commands!.map((c) => c.id)).toEqual(["irl.profile", "irl.memory", "irl.book", "irl.browser", "irl.calendar", "irl.queue", "irl.release", "irl.extend", "irl.records", "irl.devices", "irl.notice", "irl.report", "irl.admin", "irl.project"]);
   d.cleanup();
 });
 
@@ -2176,7 +2177,9 @@ test("the /admin menu opens the selected screen with Enter, and any screen with 
   expect(lines(d, "admin")).toContain("> 1  People");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 1  People");
-  for (let i = 0; i < 10; i++) d.key("irl.admin.open", "down");
+  for (let i = 0; i < 11; i++) d.key("irl.admin.open", "down");
+  expect(lines(d, "admin")).toContain("> p  Problem reports");
+  d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 0  Viewers");
   d.key("irl.admin.open", "up");
   expect(lines(d, "admin")).toContain("> 9  System");
@@ -5862,5 +5865,133 @@ test("/devices: g pressed twice makes one code", async () => {
   await settle();
   d.key("irl.devices.generate", "g");
   expect(count(d, "issue_code")).toBe(2);
+  d.cleanup();
+});
+
+/** Person B on `/report`. `sent` answers `send_report`. */
+async function withReport(sent: () => unknown = () => ({ ok: true, output: {} })) {
+  const { d } = await withRecords("staff", (op) => {
+    if (op === "report_details") return { ok: true, output: { details: "IRL Agent 0.9.0\nmacOS", contact: "Person C" } };
+    return op === "send_report" ? sent() : undefined;
+  });
+  d.command("irl.report");
+  await settle();
+  const on = (id: string, key: string) => d.key(`irl.report.${id}`, key);
+  return {
+    d,
+    on,
+    writing: () => d.screen("report").props.when !== null,
+    preview: () => drawnLines(d.screen("report").props.fallback),
+    async write(text: string) {
+      const area = editor(d, "report");
+      area.type(text);
+      readRefusal();
+      on("save", "ctrl+s");
+      await settle();
+    },
+  };
+}
+
+test("/report shows everything that is sent before it sends it, and only s sends", async () => {
+  const { d, on, write, writing, preview } = await withReport();
+  const view = d.screen("report");
+  const drawn = JSON.stringify(view.props.children(() => view.props.when));
+  expect(drawn).toContain("For help, ask: Person C");
+  expect(on("send", "s")).toBe(false);
+  await write("  ");
+  expect(d.shown.toasts).toEqual([{ message: REPORT_COPY.empty, variant: "error" }]);
+  await write("x".repeat(REPORT_LIMIT + 1));
+  expect(d.shown.toasts.at(-1)).toEqual({ message: REPORT_COPY.tooLong(REPORT_LIMIT + 1), variant: "error" });
+  await write("The screen\nstayed empty.");
+  expect(writing()).toBe(false);
+  for (const line of ["The screen", "stayed empty.", "IRL Agent 0.9.0", "macOS", "s: send · Escape: change the text"]) expect(preview()).toContain(line);
+  // Escape leads back to the text.
+  on("back", "escape");
+  expect(editor(d, "report").initial).toBe("The screen\nstayed empty.");
+  await write("The screen stayed empty.");
+  expect(inputs(d, "send_report")).toEqual([]);
+  on("send", "s");
+  await until(() => d.route().type === "home");
+  expect(inputs(d, "send_report")).toEqual([{ user_id: 2, text: "The screen stayed empty.", details: "IRL Agent 0.9.0\nmacOS" }]);
+  expect(d.shown.toasts.at(-1)).toEqual({ message: REPORT_COPY.sent, variant: "success" });
+  // The next report starts empty.
+  d.command("irl.report");
+  expect(editor(d, "report").initial).toBe("");
+  d.cleanup();
+});
+
+test("/report keeps a report that could not be sent, says why and whom to ask, and sends it again", async () => {
+  let down = true;
+  const { d, on, write, preview } = await withReport(() => (down ? { ok: false, code: "network", message: "The lab service cannot be reached." } : { ok: true, output: {} }));
+  await write("The screen stayed empty.");
+  on("send", "s");
+  // A second press while it is sent sends nothing more.
+  expect(on("send", "s")).toBe(false);
+  await until(() => preview().some((l) => l.startsWith("The report was not sent.")));
+  expect(preview()).toContain("For help, ask: Person C");
+  expect(preview()).toContain("The screen stayed empty.");
+  down = false;
+  on("send", "s");
+  await until(() => d.route().type === "home");
+  expect(count(d, "send_report")).toBe(2);
+  d.cleanup();
+});
+
+test("/report asks before a text is lost, keeps it over a sign-out, and never shows it to another account", async () => {
+  const { d, on, write, writing, preview } = await withReport();
+  editor(d, "report").type("Mine.");
+  on("back", "escape");
+  await until(() => titles(d).length === 1);
+  expect(titles(d)).toEqual([REPORT_COPY.discard.title]);
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(writing()).toBe(true);
+  await write("Mine.");
+  d.send(signedOut());
+  expect(preview()).toContain("Mine.");
+  d.send(state({ account: { userId: 3, displayName: "Person C", role: "staff", limitedUntil: null } }));
+  expect(d.route()).toEqual({ type: "home" });
+  d.command("irl.report");
+  expect(editor(d, "report").initial).toBe("");
+  d.cleanup();
+});
+
+const REPORTED = (id: number, over: Partial<AdminReport> = {}): AdminReport => ({ id, user_id: 3, display_name: "Person C", created_at: at(-5 * MIN), text: "The screen stayed empty.\nTwice.", details: "IRL Agent 0.9.0", done_at: null, ...over });
+
+test("p opens the Problem reports screen from /admin, Enter reads one whole, and d and x act on it", async () => {
+  let reports = [REPORTED(5), REPORTED(4, { done_at: at(0) })];
+  const { d } = await withRecords("admin", (op, input) => {
+    if (op === "admin_reports") return { ok: true, output: { reports } };
+    if (op === "admin_set_report") reports = reports.map((r) => (r.id === input.id ? { ...r, done_at: input.done ? at(0) : null } : r));
+    if (op === "admin_delete_report") reports = reports.filter((r) => r.id !== input.id);
+    return undefined;
+  });
+  d.command("irl.admin");
+  d.key("irl.admin.open", "p");
+  const list = () => marked(d, "admin_reports");
+  await until(() => list().length > 0);
+  expect(list()[0]).toContain("Person C open The screen stayed empty.");
+  d.key("irl.admin_reports.enter", "return");
+  const one = () => listLines(d, "admin_report");
+  await until(() => one().includes("Twice."));
+  expect(one()).toContain("IRL Agent 0.9.0");
+  d.key("irl.admin_report.done", "d");
+  await until(() => one().some((l) => l.endsWith("· done")));
+  expect(inputs(d, "admin_set_report")).toEqual([{ user_id: 2, id: 5, done: true }]);
+  // The list behind it knows.
+  d.key("irl.admin_report.back", "escape");
+  await until(() => list()[0]!.includes(" done "));
+  // Deleting asks with "Keep it" selected.
+  d.key("irl.admin_reports.delete", "x");
+  await until(() => titles(d).length === 1);
+  d.key("irl.choice.press", "return");
+  await settle();
+  expect(count(d, "admin_delete_report")).toBe(0);
+  d.key("irl.admin_reports.delete", "x");
+  await until(() => titles(d).length === 2);
+  d.key("irl.choice.right", "right");
+  d.key("irl.choice.press", "return");
+  await until(() => count(d, "admin_delete_report") === 1);
+  expect(inputs(d, "admin_delete_report")).toEqual([{ user_id: 2, id: 5 }]);
   d.cleanup();
 });

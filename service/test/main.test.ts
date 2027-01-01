@@ -79,6 +79,17 @@ test("with a booking site in the configuration the service needs its key, calls 
   await site.stop(true);
 });
 
+test("with an address for messages in the configuration the service says there that it has started", async () => {
+  const configPath = setUp();
+  const messages: string[] = [];
+  const receiver = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async (req) => (messages.push(`${new URL(req.url).pathname} ${await req.text()}`), new Response("ok")) });
+  writeFileSync(configPath, JSON.stringify({ ...JSON.parse(readFileSync(configPath, "utf8")), notify_url: `http://127.0.0.1:${receiver.port}/topic` }));
+  stop = (await start(configPath)).stop;
+  await until(() => messages.length === 1);
+  expect(messages).toEqual(["/topic IRL Agent has started on the workstation."]);
+  await receiver.stop(true);
+});
+
 test("startService refuses to start without a database, or with an empty one, and creates nothing", async () => {
   const configPath = setUp();
   const file = join(dir, "irl.db");

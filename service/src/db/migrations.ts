@@ -330,6 +330,31 @@ CREATE INDEX browser_sessions_device_id ON browser_sessions (device_id);
 DROP INDEX turns_one_open;
 CREATE UNIQUE INDEX turns_one_open_each ON turns (holder_user_id) WHERE ended_at IS NULL;
 `,
+  // 0016: problem reports (D-66) and their alert. AUTOINCREMENT, so the number of a deleted report never names another one.
+  `
+CREATE TABLE reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  details TEXT NOT NULL,
+  done_at INTEGER
+);
+CREATE INDEX reports_user_id ON reports (user_id, created_at);
+CREATE TABLE alerts_new (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('model_down', 'backup', 'disk_full', 'enroll_failures', 'audit_chain', 'report')),
+  raised_at INTEGER NOT NULL,
+  cleared_at INTEGER,
+  acknowledged_at INTEGER,
+  acknowledged_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  details TEXT NOT NULL
+);
+INSERT INTO alerts_new SELECT * FROM alerts;
+DROP TABLE alerts;
+ALTER TABLE alerts_new RENAME TO alerts;
+CREATE UNIQUE INDEX alerts_open_kind ON alerts(kind) WHERE cleared_at IS NULL;
+`,
 ];
 
 /**

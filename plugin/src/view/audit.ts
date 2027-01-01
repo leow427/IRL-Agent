@@ -20,6 +20,7 @@ export const AUDIT_GROUPS: Array<{ label: string; prefix: string }> = [
   { label: "Booking page", prefix: "browser." },
   { label: "Backups", prefix: "backup." },
   { label: "Restores", prefix: "database." },
+  { label: "Problem reports", prefix: "report." },
   { label: "Alerts", prefix: "alert." },
   { label: "Setup", prefix: "setup." },
   { label: "Audit log", prefix: "audit." },
@@ -94,6 +95,9 @@ const AUDIT_SENTENCES: Record<AuditAction, (w: Words, e: AuditEntry) => string> 
   "browser.signed_out": (w) => `${w.who} signed ${plural(w.detail("count"), "browser")} out of the booking page.`,
   "backup.requested": (w) => `${w.who} started a backup.`,
   "database.restored": (w) => `${w.who} replaced the database with an earlier copy${"allowed_broken_chain_at" in w.details ? `, whose audit log was already changed or damaged at entry ${w.detail("allowed_broken_chain_at")}` : ""}.`,
+  "report.done": (w) => `${w.who} marked problem report ${w.id} as done.`,
+  "report.reopened": (w) => `${w.who} opened problem report ${w.id} again.`,
+  "report.deleted": (w) => `${w.who} deleted problem report ${w.id}.`,
   "alert.acknowledged": (w) => `${w.who} marked alert ${w.id} as read.`,
 };
 

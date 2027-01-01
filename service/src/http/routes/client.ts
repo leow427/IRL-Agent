@@ -8,6 +8,7 @@ import { ackDeviceNotices, listDevicesForUser, pendingDeviceNotices, removeDevic
 import { getProfile, putProfile, toProfileResponse } from "../../identity/profiles";
 import { hasStudentIdHash, setRequireCode } from "../../identity/users";
 import { listProjects, projectsForUser, toProjectInfo } from "../../records/projects";
+import { reportsOf } from "../../records/reports";
 import { projectsOfTurns, usageForUser } from "../../records/requests";
 import { listOwnBookings } from "../../scheduler/bookings";
 import { buildStatus } from "../../scheduler/status";
@@ -15,6 +16,7 @@ import type { AuditActor } from "../../records/audit";
 import type { AppEnv } from "../app";
 import { requireFullRights } from "../auth";
 import { iso, parseBody, parseId, toAccountInfo } from "./device";
+import { toReportInfo } from "./reports";
 import { toBookingInfo } from "./sharing";
 
 const actor = (c: Context<AppEnv>): AuditActor => ({ kind: "user", userId: c.var.user.id, deviceId: c.var.device.id });
@@ -26,6 +28,7 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
       user: toAccountInfo(c.var.user),
       device: toDeviceInfo(c.var.device),
       client: { minimum_version: ctx.settings.get("client.min_version"), recommended_version: ctx.settings.get("client.recommended_version") },
+      support_contact: ctx.settings.get("support.contact"),
     } satisfies MeResponse),
   );
 
@@ -120,6 +123,7 @@ export function registerClient(app: Hono<AppEnv>, ctx: ServiceContext): void {
       requests: requests.map((r) => ({ ...r, started_at: iso(r.started_at) })),
       // PA-50: every retained booking; -1 is SQLite's no limit.
       bookings: listOwnBookings(ctx.db, user.id, -1).map((b) => toBookingInfo(ctx.db, b, user.display_name, user.id)),
+      reports: reportsOf(ctx.db, user.id).map(toReportInfo),
       profile: toProfileResponse(getProfile(ctx.db, user.id)),
       projects: projectsForUser(ctx.db, user.id).map(toProjectInfo),
       daily_projects: dailyProjects,

@@ -73,6 +73,9 @@ const CASES: Record<AuditAction, [Partial<AuditEntry>, string]> = {
   "browser.signed_out": [{ target_kind: "user", target_id: "1", details: { count: 2 } }, "Person A signed 2 browsers out of the booking page."],
   "backup.requested": [{ target_kind: null, target_id: null }, "Person A started a backup."],
   "database.restored": [{ actor_kind: "setup", actor_user_id: null, target_kind: null, target_id: null }, "The setup tool replaced the database with an earlier copy."],
+  "report.done": [{ target_kind: "report", target_id: "5" }, "Person A marked problem report 5 as done."],
+  "report.reopened": [{ target_kind: "report", target_id: "5" }, "Person A opened problem report 5 again."],
+  "report.deleted": [{ target_kind: "report", target_id: "5" }, "Person A deleted problem report 5."],
   "alert.acknowledged": [{ target_kind: "alert", target_id: "3", details: { kind: "disk_full" } }, "Person A marked alert 3 as read."],
 };
 

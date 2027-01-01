@@ -6,6 +6,7 @@ import {
   AdminDeviceListResponse,
   AdminEndTurnResponse,
   AdminHardwareResponse,
+  AdminReportsResponse,
   AdminSystemResponse,
   AdminUsageResponse,
   AdminUserListResponse,
@@ -19,6 +20,7 @@ import {
   CalendarResponse,
   CodeResponse,
   CreateBlockResponse,
+  CreateReportResponse,
   DeviceListResponse,
   DeviceNoticesResponse,
   EnrollResponse,
@@ -53,6 +55,7 @@ import {
   type CreateBlockRequest,
   type CreateBookingRequest,
   type CreateProjectRequest,
+  type CreateReportRequest,
   type CreateUserRequest,
   type CreateViewerRequest,
   type EnrollRequest,
@@ -120,7 +123,7 @@ export function connectionError(e: unknown): IrlApiError {
   const code = (e as { code?: unknown } | null)?.code;
   const reason = typeof code === "string" && /^\w{1,64}$/.test(code) ? code : "Error";
   if (!/CERT|LEAF_SIGNATURE/.test(reason)) return networkError(reason);
-  const message = `The certificate of the lab service was not accepted (${reason}). Check the date and time on this laptop. If they are right, tell an admin.`;
+  const message = `The certificate of the lab service was not accepted (${reason}). Check the date and time on this laptop. If they are right, type /report to see whom to ask.`;
   return new IrlApiError("certificate", message, 0, undefined, reason);
 }
 
@@ -170,7 +173,7 @@ export function createIrlApi(o: IrlApiOptions) {
     if (!parsed.success) throw invalidResponse(res.status);
     const { code, message, details } = parsed.data.error;
     if (code === "not_found" && message === NO_ROUTE)
-      throw new IrlApiError(code, "The lab service does not know this request. It may be older than this client. Tell an admin.", res.status, details);
+      throw new IrlApiError(code, "The lab service does not know this request. It may be older than this client. Tell an admin. /report shows whom to ask.", res.status, details);
     throw new IrlApiError(code, message, res.status, details);
   }
 
@@ -240,6 +243,7 @@ export function createIrlApi(o: IrlApiOptions) {
     usage: () => call(UsageResponse, "GET", "/api/client/usage"),
     /** PA-96: with the JSON as the service sent it, for the person's file. */
     usageAsSent: () => send("GET", "/api/client/usage", undefined, (res) => readReply(UsageResponse, res)),
+    report: (body: CreateReportRequest) => call(CreateReportResponse, "POST", "/api/client/reports", body),
     devices: () => call(DeviceListResponse, "GET", "/api/client/devices"),
     removeDevice: (id: number) => callEmpty("DELETE", `/api/client/devices/${id}`),
     setRequireCode: (enabled: boolean) => call(RequireCodeResponse, "PUT", "/api/client/require-code", { enabled }),
@@ -287,6 +291,9 @@ export function createIrlApi(o: IrlApiOptions) {
     adminCreateViewer: (body: CreateViewerRequest) => call(ViewerLinkResponse, "POST", "/api/admin/viewers", body),
     adminIssueViewerLink: (id: number) => call(ViewerLinkResponse, "POST", `/api/admin/viewers/${id}/link`),
     adminRemoveViewer: (id: number) => callEmpty("DELETE", `/api/admin/viewers/${id}`),
+    adminReports: () => call(AdminReportsResponse, "GET", "/api/admin/reports"),
+    adminSetReport: (id: number, done: boolean) => callEmpty("PUT", `/api/admin/reports/${id}`, { done }),
+    adminDeleteReport: (id: number) => callEmpty("DELETE", `/api/admin/reports/${id}`),
     /** The live status stream. The timeout covers the response headers only, and the caller watches the open stream. */
     eventsResponse: (signal: AbortSignal) => send("GET", "/api/client/events", undefined, (res) => res, signal),
   };

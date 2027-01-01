@@ -49,6 +49,17 @@ const ageRecipient = z
   // The older X25519 keys are refused too: age warns about them.
   .regex(/^age1pq1[02-9ac-hj-np-z]+$/, "must be an age post-quantum public key, which starts with age1pq1");
 
+/** An address outside the lab that the service calls. It may have a path. The refusal does not quote it. */
+const outsideUrl = (name: string) =>
+  z.string().transform((s, ctx) => {
+    try {
+      return parseServiceUrl(s, { path: true }).href.replace(/\/+$/, "");
+    } catch (e) {
+      ctx.addIssue((e as Error).message.replace("The IRL service address", name));
+      return z.NEVER;
+    }
+  });
+
 const ServiceConfigSchema = z.strictObject({
   listen: z
     .strictObject({
@@ -95,17 +106,9 @@ const ServiceConfigSchema = z.strictObject({
     })
     .optional(),
   // The public page where staff book in a browser (D-62). The service calls it; it never calls the service.
-  booking_site_url: z
-    .string()
-    .transform((s, ctx) => {
-      try {
-        return parseServiceUrl(s, { path: true }).href.replace(/\/+$/, "");
-      } catch (e) {
-        ctx.addIssue((e as Error).message.replace("The IRL service address", "The address of the booking site"));
-        return z.NEVER;
-      }
-    })
-    .optional(),
+  booking_site_url: outsideUrl("The address of the booking site").optional(),
+  // Where the alerts are sent for an admin who is away (PA-517). Whoever knows it can read them.
+  notify_url: outsideUrl("The address for messages").optional(),
   watchdog: z
     .strictObject({
       engine_task_name: z.string().min(1),

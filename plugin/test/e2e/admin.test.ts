@@ -334,6 +334,9 @@ const ADMIN_CALLS: { [M in AdminMethod]: { args: Parameters<IrlApi[M]>; input: R
   adminCreateViewer: { args: [{ name: "Manager A" }], input: { name: "Manager A" } },
   adminIssueViewerLink: { args: [1], input: { id: 1 } },
   adminRemoveViewer: { args: [1], input: { id: 1 } },
+  adminReports: { args: [], input: {} },
+  adminSetReport: { args: [1, true], input: { id: 1, done: true } },
+  adminDeleteReport: { args: [1], input: { id: 1 } },
 };
 
 test("the service refuses every admin route for a staff key, and a staff window sends none", async () => {
@@ -402,8 +405,8 @@ test("every admin screen's lines fit an 80-column screen with the answers of thi
 
 const listed = (name: string, v: { header: string[]; rows: AdminListRow<unknown>[] }) => ({ [name]: { lines: v.header, rows: v.rows } });
 
-test("the menu lists all ten screens, 1 to 9 and 0", () => {
-  expect(adminMenu("admin", new Set(ADMIN_SCREENS.map((s) => s.id))).slice(2, 12)).toEqual([
+test("the menu lists all eleven screens, 1 to 9, 0 and p", () => {
+  expect(adminMenu("admin", new Set(ADMIN_SCREENS.map((s) => s.id))).slice(2, 13)).toEqual([
     "> 1  People",
     "  2  Devices",
     "  3  Bookings",
@@ -414,5 +417,6 @@ test("the menu lists all ten screens, 1 to 9 and 0", () => {
     "  8  Audit log",
     "  9  System",
     "  0  Viewers",
+    "  p  Problem reports",
   ]);
 });

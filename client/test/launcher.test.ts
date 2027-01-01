@@ -8,7 +8,7 @@ const posix = process.platform !== "win32";
 // The launcher as setup installs it, with the pinned version filled in.
 const rendered = mkdtempSync(join(tmpdir(), "irl-launcher-"));
 const LAUNCHER = join(rendered, "irl");
-writeFileSync(LAUNCHER, readFileSync(join(import.meta.dir, "../launcher/irl"), "utf8").replace("{{OPENCODE_VERSION}}", "2.5.1"));
+writeFileSync(LAUNCHER, readFileSync(join(import.meta.dir, "../launcher/irl"), "utf8").replaceAll("{{OPENCODE_VERSION}}", "2.5.1"));
 afterAll(() => rmSync(rendered, { recursive: true, force: true }));
 
 const dirs: string[] = [];
@@ -231,6 +231,23 @@ test.skipIf(!posix)("an updater that a stopped update left under its .old name g
   expect([r.exitCode, r.stdout.toString().split("\n").slice(0, 2), r.stderr.toString()]).toEqual([0, ["ARG=--standalone", "ARG=x"], ""]);
   expect(calls()).toBe("--auto [unset]\n");
   expect(existsSync(`${updater}.old`)).toBe(false);
+});
+
+test.skipIf(!posix)("irl report runs irl-update alone, needs no OpenCode, and says so when irl-update is missing", () => {
+  const { home, irl, calls } = updatable("exit 3");
+  const updater = join(home, ".irl-agent/bin/irl-update");
+  rmSync(join(home, ".irl-agent/opencode"), { recursive: true });
+  const start = (...args: string[]) => Bun.spawnSync(["sh", irl, ...args], { env: { PATH: "/usr/bin:/bin", HOME: home, XDG_DATA_HOME: "/own" } });
+  // Also from under the name that a stopped update left it.
+  renameSync(updater, `${updater}.old`);
+  expect(start("report").exitCode).toBe(3);
+  expect(calls()).toBe("--report [/own]\n");
+  // Any other start names the two commands that help.
+  const r = start("run", "go");
+  expect([r.exitCode, r.stderr.toString()]).toEqual([1, `IRL Agent cannot start, because OpenCode is missing from ${home}/.irl-agent. Run irl-update to install it again, or irl report to tell an admin.\n`]);
+  rmSync(updater);
+  const missing = start("report");
+  expect([missing.exitCode, missing.stderr.toString()]).toEqual([1, `irl report needs ${updater}, which is missing. Tell an admin of the lab, and install IRL Agent again.\n`]);
 });
 
 test.skipIf(!posix)("D-64: a subcommand, --version and OpenCode's own update never start an update", () => {

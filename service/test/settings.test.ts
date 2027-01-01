@@ -68,6 +68,9 @@ test("the registry holds the Phase 1 to Phase 4 keys and defaults", () => {
     // PA-232.
     "dashboard.price_per_million_tokens": null,
     "dashboard.price_per_kwh": null,
+    // D-66.
+    "support.contact": null,
+    "retention.reports_days": 90,
   });
   // Every default passes its own schema.
   for (const s of Object.values(SETTINGS)) expect(s.schema.safeParse(s.default).success).toBe(true);
@@ -222,6 +225,7 @@ const RANGES: Array<[SettingKey, number, number]> = [
   ["retention.requests_days", 1, 3650],
   ["retention.daily_totals_days", 1, 3650],
   ["retention.turns_days", 1, 3650],
+  ["retention.reports_days", 1, 3650],
   ["retention.security_events_days", 30, 3650],
   ["retention.audit_days", 730, 3650],
   ["retention.disabled_name_days", 1, 3650],
@@ -244,8 +248,8 @@ const RANGES: Array<[SettingKey, number, number]> = [
   ["machine.capacity", 1, 4],
 ];
 
-// Not ranges: an array (setting-constraints.test.ts), versions (client-versions.test.ts) and texts (notice.test.ts).
-const NOT_RANGES = ["client.min_version", "client.recommended_version", "notice.recorded_text", "notice.usage_rules_text", "walk_up.booking_warning_minutes"];
+// Not ranges: an array (setting-constraints.test.ts), versions (client-versions.test.ts), texts (notice.test.ts) and the contact (below).
+const NOT_RANGES = ["client.min_version", "client.recommended_version", "notice.recorded_text", "notice.usage_rules_text", "support.contact", "walk_up.booking_warning_minutes"];
 
 test("every numeric key has a range table entry", () => {
   expect(RANGES.map(([k]) => k as string).sort()).toEqual(Object.keys(SETTINGS).filter((k) => !NOT_RANGES.includes(k)).sort());
@@ -289,9 +293,14 @@ test("a corrupt or out-of-range stored value reads as the default and set repair
   ]);
 });
 
+test("the contact is one line of at most 200 characters or null", () => {
+  for (const ok of ["Person C, front desk", "x".repeat(200), null]) expect(settings.set("support.contact", ok, admin)).toBe(ok);
+  for (const bad of ["", "x".repeat(201), "two\nlines", "\u001b[31m", 5]) expect(() => settings.set("support.contact", bad, admin)).toThrow();
+});
+
 test("the default notice names admins and the lab's managers", () => {
   expect(NOTICE_DEFAULT).toBe(
-    "IRL Agent records when you use the lab's model, for how long, and for which project. Admins and the lab's managers can see this. Admins can also see your other usage records. The service also stores your profile file, which admins can read and edit. The IRL service never stores your prompts, replies or code. Work you send to another model goes to that provider and is handled under its terms. The agent can search the web and open pages without asking you, and what it looks up goes to outside companies. Type /records to see everything the service holds about you.",
+    "IRL Agent records when you use the lab's model, for how long, and for which project. Admins and the lab's managers can see this. Admins can also see your other usage records. The service also stores your profile file, which admins can read and edit, and the problem reports you send with /report or irl report, which admins can read. The IRL service never stores your prompts, replies or code. Work you send to another model goes to that provider and is handled under its terms. The agent can search the web and open pages without asking you, and what it looks up goes to outside companies. Type /records to see everything the service holds about you.",
   );
 });
 
