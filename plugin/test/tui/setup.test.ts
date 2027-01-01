@@ -5869,9 +5869,10 @@ test("/devices: g pressed twice makes one code", async () => {
 });
 
 /** Person B on `/report`. `sent` answers `send_report`. */
-async function withReport(sent: () => unknown = () => ({ ok: true, output: {} })) {
+async function withReport(sent: () => unknown = () => ({ ok: true, output: {} }), details: () => Promise<unknown> | undefined = () => undefined) {
   const { d } = await withRecords("staff", (op) => {
-    if (op === "report_details") return { ok: true, output: { details: "IRL Agent 0.9.0\nmacOS", contact: "Person C" } };
+    const reply = { ok: true, output: { details: "IRL Agent 0.9.0\nmacOS", contact: "Person C" } };
+    if (op === "report_details") return details()?.then(() => reply) ?? reply;
     return op === "send_report" ? sent() : undefined;
   });
   d.command("irl.report");
@@ -5953,6 +5954,24 @@ test("/report asks before a text is lost, keeps it over a sign-out, and never sh
   expect(d.route()).toEqual({ type: "home" });
   d.command("irl.report");
   expect(editor(d, "report").initial).toBe("");
+  d.cleanup();
+});
+
+test("/report drops a text whose details arrive after another account signed in", async () => {
+  const held = Promise.withResolvers<void>();
+  let hold = false;
+  const { d, on, write, writing } = await withReport(undefined, () => (hold ? held.promise : undefined));
+  hold = true;
+  await write("Mine.");
+  d.send(state({ account: { userId: 3, displayName: "Person C", role: "staff", limitedUntil: null } }));
+  hold = false;
+  held.resolve();
+  await settle();
+  d.command("irl.report");
+  expect(writing()).toBe(true);
+  expect(editor(d, "report").initial).toBe("");
+  expect(on("send", "s")).toBe(false);
+  expect(inputs(d, "send_report")).toEqual([]);
   d.cleanup();
 });
 

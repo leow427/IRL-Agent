@@ -36,7 +36,10 @@ export function createReportScreen(ctx: Plugin.Context, irl: IrlClient, choice: 
           const written = body.trim();
           if (written === "") return REPORT_COPY.empty;
           if (written.length > REPORT_LIMIT) return REPORT_COPY.tooLong(written.length);
+          const by = writer;
           const r = await irl.call("report_details", {});
+          // Another account signed in meanwhile, and its screen starts empty.
+          if (by !== null && by !== writer) return null;
           if (!r.ok) return r.message;
           setDraft({ text: written, ...r.output, failure: null, sending: false });
           return null;

@@ -18,7 +18,7 @@ import signers from "../../release/allowed_signers" with { type: "text" };
 import pinFile from "../pin.json";
 import { activate, checkHome, type Files, holds, type InstallRecord, launcherName, newest, opencodeName, platformName, readRecord, trustFile, updaterName, writeRecord } from "./home";
 import { locked } from "./lock";
-import { report } from "./report";
+import { report, type Typing } from "./report";
 import { defaultHome, type Host, host, oldRecord, type Pin, runSetup } from "./setup";
 import { remove } from "./shell-path";
 
@@ -35,6 +35,8 @@ export interface InstallerDeps extends Host {
   checkLimitMs?: number;
   /** How long an automatic download may receive nothing, if not the usual time. */
   stallLimitMs?: number;
+  /** Where `irl report` reads what the person types, if not from the terminal. */
+  typing?: () => Typing;
 }
 
 const BAD_SIGNATURE = "The release signature did not verify. Nothing was changed.";
@@ -444,4 +446,6 @@ if (import.meta.main) {
     console.error(e instanceof Error ? e.message : String(e));
     return 1;
   });
+  // What a hanging OpenCode has started can still hold the output that `irl report` read, and with it the terminal.
+  if (process.argv.includes("--report")) process.exit();
 }

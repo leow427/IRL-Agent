@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { release } from "node:os";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { REPORT_TEXT_MAX, reportDetails } from "../../shared/src/report";
 import { limited, TIMED_OUT } from "../../shared/src/run";
 import { parseServiceUrl } from "../../shared/src/service-url";
@@ -12,8 +13,52 @@ export const WHAT_HAPPENED = "What happened? Write it or paste it, without code,
 export const SEND_QUESTION = "Send this to the lab's admins? The workstation keeps it with your name. [y/N]";
 /** How long the check of OpenCode and the sending may take, each. */
 const LIMIT_MS = 15_000;
-/** A terminal that was closed answers with empty lines for good, so the reading ends at some point. */
-const LINES_MAX = 10_000;
+/** How long the rest of a pasted text may still be on its way. */
+const SETTLE_MS = 100;
+
+/**
+ * What the person types, read by one reader from the start to the end: whatever it did not take would run in the person's
+ * shell afterwards. It reads key by key, because macOS takes no line of more than 1,024 bytes otherwise.
+ */
+export function createTyping(input: NodeJS.ReadableStream = process.stdin, output: NodeJS.WritableStream = process.stdout) {
+  const rl = createInterface({ input, output, terminal: true, historySize: 0 });
+  const drop = () => {};
+  let closed = false;
+  /** Takes a line, or null once the terminal is closed. */
+  let take: (line: string | null) => void = drop;
+  rl.on("line", (line) => take(line));
+  rl.on("close", () => ((closed = true), take(null)));
+  rl.on("SIGINT", () => (rl.close(), process.exit(130)));
+  const prompt = (text: string) => (rl.setPrompt(`${text} `), rl.prompt());
+  return {
+    /** Several lines. Only one with a dot ends them, because an error message that is pasted can hold empty lines. */
+    text: () =>
+      new Promise<string>((done) => {
+        const lines: string[] = [];
+        take = (line) => {
+          if (line !== null && line.trim() !== ".") return lines.push(line), prompt(">");
+          take = drop;
+          done(lines.join("\n"));
+        };
+        prompt(">");
+      }),
+    /** One line, which is typed after the question shows. What was typed before is dropped, a begun line too. */
+    async ask(question: string): Promise<string> {
+      await Bun.sleep(SETTLE_MS);
+      if (closed) return "";
+      rl.write(null, { ctrl: true, name: "u" });
+      return new Promise((done) => {
+        take = (line) => ((take = drop), done(line ?? ""));
+        prompt(question);
+      });
+    },
+    async end(): Promise<void> {
+      await Bun.sleep(SETTLE_MS);
+      rl.close();
+    },
+  };
+}
+export type Typing = ReturnType<typeof createTyping>;
 
 const read = (path: string) => {
   try {
@@ -66,10 +111,7 @@ async function send(deps: InstallerDeps, service: string, key: string, body: { t
   }
 }
 
-/**
- * Asks what happened, shows everything, and sends it after a yes, with the key of this computer's sign-in. When it cannot
- * be sent, the person passes the lines on. Nothing here needs OpenCode or the plugin.
- */
+/** `irl report` in a terminal. */
 export async function report(deps: InstallerDeps): Promise<number> {
   const home = resolve(deps.home);
   const { device, support_contact: contact } = stored(home);
@@ -78,17 +120,25 @@ export async function report(deps: InstallerDeps): Promise<number> {
     deps.print(`irl report asks questions, so run it in a terminal. For help, ask: ${whom}`);
     return 1;
   }
+  deps.print(WHAT_HAPPENED);
+  const typing = (deps.typing ?? createTyping)();
+  try {
+    return await make(deps, typing, home, device, whom);
+  } finally {
+    await typing.end();
+  }
+}
+
+/**
+ * Takes the text, shows everything, and sends it after a yes, with the key of this computer's sign-in. When it cannot be
+ * sent, the person passes the lines on. Nothing here needs OpenCode or the plugin.
+ */
+async function make(deps: InstallerDeps, typing: Typing, home: string, device: unknown, whom: string): Promise<number> {
   let record: InstallRecord | null = null;
   try {
     record = readRecord(home);
   } catch {}
-  deps.print(WHAT_HAPPENED);
-  // Only a dot ends the text: an error message that is pasted can hold empty lines, and the lines that are not read here
-  // would answer the next question and then run in the person's shell.
-  const lines: string[] = [];
-  for (let line: string; lines.length < LINES_MAX && (line = await deps.prompt(">")).trim() !== "."; ) lines.push(line);
-  // Keys such as the arrows leave control characters in a line.
-  const text = lines.map((l) => l.replace(/\p{Cc}/gu, " ").trimEnd()).join("\n").trim().slice(0, REPORT_TEXT_MAX);
+  const text = (await typing.text()).replace(/[^\P{Cc}\n]/gu, " ").replace(/ +$/gm, "").trim().slice(0, REPORT_TEXT_MAX);
   if (text === "") {
     deps.print("No report was made.");
     return 1;
@@ -109,7 +159,7 @@ export async function report(deps: InstallerDeps): Promise<number> {
   if (record === null) refusal = "This installation does not say where the lab service is.";
   else if (typeof device !== "string") refusal = "This computer is not signed in to IRL Agent.";
   else {
-    if ((await deps.prompt(SEND_QUESTION)).trim().toLowerCase() !== "y") {
+    if ((await typing.ask(SEND_QUESTION)).trim().toLowerCase() !== "y") {
       deps.print("The report was not sent.");
       return 1;
     }

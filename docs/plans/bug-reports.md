@@ -1,6 +1,6 @@
 # Problem Reports
 
-- **Status:** in progress since 2026-12-31. The owner chose the scope: a `/report` screen, a fallback for when `irl` does not start, and messages that reach the owner. The details below are Proposed.
+- **Status:** built on 2027-01-01 and not yet released. The owner chose the scope: a `/report` screen, a fallback for when `irl` does not start, and messages that reach the owner. The details below are Proposed.
 - **Why:** until now nobody could report a problem from the client. The messages said "tell an admin" without naming one, and the "Copy report" button on OpenCode's crash screen leads to OpenCode's own public issue tracker.
 
 ## Goal
@@ -11,7 +11,7 @@ A person reports a problem in one step and sees everything that is sent. An admi
 
 1. **Report.** A report holds what the person writes, and technical details that the client collects: the versions of IRL Agent and OpenCode, the operating system, the terminal, the client's state, and the last 20 lines of the list of failed contacts (PA-408). The client shows the details as the exact text that it sends. They never include OpenCode's log, which can hold prompts, and no path, name, key or address.
 2. **`/report`.** It opens a text area. `Ctrl+S` shows the report as it will be sent, and `s` sends it. Nothing is sent before that. A text that could not be sent stays on the screen.
-3. **`irl report`.** It runs in the terminal without OpenCode, so it also works when OpenCode or the plugin does not start. It adds whether the installation is complete and whether OpenCode starts. When the service cannot be reached or the laptop is not signed in, it prints the report for the person to pass on, with the contact.
+3. **`irl report`.** It runs in the terminal without OpenCode, so it also works when OpenCode or the plugin does not start. It takes a pasted error message of several lines, which a line with only a dot ends, and it reads everything typed until it ends, because the rest of a pasted text would otherwise run in the shell. It adds whether the installation is complete and whether OpenCode starts. When the service cannot be reached or the laptop is not signed in, it prints the report for the person to pass on, with the contact.
 4. **Service.** It stores reports in a table of their own, accepts them from clients that are too old for everything else, and takes at most 20 per person in 24 hours. They are deleted after 90 days (a setting). `/records` shows people their own reports.
 5. **`/admin`, Problem reports (key `p`).** Admins read reports, mark them done and delete them. The audit log records who did it, never the text.
 6. **Messages.** An open report raises an alert of the new kind `report`. All alerts also go to one address outside the lab when the configuration names one (`notify_url`), as a plain text message in the form of the ntfy service. A message holds the alert's text only: no name and nothing that a person wrote. A message that cannot be delivered is tried again for a day. The service also sends one when it starts, which shows that the address works and that the workstation restarted.

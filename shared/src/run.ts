@@ -4,7 +4,7 @@
  */
 export type RunResult = { status: number; stdout: string; stderr: string };
 
-/** Runs a program with an argument list, never through a shell. `env` adds to the process's own variables, and `signal` kills it. */
+/** Runs a program with an argument list, never through a shell. `env` adds to the process's own variables, and `signal` kills it, also when it ignores a request to stop. */
 export type Run = (cmd: string, args: readonly string[], o?: { stdin?: Uint8Array; env?: Record<string, string>; signal?: AbortSignal }) => Promise<RunResult>;
 
 export const spawnRun: Run = async (cmd, args, o = {}) => {
@@ -14,7 +14,7 @@ export const spawnRun: Run = async (cmd, args, o = {}) => {
   if (!program) return { status: 127, stdout: "", stderr: `${cmd} was not found.` };
   let child;
   try {
-    child = Bun.spawn([program, ...args], { stdin: o.stdin ?? "ignore", stdout: "pipe", stderr: "pipe", env: { ...process.env, ...o.env }, signal: o.signal });
+    child = Bun.spawn([program, ...args], { stdin: o.stdin ?? "ignore", stdout: "pipe", stderr: "pipe", env: { ...process.env, ...o.env }, signal: o.signal, killSignal: "SIGKILL" });
   } catch (error) {
     return { status: 127, stdout: "", stderr: String(error) };
   }

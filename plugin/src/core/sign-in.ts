@@ -247,7 +247,7 @@ export function createAccount(d: AccountDeps) {
       const me = await api.me();
       await remember(me.user, me.device.limited_until);
       // Kept for when the service cannot be reached, which is when it is needed. `irl report` reads it too.
-      const known = await storage.get(CONTACT_KEY).catch(() => undefined);
+      const known = (await storage.get(CONTACT_KEY).catch(() => null)) ?? null;
       if (known !== me.support_contact) await storage.set(CONTACT_KEY, me.support_contact).catch(() => {});
       const v = me.client.recommended_version;
       if (v !== null && Bun.semver.order(v, d.clientVersion) > 0) store.update({ updateAvailable: v });
