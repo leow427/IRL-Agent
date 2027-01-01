@@ -8,9 +8,12 @@ import { parseServiceUrl } from "../../shared/src/service-url";
 import { holds, type InstallRecord, opencodeName, readRecord } from "./home";
 import type { InstallerDeps } from "./install";
 
-export const WHAT_HAPPENED = "What happened? Write it on one line, without code, prompts or passwords, and press Enter:";
+export const WHAT_HAPPENED = "What happened? Write it or paste it, without code, prompts or passwords. End with a line that holds only a dot.";
 export const SEND_QUESTION = "Send this to the lab's admins? The workstation keeps it with your name. [y/N]";
-const SEND_LIMIT_MS = 15_000;
+/** How long the check of OpenCode and the sending may take, each. */
+const LIMIT_MS = 15_000;
+/** A terminal that was closed answers with empty lines for good, so the reading ends at some point. */
+const LINES_MAX = 10_000;
 
 const read = (path: string) => {
   try {
@@ -34,7 +37,8 @@ async function checkInstallation(deps: InstallerDeps, home: string, record: Inst
   if (record === null) return ["Installation: its record is missing or cannot be read"];
   const platform = deps.platform ?? process.platform;
   const folders = { XDG_DATA_HOME: join(home, "data"), XDG_STATE_HOME: join(home, "state"), XDG_CACHE_HOME: join(home, "cache"), OPENCODE_CONFIG_DIR: join(home, "config") };
-  const { status } = await limited(deps.check, deps.checkLimitMs)(join(home, "opencode", record.opencode, opencodeName(platform)), ["--version"], { env: folders });
+  deps.print("Checking whether OpenCode starts…");
+  const { status } = await limited(deps.check, deps.checkLimitMs ?? LIMIT_MS)(join(home, "opencode", record.opencode, opencodeName(platform)), ["--version"], { env: folders });
   return [
     `Installation: ${holds(home, record, platform) ? "complete" : "files are missing"}`,
     `opencode --version: ${status === 0 ? "works" : status === TIMED_OUT ? "does not answer" : `fails with exit code ${status}`}`,
@@ -51,7 +55,7 @@ async function send(deps: InstallerDeps, service: string, key: string, body: { t
         redirect: "manual",
         headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(SEND_LIMIT_MS),
+        signal: AbortSignal.timeout(LIMIT_MS),
       }),
     );
     if (res.status === 201) return null;
@@ -78,8 +82,13 @@ export async function report(deps: InstallerDeps): Promise<number> {
   try {
     record = readRecord(home);
   } catch {}
-  // Keys such as the arrows leave control characters in the line.
-  const text = (await deps.prompt(WHAT_HAPPENED)).replace(/\p{Cc}/gu, " ").trim().slice(0, REPORT_TEXT_MAX);
+  deps.print(WHAT_HAPPENED);
+  // Only a dot ends the text: an error message that is pasted can hold empty lines, and the lines that are not read here
+  // would answer the next question and then run in the person's shell.
+  const lines: string[] = [];
+  for (let line: string; lines.length < LINES_MAX && (line = await deps.prompt(">")).trim() !== "."; ) lines.push(line);
+  // Keys such as the arrows leave control characters in a line.
+  const text = lines.map((l) => l.replace(/\p{Cc}/gu, " ").trimEnd()).join("\n").trim().slice(0, REPORT_TEXT_MAX);
   if (text === "") {
     deps.print("No report was made.");
     return 1;

@@ -452,10 +452,13 @@ export const scenarios: Record<string, Scenario> = {
       const broken = x.open({ args: "report" });
       await broken.shows("What happened?");
       await broken.send("It closes at once.");
+      await broken.send("");
+      await broken.send("touch made-up-file");
+      await broken.send(".");
       await broken.shows("opencode --version: fails with exit code 9");
       if (process.env.SHOW) console.log(broken.screen());
       await broken.send("y");
-      await until("the second report", () => sent().some((r) => r.startsWith("It closes at once.\n")));
+      await until("the second report", () => sent().some((r) => r.startsWith("It closes at once.\n\ntouch made-up-file\n")));
     },
     { admin: true },
   ),

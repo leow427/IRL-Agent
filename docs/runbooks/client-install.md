@@ -154,7 +154,7 @@ In `irl`, type `/report`, write what happened, and press Ctrl+S. The screen show
 irl report
 ```
 
-It asks for one line, checks the installation, shows the whole report and sends it after `y`. When it cannot send the report, it says why and whom to give it to. Copy the lines then. At most 20 reports are taken from a person in 24 hours.
+Write or paste what happened, over as many lines as needed, and end with a line that holds only a dot (`.`). The command then checks the installation, shows the whole report and sends it after `y`. When it cannot send the report, it says why and whom to give it to. Copy the lines then. At most 20 reports are taken from a person in 24 hours.
 
 - If the terminal does not know the command `irl`, run `~/.irl-agent/bin/irl-update --report`. In PowerShell on Windows, run `& "$env:LOCALAPPDATA\irl-agent\bin\irl-update.exe" --report`.
 - If that file is missing too, tell an admin in person, with the system and what you see.

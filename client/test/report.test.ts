@@ -14,7 +14,7 @@ const KEY = "irl_dev_made_up_key";
 const RECORD = { version: "0.9.0", opencode: "2.5.1", service_url: "https://irl.example.test", platform: "darwin-arm64", vscode: false, previous: null };
 
 /** An installation on which `irl report` runs. `answers` are typed one after the other. */
-function computer(o: { answers?: string[]; state?: object | null; record?: string | null; whole?: boolean; status?: number; terminal?: boolean; reply?: () => Response | Promise<Response> } = {}) {
+function computer(o: { answers?: string[]; state?: object | null; record?: string | null; whole?: boolean; status?: number; hangs?: boolean; terminal?: boolean; reply?: () => Response | Promise<Response> } = {}) {
   const home = mkdtempSync(join(tmpdir(), "irl-report-"));
   homes.push(home);
   const write = (path: string, text: string) => (mkdirSync(join(home, path, ".."), { recursive: true }), writeFileSync(join(home, path), text));
@@ -23,7 +23,7 @@ function computer(o: { answers?: string[]; state?: object | null; record?: strin
   write("data/irl/failures.log", "2026-12-01T10:00:00.000Z GET /api/client/status ECONNREFUSED\n");
   if (o.whole !== false) write("plugin/0.9.0/installed/irl", ""), write("opencode/2.5.1/opencode", "");
   const seen = { printed: [] as string[], questions: [] as string[], sent: [] as Array<{ url: string; redirect: string; auth: string | null; body: any }>, commands: [] as string[][] };
-  const answers = [...(o.answers ?? ["The screen stayed empty.", "y"])];
+  const answers = [...(o.answers ?? ["The screen stayed empty.", ".", "y"])];
   const deps: Omit<InstallerDeps, "home"> = {
     pin: { irl_version: "0.9.0", opencode: { version: "2.5.1", assets: {} } } as Pin,
     signers: "",
@@ -32,7 +32,8 @@ function computer(o: { answers?: string[]; state?: object | null; record?: strin
     arch: "arm64",
     env: { TERM_PROGRAM: "ghostty" },
     terminal: o.terminal ?? true,
-    check: async (cmd, args) => (seen.commands.push([cmd, ...args]), { status: o.status ?? 0, stdout: "", stderr: "" }),
+    check: async (cmd, args) => (seen.commands.push([cmd, ...args]), o.hangs ? new Promise(() => {}) : { status: o.status ?? 0, stdout: "", stderr: "" }),
+    checkLimitMs: o.hangs ? 300 : undefined,
     fetch: async (req) => {
       seen.sent.push({ url: req.url, redirect: req.redirect, auth: req.headers.get("authorization"), body: await req.json() });
       return o.reply ? o.reply() : Response.json({ id: 1 }, { status: 201 });
@@ -42,13 +43,14 @@ function computer(o: { answers?: string[]; state?: object | null; record?: strin
     which: () => null,
     print: (line) => void seen.printed.push(line),
   };
-  return { home, seen, report: () => run(deps, ["--report"]), out: () => seen.printed.join("\n") };
+  return { home, seen, answers, report: () => run(deps, ["--report"]), out: () => seen.printed.join("\n") };
 }
 
 test("irl report shows everything that it sends, and sends it after a yes with the key of the sign-in", async () => {
   const c = computer({ status: 137 });
   expect(await c.report()).toBe(0);
-  expect(c.seen.questions).toEqual([WHAT_HAPPENED, SEND_QUESTION]);
+  expect(c.seen.printed[0]).toBe(WHAT_HAPPENED);
+  expect(c.seen.questions).toEqual([">", ">", SEND_QUESTION]);
   expect(c.seen.sent).toMatchObject([{ url: "https://irl.example.test/api/client/reports", redirect: "manual", auth: `Bearer ${KEY}`, body: { text: "The screen stayed empty." } }]);
   const { details } = c.seen.sent[0]!.body;
   for (const part of ["IRL Agent 0.9.0, OpenCode 2.5.1", "Terminal: ghostty", "Installation: complete", "opencode --version: fails with exit code 137", "GET /api/client/status ECONNREFUSED"]) expect(details).toContain(part);
@@ -59,13 +61,31 @@ test("irl report shows everything that it sends, and sends it after a yes with t
 });
 
 test("irl report sends nothing without a yes, and makes no report without a text or a terminal", async () => {
-  for (const answers of [["It broke.", ""], ["It broke.", "no"], ["  "], ["\u001b"]]) {
+  for (const answers of [["It broke.", ".", ""], ["It broke.", ".", "no"], ["."], ["  ", "\u001b", "."]]) {
     const c = computer({ answers });
     expect([answers, await c.report(), c.seen.sent]).toEqual([answers, 1, []]);
   }
   const c = computer({ terminal: false });
   expect(await c.report()).toBe(1);
   expect([c.seen.questions, c.seen.printed]).toEqual([[], ["irl report asks questions, so run it in a terminal. For help, ask: Person C, front desk"]]);
+});
+
+test("a pasted text of several lines, empty ones among them, is the report, and none of it answers the question or is left for the shell", async () => {
+  const c = computer({ answers: ["It printed:", "  error: a", "", "y", "rm made-up\u001b", " . ", "y"] });
+  expect(await c.report()).toBe(0);
+  expect(c.seen.sent[0]!.body.text).toBe("It printed:\n  error: a\n\ny\nrm made-up");
+  expect(c.answers).toEqual([]);
+  // A terminal that was closed answers with empty lines for good.
+  expect(await computer({ answers: [] }).report()).toBe(1);
+});
+
+test("irl report says that it checks OpenCode before it waits for one that hangs", async () => {
+  const c = computer({ hangs: true });
+  const done = c.report();
+  await Bun.sleep(50);
+  expect(c.seen.printed.at(-1)).toBe("Checking whether OpenCode starts…");
+  expect(await done).toBe(0);
+  expect(c.seen.sent[0]!.body.details).toContain("opencode --version: does not answer");
 });
 
 test("a report that cannot be sent is left on the screen with why and whom to give it to", async () => {
