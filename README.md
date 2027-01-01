@@ -68,11 +68,14 @@ From release 0.7.0 on, the agent can fetch web pages and search the web without 
 | Bookings, no-shows and queue waits | Repository names |
 | Your student ID, as a keyed hash | Passwords, because none exist |
 | Your profile file, which admins can read | The network address of your laptop |
+| The problem reports you send, which admins can read | |
 | The load, memory, temperature and power of the graphics card | |
 
 The profile file tells the agent who it is working with. You can view and edit it with `/profile`. The agent also keeps notes on how you work. They stay on your laptop, admins cannot see them, and you can edit them with `/memory`.
 
 You can see exactly what the service holds about you with `/records`. See [section 11](ARCHITECTURE.md#11-data-and-privacy).
+
+To report a problem, type `/report`, or run `irl report` in a terminal when `irl` does not open. Both show everything that is sent before it is sent.
 
 ## What it is made of
 
@@ -110,7 +113,7 @@ Phases 0 to 4 and the engineering half of Phase 5 are built, tested offline, and
 - **Phase 1, the control service core:** accounts, student ID enrollment with rate limits, one-time codes, device keys, new-device notices, first-day limits, the client and admin account API, the gateway to the model engine, walk-up turns, request records, retention, and the setup command with the roster import.
 - **Phase 2, the sharing rules:** bookings, the queue, turn and quiet timers, the still-there card, maintenance blocks and the daily cap.
 - **Phase 3, the client:** the `irl` launcher and its setup script, the IRL plugin on stock OpenCode v2.5.1 (sign-in and greeting, the status line, the cards, the booking, calendar and queue screens, the profile, memory, the notice, records, and the `/admin` entry with the Projects screen), and the VS Code extension.
-- **Phase 4, administration:** ten screens under `/admin` (people, devices, bookings, projects, usage, hardware, settings, the audit log, the system summary and dashboard viewers), readings of the graphics card from Basalt, and the managers' dashboard: a web page with a print version that shows who used the machine, when and for which project. Until the network path exists, a dashboard link can open only on the workstation itself and on a device in the owner's private network. The owner opened it there over https on 2026-12-23, and release 0.6.0 gave it a new look.
+- **Phase 4, administration:** eleven screens under `/admin` (people, devices, bookings, projects, usage, hardware, settings, the audit log, the system summary, dashboard viewers and problem reports), readings of the graphics card from Basalt, and the managers' dashboard: a web page with a print version that shows who used the machine, when and for which project. Until the network path exists, a dashboard link can open only on the workstation itself and on a device in the owner's private network. The owner opened it there over https on 2026-12-23, and release 0.6.0 gave it a new look.
 - **Phase 5, rollout engineering:** signed releases, an installer and `irl-update` for macOS, Linux and Windows, the control service as a Windows service under its own account, a watchdog that restarts the model engine, or a control service that hangs, nightly encrypted backups with a restore command, and alerts for admins. From release 0.7.0 on, the client also updates itself when `irl` starts. Release 0.8.1 runs on the workstation and has not been given to staff yet. Nobody has been chosen to hold the backup keys, so no backups are made yet.
 
 The build plans, with the owner decisions made during each build, are in [docs/plans/](docs/plans/). The acceptance results are in [docs/results/](docs/results/).
@@ -121,7 +124,7 @@ The details behind those decisions, such as timers, enrollment details, the prof
 
 **Open**
 
-Ten questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
+Nine questions are still open, including the hostname and where backups go. None of them holds up building, and most can wait until rollout. They are listed in [section 18](ARCHITECTURE.md#18-open-questions).
 
 ## Roadmap
 

@@ -30,7 +30,7 @@ export function reportDetails(o: {
   return [
     `IRL Agent ${plain(o.version)}, OpenCode ${plain(o.opencode)}`,
     `${SYSTEMS[o.platform] ?? plain(o.platform)} ${plain(o.release)} (${plain(o.arch)})`,
-    `Terminal: ${terminal}${TMUX ? " in tmux" : ""}`,
+    `Terminal: ${terminal}${TMUX && terminal !== "tmux" ? " in tmux" : ""}`,
     ...(o.more ?? []),
     ...(failures.length === 0 ? ["No failed contact with the lab service is on record."] : ["Failed contacts with the lab service, times in UTC:", ...failures]),
   ].join("\n");

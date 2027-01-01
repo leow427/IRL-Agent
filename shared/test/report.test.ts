@@ -10,6 +10,7 @@ test("the details name the versions, the system and the terminal", () => {
   const windows = reportDetails({ ...base, platform: "win32", env: { WT_SESSION: "1b2c", TMUX: "/tmp/x" }, more: ["OpenCode starts: no (exit code 1)"] });
   expect(windows.split("\n").slice(1, 4)).toEqual(["Windows 27.0.0 (arm64)", "Terminal: Windows Terminal in tmux", "OpenCode starts: no (exit code 1)"]);
   expect(reportDetails({ ...base, env: {} })).toContain("Terminal: unknown");
+  expect(reportDetails({ ...base, env: { TERM_PROGRAM: "tmux", TMUX: "/tmp/x" } })).toContain("Terminal: tmux\n");
 });
 
 test("only the newest lines that have the form of a failed contact are taken over", () => {

@@ -13,7 +13,7 @@ A person reports a problem in one step and sees everything that is sent. An admi
 2. **`/report`.** It opens a text area. `Ctrl+S` shows the report as it will be sent, and `s` sends it. Nothing is sent before that. A text that could not be sent stays on the screen.
 3. **`irl report`.** It runs in the terminal without OpenCode, so it also works when OpenCode or the plugin does not start. It adds whether the installation is complete and whether OpenCode starts. When the service cannot be reached or the laptop is not signed in, it prints the report for the person to pass on, with the contact.
 4. **Service.** It stores reports in a table of their own, accepts them from clients that are too old for everything else, and takes at most 20 per person in 24 hours. They are deleted after 90 days (a setting). `/records` shows people their own reports.
-5. **`/admin`, Problem reports.** Admins read reports, mark them done and delete them. The audit log records who did it, never the text.
+5. **`/admin`, Problem reports (key `p`).** Admins read reports, mark them done and delete them. The audit log records who did it, never the text.
 6. **Messages.** An open report raises an alert of the new kind `report`. All alerts also go to one address outside the lab when the configuration names one (`notify_url`), as a plain text message in the form of the ntfy service. A message holds the alert's text only: no name and nothing that a person wrote. A message that cannot be delivered is tried again for a day. The service also sends one when it starts, which shows that the address works and that the workstation restarted.
 7. **Contact.** The setting `support.contact` says whom to ask. The client shows it when a report cannot be sent, and a refused sign-in names it.
 

@@ -233,6 +233,42 @@ If Basalt itself fails with four slots, turn maintenance mode on before item 1. 
 - A computer that reaches Basalt directly, through an SSH tunnel and with the engine's key, passes by the control service (section 12.5). The seats do not count or limit its requests. While four people work, each such request takes one of the four slots from them.
 - When Basalt has to read one person's long conversation from the beginning, for example after a long break or a restart of the engine, the next step of the other people can wait until that read ends. With four people at work, this took about 13 seconds for a conversation of 100,000 tokens, 38 seconds for 200,000 and up to 130 seconds for 390,000 (measured on 2026-12-27 with Basalt 0.11.0, which has no setting for it). Answers that are already being written continue more slowly. In the workstation's log, 83 of 4,806 requests read more than 50,000 tokens from the beginning.
 
+## Part 5: Receive the alerts as messages
+
+From release 0.9.0 on, the service can send every alert to one address outside the lab, for an admin who is not looking at the client (section 13.5 of `ARCHITECTURE.md`). It is off until the configuration names the address. The form is that of ntfy, a free service with an app for phones. Its public server needs no account.
+
+**Whoever knows the address can read the messages and send false ones.** Treat it as a password. Never write it into this repository, a chat or a ticket.
+
+1. **Make a name that nobody can guess.** In any PowerShell window. The address is then `https://ntfy.sh/<name>`.
+
+   ```powershell
+   "irl-" + [guid]::NewGuid().ToString("N")
+   ```
+
+2. Install the ntfy app on the phone, and subscribe to that name.
+3. **Add the address to the configuration,** beside `data_dir`. Window A.
+
+   ```powershell
+   notepad "<config-dir>\service.config.json"
+   ```
+
+   ```json
+   "notify_url": "https://ntfy.sh/<name>",
+   ```
+
+4. **Apply it with the installed release.** Window A. The service stops for a moment.
+
+   ```powershell
+   & "C:\Program Files\IRL Agent\releases\<version>\service\irl-setup.exe" install-release --config "<config-dir>\service.config.json" --release-dir "C:\Program Files\IRL Agent\releases\<version>"
+   ```
+
+   Expected: the phone shows `IRL Agent has started on the workstation.` If nothing arrives within a minute, look for `outside.unreachable` in the newest file in `<logs-dir>`.
+5. In a client, send a report with `/report`. Expected: within a minute the phone shows `1 problem report is open. Type /admin and press p to read it.` Mark the report done under `/admin`, `p`.
+
+To stop the messages, or to change an address that became known, edit or remove the key and repeat item 4. No message arrives while the workstation is off or has no network.
+
+Set `Whom to ask for help` on the Settings screen (`/admin`, `7`) as well. People see it when a report cannot be sent and when their sign-in is refused, also before they have signed in. Use a name with a room or a role, and no private address.
+
 ## What the watchdog does and reports
 
 The scheduled task `IRL Agent watchdog` runs every minute. It restarts Basalt when the model does not come back by itself, and the control service when it runs but has not answered for 5 minutes. After 3 restarts without success it tries once every 2 hours. A restart of Windows brings the quick attempts back, and so does a loaded model.

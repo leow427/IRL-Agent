@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OPEN_QUESTION } from "../../../client/src/install";
+import { listReports } from "../../../service/src/records/reports";
 import { chunk, type Lab, reply, startLab } from "./lab";
 import { AGENTS_LINE, killPrograms, type Laptop, NOTE, openWindow, PROFILE, type Releases, startLaptop, until, type Window } from "./window";
 
@@ -411,6 +412,50 @@ export const scenarios: Record<string, Scenario> = {
         w.keys("Escape");
         await until("the end of the screen", () => !w.text().includes("Escape: back"));
       }
+    },
+    { admin: true },
+  ),
+
+  /** `/report` shows a problem before it is sent, and an admin reads it. `irl report` sends one when OpenCode does not start. */
+  report: scenario(
+    async (x) => {
+      const SEND = "POST /api/client/reports";
+      const sent = () => listReports(x.lab.t.ctx.db).map((r) => `${r.text}\n${r.details}`);
+      const w = x.open();
+      await w.lineShows("free");
+      await w.send("/report");
+      await w.shows("Report a problem");
+      w.type("The calendar stayed empty.");
+      await w.shows("The calendar stayed empty.");
+      w.keys("C-s");
+      await w.shows("This is everything that is sent");
+      if (process.env.SHOW) console.log(w.screen());
+      expect(x.lab.count(SEND) === 0, "that nothing is sent before the person confirms");
+      w.keys("s");
+      await w.shows("Your report was sent.");
+      expect(sent().length === 1 && /^The calendar stayed empty\.\nIRL Agent \d/.test(sent()[0]!), `one report, not: ${sent()}`);
+      await w.send("/admin");
+      await w.shows("> 1 People");
+      w.keys("p");
+      await w.shows("1 report open.");
+      if (process.env.SHOW) console.log(w.screen());
+      w.keys("Enter");
+      await w.shows("No failed contact with the lab service is on record.");
+      await w.close();
+
+      // The installer's own source in place of the program that a release builds from it.
+      const { home } = x.laptop;
+      writeFileSync(join(home, "bin/irl-update"), `#!/bin/sh\nexec '${process.execPath}' '${join(import.meta.dir, "../../../client/src/install.ts")}' --home '${home}' "$@"\n`);
+      const program = join(home, "opencode", readFileSync(join(home, "install.json"), "utf8").match(/"opencode": ?"([^"]+)"/)![1]!, "opencode");
+      rmSync(program);
+      writeFileSync(program, "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+      const broken = x.open({ args: "report" });
+      await broken.shows("What happened?");
+      await broken.send("It closes at once.");
+      await broken.shows("opencode --version: fails with exit code 9");
+      if (process.env.SHOW) console.log(broken.screen());
+      await broken.send("y");
+      await until("the second report", () => sent().some((r) => r.startsWith("It closes at once.\n")));
     },
     { admin: true },
   ),
