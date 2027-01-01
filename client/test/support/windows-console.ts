@@ -34,17 +34,19 @@ for (let i = 0; !k.AttachConsole(started.readUInt32LE(16)); i++) {
 const open = (name: string) => k.CreateFileW(ptr(wide(name)), 0xc0000000, 3, null, 3, 0, null);
 const [keyboard, window] = [open("CONIN$"), open("CONOUT$")];
 
+/** What the window shows, with each gap as one space and none at the end. */
 function screen(): string {
   const text = Buffer.alloc(40_000);
   k.ReadConsoleOutputCharacterW(window, ptr(text), 20_000, 0, ptr(new Uint32Array(1)));
   return text.toString("utf16le").replace(/[\0 ]+/g, " ").trim();
 }
+function fail(message: string): never {
+  console.log(`${message} The screen: ${screen()}`);
+  process.kill(started.readUInt32LE(16));
+  process.exit(99);
+}
 async function shows(text: string): Promise<void> {
-  for (const end = Date.now() + 20_000; !screen().includes(text); await Bun.sleep(50))
-    if (Date.now() > end) {
-      console.log(`No "${text}" on the screen: ${screen()}`);
-      process.exit(99);
-    }
+  for (const end = Date.now() + 20_000; !screen().includes(text); await Bun.sleep(50)) if (Date.now() > end) fail(`"${text}" did not come.`);
 }
 /** Each character is a key that goes down and up. */
 function type(text: string): void {
@@ -62,7 +64,7 @@ function type(text: string): void {
   k.WriteConsoleInputW(keyboard, ptr(keys), text.length * 2, ptr(new Uint32Array(1)));
 }
 
-await shows("> ");
+await shows("only a dot. >");
 type(process.argv[3]!);
 await Bun.sleep(500);
 type(".\r");
@@ -71,8 +73,5 @@ type("y\r");
 const code = new Uint32Array(1);
 const STILL_ACTIVE = 259;
 for (const end = Date.now() + 20_000; k.GetExitCodeProcess(program, ptr(code)), code[0] === STILL_ACTIVE; await Bun.sleep(50))
-  if (Date.now() > end) {
-    console.log(`The report does not end: ${screen()}`);
-    process.exit(99);
-  }
+  if (Date.now() > end) fail("The report does not end.");
 process.exit(code[0]);

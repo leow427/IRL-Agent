@@ -34,15 +34,7 @@ for %%C in (uninstall acp api debug auth login mcp plugin models stats mini run 
 rem An update that stops while it replaces the updater leaves the earlier one under this name.
 if defined IRL_FULL if not exist "!IRL_HOME!\bin\irl-update.exe" if exist "!IRL_HOME!\bin\irl-update.exe.old" ren "!IRL_HOME!\bin\irl-update.exe.old" irl-update.exe >nul 2>&1
 
-rem irl report (PA-517).
-if "!IRL_ARG1!"=="report" (
-  if not exist "!IRL_HOME!\bin\irl-update.exe" (
-    >&2 echo irl report needs irl-update.exe, which is missing. Tell an admin of the lab, and install IRL Agent again.
-    exit /b 1
-  )
-  "!IRL_HOME!\bin\irl-update.exe" --report
-  exit /b !ERRORLEVEL!
-)
+if "!IRL_ARG1!"=="report" goto irl_report
 
 rem The full client first installs a newer release (D-64). An update replaces this file, and cmd has read the whole block
 rem before it starts. Its last line has no call, so nothing here runs after the installed launcher, which starts OpenCode.
@@ -98,6 +90,15 @@ if not exist "!IRL_HOME!\opencode\{{OPENCODE_VERSION}}\opencode.exe" (
 
 rem One line, which cmd has read in full before OpenCode starts, so an update can replace this file while it runs.
 call :irl_confirm && "!IRL_HOME!\opencode\{{OPENCODE_VERSION}}\opencode.exe" !IRL_FLAG! !IRL_ARGS! & exit /b !ERRORLEVEL!
+
+rem irl report (PA-517). Not in one block: an exit in a block inside another loses its code.
+:irl_report
+if not exist "!IRL_HOME!\bin\irl-update.exe" (
+  >&2 echo irl report needs irl-update.exe, which is missing. Tell an admin of the lab, and install IRL Agent again.
+  exit /b 1
+)
+"!IRL_HOME!\bin\irl-update.exe" --report
+exit /b !ERRORLEVEL!
 
 rem IRL_HOME is the folder above this file's own. In a subroutine cmd knows that folder also when the command was quoted.
 :irl_locate
