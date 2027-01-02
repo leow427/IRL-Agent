@@ -3,10 +3,12 @@ import type { TimerId } from "../clock";
 import { sharingOf, type ServiceContext } from "../context";
 import type { Db } from "../db/sqlite";
 import { appendAudit, type AuditActor, checkAuditChain } from "../records/audit";
+import { markForwarded, openReports, reportToForward } from "../records/reports";
 import { formatLocalTime, localDayOf } from "../scheduler/lab-time";
 import { maintenanceNow } from "../scheduler/machine";
 import { DISK_WARN_USED_PCT, usedPctOf } from "../stats/system";
 import { BACKUP_FROM_MINUTE, BACKUP_OVERDUE_MS } from "./backup";
+import { OUTSIDE_RETRY_MS, type Outside } from "./outside";
 import { writeEvent } from "./windows";
 
 const MIN_MS = 60_000;
@@ -21,6 +23,8 @@ const ENROLL_WINDOW_MS = DAY_MS;
 /** Owner decision 10 (PA-436): this many attempts within the window whose student ID matched no account. */
 const ENROLL_UNMATCHED = 20;
 const CHANNEL_DEADLINE_MS = 30_000;
+/** A service that crashes again and again must not use up the emails of the month (PA-517). */
+const STARTS_SENT_PER_DAY = 5;
 const LISTED_CLEARED_MS = 30 * DAY_MS;
 const LISTED_MAX = 50;
 
@@ -40,11 +44,13 @@ interface Details {
   enroll_failures: { at: number; scope?: "id" | "service"; unmatched?: { count: number; at: number } };
   /** Every entry of the audit log at which its chain is broken. */
   audit_chain: { entries: number[] };
+  /** The open problem reports, and the number of the newest. */
+  report: { count: number; newest: number };
 }
 type AlertKind = keyof Details;
 
 /** The raise's Event Log ID. The clear's is the next one (PA-329). */
-const EVENT_IDS: Record<AlertKind, number> = { model_down: 100, backup: 110, disk_full: 120, enroll_failures: 130, audit_chain: 140 };
+const EVENT_IDS: Record<AlertKind, number> = { model_down: 100, backup: 110, disk_full: 120, enroll_failures: 130, audit_chain: 140, report: 150 };
 
 // As BACKUP_REASONS of the client's System screen says them.
 const BACKUP_FAILED: Record<Exclude<BackupReason, "overdue">, string> = {
@@ -66,6 +72,7 @@ const TEXTS: { [K in AlertKind]: (d: Details[K], tz: string) => string } = {
       ...(unmatched ? [`${unmatched.count} sign-in attempts within 24 hours used a student ID that no account has, most recently at ${formatLocalTime(unmatched.at, tz)}.`] : []),
     ].join(" "),
   audit_chain: ({ entries: [first, ...more] }) => `The audit log was changed or damaged at entry ${first}${more.length > 0 ? ` and at ${more.length} more` : ""}.`,
+  report: ({ count }) => (count === 1 ? "1 problem report is open. Type /admin and press p to read it." : `${count} problem reports are open. Type /admin and press p to read them.`),
 };
 const textOf = (kind: AlertKind, details: string, tz: string) => (TEXTS[kind] as (d: unknown, tz: string) => string)(JSON.parse(details), tz);
 
@@ -138,8 +145,12 @@ export interface Alerts {
 // A message can hold a path, so only the name is logged.
 const nameOf = (e: unknown) => (e instanceof Error ? e.name : typeof e);
 
-/** Raises and clears the alerts of PA-328 and PA-418 and sends each change to the channels: the log and, on Windows, the Event Log. */
-export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: ReadDisk; windows: boolean }): Alerts {
+/**
+ * Raises and clears the alerts of PA-328, PA-418 and PA-516 and sends each change to the channels: the log and, on
+ * Windows, the Event Log. `outside` takes the same texts for an admin who is away (PA-517), and each problem report
+ * whole in place of its alert (PA-519).
+ */
+export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: ReadDisk; windows: boolean; outside?: Pick<Outside, "alert" | "report"> }): Alerts {
   const { db, clock, log, config } = ctx;
   const stopping = new AbortController();
   let timer: TimerId | null = null;
@@ -175,9 +186,11 @@ export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: Read
   }
 
   function send(kind: AlertKind, raised: boolean, details: string): void {
-    const text = textOf(kind, details, config.lab_time_zone);
+    const now = textOf(kind, details, config.lab_time_zone);
+    const text = raised ? now : `Cleared: ${now}`;
     // One at a time for each channel, so a clear never arrives before its raise.
-    for (const c of channels) c.last = c.last.then(() => deliver(c, { kind, raised, text: raised ? text : `Cleared: ${text}` }));
+    for (const c of channels) c.last = c.last.then(() => deliver(c, { kind, raised, text }));
+    if (kind !== "report") o.outside?.alert(text);
     sendStatus(ctx);
   }
 
@@ -285,7 +298,38 @@ export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: Read
     chainCheckedFor = night;
   }
 
-  const checks: Array<[AlertKind, () => void | Promise<void>]> = [["model_down", checkModel], ["backup", checkBackup], ["disk_full", checkDisk], ["enroll_failures", checkEnrollments], ["audit_chain", checkChain]];
+  async function checkReports(): Promise<void> {
+    const { count, newest } = openReports(db);
+    set("report", newest === null ? null : { count, newest }, (was) => newest !== null && newest > was.newest);
+    if (o.outside) await forwardReports(o.outside);
+  }
+
+  let forwarding = false;
+  let retryAt = 0;
+  /** The reports that arrived. They are kept here too, so that a full disk does not send one again and again. */
+  const arrived = new Set<number>();
+  async function forwardReports(outside: Pick<Outside, "report">): Promise<void> {
+    if (forwarding || clock.now() < retryAt) return;
+    forwarding = true;
+    try {
+      // Read one at a time, so that a report deleted meanwhile stays here. One that is refused does not hold back the next.
+      for (let r = reportToForward(db, 0); r; r = reportToForward(db, r.id)) {
+        if (arrived.has(r.id)) continue;
+        const ok = await outside.report(r);
+        if (stopping.signal.aborted) return;
+        if (!ok) {
+          retryAt = clock.now() + OUTSIDE_RETRY_MS;
+          continue;
+        }
+        arrived.add(r.id);
+        markForwarded(db, r.id, clock.now());
+      }
+    } finally {
+      forwarding = false;
+    }
+  }
+
+  const checks: Array<[AlertKind, () => void | Promise<void>]> = [["model_down", checkModel], ["backup", checkBackup], ["disk_full", checkDisk], ["enroll_failures", checkEnrollments], ["audit_chain", checkChain], ["report", checkReports]];
   const failing = new Set<AlertKind>();
   /** Never rejects. A check that fails changes nothing and is logged once until it works again. */
   async function runCheck(kind: AlertKind, check: () => void | Promise<void>): Promise<void> {
@@ -304,7 +348,15 @@ export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: Read
   }
 
   return {
-    start: tick,
+    start() {
+      const open = listAlerts(ctx).filter((a) => a.cleared_at === null);
+      // Every start but the very first leaves an outage of the service.
+      const starts = sharingOf(ctx).ledger.outages(clock.now() - DAY_MS, Infinity).filter((x) => x.kind === "service").length;
+      const last = starts === STARTS_SENT_PER_DAY ? ["This is the fifth start within 24 hours. The next ones send no message."] : [];
+      if (starts <= STARTS_SENT_PER_DAY)
+        o.outside?.alert(["IRL Agent has started on the workstation.", ...last, ...(open.length > 0 ? ["Still open:", ...open.map((a) => a.text)] : [])].join(" "));
+      tick();
+    },
     stop() {
       stopping.abort();
       if (timer !== null) clock.clearTimeout(timer);

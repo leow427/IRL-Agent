@@ -17,6 +17,7 @@ import { registerDevice } from "./routes/device";
 import { registerEvents } from "./routes/events";
 import { registerHealth } from "./routes/health";
 import { registerInstall } from "./routes/install";
+import { registerReports, REPORTS_PATH } from "./routes/reports";
 import { registerSharingRoutes } from "./routes/sharing";
 import { checkClientVersion } from "./version";
 
@@ -51,7 +52,9 @@ export function createApp(ctx: ServiceContext): Hono<AppEnv> {
   // Registration order is run order: the body limit first, and the version check before the key check (plan Task 5).
   const limit = bodyLimit({ maxSize: API_BODY_LIMIT_BYTES, onError: () => errorResponse("request_too_large", "The request body is too large.") });
   for (const group of ["/api/client/*", "/api/admin/*", "/api/device/*", "/dashboard/*"]) app.use(group, limit);
-  for (const group of ["/v1/*", "/api/client/*", "/api/device/*"]) app.use(group, checkClientVersion);
+  // PA-515: a client that cannot update is a reason to report.
+  const checkVersion: typeof checkClientVersion = (c, next) => (c.req.path === REPORTS_PATH ? next() : checkClientVersion(c, next));
+  for (const group of ["/v1/*", "/api/client/*", "/api/device/*"]) app.use(group, checkVersion);
   // The whole body before the key check, so a request held open cannot outlast a promotion, removal or disable.
   // Hono serves the handler's later c.req.json() from its cache. /v1 re-checks the key after its body instead (Task 10).
   for (const group of ["/api/client/*", "/api/admin/*"]) {
@@ -66,6 +69,7 @@ export function createApp(ctx: ServiceContext): Hono<AppEnv> {
   registerInstall(app, ctx);
   registerDevice(app, ctx);
   registerClient(app, ctx);
+  registerReports(app, ctx);
   registerEvents(app, ctx);
   registerSharingRoutes(app, ctx);
   registerAdmin(app, ctx);

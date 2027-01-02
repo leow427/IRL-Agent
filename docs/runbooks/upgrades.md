@@ -91,7 +91,7 @@ Use this when release `<new>` does not work and the lab needs the service now. A
    - **The numbers are equal:** both releases use the same database. Skip item 3, and nothing is lost (PA-353). Do item 3 nevertheless when the new release has damaged the records.
    - **The numbers differ:** item 3 is necessary.
 
-   Then remove every key from the configuration that was added for `<new>`, with its value. The older `irl-setup.exe` refuses a key that it does not know, with `Unrecognized key`, so neither item 3 nor item 4 would run. From 0.6.0 to 0.5.0, the key is `booking_site_url`, and item 3 is necessary, because the schemas are 13 and 12.
+   Then remove every key from the configuration that was added for `<new>`, with its value. The older `irl-setup.exe` refuses a key that it does not know, with `Unrecognized key`, so neither item 3 nor item 4 would run. From 0.6.0 to 0.5.0, the key is `booking_site_url`, and item 3 is necessary, because the schemas are 13 and 12. From 0.9.0 to an older release, the key is `notify_url`, when it is set, and item 3 is necessary, because 0.9.0 brings schema 16.
 
    ```powershell
    notepad "<config-dir>\service.config.json"

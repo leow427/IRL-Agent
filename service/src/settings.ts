@@ -15,7 +15,7 @@ const price = (max: number) => setting(z.number().min(0).max(max).nullable(), nu
 const text = (def: string) => setting(z.string().min(1).max(4000), def, (v) => `${v.length} characters`);
 
 export const NOTICE_DEFAULT =
-  "IRL Agent records when you use the lab's model, for how long, and for which project. Admins and the lab's managers can see this. Admins can also see your other usage records. The service also stores your profile file, which admins can read and edit. The IRL service never stores your prompts, replies or code. Work you send to another model goes to that provider and is handled under its terms. The agent can search the web and open pages without asking you, and what it looks up goes to outside companies. Type /records to see everything the service holds about you.";
+  "IRL Agent records when you use the lab's model, for how long, and for which project. Admins and the lab's managers can see this. Admins can also see your other usage records. The service also stores your profile file, which admins can read and edit, and the problem reports and questions you send with /report or irl report, which admins can read. They can also reach an admin by email, without your name, through the company Formspree. The IRL service never stores your prompts, replies or code. Work you send to another model goes to that provider and is handled under its terms. The agent can search the web and open pages without asking you, and what it looks up goes to outside companies. Type /records to see everything the service holds about you.";
 // A placeholder until the owner and supervisors write the rules (Q-18).
 export const USAGE_RULES_DEFAULT = "Use the lab's model for IRL projects only. Nothing illegal or harmful.";
 
@@ -73,6 +73,9 @@ export const SETTINGS = {
   "retention.hardware_hourly_days": setting(int(1, 3650), 365),
   "dashboard.price_per_million_tokens": price(1000),
   "dashboard.price_per_kwh": price(10),
+  // D-66: whom to ask for help, on one line, null for nobody. Its audit entry holds the length only: it can name a person.
+  "support.contact": setting(z.string().regex(/^\P{Cc}{1,200}$/u).nullable(), null, (v) => (v === null ? "none" : `${v.length} characters`)),
+  "retention.reports_days": setting(int(1, 3650), 90),
 };
 
 export type SettingKey = keyof typeof SETTINGS;

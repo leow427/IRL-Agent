@@ -27,7 +27,8 @@ export function startLab(o: { admin?: boolean; tls?: { key: string; cert: string
   const ticking = setInterval(() => t.clock.advance(Math.max(0, Date.now() + ahead - t.clock.now())), 20);
   const other = t.user("Person A");
   const user = seedUser(t.ctx, { displayName: "Person B", studentId: "9999999", role: o.admin ? "admin" : "staff" });
-  const { key } = seedDevice(t.ctx, user.id);
+  // An admin action needs a device that was enrolled with a code.
+  const { key } = seedDevice(t.ctx, user.id, { withCode: o.admin });
 
   let calls = 0;
   let stopped = false;

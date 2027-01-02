@@ -2,12 +2,13 @@ import type { Plugin } from "@opencode/plugin/tui";
 import { createSignal } from "solid-js";
 import type { ClientState } from "../core/store";
 import type { RpcOps } from "../rpc-ops";
-import { ADMIN_SCREENS, type AdminScreenId, adminMenu, PROJECT_NAME_MAX, PROJECT_PROMPTS, projectsView, screenDigit, unreadAlerts } from "../view/admin";
+import { ADMIN_SCREENS, type AdminScreenId, adminMenu, PROJECT_NAME_MAX, PROJECT_PROMPTS, projectsView, screenKey, unreadAlerts } from "../view/admin";
 import { createAdminAuditScreen } from "./admin-audit";
 import { createAdminBookingsScreen } from "./admin-bookings";
 import { createAdminDevicesScreen } from "./admin-devices";
 import { createAdminHardwareScreen } from "./admin-hardware";
 import { createAdminPeopleScreen } from "./admin-people";
+import { createAdminReportsScreen } from "./admin-reports";
 import { createAdminSettingsScreen } from "./admin-settings";
 import { createAdminSystemScreen } from "./admin-system";
 import { createAdminUsageScreen } from "./admin-usage";
@@ -115,6 +116,7 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
     audit: createAdminAuditScreen(ctx, irl, scope, state),
     system,
     viewers: createAdminViewersScreen(ctx, irl, choice, scope, state),
+    reports: createAdminReportsScreen(ctx, irl, choice, scope, state),
   };
   const listed = ADMIN_SCREENS.filter((s) => screens[s.id]);
   const registered = new Set(listed.map((s) => s.id));
@@ -134,7 +136,7 @@ export function createAdminScreens(ctx: Plugin.Context, irl: IrlClient, choice: 
     { id: "irl.admin.down", bind: "down", run: () => move(1) },
     { id: "irl.admin.up", bind: "up", run: () => move(-1) },
     ...text.pageKeys,
-    ...listed.map((s) => ({ id: `irl.admin.${s.id}`, title: `Open the ${s.title} screen`, bind: screenDigit(s.id), run: () => open(s.id) })),
+    ...listed.map((s) => ({ id: `irl.admin.${s.id}`, title: `Open the ${s.title} screen`, bind: screenKey(s.id), run: () => open(s.id) })),
   ]);
   return {
     open: () => (setSelected(0), menu.open()),

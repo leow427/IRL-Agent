@@ -284,7 +284,12 @@ async function records(): Promise<void> {
   recordRequest(t.ctx, { ...base, startedAt: now, outcome: "ok" });
   recordRequest(t.ctx, { ...base, startedAt: now, outcome: "error", errorCode: "stalled", httpStatus: 503, ttftMs: null, promptTokens: null, completionTokens: null });
   await a.api.ownBookings();
+  // An open report and one that is done.
+  for (const text of ["The screen stayed empty.", "It worked again."]) await a.api.report({ text, details: "IRL Agent 0.9.0" });
+  await admin.api.adminSetReport(2, true);
+  await admin.api.adminReports();
   await a.api.usage();
+  await admin.api.adminDeleteReport(2);
   await admin.api.adminBookings(l.iso(-48 * HOUR), l.iso(48 * HOUR));
 
   for (const kind of ["service", "model"] as const) {

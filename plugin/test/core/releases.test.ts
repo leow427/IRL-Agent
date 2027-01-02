@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { AdminReport } from "@irl/shared";
 import { version } from "../../../service/package.json";
 import { FakeClock } from "../../../service/test/support/fake-clock";
 import { until } from "../../../service/test/support/wait";
@@ -15,6 +16,7 @@ import { activeCard, cardText } from "../../src/view/cards";
 import { hardwareView } from "../../src/view/hardware";
 import { peopleView } from "../../src/view/people";
 import { queueScreen } from "../../src/view/queue";
+import { reportLines, reportsView } from "../../src/view/reports";
 import { settingsView } from "../../src/view/settings";
 import { statusLine } from "../../src/view/status-line";
 import { systemView } from "../../src/view/system";
@@ -72,6 +74,7 @@ const DRAW: Record<string, (reply: any) => string[]> = {
   status,
   adminAudit: (r) => lines(auditView({ entries: r.entries, names: none, labels: new Map(), tz: TZ, chain: null, group: null, person: null, more: false })),
   adminHardware: hardwareView,
+  adminReports: (r) => [...lines(reportsView(r, TZ)), ...r.reports.flatMap((x: AdminReport) => reportLines(x, TZ))],
   adminSettings: (r) => r.catalog.flatMap((s: { key: string }) => { const v = settingsView(r.catalog, s.key); return [...lines(v), ...v.detail]; }),
   adminSystem: (r) => systemView(r, "", null, []),
   adminUsers: (r) => lines(peopleView(r.users, [], { selfUserId: null, tz: TZ })),

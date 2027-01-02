@@ -233,6 +233,37 @@ If Basalt itself fails with four slots, turn maintenance mode on before item 1. 
 - A computer that reaches Basalt directly, through an SSH tunnel and with the engine's key, passes by the control service (section 12.5). The seats do not count or limit its requests. While four people work, each such request takes one of the four slots from them.
 - When Basalt has to read one person's long conversation from the beginning, for example after a long break or a restart of the engine, the next step of the other people can wait until that read ends. With four people at work, this took about 13 seconds for a conversation of 100,000 tokens, 38 seconds for 200,000 and up to 130 seconds for 390,000 (measured on 2026-12-27 with Basalt 0.11.0, which has no setting for it). Answers that are already being written continue more slowly. In the workstation's log, 83 of 4,806 requests read more than 50,000 tokens from the beginning.
 
+## Part 5: Receive reports, questions and alerts by email
+
+From release 0.9.0 on, the service can send every problem report, every question and every alert to one mailbox, for an admin who is not looking at the client (section 13.5 of `ARCHITECTURE.md`). It is off until the configuration names the address of a form at Formspree, a company that turns a form into an email. The service sends no names there.
+
+**Whoever knows the form's address can send false messages.** Never write it into this repository or a ticket.
+
+1. **Prepare the form.** On `formspree.io`, open the form, or create one whose email is the mailbox for reports. In its settings, **turn reCAPTCHA off**, because a program cannot answer it, and leave `Restrict to Domain` empty. The form's address looks like `https://formspree.io/f/<form-id>`.
+2. **Add the address to the configuration,** beside `data_dir`. Window A.
+
+   ```powershell
+   notepad "<config-dir>\service.config.json"
+   ```
+
+   ```json
+   "notify_url": "https://formspree.io/f/<form-id>",
+   ```
+
+3. **Apply it with the installed release.** Window A. The service stops for a moment.
+
+   ```powershell
+   & "C:\Program Files\IRL Agent\releases\<version>\service\irl-setup.exe" install-release --config "<config-dir>\service.config.json" --release-dir "C:\Program Files\IRL Agent\releases\<version>"
+   ```
+
+   Expected: an email with the text `IRL Agent has started on the workstation.` If none arrives within a few minutes, look into the spam folders of the form and of the mailbox, and mark the message there as no spam. Then look for `outside.unreachable` in the newest file in `<logs-dir>`. It names the status that Formspree answered, or `NOT_JSON` when a page came back, for example because reCAPTCHA is still on. From the sixth start within 24 hours on, a start sends no email.
+4. **Name the mailbox as the contact.** On the Settings screen (`/admin`, `7`), set `Whom to ask for help` to the address of that mailbox. People see it when a report cannot be sent and when their sign-in is refused, also before they have signed in. Use an address that is meant for this, and no private one.
+5. In a client, send a question with `/report`. Expected: an email with the subject `IRL Agent: report <number>` and the whole text. `/admin`, `p` shows the same number with the name. Mark the report done there.
+
+The free plan of Formspree sends 50 messages a month as emails. It keeps the ones above that without an email, and it writes to the owner of the account when that begins. Every start of the service, every alert and the end of an alert count too.
+
+To stop the messages, or to change the address, remove or edit the key and repeat item 3. No message arrives while the workstation is off or has no network. Reports that were sent meanwhile follow when it is back.
+
 ## What the watchdog does and reports
 
 The scheduled task `IRL Agent watchdog` runs every minute. It restarts Basalt when the model does not come back by itself, and the control service when it runs but has not answered for 5 minutes. After 3 restarts without success it tries once every 2 hours. A restart of Windows brings the quick attempts back, and so does a loaded model.

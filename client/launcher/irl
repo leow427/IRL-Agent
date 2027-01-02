@@ -22,6 +22,13 @@ if [ -n "$irl_full" ] && [ ! -e "$IRL_HOME/bin/irl-update" ] && [ -f "$IRL_HOME/
   mv -n "$IRL_HOME/bin/irl-update.old" "$IRL_HOME/bin/irl-update" 2>/dev/null || true
 fi
 
+# A problem report must work when OpenCode does not start, so irl-update makes it (PA-517).
+if [ "${1-}" = report ]; then
+  if [ -x "$IRL_HOME/bin/irl-update" ]; then exec "$IRL_HOME/bin/irl-update" --report; fi
+  echo "irl report needs $IRL_HOME/bin/irl-update, which is missing. Tell an admin of the lab, and install IRL Agent again." >&2
+  exit 1
+fi
+
 # The full client first installs a newer release (D-64), before the person's variables are changed below. Afterwards the
 # installed launcher starts, because this file may have been replaced. IRL_UPDATED keeps that one from checking again.
 # With the trap, Ctrl+C ends the update alone. Nothing reads what was typed ahead.
@@ -143,5 +150,9 @@ case "${1-} ${2-}" in
   *) set -- --standalone "$@" ;;
 esac
 
+if [ ! -x "$IRL_HOME/opencode/{{OPENCODE_VERSION}}/opencode" ]; then
+  echo "IRL Agent cannot start, because OpenCode is missing from $IRL_HOME. Run irl-update to install it again, or irl report to tell an admin." >&2
+  exit 1
+fi
 # The setup fills in the pinned version.
 exec "$IRL_HOME/opencode/{{OPENCODE_VERSION}}/opencode" "$@"

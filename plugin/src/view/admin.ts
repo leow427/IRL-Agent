@@ -6,9 +6,9 @@ import { cutName, widthOf } from "./width";
 export const ADMIN_ONLY = "Only admins can open the admin screens.";
 export const ADMIN_SIGNED_OUT = "Sign in to IRL Agent to open the admin screens.";
 
-export type AdminScreenId = "people" | "devices" | "bookings" | "projects" | "usage" | "hardware" | "settings" | "audit" | "system" | "viewers";
+export type AdminScreenId = "people" | "devices" | "bookings" | "projects" | "usage" | "hardware" | "settings" | "audit" | "system" | "viewers" | "reports";
 
-/** The screens of `/admin` in section 10.2's order, the Viewers screen last (PA-216). */
+/** The screens of `/admin` in section 10.2's order, those of later releases last (PA-216). */
 export const ADMIN_SCREENS: Array<{ id: AdminScreenId; title: string }> = [
   { id: "people", title: "People" },
   { id: "devices", title: "Devices" },
@@ -20,10 +20,11 @@ export const ADMIN_SCREENS: Array<{ id: AdminScreenId; title: string }> = [
   { id: "audit", title: "Audit log" },
   { id: "system", title: "System" },
   { id: "viewers", title: "Viewers" },
+  { id: "reports", title: "Problem reports" },
 ];
 
-/** The digit that opens a screen: its place in `ADMIN_SCREENS`, the tenth's being 0. */
-export const screenDigit = (id: AdminScreenId): string => String((ADMIN_SCREENS.findIndex((s) => s.id === id) + 1) % 10);
+/** The key that opens a screen: its place in `ADMIN_SCREENS`, the tenth's being 0, and `p` for the problem reports, which no digit is left for. */
+export const screenKey = (id: AdminScreenId): string => (id === "reports" ? "p" : String((ADMIN_SCREENS.findIndex((s) => s.id === id) + 1) % 10));
 
 /** The open alerts no admin has read (PA-330): 0 for staff, and while no status is known. */
 export const unreadAlerts = (s: ClientState | null): number => (s?.account?.role === "admin" ? (s.status?.alerts ?? 0) : 0);
@@ -44,9 +45,9 @@ export function adminMenu(role: Role | null, registered: ReadonlySet<AdminScreen
   return [
     "Admin screens",
     "",
-    ...ADMIN_SCREENS.filter((s) => registered.has(s.id)).map((s, i) => `${i === selected ? ">" : " "} ${screenDigit(s.id)}  ${s.title}`),
+    ...ADMIN_SCREENS.filter((s) => registered.has(s.id)).map((s, i) => `${i === selected ? ">" : " "} ${screenKey(s.id)}  ${s.title}`),
     "",
-    "Up and Down: select · Enter, or a screen's number: open · Escape: back",
+    "Up and Down: select · Enter, or a screen's key: open · Escape: back",
   ];
 }
 

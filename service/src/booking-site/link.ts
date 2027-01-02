@@ -1,4 +1,5 @@
 import { SITE_POLL_HOLD_MS, SitePollResponse, type SitePollRequest } from "@irl/shared";
+import type { Clock } from "../clock";
 import type { ServiceContext } from "../context";
 import { answerAsk } from "./answer";
 
@@ -11,11 +12,21 @@ export const ASK_BURST = 100;
 export const ASKS_PER_SECOND = 50;
 const MAX_REPLY_BYTES = 65_536;
 
-function reasonOf(e: unknown): string {
+/** Why a request failed, without its address: a message can quote it. */
+export function reasonOf(e: unknown): string {
   if (!(e instanceof Error)) return typeof e;
   if (/^status \d+$/.test(e.message)) return e.message;
   return "code" in e && typeof e.code === "string" ? e.code : e.name;
 }
+
+/** Resolves after `ms`, or as soon as `signal` ends the wait. */
+export const waitFor = (clock: Clock, ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => (clock.clearTimeout(timer), signal.removeEventListener("abort", done), resolve());
+    const timer = clock.setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
 
 /** The reply's text, or a throw once it is longer than any reply of the site. */
 async function readReply(res: Response): Promise<string> {
@@ -38,13 +49,7 @@ export function startBookingSiteLink(ctx: ServiceContext, opts: { url: string; k
   const { clock, log } = ctx;
   const stopped = new AbortController();
 
-  const wait = (ms: number) =>
-    new Promise<void>((resolve) => {
-      if (stopped.signal.aborted) return resolve();
-      const done = () => (clock.clearTimeout(timer), stopped.signal.removeEventListener("abort", done), resolve());
-      const timer = clock.setTimeout(done, ms);
-      stopped.signal.addEventListener("abort", done);
-    });
+  const wait = (ms: number) => waitFor(clock, ms, stopped.signal);
 
   async function poll(answers: SitePollRequest["answers"]): Promise<SitePollResponse["asks"]> {
     const late = new AbortController();

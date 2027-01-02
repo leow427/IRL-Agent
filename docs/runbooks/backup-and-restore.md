@@ -218,7 +218,7 @@ The drill proves that a backup can be read and used. It runs beside the service 
    notepad "<drill>\config\service.config.json"
    ```
 
-   Copy `lab_time_zone` and `model` from the configuration in use. Leave out `backup`, `booking_site_url`, `install_dir`, `logs_dir`, `watchdog`, `release` and `public_url`. No program may use the three ports, so the drill never reaches the real engine.
+   Copy `lab_time_zone` and `model` from the configuration in use. Leave out `backup`, `booking_site_url`, `notify_url`, `install_dir`, `logs_dir`, `watchdog`, `release` and `public_url`. No program may use the three ports, so the drill never reaches the real engine.
 
    ```json
    {

@@ -11,6 +11,7 @@ import type {
   AdminDeviceListResponse,
   AdminEndTurnResponse,
   AdminHardwareResponse,
+  AdminReportsResponse,
   AdminSystemResponse,
   AdminUsageResponse,
   AdminUserListResponse,
@@ -118,6 +119,10 @@ type Ops = {
   usage: { input: Record<string, never>; output: UsageResponse };
   /** PA-96: writes `irl-usage-{date}.json` in `folder`, a full path, never over a file, and returns its path. */
   save_usage: { input: { user_id: number; folder: string }; output: { path: string } };
+  /** `/report` (D-66): the details sent with a report, and whom the lab names for help. Nothing is sent. */
+  report_details: { input: Record<string, never>; output: { details: string; contact: string | null } };
+  /** Sends the text and the details as the person saw them. */
+  send_report: { input: { user_id?: number; text: string; details: string }; output: Record<string, never> };
   /** `/devices`: the account's devices and its one-time code setting. */
   devices: { input: Record<string, never>; output: DevicesShown };
   remove_device: { input: { user_id: number; id: number }; output: Record<string, never> };
@@ -185,6 +190,10 @@ type Ops = {
   /** Ends the viewer's earlier unused link. */
   admin_issue_viewer_link: { input: { user_id: number; id: number }; output: ViewerLink };
   admin_remove_viewer: { input: { user_id: number; id: number }; output: Record<string, never> };
+  /** The problem reports (D-66), the open ones first. */
+  admin_reports: { input: Record<string, never>; output: AdminReportsResponse };
+  admin_set_report: { input: { user_id: number; id: number; done: boolean }; output: Record<string, never> };
+  admin_delete_report: { input: { user_id: number; id: number }; output: Record<string, never> };
 };
 
 /**

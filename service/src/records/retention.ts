@@ -38,6 +38,7 @@ export interface RetentionReport {
   browserCodes: number;
   browserSessions: number;
   alerts: number;
+  reports: number;
 }
 
 /**
@@ -93,6 +94,8 @@ export function runRetention(ctx: ServiceContext): RetentionReport {
       browserCodes: db.run("DELETE FROM browser_codes WHERE expires_at <= ?", now).changes,
       browserSessions: db.run("DELETE FROM browser_sessions WHERE last_used_at <= ?", now - BROWSER_SESSION_TTL_MS).changes,
       alerts: db.run("DELETE FROM alerts WHERE cleared_at < ?", now - ALERTS_KEPT_MS).changes,
+      // An open one too: the notice promises the period.
+      reports: db.run("DELETE FROM reports WHERE created_at < ?", before("retention.reports_days")).changes,
     };
   });
   try {

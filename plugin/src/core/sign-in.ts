@@ -7,6 +7,8 @@ import { createNotice } from "./notice";
 import type { AccountInfo, Role } from "./replies";
 import type { Store } from "./store";
 
+/** Whom the lab names for help (D-66), in the state file. */
+export const CONTACT_KEY = "support_contact";
 /** While signed out, the state file is read this often, so a sign-in in another window is adopted (PA-67). */
 export const SIGNED_OUT_POLL_MS = 5000;
 
@@ -244,6 +246,9 @@ export function createAccount(d: AccountDeps) {
     async refresh(): Promise<void> {
       const me = await api.me();
       await remember(me.user, me.device.limited_until);
+      // Kept for when the service cannot be reached, which is when it is needed. `irl report` reads it too.
+      const known = (await storage.get(CONTACT_KEY).catch(() => null)) ?? null;
+      if (known !== me.support_contact) await storage.set(CONTACT_KEY, me.support_contact).catch(() => {});
       const v = me.client.recommended_version;
       if (v !== null && Bun.semver.order(v, d.clientVersion) > 0) store.update({ updateAvailable: v });
       await notice.refresh(me.user.id);

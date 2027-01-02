@@ -10,6 +10,8 @@ import type { Choice, ChoiceSpec } from "./choice";
 export interface TextEdit {
   title: string;
   note?: string;
+  /** What Ctrl+S and Escape do, when they do not save an edit. */
+  keys?: string;
   body: string;
   onSave(body: string): Promise<string | null>;
   onClose(): void;
@@ -46,8 +48,9 @@ export function createTextEditor(ctx: Plugin.Context, choice: Choice, ask: (spec
 
   const editor = {
     editing,
-    open(e: TextEdit) {
-      draft = e.body;
+    /** `typed` is the text to start with, when it is not the saved one. */
+    open(e: TextEdit, typed = e.body) {
+      draft = typed;
       setEditing(e);
     },
     changed: () => text() !== editing()?.body,
@@ -87,7 +90,7 @@ export function createTextEditor(ctx: Plugin.Context, choice: Choice, ask: (spec
         <box flexDirection="column" flexShrink={0}>
           <text>{e().title}</text>
           <For each={e().note === undefined ? [] : wrapText(e().note!, screenTextWidth())}>{(line) => <text>{line}</text>}</For>
-          <text>{PROFILE_EDITOR.keys}</text>
+          <text>{e().keys ?? PROFILE_EDITOR.keys}</text>
           <text> </text>
         </box>
         <textarea

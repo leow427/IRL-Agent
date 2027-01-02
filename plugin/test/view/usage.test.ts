@@ -36,6 +36,9 @@ test("usage shows hours, sessions and tokens by project, bookings, devices and t
     "  Test laptop · macOS",
     "    Enrolled 2026-12-01 9:00 AM · last used 2026-12-14 1:40 PM",
     "",
+    "Problem reports",
+    "  You have sent none.",
+    "",
     "Profile",
     "  Changed by an admin on 2026-12-02 9:00 AM.",
     "  Prefers short answers.",
@@ -108,4 +111,11 @@ test("PA-18: at the service's cap of 1,000 request records, the screen says only
 
 test("without a status the times are in UTC, and are not called the lab's", () => {
   expect(usageView(usage(), null, NOW)[0]).toBe("Your records · times in UTC");
+});
+
+test("D-66: usage shows the person's reports whole, with whether an admin has dealt with them", () => {
+  const report = (id: number, text: string, done_at: string | null) => ({ id, created_at: "2026-12-14T19:00:00Z", text, details: "IRL Agent 0.9.0", done_at });
+  const lines = usageView(usage({ reports: [report(2, "The screen\nstayed empty.", null), report(1, "It was slow.", "2026-12-14T19:30:00Z")] }), TZ, NOW);
+  const at = lines.indexOf("Problem reports");
+  expect(lines.slice(at, at + 7)).toEqual(["Problem reports", "  2026-12-14 1:00 PM · open", "    The screen", "    stayed empty.", "  2026-12-14 1:00 PM · done", "    It was slow.", ""]);
 });

@@ -1,6 +1,7 @@
 import type { UsageResponse } from "../core/replies";
 import { codeLine, deviceLines, formatStamp, timesIn } from "./devices";
 import { changeLine, screenTextWidth } from "./profile";
+import { ownReports } from "./reports";
 import { addDays, formatCount, formatHours, formatLabTime, labDay, plural } from "./time";
 import { cutName, fitLine, wrapText } from "./width";
 
@@ -70,6 +71,9 @@ export function usageView(u: UsageResponse, zone: string | null, now: number): s
     ...(u.devices.length > 0 ? u.devices.flatMap((d) => deviceLines(d, tz, now)) : ["  No devices are signed in."]),
     // Most people have none, and a service from before the booking page sends no number.
     ...(u.browsers ? wrapText(`  ${plural(u.browsers, "browser")} signed in to the booking page. Type /browser to sign out.`, screenTextWidth()) : []),
+    "",
+    "Problem reports",
+    ...ownReports(u.reports, tz),
     "",
     "Profile",
     ...(change === null ? [] : [`  ${change}`]),

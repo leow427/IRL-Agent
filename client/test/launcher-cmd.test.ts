@@ -8,15 +8,15 @@ const LAUNCHER = readFileSync(join(import.meta.dir, "../launcher/irl.cmd"), "utf
 test("irl.cmd is ASCII with CRLF endings, and runs nothing by a bare name", () => {
   expect(LAUNCHER).toMatch(/^[\t\r\n\x20-\x7e]*$/);
   expect(LAUNCHER.replaceAll("\r\n", "")).not.toMatch(/[\r\n]/);
-  const builtin = /^(@echo|rem|set|setlocal|call|if|for|exit|goto|pushd|popd|cd|\)|\(|:|>&2 (set|echo) |"!IRL_HOME!\\bin\\(irl-update\.exe" --auto <nul >&2|irl\.cmd")$|$)/;
+  const builtin = /^(@echo|rem|set|setlocal|call|if|for|exit|goto|pushd|popd|cd|\)|\(|:|>&2 (set|echo) |"!IRL_HOME!\\bin\\(irl-update\.exe" (--auto <nul >&2|--report)|irl\.cmd")$|$)/;
   for (const line of LAUNCHER.split("\r\n")) expect(line.trim()).toMatch(builtin);
   // OpenCode, and the updater where its file is looked for, where it runs and where the earlier one gets its name back,
-  // each by its full path. Only the new name in `ren` has none, which cmd does not allow there.
-  expect(LAUNCHER.match(/\.exe/g)).toHaveLength(7);
-  expect(LAUNCHER.match(/"!IRL_HOME!\\bin\\irl-update\.exe"/g)).toHaveLength(3);
+  // each by its full path. Only the new name in `ren`, where cmd does not allow one, and a message have none.
+  expect(LAUNCHER.match(/\.exe/g)).toHaveLength(11);
+  expect(LAUNCHER.match(/"!IRL_HOME!\\bin\\irl-update\.exe"/g)).toHaveLength(5);
   expect(LAUNCHER.match(/"!IRL_HOME!\\bin\\irl-update\.exe\.old"/g)).toHaveLength(2);
   expect(LAUNCHER.match(/ ren "[^"]*" irl-update\.exe >nul 2>&1\r\n/g)).toHaveLength(1);
-  expect(LAUNCHER).toContain('"!IRL_HOME!\\opencode\\{{OPENCODE_VERSION}}\\opencode.exe"');
+  expect(LAUNCHER.match(/"!IRL_HOME!\\opencode\\\{\{OPENCODE_VERSION\}\}\\opencode\.exe"/g)).toHaveLength(2);
 });
 
 const windows = test.skipIf(process.platform !== "win32");
@@ -65,7 +65,7 @@ process.exit(Number(process.env.FAKE_EXIT ?? 0));
 afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 beforeEach(() => {
   if (process.platform !== "win32") return;
-  writeFileSync(join(home, "bin/irl.cmd"), LAUNCHER.replace("{{OPENCODE_VERSION}}", "2.5.1"));
+  writeFileSync(join(home, "bin/irl.cmd"), LAUNCHER.replaceAll("{{OPENCODE_VERSION}}", "2.5.1"));
   for (const name of ["irl-update.exe", "irl-update.exe.old", "new.cmd", "calls"]) rmSync(join(home, "bin", name), { force: true, maxRetries: 5 });
   work = mkdtempSync(join(root, "work-"));
 });
@@ -152,7 +152,7 @@ function updatable(brings = true) {
   // Not over a copy that has just run, which Windows may still hold.
   if (!existsSync(join(home, "bin/irl-update.exe"))) copyFileSync(fake, join(home, "bin/irl-update.exe"));
   // Its lines are moved, so a cmd that went on reading the replaced file would be seen.
-  if (brings) writeFileSync(join(home, "bin/new.cmd"), LAUNCHER.replace("{{OPENCODE_VERSION}}", "2.6.0").replace("@echo off\r\n", `@echo off\r\n${"rem another line\r\n".repeat(200)}`));
+  if (brings) writeFileSync(join(home, "bin/new.cmd"), LAUNCHER.replaceAll("{{OPENCODE_VERSION}}", "2.6.0").replace("@echo off\r\n", `@echo off\r\n${"rem another line\r\n".repeat(200)}`));
   return () => (existsSync(join(home, "bin/calls")) ? readFileSync(join(home, "bin/calls"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
 }
 
@@ -164,7 +164,7 @@ windows(name("D-64: irl.cmd updates first and opens the new version with the sam
   expect(plain).toMatchObject({ code: 7, started: true, err: "" });
   expect(plain.args.slice(0, 5)).toEqual(["--standalone", "--x", "two words", "", "a & b | c"]);
   for (const command of ["irl", `"${home}\\bin\\irl.cmd"`]) {
-    writeFileSync(join(home, "bin/irl.cmd"), LAUNCHER.replace("{{OPENCODE_VERSION}}", "2.5.1"));
+    writeFileSync(join(home, "bin/irl.cmd"), LAUNCHER.replaceAll("{{OPENCODE_VERSION}}", "2.5.1"));
     rmSync(join(home, "bin/calls"), { force: true });
     const calls = updatable();
     const r = irl(line, { env, command, input: "typed ahead\r\n" });
@@ -191,6 +191,24 @@ windows(name("D-64: a subcommand, --version and OpenCode's own update never star
   expect(calls()).toEqual([]);
 }, 30_000);
 
+windows(name("irl report runs irl-update alone, needs no OpenCode, and says so when irl-update is missing"), () => {
+  const calls = updatable(false);
+  const opencode = join(home, "opencode/2.5.1/opencode.exe");
+  renameSync(opencode, `${opencode}.away`);
+  try {
+    // Also from under the name that a stopped update left it.
+    renameSync(join(home, "bin/irl-update.exe"), join(home, "bin/irl-update.exe.old"));
+    expect(irl("report", { env: { FAKE_UPDATE_EXIT: "3" } })).toMatchObject({ code: 3, started: false, err: "" });
+    expect(calls()).toEqual([[["--report"], "", null]]);
+    // Any other start names the two commands that help.
+    expect(irl("run go")).toMatchObject({ code: 1, started: false, err: "IRL Agent cannot start, because OpenCode is missing. Run irl-update to install it again, or irl report to tell an admin.\r\n" });
+    rmSync(join(home, "bin/irl-update.exe"), { maxRetries: 5 });
+    expect(irl("report")).toMatchObject({ code: 1, started: false, err: "irl report needs irl-update.exe, which is missing. Tell an admin of the lab, and install IRL Agent again.\r\n" });
+  } finally {
+    renameSync(`${opencode}.away`, opencode);
+  }
+}, 30_000);
+
 windows(name("an updater that a stopped update left under its .old name gets its name back and runs"), () => {
   const calls = updatable();
   renameSync(join(home, "bin/irl-update.exe"), join(home, "bin/irl-update.exe.old"));
@@ -203,7 +221,7 @@ windows(name("an updater that a stopped update left under its .old name gets its
 
 windows(name("D-64: after irl.cmd has ended no variable of it stays in the window, and the next start there checks again with its own arguments"), () => {
   for (const brings of [true, false]) {
-    writeFileSync(join(home, "bin/irl.cmd"), LAUNCHER.replace("{{OPENCODE_VERSION}}", "2.5.1"));
+    writeFileSync(join(home, "bin/irl.cmd"), LAUNCHER.replaceAll("{{OPENCODE_VERSION}}", "2.5.1"));
     rmSync(join(home, "bin/calls"), { force: true });
     const calls = updatable(brings);
     const after = prompt("irl x & set IRL_", {});

@@ -181,7 +181,7 @@ test("a certificate error is named, and no other failure is taken for one", asyn
   for (const code of ["DEPTH_ZERO_SELF_SIGNED_CERT", "CERT_HAS_EXPIRED", "ERR_TLS_CERT_ALTNAME_INVALID", "UNABLE_TO_VERIFY_LEAF_SIGNATURE"]) {
     const { api, failures } = failing(code);
     const err = await api.me().catch((e) => e);
-    expect([err.code, err.message]).toEqual(["certificate", `The certificate of the lab service was not accepted (${code}). Check the date and time on this laptop. If they are right, tell an admin.`]);
+    expect([err.code, err.message]).toEqual(["certificate", `The certificate of the lab service was not accepted (${code}). Check the date and time on this laptop. If they are right, type /report to see whom to ask.`]);
     expect(failures).toEqual([`GET /api/client/me ${code}`]);
   }
   for (const code of ["ECONNREFUSED", "ENOTFOUND", "EPROTO"]) expect(await failing(code).api.me().catch((e) => e.code)).toBe("network");
@@ -363,7 +363,7 @@ test("PA-423: a request that an older service does not have is told from a thing
   const t = service();
   const a = t.user("Person A");
   const old = createIrlApi({ baseUrl: new URL("https://agent.example.org"), clientVersion: TEST_CLIENT_VERSION, key: async () => a.key, clock: t.clock, fetch: async (req) => t.app.request("/api/client/of-a-later-release", { method: req.method, headers: req.headers }) });
-  expect(await old.projects().catch((e) => [e.code, e.status, e.message])).toEqual(["not_found", 404, "The lab service does not know this request. It may be older than this client. Tell an admin."]);
+  expect(await old.projects().catch((e) => [e.code, e.status, e.message])).toEqual(["not_found", 404, "The lab service does not know this request. It may be older than this client. Tell an admin. /report shows whom to ask."]);
   t.setKey(a.key);
   expect(await t.api.cancelBooking(9).catch((e) => [e.code, e.message])).toEqual(["not_found", "Booking not found."]);
 });

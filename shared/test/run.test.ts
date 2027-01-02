@@ -64,6 +64,13 @@ test.skipIf(process.platform !== "win32")("on Windows only the low byte of an ex
   expect((await spawnRun("cmd.exe", ["/d", "/c", "exit 1060"])).status).toBe(36);
 });
 
+test.skipIf(process.platform === "win32")("a command that ignores the request to stop ends too", async () => {
+  const began = performance.now();
+  const ended = spawnRun("/bin/sh", ["-c", "trap '' TERM; echo ready; while :; do sleep 0.05; done"], { signal: AbortSignal.timeout(300) });
+  expect(await Promise.race([ended.then(() => "ended"), Bun.sleep(3000).then(() => "still runs")])).toBe("ended");
+  expect(performance.now() - began).toBeLessThan(3000);
+});
+
 test("limited ends a command that does not finish, also when `run` itself never returns", async () => {
   expect(await limited(spawnRun, 50)(process.execPath, evaluate("setInterval(() => {}, 1000)"))).toMatchObject({ status: TIMED_OUT });
   expect(await limited(() => new Promise(() => {}), 50)("x", [])).toEqual({ status: TIMED_OUT, stdout: "", stderr: "It did not end within 0.05 seconds." });

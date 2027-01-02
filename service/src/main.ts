@@ -16,6 +16,7 @@ import { createEnrollmentLimiter } from "./identity/enrollment";
 import { createLogger, type Logger } from "./log";
 import { installAlerts, type ReadDisk } from "./ops/alerts";
 import { installBackups } from "./ops/backup";
+import { startOutside } from "./ops/outside";
 import { createHealthDetail } from "./ops/health-detail";
 import { scheduleRetention } from "./records/retention";
 import { installSharing } from "./scheduler/index";
@@ -70,8 +71,10 @@ export async function startService(
   // Likewise: with an injected probe, no program of this machine runs and its disk is not read.
   const run = opts?.run ?? (opts?.probe ? async () => ({ status: 127, stdout: "", stderr: "" }) : spawnRun);
   const backups = installBackups(ctx, { run });
+  const outside = config.notify_url === undefined ? undefined : startOutside(ctx, { url: config.notify_url });
   const alerts = installAlerts(ctx, {
     run,
+    outside,
     readDisk: opts?.readDisk ?? (opts?.probe ? async () => ({ bavail: 1, blocks: 1 }) : statfs),
     windows: process.platform === "win32",
   });
@@ -121,6 +124,7 @@ export async function startService(
       stopRetention();
       bookingSiteLink?.stop();
       alerts.stop();
+      outside?.stop();
       backups.stop();
       telemetry.stop();
       sharing.stop({ graceful: true });

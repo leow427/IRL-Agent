@@ -26,6 +26,7 @@ import { pickProject } from "./project-picker";
 import { createQuestions } from "./questions";
 import { createQueueScreen } from "./queue";
 import { createReactions } from "./reactions";
+import { createReportScreen } from "./report";
 import { modal } from "./screen";
 import { showSignIn } from "./sign-in";
 import { createSignInForm, signInKeyLayer } from "./sign-in-form";
@@ -103,7 +104,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     if (bookings.set(userId())) (book.account(), calendar.account());
     // O-5: an admin's change to the bookings shows in the status, and the booking screens on screen read again.
     else if (moved) (book.refresh(), calendar.refresh());
-    if (records.set(userId())) (profile.account(), memory.account(), usage.account(), devices.account(), noticeScreen.account(), admin.account());
+    if (records.set(userId())) (profile.account(), memory.account(), usage.account(), devices.account(), noticeScreen.account(), report.account(), admin.account());
     // After the scopes: a change of account closes their dialogs, which would take the sign-in dialog opened here with them.
     react(state(), ctx.ui.model.current());
     admin.alerts();
@@ -149,6 +150,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   const usage = createUsageScreen(ctx, irl, choice, records, state, clock);
   const devices = createDevicesScreen(ctx, irl, choice, records, state, clock);
   const noticeScreen = createNoticeScreen(ctx, irl, records);
+  const report = createReportScreen(ctx, irl, choice, records);
   const admin = createAdminScreens(ctx, irl, choice, records, state);
   run.profile = () => profile.open();
   run.memory = () => memory.open();
@@ -156,6 +158,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
   run.devices = () => devices.open();
   run.browser = createBrowserCommand(ctx, irl, choice, records, state, clock);
   run.notice = () => noticeScreen.open();
+  run.report = () => report.open();
   run.admin = () => admin.open();
   // One question at a time, and none over another dialog: a dialog the host opens closes the one on screen.
   const dialogOpen = () => modal(ctx);
@@ -297,6 +300,7 @@ async function setup(ctx: Plugin.Context): Promise<Plugin.Cleanup> {
     usage.unregister();
     devices.unregister();
     noticeScreen.unregister();
+    report.unregister();
     admin.unregister();
   };
 }

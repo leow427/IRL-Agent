@@ -200,3 +200,13 @@ test("PA-423: a setting of a later release's kind is shown and not edited", () =
   expect(formatSettingValue(odd({ unit: null, value: ["mon", "tue"], schema: { type: "array" } }))).toBe('["mon","tue"]');
   expect(formatSettingValue(odd({ unit: null, value: true, schema: { type: "boolean" } }))).toBe("true");
 });
+
+test("D-66: whom to ask for help is a text that can be empty, and an empty one is none", () => {
+  const s = setting("support.contact");
+  expect([formatSettingValue(s), settingInput(s), allowedRange(s), isEditable(s)]).toEqual(["none", "", "One line, or empty for none.", true]);
+  expect(parseSettingInput(s, "  ")).toEqual({ ok: true, value: null });
+  expect(parseSettingInput(s, " Person C, front desk\n")).toEqual({ ok: true, value: "Person C, front desk" });
+  expect(confirmFor(setting("support.contact", "Person C"), null, "0.9.0")).toBeNull();
+  // The other texts still cannot be empty.
+  expect(parseSettingInput(setting("notice.recorded_text"), " ")).toMatchObject({ ok: false });
+});

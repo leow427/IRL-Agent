@@ -577,7 +577,7 @@ On a rented server, as planned, the booking page needs no interface here, becaus
 
 Windows Defender Firewall blocks all inbound traffic by default. The design adds one rule, which allows TCP 443 from the entry point's address. That rule belongs to the network path, which is not built yet.
 
-Outbound traffic is allowed. Certificate renewal and updates require it.
+Outbound traffic is allowed. Certificate renewal and updates require it, and so do the alerts and problem reports to an address outside the lab, when one is set (section 13.5).
 
 Campus IT does not manage the workstation, so a local rule holds. The rule and the DNS record depend on two addresses, the workstation's campus address and the makerspace router's campus-side address. Whether the two addresses are fixed is not known. Test V-01 records how they are assigned, and the design treats a change as a failure mode with a written remedy (section 13.3).
 
@@ -721,9 +721,9 @@ Proposed. Every staff and admin function in the TUI goes through this API. Besid
 | Group | Caller | Credential | Examples |
 |---|---|---|---|
 | `/v1/*` | The client | Device key | Chat completions, model list |
-| `/api/client/*` | The plugin | Device key | Status, queue, calendar, bookings, "I'm here", "still here", release, extend, declared project, own usage records, own devices, one-time codes, the browsers signed in to the booking page, own profile file, the usage rules and the notice |
+| `/api/client/*` | The plugin | Device key | Status, queue, calendar, bookings, "I'm here", "still here", release, extend, declared project, own usage records, own devices, one-time codes, the browsers signed in to the booking page, own profile file, the usage rules and the notice, a problem report |
 | `/api/device/*` | The client, before it has a key | A student ID, and a one-time code where one is required. Rate limited. | Enrollment |
-| `/api/admin/*` | The plugin, for an admin | Device key of an account with the admin role. The role is checked on every call. | People, roles, one-time codes, devices, profile files, projects, bookings, the current turn, maintenance, settings, usage statistics, hardware readings, system state, alerts, backups, security events, the dashboard's viewers, audit log |
+| `/api/admin/*` | The plugin, for an admin | Device key of an account with the admin role. The role is checked on every call. | People, roles, one-time codes, devices, profile files, projects, bookings, the current turn, maintenance, settings, usage statistics, hardware readings, system state, alerts, problem reports, backups, security events, the dashboard's viewers, audit log |
 | `/dashboard/*` | A manager's browser | A personal link that works once within 7 days, then a session cookie that ends 180 days after the last visit | The managers' page (D-58) |
 | `/install/*` | An installer or `irl-update` | None. The files hold no secret and are signed. | The client part of the newest release that was installed (section 9.4) |
 | `/healthz` | Monitoring | None | Up or down, with no details |
@@ -763,6 +763,7 @@ Proposed.
 | `viewers`, `viewer_links`, `viewer_sessions` | The dashboard's viewers, with hashes of their unused links and of their browser sessions |
 | `browser_codes`, `browser_sessions` | Sign-in to the booking page (D-62): hashes of the unused codes and of the sessions. A code has the device that made it. A session has its account, and the device when a code began it (D-63) |
 | `backup_runs`, `alerts` | The result of each backup, and each alert with who marked it as read |
+| `reports` | Problem reports: who sent each one, its text and technical details, when it was marked done (D-66), and when it was sent outside the lab (PA-519) |
 | `security_events` | Failed enrollment attempts, rate-limit hits and similar events |
 | `audit_log` | Admin actions and device enrollments: who did what, to what, and when |
 | `settings` | Timers, caps and other admin settings, and the texts of the usage rules and the notice |
@@ -780,7 +781,7 @@ Only the start of the service migrates an existing database, and migrations go f
 ### 8.6 Configuration and secrets
 
 - Settings that admins change are kept in the database.
-- Deployment settings are kept in one configuration file: addresses, the booking page's included, folders, the engine and the model, and the sections for the watchdog, release keys and backups. Paths and backup keys are there and not among the admin settings, so that a stolen admin device cannot redirect them. The folders for data, secrets, logs, client files and administrators' files may not overlap, because the service may write to some of them only.
+- Deployment settings are kept in one configuration file: addresses, the booking page's included, folders, the engine and the model, and the sections for the watchdog, release keys and backups. Paths and backup keys are there and not among the admin settings, so that a stolen admin device cannot redirect them. The same holds for `notify_url`, the address outside the lab that receives the alerts and the problem reports (section 13.5). The folders for data, secrets, logs, client files and administrators' files may not overlap, because the service may write to some of them only.
 - Secrets are split by process. The control service keeps the engine's API key, the key for the student ID hash and its key for the booking page in files that only its account, SYSTEM and the administrators can read. Basalt's configuration holds no key, and its documentation does not allow one there. Basalt reads the key from a file named by `--api-key-file`, which only the Basalt account and the owner can read. The key itself is never a process argument. The reverse proxy, once it is built, keeps the DNS token under its own account.
 
 ## 9. The client
@@ -886,6 +887,7 @@ Proposed (D-26). Everything in this section is built. Release 0.5.0 was the firs
   - A release whose download or installation failed is not tried again by itself for a day, because each try downloads about 100 MB. `irl-update` tries it at once. An update that the person skipped, or that another open `irl` stopped, is tried again at the next start.
   - Of two starts at the same moment, one updates and the other waits for it. Every other command that changes the installation, such as `irl-update --previous`, also waits its turn (PA-489). In a folder that cannot lock files, such as some network drives, nothing is updated by itself, and `irl-update` works as before.
   - An installation from the repository, and a first installation whose questions are still open, are left alone.
+- **`irl report` (D-66, Proposed).** It makes a problem report in the terminal without OpenCode or the plugin, so it also works when `irl` does not open (section 10.1). `irl-update --report` does the same. When OpenCode is missing from the installation, the launcher says so and names both `irl-update` and `irl report`.
 
 ### 9.5 Editor integration
 
@@ -990,6 +992,7 @@ The TUI is the only interface (D-37, Confirmed). Every staff and admin function 
 | `/profile` | Shows the person's profile file and opens it for editing (section 5.1). |
 | `/memory` | Shows the agent's notes about the person, kept on this laptop. Edits or deletes them, or turns memory off (section 9.2). |
 | `/notice` | Shows the short notice of what is recorded and the usage rules (section 11.4). |
+| `/report` | Reports a problem to the admins. Shows everything that is sent before it is sent (see below). |
 | `/admin` | Opens the admin screens (section 10.2). It works only for admins. |
 
 Some items need no command.
@@ -1000,6 +1003,14 @@ Some items need no command.
 - At a person's first sign-in on each laptop, and again after the notice has changed, the client shows the short notice and the usage rules (section 5.2). Neither needs acceptance.
 - The project picker asks once per working folder which project the work is for (section 11.4).
 - The memory tool's entry appears in the conversation whenever the agent saves, changes or removes a note (section 9.2).
+
+**Problem reports (D-66, Proposed).** A report holds the text that the person writes and technical details that the client adds: the versions of IRL Agent and OpenCode, the operating system, the terminal, the state of the client, and the last 20 failed contacts with the service. The details hold no path, name, key or address, and OpenCode's log is never part of them, because it can hold prompts. The text can also be a question. The screen shows the whole report as it will be sent and says where it can go, and nothing is sent before the person confirms.
+
+`irl report` does the same in a terminal when `irl` does not open. It adds whether the installation is complete and whether OpenCode runs. When the report cannot be sent, because the service does not answer or the laptop is not signed in, it stays on the screen for the person to pass on, with the name of the contact that the lab has set (`Whom to ask for help` on the Settings screen). A refused sign-in names that contact too.
+
+The service takes at most 20 reports from a person in 24 hours. It also takes them from a client that is too old for everything else, because a client that cannot update is a reason to report (PA-515). When the lab has set an address outside the lab, each open report also goes there, without the name of the person (PA-519, section 13.5).
+
+OpenCode's own crash screen has a button that copies a link to OpenCode's public issue tracker. It does not reach the lab, and it cannot be changed without a patch (D-08).
 
 ### 10.2 Admin screens
 
@@ -1013,10 +1024,11 @@ Some items need no command.
 | Projects | The list that people choose from. |
 | Usage | Usage statistics (section 10.3). |
 | Hardware | Hardware utilization as text charts (section 10.3). |
-| Settings | The number of seats (S-21), timers, caps, retention, client versions, the dashboard's prices, and the text of the usage rules and the notice. |
+| Settings | The number of seats (S-21), timers, caps, retention, client versions, whom to ask for help, the dashboard's prices, and the text of the usage rules and the notice. |
 | Audit log | Every admin action and every device enrollment. |
 | System | Alerts, versions, health, the watchdog's last run, disk space, the last backup, and recent security events. Runs a backup at once. Certificate expiry reads "not set up yet" and waits for Q-04. |
 | Viewers | Who can open the managers' dashboard (D-58). Adds and removes a viewer, and makes a new personal link. |
+| Problem reports | The reports that people sent (D-66), the open ones first. Reads one, marks it done, opens it again or deletes it. |
 
 ### 10.3 Usage and hardware views
 
@@ -1069,7 +1081,7 @@ The page is the workspace `booking-site/`. It takes its colors, type, logo and s
 
 ### 11.1 The principle
 
-The workstation keeps records of use. It never keeps the content of anyone's work (D-07, Confirmed). This covers the IRL service. Work that a person sends to another model is outside it (section 9.8). One stored item is text that a person writes about themselves, the profile file. The notice says who can read it (section 11.4). The agent's memory notes stay on the person's laptop. They reach the workstation only as request content, which is never recorded (section 9.2).
+The workstation keeps records of use. It never keeps the content of anyone's work (D-07, Confirmed). This covers the IRL service. Work that a person sends to another model is outside it (section 9.8). Two stored items are text that a person writes for the service: the profile file, and the problem reports that the person sends (D-66, Proposed). The client asks people to leave code, prompts and passwords out of a report, and shows everything before it is sent. A report can also leave the lab as an email to an admin, without the person's name (PA-519, section 13.5). The notice says so, and who can read both (section 11.4). The agent's memory notes stay on the person's laptop. They reach the workstation only as request content, which is never recorded (section 9.2).
 
 ### 11.2 Stored data
 
@@ -1088,6 +1100,7 @@ Retention periods are Proposed (D-21).
 | Failed enrollment attempts and other security events | Detecting attacks | 30 days | Admins |
 | Outages of the service or the model | Held time, charges and the Hardware screen | As long as the records that need them | Admins |
 | Alerts | Telling admins of failures | 90 days after they clear | Admins |
+| Problem reports: the text, technical details and the time | Finding and correcting faults | 90 days, or until an admin deletes them. The copy at Formspree and in the mailbox stays until it is deleted there | The person, admins. Without the name: Formspree and the mailbox that the lab has chosen, when an address is set (PA-519) |
 | Dashboard viewers: name, last visit, hashes of links and sessions | Access to the dashboard | The name until an admin removes the viewer, a link 7 days, a session 180 days after the last visit | Admins |
 | Browsers signed in to the booking page: hashes of codes and sessions, last use | Access to the booking page | A code 10 minutes, a session 30 days after the last use. Both end at once when the device that made the code is removed, and with the account | The person sees how many |
 
@@ -1115,7 +1128,7 @@ Windows can also move memory to its page file. The disk is not encrypted (sectio
 
 **The usage rules.** A short text states what the service is for: IRL projects only, and nothing illegal or harmful. The client shows it together with the notice and asks for no acceptance (D-16). The owner and supervisors write it (Q-18).
 
-**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins and the owner's managers can see this. It says that admins can also see the person's other usage records, and can read and edit the profile file. It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). From release 0.7.0 on, it also says that the agent can search the web and open pages without asking, and that what it looks up goes to outside companies. That sentence is Proposed until the owner confirms its wording. It points to `/records`. The client shows it at a person's first sign-in on each laptop, and again after its text has changed, and asks for no acceptance. The owner chose the short form because the service stores so little. A new default text reaches the clients when the service is updated. A text that an admin has set on the Settings screen stays as it is, so an admin has to add the sentence about the web there.
+**The notice (D-16, Confirmed).** The notice is a short note of a few lines. It says that the service records when a person uses the machine, for how long and for which project, and that admins and the owner's managers can see this. It says that admins can also see the person's other usage records, and can read and edit the profile file. From release 0.9.0 on, it also says that the problem reports and questions a person sends are stored, that admins can read them, and that they can reach an admin by email through the company Formspree, without the name (Proposed). It says that prompts, replies and code are never stored by the IRL service, and that work sent to another model is handled by that provider (section 9.8). From release 0.7.0 on, it also says that the agent can search the web and open pages without asking, and that what it looks up goes to outside companies. That sentence is Proposed until the owner confirms its wording. It points to `/records`. The client shows it at a person's first sign-in on each laptop, and again after its text has changed, and asks for no acceptance. The owner chose the short form because the service stores so little. A new default text reaches the clients when the service is updated. A text that an admin has set on the Settings screen stays as it is, so an admin has to add the sentences about the web and about problem reports there.
 
 `/notice` shows the note and the usage rules again at any time. `/records` shows each person what the service holds about them. That includes the profile file that admins can read, and the fact that a keyed hash of their student ID is stored. The hash itself is shown to no one (section 11.2).
 
@@ -1341,9 +1354,19 @@ The client and the service of different releases must work together, because lap
 - `/healthz` reports whether the service is up.
 - The status line shows when the model is down or maintenance mode is on.
 - The System screen shows alerts, versions, the watchdog's last run, disk space, the last backup and recent security events (section 10.2). It warns when the watchdog has not run for 10 minutes.
-- The service raises an alert when the model has been down for 10 minutes outside maintenance, when backups are set up and one fails or none has succeeded for 36 hours, when the disk is nearly full, when enrollment failures repeat (section 5.6), and when the audit chain is broken. It clears each one when the condition ends.
+- The service raises an alert when the model has been down for 10 minutes outside maintenance, when backups are set up and one fails or none has succeeded for 36 hours, when the disk is nearly full, when enrollment failures repeat (section 5.6), and when the audit chain is broken. It clears each one when the condition ends. An open problem report raises one as well, and a new report raises it again after an admin has marked it as read (PA-516).
 
-An alert appears in every admin's status line and on the admin screens, in the service's log and in the Windows Event Log. How it reaches an admin who is not looking at any of these is open (Q-10).
+An alert appears in every admin's status line and on the admin screens, in the service's log and in the Windows Event Log.
+
+**Messages outside the lab (PA-517 and PA-519, Proposed).** An admin who is not looking at any of these can receive the alerts and the problem reports by email. The configuration names one address, `notify_url`, which is a form of the company Formspree. The service sends a subject and a text there as JSON, and Formspree sends them on to the mailbox that the form names. The owner chose Formspree on 2027-01-02. Without the key nothing is sent.
+
+- An alert arrives as its text, and again when it clears. It holds no name and nothing that a person wrote.
+- Each open problem report arrives once, with its number, its text and its technical details. The name of the person is left out, because Formspree keeps a copy. The Problem reports screen shows the number with the name.
+- A report that does not arrive is tried again every 5 minutes until it does, also after a restart. One that is refused does not hold back the others. One that an admin deletes or marks done before that is not sent. Only an answer in JSON counts as an arrival, because a page can be a CAPTCHA.
+- An alert that does not arrive is tried again every 5 minutes for a day. Alerts that wait are lost when the service stops. Each start of the service sends one message that names the alerts that are still open. From the sixth start within 24 hours on it sends none, because a service that crashes again and again would use up the emails of the month.
+- Whoever knows the address can send false messages, and cannot read any. The service never logs it.
+- Formspree can hold a message back as spam, or when the month's limit of its plan is reached. The reports and the alerts under `/admin` do not depend on it.
+- The service cannot report its own absence. When the workstation is off or has no network, no message arrives. Only an outside check could notice that, and none is planned.
 
 ### 13.6 Limits and growth
 
@@ -1627,6 +1650,7 @@ V-07, V-08 and V-10 are withdrawn and keep their rows.
 | D-63 | People sign in to the booking page with their student ID, admins included. A person who requires a code for new devices needs a code from `/browser`, which anyone may use. The page has a limit of its own for wrong student IDs. The exposure this leaves is an accepted risk, for the public server as well. Decided by the owner on 2026-12-24. | Confirmed | 10.5, 12.5 |
 | D-64 | The client updates itself when `irl` starts, on macOS, Linux and Windows. Decided by the owner on 2026-12-24. The details are Proposed: the check at each start of the full client with a limit of 4 seconds, no update while another `irl` is open, and no setting to turn it off. | Confirmed | 9.4, 12.4, 13.4 |
 | D-65 | One agent for each person: the lab's model starts no subagents. The client does not offer it OpenCode's subagent tool, and refuses an automation of it that would start one. Other models in the same client are not affected. Decided by the owner on 2026-12-27. | Confirmed | 9.2 |
+| D-66 | People report a problem with `/report`, or with `irl report` when `irl` does not open. The reports are stored on the workstation, where admins read them, and the notice says so. They are the second exception to D-07 that holds a text a person writes, beside the profile file. The owner chose the feature on 2027-01-01. On 2027-01-02 the owner chose that reports and questions reach the owner by email through Formspree. The details, and the storage for 90 days, are Proposed. | Proposed | 10.1, 11.1, 13.5 |
 
 ## 18. Open questions
 
@@ -1640,7 +1664,6 @@ The last column states when each answer is needed (D-42). No open question held 
 | Q-04 | Which domain name and DNS provider are used? | The lab's existing website uses a university hostname, and who can edit its DNS is not known. The provider must support DNS challenges, with a narrow token or a delegated challenge name (section 6.4). | The owner | Before rollout |
 | Q-05 | Do supervisors need the admin screens, and managers the dashboard (D-58), from the office network, or only on makerspace Wi-Fi? | It may add one firewall rule and a second DNS answer. | The owner | Before rollout |
 | Q-08 | Where are backups stored, and who holds the key? | A backup on the same disk does not survive a disk failure. No backup runs until this is answered. A network share would also need an account for the service, whose own account has no rights on one. | The owner | Before rollout |
-| Q-10 | How do admins who are not looking at the client or the workstation learn that something has failed? | There is no mail system. Alerts reach the status line, the admin screens, the log and the Windows Event Log (section 13.5). A further channel would need an outside service or a mail account. | The owner | Before rollout |
 | Q-11 | Which license does this repository use? | It affects reuse by other labs. Without a license, nobody else may reuse the code. | The owner | Now. The repository has been public since 2026-12-24. |
 | Q-12 | Are the makerspace's opening hours fixed enough to schedule maintenance around? | Updates and restarts happen outside them. | The owner | Before rollout |
 | Q-15 | Does campus IT's approval cover linking the two networks with a tunnel the project runs? | It matters only if the direct method fails. The dial-out tunnel is not used without it. | The owner, with campus IT | Before rollout, and only if the direct method fails |
@@ -1657,6 +1680,7 @@ The last column states when each answer is needed (D-42). No open question held 
 | Q-03 | Which model is used? | Muse Glimmer 1.5 (30B), as the NVFP4 pack that Basalt's author publishes, chosen by the owner from direct use. It replaced Qwen3.8-Flash-Next at IQ3_S quantization on 2026-12-23. The exact file and its limits are in `docs/results/release-0.6.0-install.md`. | D-49 and section 7.3 |
 | Q-07 | Should a waiting queue limit how far a booking can be extended? | No. Only another booking limits an extension. | D-34 and S-06 |
 | Q-09 | Can the workstation's disk be encrypted with BitLocker? | BitLocker is available on Windows 11 Pro. The owner has decided to leave it off. | D-36 and section 11.7 |
+| Q-10 | How do admins who are not looking at the client or the workstation learn that something has failed? | The service sends each alert and each problem report to one address outside the lab, a form of the company Formspree, which sends it on as an email. The owner asked for messages on 2027-01-01 and chose Formspree on 2027-01-02. The details are Proposed (PA-517, PA-519). Nothing is sent until the address is in the configuration of the workstation. | Section 13.5 |
 | Q-13 | Do any staff use devices that cannot hold a passkey? | No longer applies. Sign-in does not use passkeys. | D-39 |
 | Q-14 | Should an agent left running, with no one at the laptop, keep taking turns? | No. An agent never joins the queue by itself. It goes on by itself only when the machine has been free with nobody waiting for 5 minutes. | D-33 and S-27 |
 | Q-16 | Is the workstation managed by campus IT, which Windows edition does it run, and are its address and the makerspace router's campus-side address fixed? | The owner administers the workstation, and campus IT does not manage it. It runs Windows 11 Pro. Whether the two addresses are fixed is not known, so V-01 records it and section 13.3 treats a change as a failure mode. | Sections 2, 6.6 and 13.3 |

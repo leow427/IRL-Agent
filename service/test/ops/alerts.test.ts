@@ -3,6 +3,7 @@ import { AlertListResponse, StatusResponse, type Run } from "@irl/shared";
 import { installAlerts, listAlerts, type Alerts } from "../../src/ops/alerts";
 import type { Backups } from "../../src/ops/backup";
 import { appendAudit, pruneAudit } from "../../src/records/audit";
+import { createReport, deleteReport, setReportDone } from "../../src/records/reports";
 import { runRetention } from "../../src/records/retention";
 import { recordSecurityEvent } from "../../src/records/security-events";
 import { sharingOf } from "../../src/context";
@@ -20,10 +21,14 @@ let disk: number | (() => Promise<never>);
 let events: string[][];
 let run: Run;
 let backup: ReturnType<Backups["state"]>;
+let outside: string[];
+/** The reports that were sent outside, and whether the address takes them. */
+let forwarded: Array<{ id: number; text: string; details: string }>;
+let takes: () => Promise<boolean>;
 
 const readDisk = async () => (typeof disk === "number" ? { blocks: 1000, bavail: 1000 - disk * 10 } : disk());
 const install = (windows = true) => {
-  alerts = installAlerts(t.ctx, { run: (...a) => run(...a), readDisk, windows });
+  alerts = installAlerts(t.ctx, { run: (...a) => run(...a), readDisk, windows, outside: { alert: (text) => void outside.push(text), report: (r) => (forwarded.push(r), takes()) } });
   alerts.start();
   return flush();
 };
@@ -45,6 +50,9 @@ beforeEach(() => {
   t = createTestContext({}, { background: true });
   disk = 50;
   events = [];
+  outside = [];
+  forwarded = [];
+  takes = async () => true;
   backup = { state: "pending" };
   t.ctx.backups = { state: () => backup } as Backups;
   run = async (cmd, args) => {
@@ -371,6 +379,116 @@ test("a check that fails or hangs is logged once, changes nothing and leaves the
   disk = () => (reads++, new Promise(() => {}));
   await minute(3);
   expect(reads).toBe(1);
+});
+
+test("PA-516: an open report raises an alert, a new one raises it again also after it was marked read, and its end is not sent outside", async () => {
+  const { id } = seedUser(t.ctx, { displayName: "Person A" });
+  await install();
+  const report = () => createReport(t.ctx, id, { text: "MARKER", details: "MARKER" });
+  const first = report();
+  await minute();
+  expect(rows()).toEqual(["report open"]);
+  await minute(5);
+  expect(written()).toEqual(["150 WARNING 1 problem report is open. Type /admin and press p to read it."]);
+  t.ctx.db.run("UPDATE alerts SET acknowledged_at = 1");
+  const second = report();
+  await minute();
+  expect(rows()).toEqual(["report cleared", "report open"]);
+  expect(listAlerts(t.ctx)[0]).toMatchObject({ text: "2 problem reports are open. Type /admin and press p to read them.", acknowledged_at: null });
+  // One fewer is no news.
+  setReportDone(t.ctx, second, true, { kind: "system" });
+  await minute();
+  expect(listAlerts(t.ctx)[0]!.text).toBe("1 problem report is open. Type /admin and press p to read it.");
+  deleteReport(t.ctx, first, { kind: "system" });
+  await minute();
+  expect(rows()).toEqual(["report cleared", "report cleared"]);
+  // The reports themselves go there (PA-519).
+  expect(outside).toEqual(["IRL Agent has started on the workstation."]);
+  expect(JSON.stringify([events, t.logLines, outside])).not.toMatch(/MARKER|Person A/);
+});
+
+test("PA-519: each open report goes outside once, whole and without the name, also after a restart", async () => {
+  const { id } = seedUser(t.ctx, { displayName: "Person A" });
+  const report = (text: string) => createReport(t.ctx, id, { text, details: "Linux" });
+  const [one, two] = [report("one"), report("two")];
+  setReportDone(t.ctx, report("done before the address was set"), true, { kind: "system" });
+  await install();
+  await minute(2);
+  expect(forwarded).toEqual([{ id: one, text: "one", details: "Linux" }, { id: two, text: "two", details: "Linux" }]);
+  alerts.stop();
+  await install();
+  const three = report("three");
+  await minute(2);
+  expect(forwarded.slice(2)).toEqual([{ id: three, text: "three", details: "Linux" }]);
+});
+
+test("PA-519: a report that does not arrive is tried again every 5 minutes until it does, and one that was deleted meanwhile stays here", async () => {
+  const { id } = seedUser(t.ctx);
+  takes = async () => false;
+  const first = createReport(t.ctx, id, { text: "first", details: "" });
+  createReport(t.ctx, id, { text: "second", details: "" });
+  await install();
+  await minute(11);
+  expect(forwarded.map((r) => r.text)).toEqual(["first", "second", "first", "second", "first", "second"]);
+  deleteReport(t.ctx, first, { kind: "system" });
+  takes = async () => true;
+  await minute(5);
+  expect(forwarded.slice(6).map((r) => r.text)).toEqual(["second"]);
+});
+
+test("PA-519: a report that the address refuses does not hold back the others", async () => {
+  const { id } = seedUser(t.ctx);
+  const refused = createReport(t.ctx, id, { text: "refused", details: "" });
+  createReport(t.ctx, id, { text: "taken", details: "" });
+  takes = async () => forwarded.at(-1)!.id !== refused;
+  await install();
+  await minute(6);
+  expect(forwarded.map((r) => r.text)).toEqual(["refused", "taken", "refused"]);
+});
+
+test("PA-519: a report whose sending cannot be recorded is not sent again and again, and a slow one is sent once", async () => {
+  const { id } = seedUser(t.ctx);
+  let arrive = (_: boolean) => {};
+  takes = () => new Promise((resolve) => (arrive = resolve));
+  createReport(t.ctx, id, { text: "one", details: "" });
+  await install();
+  await minute(3);
+  expect(forwarded.length).toBe(1);
+  t.ctx.db.exec("CREATE TRIGGER full BEFORE UPDATE ON reports BEGIN SELECT RAISE(ABORT, 'full'); END");
+  arrive(true);
+  await minute(6);
+  expect(forwarded.length).toBe(1);
+  expect(logged("alert.check_failed")).toMatchObject([{ kind: "report" }]);
+});
+
+test("PA-517: a service that starts again and again says so at the fifth start within a day, and then sends nothing until the day is over", async () => {
+  const restart = async () => {
+    alerts.stop();
+    sharingOf(t.ctx).ledger.record("service", t.clock.now() - 1_000, t.clock.now());
+    await install();
+  };
+  await install();
+  outside = [];
+  for (let i = 0; i < 8; i++) await restart();
+  const started = "IRL Agent has started on the workstation.";
+  expect(outside).toEqual([started, started, started, started, `${started} This is the fifth start within 24 hours. The next ones send no message.`]);
+  outside = [];
+  t.clock.advance(DAY);
+  await restart();
+  expect(outside).toEqual([started]);
+});
+
+test("PA-517: the outside address gets each alert and its end, and after a restart the alerts that are still open", async () => {
+  await install();
+  disk = 90;
+  await minute(2);
+  alerts.stop();
+  outside = [];
+  await install();
+  expect(outside).toEqual(["IRL Agent has started on the workstation. Still open: The disk is 90 percent full."]);
+  disk = 10;
+  await minute();
+  expect(outside.slice(1)).toEqual(["Cleared: The disk is 90 percent full."]);
 });
 
 test("nothing is written or sent after a stop", async () => {

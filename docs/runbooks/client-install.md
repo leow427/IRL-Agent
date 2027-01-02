@@ -144,6 +144,24 @@ After each of these messages this command has installed or changed nothing. An a
 
 `irl` keeps a list of failed contacts with the lab service in `~/.irl-agent/data/irl/failures.log`, or in `%LOCALAPPDATA%\irl-agent\data\irl\failures.log` on Windows. Each line holds the time in UTC, the operation and a code, for example `2026-12-01T15:00:00.000Z GET /api/client/status ECONNREFUSED`. It holds no messages, names, keys or student IDs, so it can be sent to an admin. The same failure is written at most once in 10 minutes per window and folder, and the file stays below 64 KB. It can be deleted at any time.
 
+### Report a problem or ask for help
+
+In `irl`, type `/report`, write what happened or what you need help with, and press Ctrl+S. The screen shows everything that is sent. `s` sends it to the lab's admins.
+
+**When `irl` does not open, or closes again,** run this in a terminal:
+
+```
+irl report
+```
+
+Write or paste what happened, over as many lines as needed, and end with a line that holds only a dot (`.`). The command then checks the installation, shows the whole report and sends it after `y`. When it cannot send the report, it says why and whom to give it to. Copy the lines then. At most 20 reports are taken from a person in 24 hours.
+
+- If the terminal does not know the command `irl`, run `~/.irl-agent/bin/irl-update --report`. In PowerShell on Windows, run `& "$env:LOCALAPPDATA\irl-agent\bin\irl-update.exe" --report`.
+- If that file is missing too, tell an admin in person, with the system and what you see.
+- When OpenCode crashes, it shows a screen of its own with a button that copies a link for a report. That link leads to the public issue tracker of OpenCode and not to the lab. Close the screen and run `irl report`.
+
+A report holds no messages to the agent, no path, no name of a file and no key, unless you write one into the text. The workstation keeps it with your name for 90 days, and `/records` shows your reports. An admin can also get it by email, without your name, through the company Formspree, which keeps a copy.
+
 ## Remove
 
 1. Remove the device's access: in `irl`, open `/devices` and remove this device, or ask an admin to do it.
