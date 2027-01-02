@@ -82,7 +82,7 @@ test("with a booking site in the configuration the service needs its key, calls 
 test("with an address for messages in the configuration the service says there that it has started, and sends the open reports", async () => {
   const configPath = setUp();
   const messages: string[] = [];
-  const receiver = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async (req) => (messages.push(`${new URL(req.url).pathname} ${((await req.json()) as { message: string }).message}`), new Response("ok")) });
+  const receiver = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async (req) => (messages.push(`${new URL(req.url).pathname} ${((await req.json()) as { message: string }).message}`), Response.json({ ok: true })) });
   writeFileSync(configPath, JSON.stringify({ ...JSON.parse(readFileSync(configPath, "utf8")), notify_url: `http://127.0.0.1:${receiver.port}/topic` }));
   const db = new Database(join(dir, "irl.db"));
   db.run("INSERT INTO users (id, display_name, role, status, created_at) VALUES (1, 'Person A', 'staff', 'active', 0)");

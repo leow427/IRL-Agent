@@ -39,6 +39,8 @@ export function startOutside(ctx: ServiceContext, o: { url: string; fetchImpl?: 
       });
       await res.body?.cancel();
       if (!res.ok) throw new Error(`status ${res.status}`);
+      // A page is no delivery: a CAPTCHA, or the sign-in of a network.
+      if (!res.headers.get("content-type")?.includes("json")) throw Object.assign(new Error("not JSON"), { code: "NOT_JSON" });
     } finally {
       clock.clearTimeout(timer);
     }

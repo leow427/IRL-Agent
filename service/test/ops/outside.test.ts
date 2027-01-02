@@ -11,13 +11,15 @@ let answer: (init: RequestInit) => Promise<Response>;
 beforeEach(() => {
   t = createTestContext();
   sent = [];
-  answer = async () => new Response("ok");
+  answer = async () => taken();
   outside = startOutside(t.ctx, { url: URL, fetchImpl: ((url: string, init: RequestInit) => (sent.push({ url, init }), answer(init))) as unknown as typeof fetch });
 });
 afterEach(() => {
   outside.stop();
   t.cleanup();
 });
+/** What Formspree answers a program. */
+const taken = () => Response.json({ next: "/thanks", ok: true });
 const bodies = () => sent.map((s) => JSON.parse(s.init.body as string).message);
 const retry = async (n = 1) => {
   for (let i = 0; i < n; i++) {
@@ -49,6 +51,12 @@ test("PA-519: a report goes out whole with its number, is tried once, and says w
   expect(t.logLines.join()).not.toContain("calendar");
 });
 
+test("PA-519: a web page in place of Formspree's answer, for example a CAPTCHA, is no delivery", async () => {
+  answer = async () => new Response("<html>", { headers: { "content-type": "text/html" } });
+  expect(await outside.report({ id: 7, text: "x", details: "" })).toBe(false);
+  expect(t.logLines.filter((l) => l.includes("outside.")).map((l) => JSON.parse(l).reason)).toEqual(["NOT_JSON"]);
+});
+
 test("messages wait for the one before and are tried again until they arrive, and the failure is logged once without the address", async () => {
   answer = async () => new Response("no", { status: 503 });
   outside.alert("one");
@@ -58,7 +66,7 @@ test("messages wait for the one before and are tried again until they arrive, an
   expect(bodies()).toEqual(["one", "one", "one"]);
   answer = async () => Promise.reject(Object.assign(new Error(URL), { code: "ECONNREFUSED" }));
   await retry();
-  answer = async () => new Response("ok");
+  answer = async () => taken();
   await retry();
   expect(bodies().slice(4)).toEqual(["one", "two"]);
   const logged = t.logLines.filter((l) => l.includes("outside."));

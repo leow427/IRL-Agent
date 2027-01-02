@@ -1362,8 +1362,8 @@ An alert appears in every admin's status line and on the admin screens, in the s
 
 - An alert arrives as its text, and again when it clears. It holds no name and nothing that a person wrote.
 - Each open problem report arrives once, with its number, its text and its technical details. The name of the person is left out, because Formspree keeps a copy. The Problem reports screen shows the number with the name.
-- A report that does not arrive is tried again every 5 minutes until it does, also after a restart. One that an admin deletes or marks done before that is not sent.
-- An alert that does not arrive is tried again every 5 minutes for a day. Alerts that wait are lost when the service stops. Each start of the service sends one message that names the alerts that are still open.
+- A report that does not arrive is tried again every 5 minutes until it does, also after a restart. One that is refused does not hold back the others. One that an admin deletes or marks done before that is not sent. Only an answer in JSON counts as an arrival, because a page can be a CAPTCHA.
+- An alert that does not arrive is tried again every 5 minutes for a day. Alerts that wait are lost when the service stops. Each start of the service sends one message that names the alerts that are still open. From the sixth start within 24 hours on it sends none, because a service that crashes again and again would use up the emails of the month.
 - Whoever knows the address can send false messages, and cannot read any. The service never logs it.
 - Formspree can hold a message back as spam, or when the month's limit of its plan is reached. The reports and the alerts under `/admin` do not depend on it.
 - The service cannot report its own absence. When the workstation is off or has no network, no message arrives. Only an outside check could notice that, and none is planned.

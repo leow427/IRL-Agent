@@ -94,6 +94,6 @@ export const reportLines = (r: AdminReport, tz: string | null): string[] => [
 export const REPORTS_COPY = {
   gone: "This report was deleted.",
   deleteTitle: "Delete this report?",
-  deleteQuestion: (name: string) => `Delete the report of ${cutName(name, 40)}? It cannot be recovered. It also leaves their /records.`,
+  deleteQuestion: (name: string) => `Delete the report of ${cutName(name, 40)}? It cannot be recovered. It also leaves their /records. A copy that was sent by email stays there.`,
   deleteButtons: ["Keep it", "Delete it"],
 };

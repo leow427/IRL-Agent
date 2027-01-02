@@ -429,11 +429,21 @@ test("PA-519: a report that does not arrive is tried again every 5 minutes until
   createReport(t.ctx, id, { text: "second", details: "" });
   await install();
   await minute(11);
-  expect(forwarded.map((r) => r.text)).toEqual(["first", "first", "first"]);
+  expect(forwarded.map((r) => r.text)).toEqual(["first", "second", "first", "second", "first", "second"]);
   deleteReport(t.ctx, first, { kind: "system" });
   takes = async () => true;
   await minute(5);
-  expect(forwarded.slice(3).map((r) => r.text)).toEqual(["second"]);
+  expect(forwarded.slice(6).map((r) => r.text)).toEqual(["second"]);
+});
+
+test("PA-519: a report that the address refuses does not hold back the others", async () => {
+  const { id } = seedUser(t.ctx);
+  const refused = createReport(t.ctx, id, { text: "refused", details: "" });
+  createReport(t.ctx, id, { text: "taken", details: "" });
+  takes = async () => forwarded.at(-1)!.id !== refused;
+  await install();
+  await minute(6);
+  expect(forwarded.map((r) => r.text)).toEqual(["refused", "taken", "refused"]);
 });
 
 test("PA-519: a report whose sending cannot be recorded is not sent again and again, and a slow one is sent once", async () => {
@@ -449,6 +459,23 @@ test("PA-519: a report whose sending cannot be recorded is not sent again and ag
   await minute(6);
   expect(forwarded.length).toBe(1);
   expect(logged("alert.check_failed")).toMatchObject([{ kind: "report" }]);
+});
+
+test("PA-517: a service that starts again and again says so at the fifth start within a day, and then sends nothing until the day is over", async () => {
+  const restart = async () => {
+    alerts.stop();
+    sharingOf(t.ctx).ledger.record("service", t.clock.now() - 1_000, t.clock.now());
+    await install();
+  };
+  await install();
+  outside = [];
+  for (let i = 0; i < 8; i++) await restart();
+  const started = "IRL Agent has started on the workstation.";
+  expect(outside).toEqual([started, started, started, started, `${started} This is the fifth start within 24 hours. The next ones send no message.`]);
+  outside = [];
+  t.clock.advance(DAY);
+  await restart();
+  expect(outside).toEqual([started]);
 });
 
 test("PA-517: the outside address gets each alert and its end, and after a restart the alerts that are still open", async () => {

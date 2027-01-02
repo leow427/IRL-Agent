@@ -256,7 +256,7 @@ From release 0.9.0 on, the service can send every problem report, every question
    & "C:\Program Files\IRL Agent\releases\<version>\service\irl-setup.exe" install-release --config "<config-dir>\service.config.json" --release-dir "C:\Program Files\IRL Agent\releases\<version>"
    ```
 
-   Expected: an email with the text `IRL Agent has started on the workstation.` If none arrives within a few minutes, look into the spam folders of the form and of the mailbox, and mark the message there as no spam. Then look for `outside.unreachable` in the newest file in `<logs-dir>`. It names the status that Formspree answered.
+   Expected: an email with the text `IRL Agent has started on the workstation.` If none arrives within a few minutes, look into the spam folders of the form and of the mailbox, and mark the message there as no spam. Then look for `outside.unreachable` in the newest file in `<logs-dir>`. It names the status that Formspree answered, or `NOT_JSON` when a page came back, for example because reCAPTCHA is still on. From the sixth start within 24 hours on, a start sends no email.
 4. **Name the mailbox as the contact.** On the Settings screen (`/admin`, `7`), set `Whom to ask for help` to the address of that mailbox. People see it when a report cannot be sent and when their sign-in is refused, also before they have signed in. Use an address that is meant for this, and no private one.
 5. In a client, send a question with `/report`. Expected: an email with the subject `IRL Agent: report <number>` and the whole text. `/admin`, `p` shows the same number with the name. Mark the report done there.
 

@@ -23,6 +23,8 @@ const ENROLL_WINDOW_MS = DAY_MS;
 /** Owner decision 10 (PA-436): this many attempts within the window whose student ID matched no account. */
 const ENROLL_UNMATCHED = 20;
 const CHANNEL_DEADLINE_MS = 30_000;
+/** A service that crashes again and again must not use up the emails of the month (PA-517). */
+const STARTS_SENT_PER_DAY = 5;
 const LISTED_CLEARED_MS = 30 * DAY_MS;
 const LISTED_MAX = 50;
 
@@ -304,18 +306,22 @@ export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: Read
 
   let forwarding = false;
   let retryAt = 0;
-  /** The newest report that arrived. It is kept here too, so that a full disk does not send one again and again. */
-  let forwarded = 0;
+  /** The reports that arrived. They are kept here too, so that a full disk does not send one again and again. */
+  const arrived = new Set<number>();
   async function forwardReports(outside: Pick<Outside, "report">): Promise<void> {
     if (forwarding || clock.now() < retryAt) return;
     forwarding = true;
     try {
-      // Read one at a time, so that a report deleted meanwhile stays here.
-      for (let r = reportToForward(db, forwarded); r; r = reportToForward(db, forwarded)) {
-        const arrived = await outside.report(r);
+      // Read one at a time, so that a report deleted meanwhile stays here. One that is refused does not hold back the next.
+      for (let r = reportToForward(db, 0); r; r = reportToForward(db, r.id)) {
+        if (arrived.has(r.id)) continue;
+        const ok = await outside.report(r);
         if (stopping.signal.aborted) return;
-        if (!arrived) return void (retryAt = clock.now() + OUTSIDE_RETRY_MS);
-        forwarded = r.id;
+        if (!ok) {
+          retryAt = clock.now() + OUTSIDE_RETRY_MS;
+          continue;
+        }
+        arrived.add(r.id);
         markForwarded(db, r.id, clock.now());
       }
     } finally {
@@ -344,7 +350,11 @@ export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: Read
   return {
     start() {
       const open = listAlerts(ctx).filter((a) => a.cleared_at === null);
-      o.outside?.alert(["IRL Agent has started on the workstation.", ...(open.length > 0 ? ["Still open:", ...open.map((a) => a.text)] : [])].join(" "));
+      // Every start but the very first leaves an outage of the service.
+      const starts = sharingOf(ctx).ledger.outages(clock.now() - DAY_MS, Infinity).filter((x) => x.kind === "service").length;
+      const last = starts === STARTS_SENT_PER_DAY ? ["This is the fifth start within 24 hours. The next ones send no message."] : [];
+      if (starts <= STARTS_SENT_PER_DAY)
+        o.outside?.alert(["IRL Agent has started on the workstation.", ...last, ...(open.length > 0 ? ["Still open:", ...open.map((a) => a.text)] : [])].join(" "));
       tick();
     },
     stop() {
