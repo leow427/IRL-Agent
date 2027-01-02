@@ -23,6 +23,18 @@ const windows = test.skipIf(process.platform !== "win32");
 const name = (text: string) => (process.platform === "win32" ? text : `${text} (skipped: needs cmd.exe)`);
 const CMD = `${process.env.SystemRoot}\\System32\\cmd.exe`;
 
+/** Windows holds a program for a moment after it has ended. Bun 1.4.5 takes `maxRetries` of `rmSync` and does not retry. */
+function remove(path: string): void {
+  for (let tries = 100; ; tries--) {
+    try {
+      return rmSync(path, { recursive: true, force: true });
+    } catch (error) {
+      if (tries === 0) throw error;
+      Bun.sleepSync(100);
+    }
+  }
+}
+
 let root: string;
 /** IRL_HOME, with the characters a profile folder may hold that cmd gives a meaning. */
 let home: string;
@@ -62,11 +74,11 @@ process.exit(Number(process.env.FAKE_EXIT ?? 0));
   copyFileSync(fake, join(home, "opencode/2.6.0/opencode.exe"));
   mkdirSync(join(home, "bin"));
 }, 60_000);
-afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+afterAll(() => remove(root), 30_000);
 beforeEach(() => {
   if (process.platform !== "win32") return;
   writeFileSync(join(home, "bin/irl.cmd"), LAUNCHER.replaceAll("{{OPENCODE_VERSION}}", "2.5.1"));
-  for (const name of ["irl-update.exe", "irl-update.exe.old", "new.cmd", "calls"]) rmSync(join(home, "bin", name), { force: true, maxRetries: 5 });
+  for (const name of ["irl-update.exe", "irl-update.exe.old", "new.cmd", "calls"]) remove(join(home, "bin", name));
   work = mkdtempSync(join(root, "work-"));
 });
 
@@ -202,7 +214,7 @@ windows(name("irl report runs irl-update alone, needs no OpenCode, and says so w
     expect(calls()).toEqual([[["--report"], "", null]]);
     // Any other start names the two commands that help.
     expect(irl("run go")).toMatchObject({ code: 1, started: false, err: "IRL Agent cannot start, because OpenCode is missing. Run irl-update to install it again, or irl report to tell an admin.\r\n" });
-    rmSync(join(home, "bin/irl-update.exe"), { maxRetries: 5 });
+    remove(join(home, "bin/irl-update.exe"));
     expect(irl("report")).toMatchObject({ code: 1, started: false, err: "irl report needs irl-update.exe, which is missing. Tell an admin of the lab, and install IRL Agent again.\r\n" });
   } finally {
     renameSync(`${opencode}.away`, opencode);
