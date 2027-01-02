@@ -4,6 +4,7 @@
 - **Procedure:** `docs/runbooks/release.md`, then `docs/runbooks/upgrades.md`, Part 1, with "When only SSH is available" of `docs/runbooks/workstation-install.md`, as for release 0.8.0.
 - **Versions:** tag `v0.8.1` on commit `83ff201`, database schema 15, OpenCode 2.5.1. The release before it was 0.8.0, with the same schema.
 - **Result:** Installed and running with one seat. The configuration, the engine and the model are unchanged. `docs/results/release-0.6.0-install.md` describes them.
+- **Later state:** Release 0.9.0 replaced this release on 2027-01-02 (`docs/results/release-0.9.0-install.md`).
 
 `<public-url>` stands for the https address of the service.
 
