@@ -1,6 +1,6 @@
 # Problem Reports
 
-- **Status:** built on 2027-01-01 and not yet released. The owner chose the scope: a `/report` screen, a fallback for when `irl` does not start, and messages that reach the owner. On 2027-01-02 the owner chose Formspree for the messages, and that questions reach the owner too. The details below are Proposed.
+- **Status:** built on 2027-01-01 and released with 0.9.0, which was installed on the workstation on 2027-01-02 (`docs/results/release-0.9.0-install.md`). The owner chose the scope: a `/report` screen, a fallback for when `irl` does not start, and messages that reach the owner. On 2027-01-02 the owner chose Formspree for the messages, and that questions reach the owner too. The details below are Proposed.
 - **Why:** until now nobody could report a problem from the client. The messages said "tell an admin" without naming one, and the "Copy report" button on OpenCode's crash screen leads to OpenCode's own public issue tracker.
 
 ## Goal
