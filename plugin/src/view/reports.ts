@@ -17,14 +17,14 @@ const wrapAll = (text: string) => text.split("\n").flatMap((l) => wrapText(l, sc
 const askLine = (contact: string | null) => (contact === null ? "For help, ask an admin of the lab." : `For help, ask: ${contact}`);
 
 const NOTE =
-  "Write what you did, what happened and what you expected. Admins read it, so leave out code, prompts and passwords. Nothing is sent yet: next you see everything that is sent.";
+  "Write what you did, what happened and what you expected, or what you need help with. Admins read it, so leave out code, prompts and passwords. Nothing is sent yet: next you see everything that is sent.";
 
 /** The words of `/report`. */
 export const REPORT_COPY = {
-  title: "Report a problem",
+  title: "Report a problem or ask for help",
   note: (contact: string | null) => `${NOTE} ${askLine(contact)}`,
   keys: "Ctrl+S: next · Escape: stop",
-  empty: "Write what happened first.",
+  empty: "Write your problem or your question first.",
   tooLong: (chars: number) => `A report holds at most ${REPORT_LIMIT.toLocaleString("en-US")} characters. This one has ${chars.toLocaleString("en-US")}.`,
   sent: "Your report was sent. Thank you.",
   discard: { title: "Discard your report?", lines: ["It was not sent."], buttons: ["Discard", "Keep it"] } satisfies CardText,
@@ -43,7 +43,7 @@ export const reportPreview = (r: ReportDraft): string[] => [
   "",
   ...wrapAll(
     r.failure === null
-      ? "The workstation keeps the report and your name for the admins. /records shows your reports."
+      ? "The workstation keeps the report and your name for the admins. An admin can also get the report by email, without your name, through the company Formspree. /records shows your reports."
       : `The report was not sent. ${r.failure}`,
   ),
   ...wrapAll(askLine(r.contact)),
@@ -82,7 +82,7 @@ export function reportsView({ reports }: AdminReportsResponse, tz: string | null
 
 /** One report, whole. */
 export const reportLines = (r: AdminReport, tz: string | null): string[] => [
-  ...wrapAll(`${cutName(r.display_name, 60)} · ${formatStamp(Date.parse(r.created_at), tz ?? "UTC")} · ${r.done_at === null ? "open" : "done"}`),
+  ...wrapAll(`Report ${r.id} · ${cutName(r.display_name, 60)} · ${formatStamp(Date.parse(r.created_at), tz ?? "UTC")} · ${r.done_at === null ? "open" : "done"}`),
   zoneLine(tz),
   "",
   ...wrapAll(r.text),

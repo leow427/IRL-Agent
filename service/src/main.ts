@@ -71,10 +71,10 @@ export async function startService(
   // Likewise: with an injected probe, no program of this machine runs and its disk is not read.
   const run = opts?.run ?? (opts?.probe ? async () => ({ status: 127, stdout: "", stderr: "" }) : spawnRun);
   const backups = installBackups(ctx, { run });
-  const outside = config.notify_url === undefined ? null : startOutside(ctx, { url: config.notify_url });
+  const outside = config.notify_url === undefined ? undefined : startOutside(ctx, { url: config.notify_url });
   const alerts = installAlerts(ctx, {
     run,
-    outside: outside?.send,
+    outside,
     readDisk: opts?.readDisk ?? (opts?.probe ? async () => ({ bavail: 1, blocks: 1 }) : statfs),
     windows: process.platform === "win32",
   });

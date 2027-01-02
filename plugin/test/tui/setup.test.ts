@@ -5896,8 +5896,7 @@ async function withReport(sent: () => unknown = () => ({ ok: true, output: {} })
 test("/report shows everything that is sent before it sends it, and only s sends", async () => {
   const { d, on, write, writing, preview } = await withReport();
   const view = d.screen("report");
-  const drawn = JSON.stringify(view.props.children(() => view.props.when));
-  expect(drawn).toContain("For help, ask: Person C");
+  expect(drawnLines(view.props.children(() => view.props.when)).join(" ")).toContain("For help, ask: Person C");
   expect(on("send", "s")).toBe(false);
   await write("  ");
   expect(d.shown.toasts).toEqual([{ message: REPORT_COPY.empty, variant: "error" }]);
@@ -5906,6 +5905,8 @@ test("/report shows everything that is sent before it sends it, and only s sends
   await write("The screen\nstayed empty.");
   expect(writing()).toBe(false);
   for (const line of ["The screen", "stayed empty.", "IRL Agent 0.9.0", "macOS", "s: send · Escape: change the text"]) expect(preview()).toContain(line);
+  // PA-519: the person knows that it can leave the lab before they send it.
+  expect(preview().join(" ").replace(/\s+/g, " ")).toContain("by email, without your name, through the company Formspree");
   // Escape leads back to the text.
   on("back", "escape");
   expect(editor(d, "report").initial).toBe("The screen\nstayed empty.");

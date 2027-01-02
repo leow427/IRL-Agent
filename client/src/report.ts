@@ -1,4 +1,4 @@
-/** `irl report` (PA-517): a problem report from a terminal, for when `irl` does not start. */
+/** `irl report` (D-66): a problem report from a terminal, for when `irl` does not start. */
 import { readFileSync } from "node:fs";
 import { release } from "node:os";
 import { join, resolve } from "node:path";
@@ -9,8 +9,9 @@ import { parseServiceUrl } from "../../shared/src/service-url";
 import { holds, type InstallRecord, opencodeName, readRecord } from "./home";
 import type { InstallerDeps } from "./install";
 
-export const WHAT_HAPPENED = "What happened? Write it or paste it, without code, prompts or passwords. End with a line that holds only a dot.";
-export const SEND_QUESTION = "Send this to the lab's admins? The workstation keeps it with your name. [y/N]";
+export const WHAT_HAPPENED = "What happened, or what do you need help with? Write it or paste it, without code, prompts or passwords. End with a line that holds only a dot.";
+export const WHERE_IT_GOES = "The workstation keeps this with your name for the admins. An admin can also get it by email, without your name, through the company Formspree.";
+export const SEND_QUESTION = "Send this to the lab's admins? [y/N]";
 /** How long the check of OpenCode and the sending may take, each. */
 const LIMIT_MS = 15_000;
 /** How long the rest of a pasted text may still be on its way. */
@@ -159,6 +160,7 @@ async function make(deps: InstallerDeps, typing: Typing, home: string, device: u
   if (record === null) refusal = "This installation does not say where the lab service is.";
   else if (typeof device !== "string") refusal = "This computer is not signed in to IRL Agent.";
   else {
+    deps.print(WHERE_IT_GOES);
     if ((await typing.ask(SEND_QUESTION)).trim().toLowerCase() !== "y") {
       deps.print("The report was not sent.");
       return 1;

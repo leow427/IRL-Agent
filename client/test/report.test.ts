@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { type InstallerDeps, run } from "../src/install";
-import { createTyping, SEND_QUESTION, WHAT_HAPPENED } from "../src/report";
+import { createTyping, SEND_QUESTION, WHAT_HAPPENED, WHERE_IT_GOES } from "../src/report";
 import type { Pin } from "../src/setup";
 
 const homes: string[] = [];
@@ -63,7 +63,8 @@ test("irl report shows everything that it sends, and sends it after a yes with t
   const { details } = c.seen.sent[0]!.body;
   for (const part of ["IRL Agent 0.9.0, OpenCode 2.5.1", "Terminal: ghostty", "Installation: complete", "opencode --version: fails with exit code 137", "GET /api/client/status ECONNREFUSED"]) expect(details).toContain(part);
   expect(c.out()).toContain(`The screen stayed empty.\n\n${details}\n`);
-  expect(c.seen.printed.at(-1)).toBe("Your report was sent. Thank you.");
+  // PA-519: the person knows that it can leave the lab before they say yes.
+  expect(c.seen.printed.slice(-2)).toEqual([WHERE_IT_GOES, "Your report was sent. Thank you."]);
   // Neither the key nor the folder is shown or sent.
   for (const secret of [KEY, c.home]) expect(c.out() + JSON.stringify(c.seen.sent[0]!.body)).not.toContain(secret);
 });

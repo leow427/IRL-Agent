@@ -338,7 +338,8 @@ CREATE TABLE reports (
   created_at INTEGER NOT NULL,
   text TEXT NOT NULL,
   details TEXT NOT NULL,
-  done_at INTEGER
+  done_at INTEGER,
+  forwarded_at INTEGER
 );
 CREATE INDEX reports_user_id ON reports (user_id, created_at);
 CREATE TABLE alerts_new (

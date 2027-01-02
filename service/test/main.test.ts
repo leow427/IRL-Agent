@@ -79,14 +79,18 @@ test("with a booking site in the configuration the service needs its key, calls 
   await site.stop(true);
 });
 
-test("with an address for messages in the configuration the service says there that it has started", async () => {
+test("with an address for messages in the configuration the service says there that it has started, and sends the open reports", async () => {
   const configPath = setUp();
   const messages: string[] = [];
-  const receiver = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async (req) => (messages.push(`${new URL(req.url).pathname} ${await req.text()}`), new Response("ok")) });
+  const receiver = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async (req) => (messages.push(`${new URL(req.url).pathname} ${((await req.json()) as { message: string }).message}`), new Response("ok")) });
   writeFileSync(configPath, JSON.stringify({ ...JSON.parse(readFileSync(configPath, "utf8")), notify_url: `http://127.0.0.1:${receiver.port}/topic` }));
+  const db = new Database(join(dir, "irl.db"));
+  db.run("INSERT INTO users (id, display_name, role, status, created_at) VALUES (1, 'Person A', 'staff', 'active', 0)");
+  db.run("INSERT INTO reports (user_id, created_at, text, details) VALUES (1, ?, 'How do I book?', 'Linux')", [Date.now()]);
+  db.close();
   stop = (await start(configPath)).stop;
-  await until(() => messages.length === 1);
-  expect(messages).toEqual(["/topic IRL Agent has started on the workstation."]);
+  await until(() => messages.length === 2);
+  expect(messages.sort()).toEqual(["/topic How do I book?\n\nLinux\n\nTo see who sent it, type /admin in IRL Agent and press p.", "/topic IRL Agent has started on the workstation."]);
   await receiver.stop(true);
 });
 

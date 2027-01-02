@@ -450,7 +450,7 @@ export const scenarios: Record<string, Scenario> = {
       rmSync(program);
       writeFileSync(program, "#!/bin/sh\nexit 9\n", { mode: 0o755 });
       const broken = x.open({ args: "report" });
-      await broken.shows("What happened?");
+      await broken.shows("What happened");
       await broken.send("It closes at once.");
       await broken.send("");
       await broken.send("touch made-up-file");

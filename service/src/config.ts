@@ -107,7 +107,7 @@ const ServiceConfigSchema = z.strictObject({
     .optional(),
   // The public page where staff book in a browser (D-62). The service calls it; it never calls the service.
   booking_site_url: outsideUrl("The address of the booking site").optional(),
-  // Where the alerts are sent for an admin who is away (PA-517). Whoever knows it can read them.
+  // Where the alerts and the problem reports are sent for an admin who is away (PA-517, PA-519): the address of a Formspree form.
   notify_url: outsideUrl("The address for messages").optional(),
   watchdog: z
     .strictObject({

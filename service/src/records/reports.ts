@@ -48,6 +48,12 @@ export const listReports = (db: Db): Array<ReportRow & { user_id: number; displa
 export const openReports = (db: Db): { count: number; newest: number | null } =>
   db.get<{ count: number; newest: number | null }>("SELECT COUNT(*) AS count, MAX(id) AS newest FROM reports WHERE done_at IS NULL")!;
 
+/** The oldest open report after number `after` that was not sent outside the lab yet (PA-519). */
+export const reportToForward = (db: Db, after: number): Pick<ReportRow, "id" | "text" | "details"> | undefined =>
+  db.get("SELECT id, text, details FROM reports WHERE forwarded_at IS NULL AND done_at IS NULL AND id > ? ORDER BY id LIMIT 1", after);
+
+export const markForwarded = (db: Db, id: number, at: number): void => void db.run("UPDATE reports SET forwarded_at = ? WHERE id = ?", at, id);
+
 /** Runs `change` on a report that exists and audits it, never with its text. A change of nothing is not audited. */
 function changeReport(ctx: ServiceContext, id: number, actor: AuditActor, action: AuditAction, change: () => number): void {
   ctx.db.transaction(() => {

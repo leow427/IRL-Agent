@@ -68,14 +68,14 @@ From release 0.7.0 on, the agent can fetch web pages and search the web without 
 | Bookings, no-shows and queue waits | Repository names |
 | Your student ID, as a keyed hash | Passwords, because none exist |
 | Your profile file, which admins can read | The network address of your laptop |
-| The problem reports you send, which admins can read | |
+| The problem reports and questions you send, which admins can read. They can also reach an admin by email through the company Formspree, without your name | |
 | The load, memory, temperature and power of the graphics card | |
 
 The profile file tells the agent who it is working with. You can view and edit it with `/profile`. The agent also keeps notes on how you work. They stay on your laptop, admins cannot see them, and you can edit them with `/memory`.
 
 You can see exactly what the service holds about you with `/records`. See [section 11](ARCHITECTURE.md#11-data-and-privacy).
 
-To report a problem, type `/report`, or run `irl report` in a terminal when `irl` does not open. Both show everything that is sent before it is sent.
+To report a problem or ask for help, type `/report`, or run `irl report` in a terminal when `irl` does not open. Both show everything that is sent before it is sent.
 
 ## What it is made of
 

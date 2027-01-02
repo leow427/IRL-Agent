@@ -3,11 +3,12 @@ import type { TimerId } from "../clock";
 import { sharingOf, type ServiceContext } from "../context";
 import type { Db } from "../db/sqlite";
 import { appendAudit, type AuditActor, checkAuditChain } from "../records/audit";
-import { openReports } from "../records/reports";
+import { markForwarded, openReports, reportToForward } from "../records/reports";
 import { formatLocalTime, localDayOf } from "../scheduler/lab-time";
 import { maintenanceNow } from "../scheduler/machine";
 import { DISK_WARN_USED_PCT, usedPctOf } from "../stats/system";
 import { BACKUP_FROM_MINUTE, BACKUP_OVERDUE_MS } from "./backup";
+import { OUTSIDE_RETRY_MS, type Outside } from "./outside";
 import { writeEvent } from "./windows";
 
 const MIN_MS = 60_000;
@@ -144,9 +145,10 @@ const nameOf = (e: unknown) => (e instanceof Error ? e.name : typeof e);
 
 /**
  * Raises and clears the alerts of PA-328, PA-418 and PA-516 and sends each change to the channels: the log and, on
- * Windows, the Event Log. `outside` takes the same texts for an admin who is away (PA-517).
+ * Windows, the Event Log. `outside` takes the same texts for an admin who is away (PA-517), and each problem report
+ * whole in place of its alert (PA-519).
  */
-export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: ReadDisk; windows: boolean; outside?: (text: string) => void }): Alerts {
+export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: ReadDisk; windows: boolean; outside?: Pick<Outside, "alert" | "report"> }): Alerts {
   const { db, clock, log, config } = ctx;
   const stopping = new AbortController();
   let timer: TimerId | null = null;
@@ -186,8 +188,7 @@ export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: Read
     const text = raised ? now : `Cleared: ${now}`;
     // One at a time for each channel, so a clear never arrives before its raise.
     for (const c of channels) c.last = c.last.then(() => deliver(c, { kind, raised, text }));
-    // An admin closes a report, so its end is no news.
-    if (raised || kind !== "report") o.outside?.(text);
+    if (kind !== "report") o.outside?.alert(text);
     sendStatus(ctx);
   }
 
@@ -295,9 +296,31 @@ export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: Read
     chainCheckedFor = night;
   }
 
-  function checkReports(): void {
+  async function checkReports(): Promise<void> {
     const { count, newest } = openReports(db);
     set("report", newest === null ? null : { count, newest }, (was) => newest !== null && newest > was.newest);
+    if (o.outside) await forwardReports(o.outside);
+  }
+
+  let forwarding = false;
+  let retryAt = 0;
+  /** The newest report that arrived. It is kept here too, so that a full disk does not send one again and again. */
+  let forwarded = 0;
+  async function forwardReports(outside: Pick<Outside, "report">): Promise<void> {
+    if (forwarding || clock.now() < retryAt) return;
+    forwarding = true;
+    try {
+      // Read one at a time, so that a report deleted meanwhile stays here.
+      for (let r = reportToForward(db, forwarded); r; r = reportToForward(db, forwarded)) {
+        const arrived = await outside.report(r);
+        if (stopping.signal.aborted) return;
+        if (!arrived) return void (retryAt = clock.now() + OUTSIDE_RETRY_MS);
+        forwarded = r.id;
+        markForwarded(db, r.id, clock.now());
+      }
+    } finally {
+      forwarding = false;
+    }
   }
 
   const checks: Array<[AlertKind, () => void | Promise<void>]> = [["model_down", checkModel], ["backup", checkBackup], ["disk_full", checkDisk], ["enroll_failures", checkEnrollments], ["audit_chain", checkChain], ["report", checkReports]];
@@ -321,7 +344,7 @@ export function installAlerts(ctx: ServiceContext, o: { run: Run; readDisk: Read
   return {
     start() {
       const open = listAlerts(ctx).filter((a) => a.cleared_at === null);
-      o.outside?.(["IRL Agent has started on the workstation.", ...(open.length > 0 ? ["Still open:", ...open.map((a) => a.text)] : [])].join(" "));
+      o.outside?.alert(["IRL Agent has started on the workstation.", ...(open.length > 0 ? ["Still open:", ...open.map((a) => a.text)] : [])].join(" "));
       tick();
     },
     stop() {
