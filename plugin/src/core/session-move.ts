@@ -1,25 +1,28 @@
 import { resolve } from "node:path";
 
-/** Whether a path, or text holding one, names an `.opencode` folder. macOS and Windows ignore the case of file names. */
-const namesOpencode = (text: string) => text.split(/[\\/"]/).some((part) => part.trim().toLowerCase() === ".opencode");
+/**
+ * Whether a path, or text holding one, names an `.opencode` or a `.git` folder. From inside one, no path of a file names
+ * it any more, so no shipped rule would ask. macOS and Windows ignore the case of file names.
+ */
+const namesGuarded = (text: string) => text.split(/[\\/"]/).some((part) => /^\.(?:opencode|git)$/i.test(part.trim()));
 
 /** `~` before a separator. Only Windows takes a backslash for one, as in OpenCode's `resolvePath`. */
 const HOME = process.platform === "win32" ? /^~(?=$|[\\/])/ : /^~(?=$|\/)/;
 
 /**
- * Whether the input of OpenCode's session move tool leads to an `.opencode` folder or inside one. The path is resolved
+ * Whether the input of OpenCode's session move tool leads to an `.opencode` or `.git` folder or inside one. The path is resolved
  * as OpenCode v2.5.1 does (core/src/session/move.ts): against the session's folder `from`, with `~` expanded. Links are
  * followed when the target exists. Without `from` or a readable path, only what was typed is looked at.
  */
-export async function entersOpencodeFolder(
+export async function entersGuardedFolder(
   input: unknown,
   at: { from: string | undefined; home: string; realpath: (path: string) => Promise<string> },
 ): Promise<boolean> {
   const directory = (input as { directory?: unknown } | null | undefined)?.directory;
-  if (typeof directory !== "string") return namesOpencode(typeof input === "string" ? input : (JSON.stringify(input) ?? ""));
-  if (at.from === undefined) return namesOpencode(directory);
+  if (typeof directory !== "string") return namesGuarded(typeof input === "string" ? input : (JSON.stringify(input) ?? ""));
+  if (at.from === undefined) return namesGuarded(directory);
   const path = resolve(at.from, directory.trim().replace(HOME, () => at.home));
-  return namesOpencode(path) || namesOpencode(await at.realpath(path).catch(() => ""));
+  return namesGuarded(path) || namesGuarded(await at.realpath(path).catch(() => ""));
 }
 
 /**

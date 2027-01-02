@@ -269,6 +269,8 @@ declare module "@opencode/plugin" {
       readonly action: string;
       readonly resources: readonly string[];
       readonly metadata?: Readonly<Record<string, unknown>>;
+      /** The call that asks. A call inside a script names the script's. */
+      readonly source?: PermissionAssert["source"];
       effect: "allow" | "ask" | "deny";
     }
 

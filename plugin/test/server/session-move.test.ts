@@ -34,7 +34,7 @@ test("the agent cannot move a session into .opencode or name a worktree outside 
   );
   const call = (input: unknown, tool = "opencode_session_move", sessionID = "ses_root") =>
     host.fireTool("execute.before", { tool, input, codemode: true, sessionID, agent: "build", messageID: "msg_1", id: "call_1" });
-  const refusal = "IRL Agent does not move a session into an .opencode folder. Stay in the current folder.";
+  const refusal = "IRL Agent does not move a session into an .opencode or .git folder. Stay in the current folder.";
 
   for (const directory of [".opencode", "lnk", "src/../.opencode/plugins"]) await expect(call({ directory })).rejects.toThrow(refusal);
   // The name a direct call can carry, and another session's own folder.

@@ -68,20 +68,35 @@
     { "action": "shell", "resource": "*scp *", "effect": "ask" },
     { "action": "shell", "resource": "*ssh *", "effect": "ask" },
     { "action": "shell", "resource": "*rsync *:*", "effect": "ask" },
+    { "action": "shell", "resource": "*/dev/tcp/*", "effect": "ask" },
+    { "action": "shell", "resource": "*.git/hooks*", "effect": "ask" },
+    { "action": "shell", "resource": "*.git/config*", "effect": "ask" },
     { "action": "shell", "resource": "iwr *", "effect": "ask" },
     { "action": "shell", "resource": "irm *", "effect": "ask" },
     { "action": "shell", "resource": "*Invoke-WebRequest*", "effect": "ask" },
     { "action": "shell", "resource": "*Invoke-RestMethod*", "effect": "ask" },
+    { "action": "shell", "resource": "*Resolve-DnsName*", "effect": "ask" },
+    { "action": "shell", "resource": "*Test-NetConnection*", "effect": "ask" },
+    { "action": "shell", "resource": "*Net.Sockets*", "effect": "ask" },
+    { "action": "shell", "resource": "*Net.WebClient*", "effect": "ask" },
+    { "action": "shell", "resource": "*Net.Http.Http*", "effect": "ask" },
+    { "action": "shell", "resource": "*Net.Dns*", "effect": "ask" },
+    { "action": "shell", "resource": "*Start-BitsTransfer*", "effect": "ask" },
+    { "action": "shell", "resource": "*Send-MailMessage*", "effect": "ask" },
     { "action": "shell", "resource": "*.opencode*", "effect": "ask" },
     { "action": "external_directory", "resource": "*", "effect": "ask" },
     { "action": "edit", "resource": ".opencode/*", "effect": "ask" },
-    { "action": "edit", "resource": "*/.opencode/*", "effect": "ask" }
+    { "action": "edit", "resource": "*/.opencode/*", "effect": "ask" },
+    { "action": "edit", "resource": ".git/*", "effect": "ask" },
+    { "action": "edit", "resource": "*/.git/*", "effect": "ask" }
   ],
   "agents": {
     "plan": {
       "permissions": [
         { "action": "edit", "resource": ".opencode/*", "effect": "deny" },
         { "action": "edit", "resource": "*/.opencode/*", "effect": "deny" },
+        { "action": "edit", "resource": ".git/*", "effect": "deny" },
+        { "action": "edit", "resource": "*/.git/*", "effect": "deny" },
         { "action": "edit", "resource": "~/.opencode/plan/*", "effect": "allow" }
       ]
     },

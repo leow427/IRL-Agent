@@ -2,9 +2,9 @@
 
 This runbook is for the administrators of the workstation and for the key holders, who can read the backups. `PA-nn` refers to `docs/plans/phase-5-rollout-engineering.md`, and section numbers refer to `ARCHITECTURE.md`.
 
-**No backup is configured on the workstation yet** (2026-12-24). Nobody holds a backup key, so Parts 1 and 2 are still to be done (Q-08). Until then the only copies of the database are those that an upgrade leaves in `<admin-dir>\pre-upgrade`, on the same disk, for 30 days.
+**Backups have been on since 2027-01-02** (Q-08, `docs/results/backup-drill-2027-01-02.md`). The owner holds the only key. The service writes each backup on the workstation, and the key holder's computer fetches it from there and passes it on to a second machine.
 
-Once Part 2 is done, the service writes an encrypted copy of its database every night. The workstation can write these copies but cannot read them, because it holds only the public keys. A restore therefore always needs a key holder, except for a rollback, which uses a plain copy from before the upgrade.
+The service writes an encrypted copy of its database every night. The workstation can write these copies but cannot read them, because it holds only the public keys. A restore therefore always needs a key holder, except for a rollback, which uses a plain copy from before the upgrade.
 
 | Part | When |
 |---|---|
@@ -47,7 +47,7 @@ On the key holder's own machine, never on the workstation.
 
 ## Part 2: Turn backups on
 
-1. Choose a destination that does **not** exist yet, on another machine if there is one. A backup inside the workstation, on a second drive too, is stolen or burns with it. `install-release` creates a local folder and sets its permissions. It does not set the permissions of a network share (Gaps, item 9).
+1. Choose a destination that does **not** exist yet, such as `C:\ProgramData\irl-agent-backups`. A backup that stays inside the workstation, on a second drive too, is stolen or burns with it, so item 7 takes the copies to other machines. `install-release` creates a local folder and sets its permissions. It does not set the permissions of a network share (Gaps, item 9).
 2. Open the configuration in Window A.
 
    ```powershell
@@ -64,6 +64,20 @@ On the key holder's own machine, never on the workstation.
 4. On a laptop, open `/admin`, the System screen, and press `b`. Expected: `Backup finished: irl-backup-<date>-<time>-<key id>.db.age.`
 5. Look in the destination. Expected: that file, `irl-keys-<key id>.age`, and usually one earlier backup, which the service made when it started in item 3.
 6. Each key holder decrypts the file that `b` named and the `irl-keys` file once, as in Part 3, items 1 and 2, and deletes the result. A backup that nobody has opened is not yet a backup.
+7. Take the copies to other machines. `service/tools/fetch-backups.sh` runs on the key holder's own computer, with macOS or Linux, and needs `age`, `rsync` and an SSH sign-in to the workstation with an administrator account that asks for no password. Each run copies what is new, decrypts it once without writing the result anywhere, and passes it on to a second machine, if one is named. That machine gets no key.
+
+   ```
+   service/tools/fetch-backups.sh <workstation> <destination> <private key> <folder here> <second machine>:<folder>
+   ```
+
+   Write `<destination>` with forward slashes. Expected: `ok: 2 new, newest irl-backup-<date>-<time>-<key id>.db.age, also on the second machine`.
+
+   Then let the computer run it every 6 hours. On macOS, copy the script to a folder of its own and write `~/Library/LaunchAgents/local.irl-backup-fetch.plist` with `ProgramArguments` (`/bin/bash`, the script and its five values), `StartInterval` 21600, `RunAtLoad` true, and `StandardOutPath` and `StandardErrorPath` for a log. Load it with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.irl-backup-fetch.plist`. A run that is due while the computer sleeps starts when it wakes.
+
+   The copies follow these rules:
+   - A backup that disappears from the workstation stays on the other machines, and a file that the key cannot open is not taken, so whoever takes over the workstation can neither remove nor replace the copies.
+   - A copy is deleted after 10 weeks, as the notice promises. The newest one stays, however old it is.
+   - A failed run is only written to the log. After three days without a good run, or when the workstation has made no backup for two days and no run was good for three, macOS shows a notification on that computer.
 
 From then on the service makes a backup each night after 3:00 AM in the lab's time zone (`lab_time_zone`), which can differ from the time zone of Windows. A backup made with `b` deletes no other one. The nightly run removes what is no longer kept: of each day before it, only the newest backup stays. After an accident, copy that morning's backup to another folder before the next night. The System screen shows the last one, and admins get an alert when one fails. A backup that has not ended after about 4 minutes counts as failed, also when `age` or the destination does not answer at all, and the service tries again every hour. After three backups that never ended, it starts no other one until one of them ends or the service is restarted. `b` then says that a backup is already running, and the alert stays.
 

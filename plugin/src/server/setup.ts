@@ -13,9 +13,11 @@ import { createFailureLog } from "../core/failure-log";
 import { createFileStorage } from "../core/file-storage";
 import { irlHeaders } from "../core/headers";
 import { ATTEMPT_TIMEOUT_MS, createHoldController, errorReply } from "../core/hold";
+import { guardedFolder, isInside, isPython, linkedOut, linkQuestions, linksIn, linksOut } from "../core/links";
 import { createLiveStatus } from "../core/live-status";
 import { createMemory, TOOL_NAME } from "../core/memory/tool";
-import { entersOpencodeFolder, leavesWorktreeFolder } from "../core/session-move";
+import { carriesSecret } from "../core/secrets";
+import { entersGuardedFolder, leavesWorktreeFolder } from "../core/session-move";
 import { CONTACT_KEY, createAccount, type Refusal } from "../core/sign-in";
 import { notifyToToast } from "../core/notify";
 import { createProfile } from "../core/profile";
@@ -720,13 +722,11 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       const claude = event.options.claudeCodeInstructions;
       if (typeof claude === "string") event.options.claudeCodeInstructions = [claude, text].filter(Boolean).join("\n\n");
     };
-    /**
-     * The folders a command may use: the session's, its project's, and OpenCode's own scratch folder, which plain
-     * OpenCode allows too. A project outside any repository has the root of the drive as its folder.
-     */
+    /** A project outside any repository has the root of the drive as its folder. */
+    const projectFolder = () => (parse(ctx.location.project.directory).root === ctx.location.project.directory ? ctx.location.directory : ctx.location.project.directory);
+    /** The folders a command may use: the session's, its project's, and OpenCode's own scratch folder, which plain OpenCode allows too. */
     const commandRoots = async () => {
-      const { directory, project } = ctx.location;
-      const own = [directory, ...(parse(project.directory).root === project.directory ? [] : [project.directory])];
+      const own = [ctx.location.directory, projectFolder()];
       const scratch = [join(tmpdir(), "opencode"), ...(deps.platform === "win32" ? [] : ["/tmp/opencode"])];
       const roots = [...own, ...scratch];
       return [...new Set([...roots, ...(await Promise.all(roots.map((root) => realpath(root).catch(() => root))))])];
@@ -737,6 +737,9 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
     const inScratch = (pattern: string) => scratchPaths.some((path) => pattern.startsWith(path)) && !pattern.split(/[\\/]/).includes("..");
     /** The sessions whose last model call went to the lab, because a tool call names no provider. */
     const onLab = new Set<string>();
+    /** The commands that the person has allowed as a whole, each by its call. */
+    const allowed = new Set<string>();
+    const callOf = (source: Plugin.PermissionAssert["source"]) => `${source?.messageID} ${source?.id}`;
     const hooks = await Promise.all([
       // The kinds of request that can carry OpenCode's own instructions. Registered before the profile's hook.
       ctx.session.hook("context", addProjectInstructions),
@@ -820,13 +823,19 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
       ctx.shell.hook("create.before", (event) => restoreShellEnv(event.env)),
       // An automation runs later with nobody present, and OpenCode asks only when it is made: for its command, or for
       // `execute` when its script needs no other approval. The rule that lets commands run must not answer for the person.
-      ctx.permission.hook("evaluate", (event) => {
+      ctx.permission.hook("evaluate", async (event) => {
+        // V-23: what the plugin found and no rule can tell.
+        if (event.metadata?.must_ask === true && event.effect === "allow") event.effect = "ask";
+        // The person has just answered for the whole command, so OpenCode's own question about its parts would repeat it.
+        else if (event.action === "shell" && allowed.delete(callOf(event.source)) && event.effect === "ask") event.effect = "allow";
         if (["shell", "execute"].includes(event.action) && event.metadata?.unattended === true && event.effect === "allow") event.effect = "ask";
         // The shipped rule for folders outside the project also covers the scratch folder.
         if (event.action === "external_directory" && event.effect === "ask" && event.resources.every(inScratch)) event.effect = "allow";
         // `fetch` in a script has the permission of the webfetch tool, which only reads and names no method. OpenCode
         // gives the method in capitals.
         if (event.action === "webfetch" && event.effect === "allow" && !["GET", "HEAD"].includes(String(event.metadata?.method ?? "GET"))) event.effect = "ask";
+        // V-23: text that the agent reads can make it put a secret of the project into an address or a search.
+        if (["webfetch", "websearch"].includes(event.action) && event.effect === "allow" && (await carriesSecret(event.resources, await commandRoots(), deps.env))) event.effect = "ask";
       }),
       // Owner decision of 2026-12-16: from inside .opencode/, a write there matches none of the shipped edit rules. A
       // thrown error refuses the call, and its message reaches the model. A direct call can carry the dotted name.
@@ -835,29 +844,53 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         // PA-181: a worktree outside its folder could put a repository's plugin where OpenCode loads it.
         if (tool === "opencode_worktree_create" && leavesWorktreeFolder(event.input))
           throw new Error("IRL Agent does not create a worktree outside OpenCode's worktree folder. Use a name without `..`.");
-        const input = (event.input ?? {}) as { command?: unknown; workdir?: unknown; action?: { type?: unknown; prompt?: unknown; to?: unknown; code?: unknown } | null };
-        const ask = (request: Pick<Plugin.PermissionAssert, "action" | "resources" | "save" | "metadata">) =>
-          ctx.permission.assert({ sessionID: event.sessionID, agent: event.agent, ...request, source: { type: "tool", messageID: event.messageID, id: event.id } });
+        const input = (event.input ?? {}) as { command?: unknown; workdir?: unknown; code?: unknown; action?: { type?: unknown; prompt?: unknown; to?: unknown; code?: unknown } | null };
+        const source = { type: "tool", messageID: event.messageID, id: event.id } as const;
+        const ask = (request: Pick<Plugin.PermissionAssert, "action" | "resources" | "save" | "metadata">) => ctx.permission.assert({ sessionID: event.sessionID, agent: event.agent, ...request, source });
         // Owner decision of 2026-12-24: commands run without a question inside the project. What OpenCode does not see
         // gets OpenCode's own question first, with its "Allow always". A refusal is thrown on and stops the call.
         if (tool === "shell" && typeof input.command === "string") {
-          const { folders, opencode, startsAgent } = await commandReach(
+          const roots = await commandRoots();
+          const { folders, opencode, risky, plain, startsAgent } = await commandReach(
             { command: input.command, workdir: typeof input.workdir === "string" ? input.workdir : undefined },
             {
               directory: ctx.location.directory,
-              roots: await commandRoots(),
+              roots,
               home: homedir(),
               env: deps.env,
               rules: nodePath,
               look: (path) => stat(path).then((s) => (s.isDirectory() ? "folder" : "file"), () => null),
+              anyCase: deps.platform !== "linux",
+              linkedOut: async (path, changes) => {
+                const target = await linkedOut(path, roots);
+                return target !== null && !changes && (await isPython(target)) ? null : target;
+              },
+              linksIn,
+              // Below the home folder lie the person's own links, and folders that macOS asks about one by one.
+              linksOut: async () => (isInside([projectFolder()], homedir()) ? [] : linksOut(projectFolder(), roots)),
+              guarded: (path) => guardedFolder(path, { directory: ctx.location.directory, roots }),
             },
           );
           if (startsAgent && onLab.has(event.sessionID))
             throw new Error("The lab's model works alone and starts no subagents. Do the work yourself, one step after the other.");
-          if (opencode.length > 0) await ask({ action: "shell", resources: opencode, save: opencode });
           if (folders.length > 0) await ask({ action: "external_directory", resources: folders, save: folders });
+          if (risky.length > 0) {
+            await ask({ action: "shell", resources: [input.command], metadata: { must_ask: true } });
+            allowed.add(callOf(source));
+            return;
+          }
+          if (opencode.length > 0) await ask({ action: "shell", resources: opencode, save: opencode });
+          if (plain.length > 0) await ask({ action: "shell", resources: plain, save: plain });
           return;
         }
+        // V-23: the question of a script's `fetch` shows its address and no header.
+        if (tool === "execute" && typeof input.code === "string" && (await carriesSecret([input.code], await commandRoots(), deps.env)))
+          await ask({ action: "webfetch", resources: ["A script that holds a secret, as from .env"], metadata: { must_ask: true } });
+        // The folder of the session that a move names, which may be another one.
+        const other = (event.input as { sessionID?: unknown } | null | undefined)?.sessionID;
+        const from = tool === "opencode_session_move" ? await ctx.session.get({ sessionID: typeof other === "string" ? other : event.sessionID }).then((s) => s.location.directory, () => undefined) : undefined;
+        // V-23: OpenCode's file tools judge a path by its text and then follow links.
+        for (const question of await linkQuestions(tool, event.input, { directory: from ?? ctx.location.directory, roots: await commandRoots(), home: homedir() })) await ask(question);
         // D-65: an automation can send its prompt to a new subagent, named in `to` or in what its script returns.
         // shortcut: a script is only searched for the word, enough while the model has no reason to hide it.
         if (tool === "automation_create" && onLab.has(event.sessionID) && /\bsubagent\b/.test(`${JSON.stringify(input.action?.to)} ${input.action?.code}`))
@@ -866,11 +899,8 @@ export function createServerSetup(deps: ServerDeps): (ctx: HostContext) => Promi
         if (tool === "automation_create" && input.action?.type === "prompt")
           return ask({ action: "shell", resources: [`Later, with nobody present: ${input.action.prompt}`], metadata: { unattended: true } });
         if (tool !== "opencode_session_move") return;
-        const other = (event.input as { sessionID?: unknown } | null | undefined)?.sessionID;
-        const sessionID = typeof other === "string" ? other : event.sessionID;
-        const from = await ctx.session.get({ sessionID }).then((s) => s.location.directory, () => undefined);
-        if (await entersOpencodeFolder(event.input, { from, home: homedir(), realpath }))
-          throw new Error("IRL Agent does not move a session into an .opencode folder. Stay in the current folder.");
+        if (await entersGuardedFolder(event.input, { from, home: homedir(), realpath }))
+          throw new Error("IRL Agent does not move a session into an .opencode or .git folder. Stay in the current folder.");
       }),
     ]);
 
