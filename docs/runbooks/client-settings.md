@@ -61,9 +61,14 @@ From release 0.6.2 on, the agent runs commands in the project without a question
 - uses administrator rights, such as `sudo`
 - names a web address, or uses `curl`, `wget`, `ssh`, `scp` or `rsync` to reach another computer
 - names a folder outside the project, or `.opencode`
+- from release 0.9.0 on: sends or publishes in another way, such as `nc`, `sftp`, `nslookup`, `gh issue create`, `docker push` or `npm publish`
+- from release 0.9.0 on: shows a stored password or token, such as `gh auth token`, or leaves something that runs later, such as `crontab`
+- from release 0.9.0 on: reads or changes a file outside the project through a link in the project, or goes through the files of a project that holds such a link
+- from release 0.9.0 on: names the hooks or the configuration in `.git`, changes a setting of git other than your name and a few harmless ones, or adds a remote
+- from release 0.9.0 on: gives a shell a command that is not visible, such as `base64 -d x | sh`
 - runs later without you, as an automation
 
-In a question, "Always allow" settles later questions of the same kind for that project. Up to release 0.6.1, every command asks.
+In a question, "Always allow" settles later questions of the same kind for that project. It does not for the cases above that start with release 0.9.0, nor for an automation: those ask each time, and the question offers no "Always allow". Two of them do offer it: a link, and a command that names `.git/hooks` or `.git/config`. Up to release 0.6.1, every command asks.
 
 The questions guard against mistakes. A script that a command starts can still do any of these things without a question, so read what the agent runs in a project from an unknown source.
 
@@ -103,6 +108,8 @@ A search query goes to an outside search company. When Claude Agent is connected
   ```
 
 - **No web access through these tools.** Use the same rules with `"deny"` in place of `"ask"`. To limit only one of the two, leave out the other rule.
+
+From release 0.9.0 on, the client asks before it fetches an address or searches for a text that holds a secret from a `.env` file of the project or from a variable of your shell. The question shows the address, or says that a script holds a secret. No rule with `"allow"` turns it off.
 
 A script that the agent runs can also make web requests, under the `webfetch` rules. The client asks before each one that sends data, which is any method other than `GET` and `HEAD`. A rule of your own with `"allow"`, or "Always allow" in the question, does not turn this question off. A rule with `"deny"` refuses the request.
 
